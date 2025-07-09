@@ -869,6 +869,9 @@ public class NMAController extends AbstractVisController implements StructureLis
     // This ensures tasks submitted to CompletableFuture via this executor run on RequestProcessor threads.
     private static final Executor REQUEST_PROCESSOR_EXECUTOR = command -> RequestProcessor.getDefault().post(command); // <<< NOTE: Executor wrapper
 
+    // Make it a non-static field managed by the controller
+    private final ExecutorService nmaInitExecutor;
+
     private final ConcurrentHashMap<Structure, AtomicReference<ComputationState>> trajectoryComputationStates = new ConcurrentHashMap<>();
 
     /**
@@ -949,6 +952,20 @@ public class NMAController extends AbstractVisController implements StructureLis
         customLabelingController = Lookup.getDefault().lookup(CustomLabelingController.class);
         filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
+
+        // Create the executor with proper configuration
+        this.nmaInitExecutor = Executors.newFixedThreadPool(
+                Runtime.getRuntime().availableProcessors(),
+                r -> {
+                    Thread t = new Thread(r, "NMA-Init-");
+                    t.setDaemon(true);
+                    return t;
+                }
+        );
+
+        // Register shutdown hook
+        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdownNMAInitExecutor));
+
         init();
     }
 
@@ -9302,8 +9319,18 @@ public class NMAController extends AbstractVisController implements StructureLis
      * workspace loading efficiently
      */
     public void loadNormalModesAsync(Structure structure, File file, Consumer<NMAResult> callback) {
+        // CRITICAL: Create immutable copies of parameters immediately
+        final Structure finalStructure = structure;
+        final File finalFile = file;
+        final String structureName = structure.getName();
+        final String fileName = file.getName();
+
+        // Add diagnostic logging
+        LOG_NMA.info("loadNormalModesAsync called - structure: " + structureName
+                + ", file: " + fileName + ", thread: " + Thread.currentThread().getName());
+
         // Check if there is already a computation in progress for this structure
-        Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(structure);
+        Promise<LinkedHashSet<NMAResult>> existingTask = activeNMAResultStructPromiseSetMap.get(finalStructure);
         if (existingTask != null && !existingTask.isDone()) {
             // If a computation is already in progress, chain the callback
             existingTask.thenAccept(resultSet -> {
@@ -9320,7 +9347,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
             Loading loading = null;
             try {
-                loading = new Loading(file, structure);
+                // CRITICAL: Verify we still have the correct structure
+                if (!structureName.equals(finalStructure.getName())) {
+                    throw new RuntimeException("Structure reference changed! Expected " + structureName
+                            + " but got " + finalStructure.getName());
+                }
+
+                // Log what we're about to load
+                LOG_NMA.info("Creating Loading instance in thread " + Thread.currentThread().getName()
+                        + " - file: " + fileName + ", structure: " + structureName);
+
+                loading = new Loading(finalFile, finalStructure);
                 NMAs nmas = loading.readMMTKModes();  // Now properly waits for parallel tasks
                 NMAResult nmaRes = loading.getNmaResult();
 
@@ -9328,15 +9365,21 @@ public class NMAController extends AbstractVisController implements StructureLis
                     throw new RuntimeException("Failed to load NMA Result - result is null");
                 }
 
+                // Verify the result has the correct structure
+                if (nmaRes.getStructure() != finalStructure) {
+                    throw new RuntimeException("NMAResult has wrong structure! Expected " + structureName
+                            + " but got " + nmaRes.getStructure().getName());
+                }
+
                 LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
                 set.add(nmaRes);
-                latestCompletedNMAResultMap.put(structure, nmaRes);
-                setComputationState(structure, ComputationState.NMA_LOADED);
+                latestCompletedNMAResultMap.put(finalStructure, nmaRes);
+                setComputationState(finalStructure, ComputationState.NMA_LOADED);
 
                 return set;
             } catch (Exception e) {
-                LOG_NMA.error("Failed to load NMA file: " + file.getName(), e);
-                setComputationState(structure, ComputationState.FAILED);
+                LOG_NMA.error("Failed to load NMA file: " + fileName + " for structure: " + structureName, e);
+                setComputationState(finalStructure, ComputationState.FAILED);
                 throw new RuntimeException("Failed to load NMA file", e);
             } finally {
                 // Only close the file reader, not the data
@@ -9351,51 +9394,58 @@ public class NMAController extends AbstractVisController implements StructureLis
         };
 
         // Start a new computation task - use the existing thread pool
-        Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask("Loading Normal Modes for " + structure.getName(), computation);
+        Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask(
+                "Loading Normal Modes for " + structureName, computation);
 
         task.thenAccept(nmaResultSet -> {
             if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
-                LOG_NMA.info("NMA Result set loaded for structure: " + structure.getName());
+                LOG_NMA.info("NMA Result set loaded for structure: " + structureName);
 
                 NMAResult latestResult = nmaResultSet.iterator().next();
+
+                // Verify one more time
+                if (latestResult.getStructure() != finalStructure) {
+                    LOG_NMA.error("Final result has wrong structure! Expected " + structureName
+                            + " but got " + latestResult.getStructure().getName());
+                    callback.accept(null);
+                    return;
+                }
 
                 // CRITICAL: Handle batch updates differently for workspace loading
                 if (isGlobalLoadingFromWorkspace()) {
                     // During workspace loading - defer events
-                    addToActiveNMAResult(structure, latestResult);
+                    addToActiveNMAResult(finalStructure, latestResult);
 
                     // Store for batch event firing
                     synchronized (deferredNMAEventsLock) {
                         if (deferredNMAEvents == null) {
                             deferredNMAEvents = new ConcurrentLinkedQueue<>();
                         }
-                        deferredNMAEvents.offer(new NMAEventData(structure, latestResult));
+                        deferredNMAEvents.offer(new NMAEventData(finalStructure, latestResult));
                     }
 
                     // Callback immediately - don't wait for event firing
                     callback.accept(latestResult);
                 } else {
                     // Normal operation - fire events immediately
-                    //disableBroadcast();
                     try {
                         updateState(latestResult);
                     } finally {
-                        //restoreBroadcast();
+                        callback.accept(latestResult);
                     }
-                    callback.accept(latestResult);
                 }
             } else {
-                LOG_NMA.warn("Failed to load NMA Result for structure: " + structure.getName());
+                LOG_NMA.warn("Failed to load NMA Result for structure: " + structureName);
                 callback.accept(null);
             }
         }).exceptionally(ex -> {
-            LOG_NMA.error("Error in loadNormalModesAsync for structure: " + structure.getName(), ex);
+            LOG_NMA.error("Error in loadNormalModesAsync for structure: " + structureName, ex);
             callback.accept(null);
             return null;
         });
 
         // Store the task in the tasks map - CRITICAL for coordination
-        activeNMAResultStructPromiseSetMap.put(structure, task);
+        activeNMAResultStructPromiseSetMap.put(finalStructure, task);
     }
 
     public Promise<Void> minimizeNormalModes(Structure struct) {
@@ -23975,8 +24025,64 @@ public class NMAController extends AbstractVisController implements StructureLis
                 && fluctuationComputationStates.get(structure).get() == ComputationState.COMPUTING_FLUCTUATIONS;
     }
 
+    // Provide instance method to get the executor
+    public ExecutorService getNMAInitExecutor() {
+        return nmaInitExecutor;
+    }
+
+    // Instance method for shutdown
+    private void shutdownNMAInitExecutor() {
+        LOG_NMA.info("Shutting down NMA initialization executor");
+        nmaInitExecutor.shutdown();
+        try {
+            if (!nmaInitExecutor.awaitTermination(60, TimeUnit.SECONDS)) {
+                LOG_NMA.warn("NMA init executor did not terminate gracefully, forcing shutdown");
+                nmaInitExecutor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            LOG_NMA.error("Interrupted while waiting for NMA init executor shutdown", e);
+            nmaInitExecutor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // Enhanced clearStateForWorkspaceLoad with executor management
     private void clearStateForWorkspaceLoad() {
         LOG_NMA.info("Clearing all state for workspace load");
+
+        // CRITICAL: Cancel any active NMA loading tasks before clearing
+        if (!activeNMAResultStructPromiseSetMap.isEmpty()) {
+            LOG_NMA.info("Canceling " + activeNMAResultStructPromiseSetMap.size() + " active NMA loading tasks");
+
+            // Cancel all active promises/futures
+            for (Map.Entry<Structure, Promise<LinkedHashSet<NMAResult>>> entry
+                    : activeNMAResultStructPromiseSetMap.entrySet()) {
+                Promise<LinkedHashSet<NMAResult>> promise = entry.getValue();
+                if (promise != null && !promise.isDone()) {
+                    try {
+                        // Assuming Promise has a cancel method or can be cast to CompletableFuture
+                        if (promise instanceof CompletableFuture) {
+                            ((CompletableFuture<?>) promise).cancel(true);
+                        }
+                    } catch (Exception e) {
+                        LOG_NMA.warn("Error canceling promise for structure: " + entry.getKey().getName(), e);
+                    }
+                }
+            }
+
+            // Wait briefly for cancellations to take effect
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        // Clearing structure residue cache used intra-workspace session
+        if (Loading.structureResidueCache != null) {
+            LOG_NMA.info("Clearing structureResidueCache with " + Loading.structureResidueCache.size() + " entries");
+            Loading.structureResidueCache.clear();
+        }
 
         // Clear all existing NMA-related maps
         activeNMAResultStructPromiseSetMap.clear();
@@ -24014,8 +24120,39 @@ public class NMAController extends AbstractVisController implements StructureLis
         // Clear structure indices
         structureIndicesFromWorkspace.clear();
 
+        // IMPORTANT: Clear any pending tasks from the executor
+        if (nmaInitExecutor instanceof ThreadPoolExecutor) {
+            ThreadPoolExecutor tpe = (ThreadPoolExecutor) nmaInitExecutor;
+            LOG_NMA.info("NMA init executor state - Active: " + tpe.getActiveCount()
+                    + ", Queue size: " + tpe.getQueue().size());
+
+            // Purge canceled tasks from the queue
+            tpe.purge();
+
+            // If there are still active tasks, consider interrupting them
+            if (tpe.getActiveCount() > 0) {
+                LOG_NMA.warn("There are still " + tpe.getActiveCount() + " active NMA init tasks");
+                // Option: Force interrupt tasks if needed
+                // tpe.shutdownNow();
+                // Then recreate the executor
+            }
+        }
+
         // Force garbage collection of old Loading instances
         System.gc();
+
+        LOG_NMA.info("State clearing completed");
+    }
+
+    // Optional: Method to check executor health
+    public void logExecutorStatus() {
+        if (nmaInitExecutor instanceof ThreadPoolExecutor) {
+            ThreadPoolExecutor tpe = (ThreadPoolExecutor) nmaInitExecutor;
+            LOG_NMA.debug("NMA Init Executor - Active: " + tpe.getActiveCount()
+                    + ", Completed: " + tpe.getCompletedTaskCount()
+                    + ", Queue: " + tpe.getQueue().size()
+                    + ", Pool size: " + tpe.getPoolSize());
+        }
     }
 
     public void clearActiveModeFileStructMap() {
@@ -24816,37 +24953,52 @@ public class NMAController extends AbstractVisController implements StructureLis
             Set<Structure> structuresWithFluctuations,
             ExecutorService processingExecutor) {
 
-        String structureName = structure.getName();
+        // CRITICAL: Create final immutable references
+        final Structure finalStructure = structure;
+        final File finalNmaFile = nmaFile;
+        final String structureName = structure.getName();
+        final String fileName = nmaFile.getName();
+
+        // Log the mapping
+        LOG_NMA.info("processStructureEnhanced - mapping: " + structureName + " -> " + fileName);
 
         // Process on the dedicated executor
         return CompletableTask.supplyAsync(() -> {
-            LOG_NMA.info("Starting async NMA processing for structure: " + structureName + " using file: " + nmaFile.getAbsolutePath());
-            setComputationState(structure, ComputationState.LOADING_NMA);
+            LOG_NMA.info("Starting async NMA processing for structure: " + structureName
+                    + " using file: " + fileName + " on thread: " + Thread.currentThread().getName());
+            setComputationState(finalStructure, ComputationState.LOADING_NMA);
 
             // Verify file validity
-            if (!verifyFileValidity(nmaFile)) {
-                LOG_NMA.error("Invalid NMA file provided: " + nmaFile.getAbsolutePath());
-                setComputationState(structure, ComputationState.FAILED);
-                throw new RuntimeException("Invalid NMA file: " + nmaFile.getAbsolutePath());
+            if (!verifyFileValidity(finalNmaFile)) {
+                LOG_NMA.error("Invalid NMA file provided: " + fileName);
+                setComputationState(finalStructure, ComputationState.FAILED);
+                throw new RuntimeException("Invalid NMA file: " + fileName);
             }
 
             return null; // Continue to next step
         }, processingExecutor)
                 .thenCompose(__ -> {
                     // Load the NMA file on the processing executor
-                    return loadNormalModeFileFromFile(nmaFile, structure, processingExecutor);
+                    return loadNormalModeFileFromFile(finalNmaFile, finalStructure, processingExecutor);
                 })
                 .thenCompose(nmaResult -> {
                     if (nmaResult == null) {
                         LOG_NMA.error("NMA result is null after loading from file for structure: " + structureName);
-                        setComputationState(structure, ComputationState.FAILED);
+                        setComputationState(finalStructure, ComputationState.FAILED);
                         return Promises.failure(new RuntimeException("NMA result is null for structure: " + structureName));
+                    }
+
+                    // Verify structure consistency
+                    if (nmaResult.getStructure() != finalStructure) {
+                        LOG_NMA.error("Structure mismatch in result! Expected " + structureName
+                                + " but got " + nmaResult.getStructure().getName());
+                        return Promises.failure(new RuntimeException("Structure mismatch in NMA result"));
                     }
 
                     LOG_NMA.info("NMAResult loaded successfully for: " + structureName);
 
                     // Update computation directory
-                    File actualParentDir = nmaFile.getParentFile();
+                    File actualParentDir = finalNmaFile.getParentFile();
                     if (actualParentDir != null && actualParentDir.exists()) {
                         File currentCompDir = nmaResult.getComputationDirectory();
                         if (currentCompDir == null || !currentCompDir.equals(actualParentDir)) {
@@ -24855,17 +25007,17 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     + " to: " + actualParentDir.getAbsolutePath());
                         }
                     } else {
-                        LOG_NMA.warn("Could not determine parent directory for NMA file: " + nmaFile.getAbsolutePath());
+                        LOG_NMA.warn("Could not determine parent directory for NMA file: " + fileName);
                     }
 
                     // Complete subsequent loading steps
                     LOG_NMA.info("Completing normal mode loading steps for: " + structureName);
-                    return completeNormalModeLoading(structure, nmaResult, structuresWithFluctuations, processingExecutor);
+                    return completeNormalModeLoading(finalStructure, nmaResult, structuresWithFluctuations, processingExecutor);
                 })
                 .handle((result, ex) -> {
                     if (ex != null) {
                         LOG_NMA.error("Error during async NMA processing for structure: " + structureName, ex);
-                        setComputationState(structure, ComputationState.FAILED);
+                        setComputationState(finalStructure, ComputationState.FAILED);
                         return null;
                     }
                     LOG_NMA.info("Async NMA processing completed successfully for: " + structureName);
@@ -25087,90 +25239,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Enhanced version of processStructure that uses cross-platform components.
-     * NOW ACCEPTS the pre-resolved NMA file path.
-     *
-     * @param structure The structure being processed.
-     * @param nmaFile The pre-resolved File object for the _nma.dat file.
-     * @param structuresWithFluctuations Set of structures needing fluctuation
-     * updates.
-     * @return A promise completing when NMA loading and initial processing are
-     * done.
-     */
-    private Promise<Object> processStructureEnhanced(Structure structure, File nmaFile, // Changed parameter
-            Set<Structure> structuresWithFluctuations) {
-
-        // Wrap the core logic in computeAsyncTask as before
-        return computeAsyncTask("Processing NMA for " + structure.getName(), () -> {
-            LOG_NMA.info("Starting async NMA processing for structure: " + structure.getName() + " using file: " + nmaFile.getAbsolutePath());
-            setComputationState(structure, ComputationState.LOADING_NMA); // Mark as loading NMA data
-
-            // --- REMOVED internal resolveFilePath call and fallback logic ---
-            // Optional<File> resolvedFile = workspaceManager.resolveFilePath(structure, snmar, "nma");
-            // ... if (!resolvedFile.isPresent()) { ... fallback logic ... } ...
-            // Directly use the provided nmaFile path
-            LOG_NMA.info("Using pre-resolved NMA file: " + nmaFile.getAbsolutePath());
-
-            // Verify the file is valid before attempting to load (keep this check)
-            if (!verifyFileValidity(nmaFile)) {
-                LOG_NMA.error("Invalid NMA file provided: " + nmaFile.getAbsolutePath());
-                setComputationState(structure, ComputationState.FAILED);
-                // Return a failed promise
-                return Promises.failure(new IOException("Invalid NMA file: " + nmaFile.getAbsolutePath()));
-            }
-
-            // Proceed to load the NMA file content asynchronously
-            return loadNormalModeFileFromFile(nmaFile, structure) // This method likely returns a Promise<NMAResult>
-                    .thenCompose(nmaResult -> { // Chain the next step
-                        if (nmaResult == null) {
-                            LOG_NMA.error("NMA result is null after loading from file for structure: " + structure.getName());
-                            setComputationState(structure, ComputationState.FAILED);
-                            return Promises.failure(new RuntimeException("NMA result is null for structure: " + structure.getName()));
-                        }
-                        LOG_NMA.info("NMAResult loaded successfully for: " + structure.getName());
-
-                        // CRITICAL: Update the computation directory in the loaded NMAResult
-                        // Use the PARENT directory of the file we actually loaded from.
-                        File actualParentDir = nmaFile.getParentFile();
-                        if (actualParentDir != null && actualParentDir.exists()) {
-                            // Check if the existing computation dir is already correct or needs update
-                            File currentCompDir = nmaResult.getComputationDirectory();
-                            if (currentCompDir == null || !currentCompDir.equals(actualParentDir)) {
-                                nmaResult.setComputationDirectory(actualParentDir);
-                                LOG_NMA.info("Updated NMAResult computation directory for " + structure.getName() + " to: " + actualParentDir.getAbsolutePath());
-                            } else {
-                                LOG_NMA.debug("NMAResult computation directory already correctly set for " + structure.getName() + " to: " + currentCompDir.getAbsolutePath());
-                            }
-                        } else {
-                            LOG_NMA.warn("Could not determine parent directory for NMA file: " + nmaFile.getAbsolutePath() + ". Computation directory in NMAResult may be incorrect.");
-                            // Consider setting a default or leaving as is if already set
-                        }
-
-                        // Complete the subsequent loading steps (fluctuations, etc.)
-                        LOG_NMA.info("Completing normal mode loading steps for: " + structure.getName());
-                        return completeNormalModeLoading(structure, nmaResult, structuresWithFluctuations);
-
-                    })
-                    .handle((result, ex) -> { // Keep general error handling for the chain
-                        if (ex != null) {
-                            LOG_NMA.error("Error during async NMA processing for structure: " + structure.getName(), ex);
-                            setComputationState(structure, ComputationState.FAILED);
-                            // Ensure failure is propagated or handled appropriately
-                            return Promises.failure(ex); // Propagate failure
-                        }
-                        LOG_NMA.info("Async NMA processing task successful for: " + structure.getName());
-                        return Promises.success(result); // Propagate success
-                    });
-        }).handle((result, ex) -> { // Outer handler for the computeAsyncTask itself
-            if (ex != null) {
-                LOG_NMA.error("Unhandled exception wrapping async NMA processing for " + structure.getName(), ex);
-                setComputationState(structure, ComputationState.FAILED); // Ensure state reflects failure
-            }
-            return result; // Return result or null if exception occurred
-        });
-    }
-
-    /**
      * Verify that a file is a valid NMA file before attempting to load it.
      */
     private boolean verifyFileValidity(File file) {
@@ -25329,52 +25397,6 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
 
         return sb.toString();
-    }
-
-    /**
-     * Helper method to load an NMA file directly.
-     */
-    private Promise<NMAResult> loadNormalModeFileFromFile(File file, Structure structure) {
-        return computeAsyncTask("Loading NMA file for " + structure.getName(), () -> {
-            if (file == null || !file.exists()) {
-                throw new IOException("NMA file does not exist: " + (file != null ? file.getAbsolutePath() : "null"));
-            }
-
-            long startTime = System.currentTimeMillis();
-            long fileSize = file.length();
-
-            LOG_NMA.info("Starting to load NMA file: " + file.getName()
-                    + " (size: " + (fileSize / 1024 / 1024) + " MB)");
-
-            CompletableFuture<NMAResult> future = new CompletableFuture<>();
-
-            try {
-                loadNormalModesAsync(structure, file, result -> {
-                    if (result != null) {
-                        future.complete(result);
-                        latestCompletedNMAResultMap.put(structure, result);
-                        // Update the computation state to NMA_LOADED
-                        setComputationState(structure, ComputationState.NMA_LOADED);
-                    } else {
-                        future.completeExceptionally(new Exception("Failed to load NMA Result"));
-                        // Update the computation state to FAILED
-                        setComputationState(structure, ComputationState.FAILED);
-                    }
-                });
-
-                long duration = System.currentTimeMillis() - startTime;
-                double mbPerSecond = (fileSize / 1024.0 / 1024.0) / (duration / 1000.0);
-                LOG_NMA.info("Loaded NMA file: " + file.getName()
-                        + " in " + duration + " ms ("
-                        + String.format("%.2f", mbPerSecond) + " MB/s)");
-
-                return future;
-            } catch (Exception e) {
-                LOG_NMA.error("Failed to load NMA file: " + file.getName(), e);
-                throw e;
-            }
-        }).thenCompose(futureFuture -> Promises.from(futureFuture))
-                .thenCompose(this::verifyNormalModeData);
     }
 
     // Helper method to find structure by name

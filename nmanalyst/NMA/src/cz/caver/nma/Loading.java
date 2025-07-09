@@ -32,6 +32,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -77,13 +79,63 @@ public class Loading implements AutoCloseable {
      * @throws FileNotFoundException if file doesn't exist
      */
     public Loading(File file, Structure struct) throws IncompleteDataException, FileNotFoundException {
+        // CRITICAL: Log the association immediately
+        LOG_NMA.info("=== Loading Constructor Called ===");
+        LOG_NMA.info("Thread: " + Thread.currentThread().getName());
+        LOG_NMA.info("File: " + file.getName() + " (hash: " + file.hashCode() + ")");
+        LOG_NMA.info("Structure: " + struct.getName() + " (hash: " + struct.hashCode() + ")");
+
         this.file = file;
+        this.struct = struct;
+
+        // Quick validation - read first AA line to check structure match
+        try (BufferedReader testReader = new BufferedReader(new FileReader(file))) {
+            String line;
+            int lineCount = 0;
+            while ((line = testReader.readLine()) != null && lineCount < 20) {
+                if (line.trim().matches("^[A-Z]\\.[A-Za-z]{3}\\d+.*")) {
+                    // Found AA line - parse first residue number
+                    String[] tokens = line.trim().split("\\s+", 2);
+                    if (tokens.length > 0) {
+                        Matcher matcher = AA_TOKEN_PATTERN.matcher(tokens[0]);
+                        if (matcher.matches()) {
+                            int firstFileResidue = Integer.parseInt(matcher.group(3));
+
+                            // Get first structure residue
+                            List<Residue> residues = struct.getAminoAcidResidues();
+                            if (!residues.isEmpty()) {
+                                int firstStructResidue = residues.get(0).getSequenceNumber();
+
+                                // Check for major discrepancy
+                                if (Math.abs(firstFileResidue - firstStructResidue) > 20) {
+                                    LOG_NMA.error("CONTAMINATION WARNING!");
+                                    LOG_NMA.error("File " + file.getName() + " first residue: " + firstFileResidue);
+                                    LOG_NMA.error("Structure " + struct.getName() + " first residue: " + firstStructResidue);
+                                    // Don't throw exception yet - just warn
+                                } else {
+                                    LOG_NMA.info("Validation passed - file and structure match");
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                lineCount++;
+            }
+        } catch (IOException e) {
+            log.debug("Could not perform quick validation " + e.getMessage());
+        }
+
+        LOG_NMA.info("=================================");
+
         this.in = new BufferedReader(new FileReader(file));
         this.nmaResult = new NMAResult(nmaController.generateNMAResultId(), struct);
         this.nmaResult.setNMAs(new NMAs(nmaController.generateNMAsId(), this.nmaResult, ModeType.WEBNMA));
-        this.struct = struct;
+
+        // Update the file-structure map with proper synchronization
         if (!nmaController.getActiveModeFileStructMap().values().contains(struct)) {
-            nmaController.getActiveModeFileStructMap().put(new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
+            nmaController.getActiveModeFileStructMap().put(
+                    new AbstractMap.SimpleEntry(file.hashCode(), file), struct);
         }
     }
 
@@ -444,6 +496,8 @@ public class Loading implements AutoCloseable {
         return nmaResult;
     }
 
+    public static final Map<Integer, List<Integer>> structureResidueCache = new ConcurrentHashMap<>();
+
     private void processAaLine(String modeLine) throws IncompleteDataException {
         try {
             // PERFORMANCE: Use single pass parsing with pre-sized collections
@@ -502,14 +556,62 @@ public class Loading implements AutoCloseable {
             }
 
             // PERFORMANCE: Optimized sequence comparison using cached structure data
-            List<Integer> compareList;
-            if (structureResidueCache.containsKey(struct)) {
-                compareList = structureResidueCache.get(struct);
-            } else {
+            Integer structureId = struct.getId();
+            Integer structureModelId = struct.getModelId();
+            Integer compositeStructKey = structureId + structureModelId;
+            List<Integer> compareList = structureResidueCache.get(compositeStructKey);
+
+            if (compareList == null) {
                 compareList = struct.getAminoAcidResidues().stream()
                         .map(Residue::getSequenceNumber)
                         .collect(Collectors.toList());
-                structureResidueCache.put(struct, compareList);
+
+                structureResidueCache.put(compositeStructKey, compareList);
+            }
+
+            // After getting tempList and compareList, add contamination check:
+            // Check for size mismatch first - different structures often have different lengths
+            if (tempList.size() != compareList.size()) {
+                LOG_NMA.error("=== STRUCTURE CONTAMINATION DETECTED (SIZE MISMATCH) ===");
+                LOG_NMA.error("File: " + file.getName());
+                LOG_NMA.error("Structure (contaminated): " + struct.getName());
+                LOG_NMA.error("File has " + tempList.size() + " residues, structure has " + compareList.size());
+                LOG_NMA.error("This indicates the Loading instance was created with wrong structure!");
+                LOG_NMA.error("========================================================");
+
+                throw new IncompleteDataException("Structure contamination: file " + file.getName()
+                        + " has " + tempList.size() + " residues but structure " + struct.getName()
+                        + " has " + compareList.size() + " residues");
+            }
+
+            // Check sequence match - any mismatch indicates contamination
+            if (!tempList.equals(compareList)) {
+                // Log details for debugging
+                StringBuilder mismatchDetails = new StringBuilder();
+                int mismatchCount = 0;
+                for (int i = 0; i < Math.min(10, Math.min(tempList.size(), compareList.size())); i++) {
+                    if (!tempList.get(i).equals(compareList.get(i))) {
+                        mismatchDetails.append("  Position ").append(i).append(": file has ")
+                                .append(tempList.get(i)).append(", structure has ")
+                                .append(compareList.get(i)).append("\n");
+                        mismatchCount++;
+                    }
+                }
+
+                LOG_NMA.error("=== STRUCTURE CONTAMINATION DETECTED (SEQUENCE MISMATCH) ===");
+                LOG_NMA.error("File: " + file.getName());
+                LOG_NMA.error("Structure (contaminated): " + struct.getName());
+                LOG_NMA.error("Mismatches in first 10 residues:");
+                LOG_NMA.error(mismatchDetails.toString());
+                if (tempList.size() > 10 || compareList.size() > 10) {
+                    LOG_NMA.error("... and possibly more mismatches beyond position 10");
+                }
+                LOG_NMA.error("This indicates the Loading instance was created with wrong structure!");
+                LOG_NMA.error("===========================================================");
+
+                throw new IncompleteDataException("Structure contamination: file " + file.getName()
+                        + " sequence doesn't match structure " + struct.getName()
+                        + " (found " + mismatchCount + "+ mismatches)");
             }
 
             // FIXED: Compare only the extracted numbers with compareList
@@ -531,29 +633,84 @@ public class Loading implements AutoCloseable {
             LOG_NMA.info("Initializing " + nmaList.size() + " NMA mode arrays...");
 
             if (nmaList.size() > 100) {
-                // Use CompletableFuture for proper synchronization
-                List<CompletableFuture<Void>> initFutures = new ArrayList<>();
+                // Get the executor from NMAController instance
+                ExecutorService nmaInitExecutor = nmaController.getNMAInitExecutor();
 
-                for (NMA mode : nmaList) {
+                // Log executor status before starting
+                nmaController.logExecutorStatus();
+
+                // Use CompletableFuture with the controller's executor
+                List<CompletableFuture<Void>> initFutures = new ArrayList<>(nmaList.size());
+
+                // Track initialization progress
+                AtomicInteger completed = new AtomicInteger(0);
+                int totalModes = nmaList.size();
+
+                for (int i = 0; i < nmaList.size(); i++) {
+                    final NMA mode = nmaList.get(i);
+                    final int modeIndex = i;
+
                     CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
-                        mode.initModeArray(aminoAcidsLen);
-                        mode.initModeAtomMap(aaLetters);
-                    });
+                        try {
+                            LOG_NMA.debug("Initializing mode " + modeIndex + " on thread: " + Thread.currentThread().getName());
+                            mode.initModeArray(aminoAcidsLen);
+                            mode.initModeAtomMap(aaLetters);
+
+                            int done = completed.incrementAndGet();
+                            if (done % 100 == 0) {
+                                LOG_NMA.info("Mode initialization progress: " + done + "/" + totalModes);
+                            }
+                        } catch (Exception e) {
+                            LOG_NMA.error("Failed to initialize mode " + modeIndex, e);
+                            throw new RuntimeException("Mode initialization failed for mode " + modeIndex, e);
+                        }
+                    }, nmaInitExecutor);  // Use executor from controller
+
                     initFutures.add(future);
                 }
 
-                // CRITICAL: Wait for ALL initializations to complete
+                // CRITICAL: Wait for ALL initializations to complete with timeout
                 try {
-                    CompletableFuture.allOf(initFutures.toArray(new CompletableFuture[0])).get();
-                    LOG_NMA.info("Parallel initialization of " + nmaList.size() + " modes completed");
-                } catch (InterruptedException | ExecutionException e) {
-                    throw new IncompleteDataException("Failed to initialize NMA mode arrays: " + e.getMessage());
+                    // Wait with a reasonable timeout (e.g., 5 minutes for large datasets)
+                    CompletableFuture<Void> allFutures = CompletableFuture.allOf(
+                            initFutures.toArray(new CompletableFuture[0])
+                    );
+
+                    allFutures.get(3, TimeUnit.MINUTES);
+                    LOG_NMA.info("Parallel initialization of " + nmaList.size() + " modes completed successfully");
+
+                    // Log executor status after completion
+                    nmaController.logExecutorStatus();
+
+                } catch (TimeoutException e) {
+                    // Cancel remaining futures
+                    initFutures.forEach(f -> f.cancel(true));
+                    throw new IncompleteDataException("Mode initialization timed out after 5 minutes. Completed: "
+                            + completed.get() + "/" + totalModes);
+                } catch (InterruptedException e) {
+                    // Restore interrupt status
+                    Thread.currentThread().interrupt();
+                    // Cancel remaining futures
+                    initFutures.forEach(f -> f.cancel(true));
+                    throw new IncompleteDataException("Mode initialization was interrupted. Completed: "
+                            + completed.get() + "/" + totalModes);
+                } catch (ExecutionException e) {
+                    // Cancel remaining futures
+                    initFutures.forEach(f -> f.cancel(true));
+                    Throwable cause = e.getCause();
+                    throw new IncompleteDataException("Failed to initialize NMA mode arrays: "
+                            + cause.getMessage());
                 }
             } else {
                 // Sequential for small number of modes
-                for (NMA mode : nmaList) {
-                    mode.initModeArray(aminoAcidsLen);
-                    mode.initModeAtomMap(aaLetters);
+                for (int i = 0; i < nmaList.size(); i++) {
+                    NMA mode = nmaList.get(i);
+                    try {
+                        mode.initModeArray(aminoAcidsLen);
+                        mode.initModeAtomMap(aaLetters);
+                    } catch (Exception e) {
+                        throw new IncompleteDataException("Failed to initialize mode " + i + ": " + e.getMessage());
+                    }
                 }
                 LOG_NMA.info("Sequential initialization of " + nmaList.size() + " modes completed");
             }
@@ -637,9 +794,6 @@ public class Loading implements AutoCloseable {
             this.number = number;
         }
     }
-
-// Add this as a class-level cache to avoid repeated structure residue extraction
-    private static final Map<Structure, List<Integer>> structureResidueCache = new ConcurrentHashMap<>();
 
     /**
      * Process mode vector values (lines 7+ of the file). Each atom has X,Y,Z
