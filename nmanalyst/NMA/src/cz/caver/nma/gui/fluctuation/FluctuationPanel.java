@@ -296,25 +296,77 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return sb;
     }
 
-    public void resetSeriesState() {
-        synchronized (mainCollectionLock) {
-            mainCollection.removeAllSeries();
-        }
-        synchronized (selectedCollectionLock) {
-            selectedCollection.removeAllSeries();
-        }
-        seriesByStruct.clear();
-        clearMainSeriesKeys();
-        resetSelectionKeys();
-        seriesKeyGenerator.set(0);
-    }
-
     /**
      * Reset the selection key generator and clear used keys tracking
      */
     private void resetSelectionKeys() {
         selectionKeyGenerator.set(0);
         usedSelectionKeys.clear();
+    }
+
+    private void resetAllState() {
+        LOG_FLUCTS.info("Performing a full state reset of FluctuationPanel.");
+
+        // 1. Clear JFreeChart collections safely on the EDT.
+        //    Use SwingUtilities.invokeLater to avoid threading issues if called from a background thread.
+        SwingUtilities.invokeLater(() -> {
+            if (mainCollection != null) {
+                synchronized (mainCollectionLock) {
+                    mainCollection.removeAllSeries();
+                }
+            }
+            if (selectedCollection != null) {
+                synchronized (selectedCollectionLock) {
+                    selectedCollection.removeAllSeries();
+                }
+            }
+            // Also reset the chart's title to a default state.
+            if (getChart() != null) {
+                getChart().setTitle("Fluctuations");
+            }
+        });
+
+        // 2. Clear all internal data caches and maps.
+        if (seriesByStruct != null) {
+            seriesByStruct.clear();
+        }
+        if (mappingResidueSequResidueIndexComparativeByStruct != null) {
+            mappingResidueSequResidueIndexComparativeByStruct.clear();
+        }
+        if (alignedResdiuesByAlignmentIndex != null) {
+            alignedResdiuesByAlignmentIndex.clear();
+        }
+
+        // Clear the change tracking flags as well
+        if (comparativeHasBeenChangedByStruct != null) {
+            comparativeHasBeenChangedByStruct.clear();
+        }
+        if (alignmentToggleHasBeenChangedByStruct != null) {
+            alignmentToggleHasBeenChangedByStruct.clear();
+        }
+        if (chainFluctuationsHasBeenChangedByStruct != null) {
+            chainFluctuationsHasBeenChangedByStruct.clear();
+        }
+
+        // 3. Reset all key generators to their initial state. This is the most critical part.
+        if (seriesKeyGenerator != null) {
+            seriesKeyGenerator.set(0L); // Or -1L, depending on its initial value.
+        }
+        if (selectionKeyGenerator != null) {
+            selectionKeyGenerator.set(0);
+        }
+        if (usedSelectionKeys != null) {
+            usedSelectionKeys.clear();
+        }
+        if (usedMainSeriesKeys != null) {
+            usedMainSeriesKeys.clear();
+        }
+
+        // 4. Reset any other stateful flags.
+        lastKnownToolTip = "";
+        isRecomputingSelections = false;
+        isRecomputingDataset = false;
+        // Do not reset isWorkspaceLoading here, as this method is called *during* loading.
     }
 
     /**
@@ -823,17 +875,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         int residueIndex = 0;
         ArrayList<Map.Entry<Long, XYSeries>> seriesList = new ArrayList<>();
 
-        // Extract all Keys to access mainSeriesId
-        List<Long> sortedKeys = seriesByStruct.values().stream()
-                .flatMap(List::stream)
-                .map(Map.Entry::getKey)
-                .distinct()
-                .sorted()
-                .collect(Collectors.toList());
-
-        // Initialize lastKey with 0 if there are no keys, else the last key + 1
-        Long lastKey = sortedKeys.isEmpty() ? 0L : sortedKeys.get(sortedKeys.size() - 1) + 1;
-
         // Pause notifications to improve performance
         mainCollection.setNotify(false);
 
@@ -842,7 +883,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 continue;
             }
 
-            XYSeries series = new XYSeries(lastKey);
+            // 1. Get a guaranteed unique key for the FIRST series segment.
+            long currentSeriesKey = getUniqueMainSeriesKey();
+            XYSeries series = new XYSeries(currentSeriesKey);
 
             List<Residue> chainResidues = chain.getResidues();
             int chainResidueIndex = 0;
@@ -869,22 +912,26 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         listIntResEntry.add(new SimpleEntry<>(residueIndex, residue));
                         chainResidueIndex++;
                     } else if (alignedResidue == '-') {
-                        // Only add the series if it contains data
+                        // 2. Logic for handling a gap.
+                        // If the current series has data, add it to our collections.
                         if (!series.isEmpty()) {
-                            seriesList.add(new SimpleEntry<>(lastKey, series));
+                            seriesList.add(new SimpleEntry<>(currentSeriesKey, series));
                             mainCollection.addSeries(series);
-                            lastKey++;  // Increment the lastKey for the next series
                         }
-                        series = new XYSeries(lastKey);
+
+                        // 3. ALWAYS get a new, guaranteed unique key for the next segment.
+                        currentSeriesKey = getUniqueMainSeriesKey();
+                        series = new XYSeries(currentSeriesKey);
                     }
                 }
                 residueIndex++;
             }
             mappingResidueSequResidueIndexComparativeByStruct.put(structure, listIntResEntry);
+
+            // 4. After the loop, add the final series segment if it has data.
             if (!series.isEmpty()) {
-                seriesList.add(new SimpleEntry<>(lastKey, series));
+                seriesList.add(new SimpleEntry<>(currentSeriesKey, series));
                 mainCollection.addSeries(series);
-                lastKey++;
             }
         }
 
@@ -894,10 +941,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         mainCollection.setNotify(true);
     }
 
-// Add this as a class field if not already present
     private final Set<Long> usedMainSeriesKeys = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
-// Method to get a unique key for main series
+    // Method to get a unique key for main series
     private long getUniqueMainSeriesKey() {
         long key = seriesKeyGenerator.getAndIncrement();
 
@@ -1118,7 +1164,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void onWorkspaceLoadStarted() {
         isWorkspaceLoading = true;
         fluctuationsReady = false;
-        resetSeriesState();
+
+        resetAllState();
     }
 
     @Override

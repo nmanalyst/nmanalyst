@@ -19239,8 +19239,10 @@ public class NMAController extends AbstractVisController implements StructureLis
             testListSelIndexMapByStruct.remove(struct);
 
             // Update state
-            GUIState updatedState = getGuiStateByStruct(struct).withSelectedTestListSelIndices(new HashSet<>());
-            setGuiStateByStruct(updatedState, struct);
+            if (getGuiStateByStruct(struct) != null) {
+                GUIState updatedState = getGuiStateByStruct(struct).withSelectedTestListSelIndices(new HashSet<>());
+                setGuiStateByStruct(updatedState, struct);
+            }
 
             getAsyncStateHandler().signalStateStable();
         }
