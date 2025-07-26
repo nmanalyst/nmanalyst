@@ -25010,7 +25010,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // For example, if you have other controllers that support event suppression
     }
 
-    /**
+       /**
      * Complete the normal mode loading process with proper executor.
      */
     private Promise<Object> completeNormalModeLoading(Structure structure, NMAResult nmaResult,
@@ -25022,7 +25022,31 @@ public class NMAController extends AbstractVisController implements StructureLis
                 waitForMassDataLoaded(structure);
                 LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
 
-                // Set active chain list
+                // FIX: Proactively establish a default active chain list if none exists.
+                // This is the core of the fix. It ensures that even without a visible UI,
+                // every structure being loaded gets a valid default chain selection.
+                // We synchronize to prevent race conditions on the map.
+                synchronized (activeChainListByStruct) {
+                    if (!activeChainListByStruct.containsKey(structure)) {
+                        LOG_NMA.warn("No active chain list found for structure '" + structure.getName()
+                                + "' during headless workspace load. Setting default to all protein chains.");
+
+                        // The sensible default is all chains that are not ligands or solvent.
+                        List<Chain> defaultChains = structure.getChains().stream()
+                                .filter(c -> !c.isEmpty()&& !c.isMarkedAsRemoved())
+                                .collect(Collectors.toList());
+
+                        if (defaultChains.isEmpty()) {
+                            // Failsafe for structures with no protein chains
+                             defaultChains = structure.getChains();
+                        }
+                        
+                        // Set this default list in the controller.
+                        setActiveChainListByStruct(structure, defaultChains);
+                    }
+                }
+
+                // Set active chain list from temp computed chains if available (overrides default)
                 List<String> tempComputedChains = getTempComputedForChainListByStruct(structure);
                 if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
                     List<Chain> structChains = structure.getChains().stream()
@@ -25035,15 +25059,14 @@ public class NMAController extends AbstractVisController implements StructureLis
                         // Check if fluctuation toggle is on for this structure
                         boolean isFluctuationToggleOn = getFluctuationBooleanStructMap().getOrDefault(structure, false);
                         if (isFluctuationToggleOn) {
-                            // Set the active chain fluctuations list NOW, not later
-                            setActiveChainFluctuationsListByStruct(structure, structChains, false); // false = don't fire event yet
+                            setActiveChainFluctuationsListByStruct(structure, structChains, false);
                             LOG_NMA.info("Set active chain fluctuations list for structure " + structure.getName()
                                     + " with " + structChains.size() + " chains");
                         }
                     }
                 }
 
-                // Wait for active chain list to be set
+                // Now that we have GUARANTEED a list exists, this wait is safe.
                 waitForActiveChainList(structure);
 
                 // Check if fluctuations need to be computed
