@@ -66,6 +66,48 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
         return result;
     }
 
+    /**
+     * Overrides the parent's bulk add method to ensure the matrix-specific
+     * lookup table is built after the parent has populated the main data list.
+     * This is the definitive fix for the null lookupTable issue during
+     * construction.
+     *
+     * @param items The collection of items to add.
+     */
+    @Override
+    public void addDataItems(Collection<? extends T> items) {
+        super.addDataItems(items);
+        buildLookupTable();
+    }
+
+    /**
+     * Builds the matrix-specific lookup table. This is the performance-critical
+     * part.
+     */
+    private void buildLookupTable() {
+        if (this.data == null || this.data.isEmpty()) {
+            this.lookupTable = new NestedHashMap<>();
+            return;
+        }
+
+        LOG.log(Level.INFO, "Building matrix lookup table for dataset with {0} items.", this.data.size());
+
+        // Use the new, performance-oriented constructor we added to NestedHashMap.
+        // We explicitly provide the generic types to avoid any compiler inference issues.
+        this.lookupTable = new NestedHashMap<PropertyValue_OLD, PropertyValue_OLD, T>(this.data.size());
+
+        for (T item : this.data) {
+            if (item != null) {
+                PropertyValue_OLD rowKey = getRowKey(item);
+                PropertyValue_OLD columnKey = getColumnKey(item);
+                if (rowKey != null && columnKey != null) {
+                    this.lookupTable.put(rowKey, columnKey, item);
+                }
+            }
+        }
+        LOG.info("Matrix lookup table build complete.");
+    }
+
     @Override
     public void removeDataItems() {
         super.removeDataItems();
@@ -135,7 +177,6 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
         return false;
     }
 
-// Modify DefaultMatrixDataset.getPair()
     @Override
     public T getPair(PropertyValue_OLD rowKey, PropertyValue_OLD columnKey) {
         // Fast-fail path with minimal overhead
@@ -153,35 +194,6 @@ public abstract class DefaultMatrixDataset<T extends IDataItem_OLD> extends Defa
             return lookupTable.get(rowKey).get(columnKey);
         }
         return null;
-    }
-
-// Add this method to DefaultMatrixDataset class
-    /**
-     * Rebuilds the internal lookup table based on existing data items
-     */
-    public void rebuildLookupTable() {
-        ensureLookupTableExists();
-
-        // Clear existing data to prevent duplicates
-        lookupTable.clear();
-
-        // Process each data item to rebuild the lookup table
-        for (T item : data) {
-            try {
-                // Get row and column keys for this item
-                PropertyValue_OLD rowKey = getRowKey(item);
-                PropertyValue_OLD columnKey = getColumnKey(item);
-
-                if (rowKey != null && columnKey != null) {
-                    lookupTable.put(rowKey, columnKey, item);
-                }
-            } catch (Exception ex) {
-                // Log but continue processing other items
-                LOG.warning("Error adding item to lookup table: " + ex.getMessage());
-            }
-        }
-
-        LOG.log(Level.INFO, "Rebuilt lookup table with {0} row entries for {1} items", new Object[]{lookupTable.size(), data.size()});
     }
 
 }

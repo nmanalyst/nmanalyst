@@ -26,6 +26,9 @@ public class CorrelationRenderingManager {
 
     private static final Logger LOG = Logger.getLogger(CorrelationRenderingManager.class.getName());
 
+    // FIX: Add a thread-safe list to hold listeners.
+    private final List<RenderCompletionListener> listeners = new CopyOnWriteArrayList<>();
+
     // Constants for rendering management
     private static final long DEBOUNCE_INTERVAL_MS = 500;
     private static final int MAX_BUFFER_CACHE_SIZE = 5;
@@ -574,9 +577,29 @@ public class CorrelationRenderingManager {
     }
 
     /**
+     * FIX: Adds a listener to be notified of rendering completion events.
+     *
+     * @param listener The listener to add.
+     */
+    public void addListener(RenderCompletionListener listener) {
+        if (listener != null) {
+            listeners.add(listener);
+        }
+    }
+
+    /**
+     * FIX: Removes a previously registered listener.
+     *
+     * @param listener The listener to remove.
+     */
+    public void removeListener(RenderCompletionListener listener) {
+        listeners.remove(listener);
+    }
+
+    /**
      * Completes the rendering process with proper validation
      */
-    public void completeRendering(Structure structure, RenderingContext renderContext, boolean success) throws InterruptedException {
+    public void completeRendering(Structure structure, RenderingContext renderContext, boolean success) {
         if (structure == null) {
             return;
         }
@@ -586,55 +609,29 @@ public class CorrelationRenderingManager {
             return;
         }
 
-        ReentrantLock lock = structureLocks.computeIfAbsent(structure, k -> new ReentrantLock());
-        boolean lockAcquired = false;
+        // No need for external lock here, state modification is handled inside the state object
+        if (success) {
+            state.endRendering(true); // Let the state object handle the transition
+            if (state.hasCompletedBuffer()) {
+                state.saveBufferToDisk();
+                long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
+                LOG.info(String.format("Completed rendering for structure %s in %.2f seconds.",
+                        structure.getName(), duration / 1000.0));
 
-        try {
-            lockAcquired = lock.tryLock(500, TimeUnit.MILLISECONDS);
-            if (!lockAcquired) {
-                LOG.warning("Could not acquire lock to complete rendering: " + structure.getName());
-                return;
-            }
-
-            if (success) {
-                int completionPercentage = state.getCompletionPercentage();
-
-                if (state.getStatus() == RenderingStatus.RENDERING
-                        && renderContext != null && renderContext.getBuffer() != null
-                        && completionPercentage >= MINIMUM_VALID_COMPLETION) {
-
-                    // Mark as completed and save buffer
-                    state.setStatus(RenderingStatus.COMPLETED);
-                    state.saveBufferToDisk();
-
-                    // Log performance info
-                    long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
-                    boolean isActiveStructure = structure.equals(
-                            NMAController.getDefault().getSelectedStructure());
-
-                    LOG.info(String.format("Completed %srendering for structure %s in %.2f seconds (completion: %d%%)",
-                            isActiveStructure ? "" : "background ",
-                            structure.getName(), duration / 1000.0, completionPercentage));
-
-                } else {
-                    LOG.warning("Cannot complete rendering for " + structure.getName()
-                            + " - insufficient progress (status: " + state.getStatus()
-                            + ", completion: " + completionPercentage + "%)");
-                    state.setStatus(RenderingStatus.CANCELLED);
+                // FIX: Notify all registered listeners that the render is complete.
+                // This is the missing link to trigger the UI update.
+                LOG.info("Notifying " + listeners.size() + " listeners of render completion for " + structure.getName());
+                for (RenderCompletionListener listener : listeners) {
+                    listener.onRenderCompleted(structure);
                 }
-            } else {
-                state.setStatus(RenderingStatus.ERROR);
-                LOG.warning("Rendering failed for structure: " + structure.getName());
             }
-
-            // Complete progress reporting
-            progressManager.completeProgress(structure);
-
-        } finally {
-            if (lockAcquired) {
-                lock.unlock();
-            }
+        } else {
+            state.endRendering(false);
+            LOG.warning("Rendering failed for structure: " + structure.getName());
         }
+
+        // Complete progress reporting
+        progressManager.completeProgress(structure);
     }
 
     /**

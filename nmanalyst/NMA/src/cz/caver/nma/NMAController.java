@@ -104,7 +104,6 @@ import cz.caver.visualization.controllers.AbstractVisController;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
-import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -304,6 +303,9 @@ import org.openide.util.Cancellable;
 import org.openide.util.lookup.ServiceProviders;
 import org.openide.windows.TopComponent;
 import com.caversoft.loader.LoaderController;
+import cz.caver.nma.gui.correlation.RenderingProgressManager;
+import java.awt.GraphicsConfiguration;
+import java.awt.GraphicsEnvironment;
 
 enum ComputationState {
     NOT_STARTED,
@@ -2186,224 +2188,197 @@ public class NMAController extends AbstractVisController implements StructureLis
         });
     }
 
-    public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
-            Rectangle2D offscreenArea, RenderingContext renderContext) {
-        return renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, renderContext, null);
-    }
-
-    public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
-            Rectangle2D offscreenArea) {
-        return renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, null, null);
-    }
-
     /**
-     * Renders a correlation chart for the specified dataset with improved
-     * context isolation and cancellation handling to prevent corruption during
-     * structure switching.
+     * The single, safe entry point for requesting a correlation matrix render.
+     * This method is called by the CorrelationPlot when it determines a new
+     * render is needed. It uses the CorrelationRenderingManager to ensure that
+     * only one rendering task is active for a given structure at any time.
      *
-     * @param dataset The dataset to render
-     * @param buffer The buffer to render into
-     * @param offscreen The graphics context for rendering
-     * @param offscreenArea The area to render into
-     * @param renderContext Optional pre-created rendering context
-     * @param externalRenderingManager Optional rendering manager, used if
-     * provided
-     * @return A promise representing the rendering task
+     * @param structure The structure to be rendered.
+     * @param dataset The fully loaded CorrelationDataset for the structure.
+     * @param renderingManager The manager that controls rendering states and
+     * tasks.
      */
-    /**
-     * Renders a correlation chart for the specified dataset with improved
-     * context isolation and cancellation handling to prevent corruption during
-     * structure switching.
-     */
+    public void requestCorrelationRender(Structure structure, CorrelationDataset dataset, CorrelationRenderingManager renderingManager) {
+        if (structure == null || dataset == null || renderingManager == null) {
+            LOG_NMA.error("requestCorrelationRender called with null arguments.");
+            return;
+        }
+
+        StructureRenderingState state = renderingManager.getState(structure);
+
+        // Atomically check if we can start a new render. The lock prevents a race
+        // condition where two threads might try to start a render simultaneously.
+        state.getLock().lock();
+        try {
+            if (state.isRendering()) {
+                LOG_NMA.info("Render request for " + structure.getName() + " ignored; a render is already in progress.");
+                return; // A render is already active, do nothing.
+            }
+
+            // --- If we proceed, we are committing to starting a render ---
+            // 1. Prepare the rendering environment (buffer, graphics, etc.)
+            int size = renderingManager.determineOptimalBufferSize(structure);
+            Image buffer = renderingManager.prepareBuffer(structure, getGraphicsConfiguration(), size);
+            Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
+
+            // Ensure buffer is cleared for a new render
+            offscreen.setComposite(AlphaComposite.Clear);
+            offscreen.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
+            offscreen.setComposite(AlphaComposite.SrcOver);
+
+            Rectangle2D offscreenArea = new Rectangle2D.Float(0, 0, size, size);
+            RenderingContext context = new RenderingContext(structure, dataset, buffer, offscreen, offscreenArea);
+
+            // 2. Create the asynchronous rendering task
+            Promise<Void> renderTask = renderCorrelationChart(context, renderingManager);
+
+            // 3. Atomically transition the state to RENDERING and register the task
+            if (state.beginRendering(renderTask)) {
+                LOG_NMA.info("Successfully launched new rendering task for: " + structure.getName());
+                // Create a progress handle tied to this specific rendering task
+                renderingManager.getProgressManager().createProgressHandle(structure, () -> state.cancelRendering());
+            } else {
+                // This case is a failsafe. It should rarely be hit due to the outer lock.
+                LOG_NMA.warn("Render task for " + structure.getName() + " was created but not launched due to a state conflict.");
+            }
+        } finally {
+            state.getLock().unlock();
+        }
+    }
+
+    // Helper to get a GraphicsConfiguration, needed for creating a compatible image buffer.
+    private GraphicsConfiguration getGraphicsConfiguration() {
+        NMATopComponent nmatp = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
+        if (nmatp != null) {
+            return nmatp.getGraphicsConfiguration();
+        }
+        return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+    }
+
+    /*public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
+    Rectangle2D offscreenArea, RenderingContext renderContext) {
+    return renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, renderContext, null);
+    }
+    
     public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
-            Rectangle2D offscreenArea, RenderingContext renderContext,
-            CorrelationRenderingManager renderingManager) {
+    Rectangle2D offscreenArea) {
+    return renderCorrelationChart(dataset, buffer, offscreen, offscreenArea, null, null);
+    }*/
+    /**
+     * REFACTORED: The core rendering logic. This is the asynchronous task that
+     * performs the heavy lifting of drawing the correlation matrix to an image
+     * buffer. It is now a private method, callable only via the safe
+     * `requestCorrelationRender`.
+     *
+     * @param context An immutable object containing all necessary data for this
+     * specific render job (structure, dataset, buffer, etc.).
+     * @param renderingManager The manager that will be notified of progress and
+     * completion.
+     * @return A Promise that completes when the rendering is finished, fails,
+     * or is cancelled.
+     */
+    private Promise<Void> renderCorrelationChart(RenderingContext context, CorrelationRenderingManager renderingManager) {
+        final Structure structure = context.getStructure();
+        final StructureRenderingState state = renderingManager.getState(structure);
+        final RenderingProgressManager progressManager = renderingManager.getProgressManager();
 
-        final Structure currentStructure = getSelectedStructure();
-        if (currentStructure == null || dataset == null) {
-            LOG_NMA.warn("Cannot render with null structure or dataset");
-            return Promises.from(CompletableFuture.completedFuture(null));
-        }
-
-        // Use provided context or create a new one
-        final RenderingContext context = renderContext != null ? renderContext
-                : new RenderingContext(
-                        currentStructure,
-                        (CorrelationDataset) dataset,
-                        buffer,
-                        offscreen,
-                        offscreenArea
-                );
-
-        // Validate rendering manager
-        if (renderingManager == null) {
-            LOG_NMA.error("Rendering manager not available");
-            return Promises.from(CompletableFuture.completedFuture(null));
-        }
-
-        // Get rendering state for progress tracking
-        final StructureRenderingState renderingState = renderingManager.getState(currentStructure);
-
-        // Get the UI component if available (but don't require it)
-        CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
-                .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
-
-        // Start progress reporting
-        LOG.info("Starting correlation matrix rendering for: " + currentStructure.getName());
-        fireProgress(0, "Starting correlation matrix rendering");
-
-        // Create a properly encapsulated rendering task
-        ListenableRunnable runnable = new ListenableRunnable(1) {
+        // This ListenableRunnable contains your proven, batch-based rendering logic.
+        ListenableRunnable renderingRunnable = new ListenableRunnable(1) {
             @Override
             public void run() {
+                long startTime = System.currentTimeMillis();
                 try {
-                    // Check for early interruption
                     if (Thread.currentThread().isInterrupted()) {
-                        LOG_NMA.warn("Rendering task was cancelled before starting");
                         return;
                     }
 
-                    // Get the plot panel for rendering
-                    CorrelationPlot plotFromPanel = getCorrelationPlotFromTopComponent(ctc);
-                    if (plotFromPanel == null) {
-                        LOG_NMA.warn("No correlation plot available for rendering");
+                    CorrelationPlot plot = getCorrelationPlotFromTopComponent();
+                    if (plot == null) {
+                        LOG_NMA.error("Cannot render: CorrelationPlot is not available.");
                         return;
                     }
 
-                    // Clear the buffer before rendering
-                    Graphics2D g2d = context.getGraphics();
-                    clearGraphicsBuffer(g2d, context.getBuffer());
+                    progressManager.updateProgress(structure, 5, "Preparing data");
+                    state.setCompletionPercentage(5);
 
-                    // Report initial progress
-                    fireProgress(5, "Preparing rendering data");
-                    renderingState.setCompletionPercentage(5);
-
-                    // Check for interruption after preparation
-                    if (Thread.currentThread().isInterrupted()) {
-                        LOG_NMA.warn("Rendering task was cancelled during preparation");
-                        return;
-                    }
-
-                    // Get dataset keys and validate
-                    CorrelationDataset contextDataset = context.getDataset();
-                    List<PropertyValue_OLD> rowKeys = contextDataset.getRowKeys();
-                    List<PropertyValue_OLD> columnKeys = contextDataset.getColumnKeys();
+                    CorrelationDataset dataset = context.getDataset();
+                    List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
+                    List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
 
                     if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
-                        LOG_NMA.warn("Empty dataset for structure: " + currentStructure.getName());
-                        fireProgress(100, "No data to render");
+                        LOG_NMA.warn("Empty dataset for rendering: " + structure.getName());
+                        return;
+                    }
+                    if (Thread.currentThread().isInterrupted()) {
                         return;
                     }
 
-                    // Report progress before rendering
-                    fireProgress(10, "Starting matrix rendering");
-                    renderingState.setCompletionPercentage(10);
+                    progressManager.updateProgress(structure, 10, "Starting matrix rendering");
+                    state.setCompletionPercentage(10);
 
-                    // Rendering parameters
                     Rectangle2D area = context.getRenderArea();
                     double BLOCK_WIDTH = area.getWidth() / columnKeys.size();
                     double BLOCK_HEIGHT = area.getHeight() / rowKeys.size();
-
-                    // Process cells in batches with yield points
                     int totalCells = rowKeys.size() * columnKeys.size();
                     int batchSize = calculateOptimalBatchSize(totalCells);
                     int totalBatches = (int) Math.ceil((double) totalCells / batchSize);
-
                     int cellsProcessed = 0;
-                    int lastProgressReported = 10; // Start at 10% as we've already reported that
-                    long startTime = System.currentTimeMillis();
 
-                    // Main rendering loop with batching
                     for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
-                        // Check for interruption at batch boundaries
                         if (Thread.currentThread().isInterrupted()) {
-                            LOG_NMA.warn("Rendering cancelled during batch processing");
+                            LOG_NMA.warn("Rendering cancelled during batch processing for " + structure.getName());
                             return;
                         }
 
-                        // Process one batch
                         int startCell = batchIndex * batchSize;
                         int endCell = Math.min(startCell + batchSize, totalCells);
-                        processCellBatch(
-                                contextDataset, plotFromPanel, g2d, area,
-                                rowKeys, columnKeys, BLOCK_WIDTH, BLOCK_HEIGHT,
-                                startCell, endCell
-                        );
+
+                        processCellBatch(dataset, plot, context.getGraphics(), area,
+                                rowKeys, columnKeys, BLOCK_WIDTH, BLOCK_HEIGHT, startCell, endCell);
 
                         cellsProcessed += (endCell - startCell);
-
-                        // Report progress after each batch - scale from 10% to 95%
-                        int scaledProgress = 10 + (cellsProcessed * 85) / totalCells;
-                        if (scaledProgress > lastProgressReported) {
-                            lastProgressReported = scaledProgress;
-                            fireProgress(scaledProgress, "Rendering matrix: " + scaledProgress + "% complete");
-                            renderingState.setCompletionPercentage(scaledProgress);
-                        }
-
-                        // Yield to UI thread occasionally for very large datasets
-                        if (totalCells > 10000 && batchIndex % 3 == 0) {
-                            Thread.yield();
-                        }
+                        int progress = 10 + (int) ((double) cellsProcessed / totalCells * 85.0);
+                        state.setCompletionPercentage(progress);
+                        progressManager.updateProgress(structure, progress, "Rendering: " + progress + "%");
                     }
 
-                    // Final progress updates
-                    fireProgress(95, "Finalizing rendering");
-                    renderingState.setCompletionPercentage(95);
-
-                    // Final interruption check
-                    if (Thread.currentThread().isInterrupted()) {
-                        LOG_NMA.warn("Rendering was interrupted before completion");
-                        return;
-                    }
-
-                    // Complete the rendering
-                    renderingState.setCompletionPercentage(100);
-
-                    // Log performance data
-                    long endTime = System.currentTimeMillis();
-                    LOG.info("Rendering completed for: " + currentStructure.getName()
-                            + " (" + totalCells + " cells in " + (endTime - startTime) + "ms)");
-
-                    fireProgress(100, "Rendering completed");
+                    state.setCompletionPercentage(100);
+                    long duration = System.currentTimeMillis() - startTime;
+                    LOG_NMA.info("Rendering logic completed for: " + structure.getName() + " in " + duration + "ms");
 
                 } catch (Exception e) {
-                    LOG_NMA.error("Error during matrix rendering: " + e.getMessage());
-                    fireProgress(100, "Rendering error: " + e.getMessage());
+                    LOG_NMA.error("Unhandled exception during correlation rendering for " + structure.getName(), e);
+                    // The whenComplete block will handle the failure state.
+                    throw new RuntimeException(e); // Propagate exception to the Promise
                 }
             }
         };
 
-        // Create the rendering task with proper error handling
-        Promise<Void> renderTask = computeAsyncTask(
-                "Rendering correlation matrix for " + currentStructure.getName(),
-                runnable
-        ).thenApply(r -> null);
+        Promise<Void> renderTask = computeAsyncTask("Rendering-" + structure.getName(), renderingRunnable).thenApply(r -> null);
 
-        // Set up completion handling
-        renderTask.whenComplete((r, t) -> {
+        // Attach completion logic to the promise. This will execute on a background thread.
+        renderTask.whenComplete((result, error) -> {
+            boolean success = (error == null);
+            // The final state transition and UI update must happen on the Event Dispatch Thread.
             SwingUtilities.invokeLater(() -> {
-                boolean success = t == null;
-                try {
-                    renderingManager.completeRendering(currentStructure, context, success);
-                } catch (InterruptedException ex) {
-                    Exceptions.printStackTrace(ex);
-                }
+                renderingManager.completeRendering(structure, context, success);
             });
         });
 
-        // Register with rendering manager
-        boolean started = renderingManager.startRendering(
-                currentStructure,
-                (CorrelationDataset) dataset,
-                context,
-                renderTask
-        );
-
-        if (!started) {
-            LOG_NMA.warn("Could not start rendering for " + currentStructure.getName());
-        }
-
         return renderTask;
+    }
+
+    // Helper to reliably get the CorrelationPlot without tight coupling in the core logic
+    private CorrelationPlot getCorrelationPlotFromTopComponent() {
+        CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+        if (ctc != null) {
+            CorrelationPanel panel = ctc.getCorrelationPanel1();
+            if (panel != null) {
+                return panel.getPlotFromPanel();
+            }
+        }
+        return null;
     }
 
     /**
@@ -25304,42 +25279,6 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     /**
-     * Helper method to complete the normal mode loading process.
-     */
-    private Promise<Object> completeNormalModeLoading(Structure structure, NMAResult nmaResult,
-            Set<Structure> structuresWithFluctuations) {
-        try {
-            // Wait for mass data to be loaded
-            waitForMassDataLoaded(structure);
-            LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
-
-            // Set active chain list
-            List<String> tempComputedChains = getTempComputedForChainListByStruct(structure);
-            if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
-                List<Chain> structChains = structure.getChains().stream()
-                        .filter(c -> tempComputedChains.contains(c.getIdentifier()))
-                        .collect(Collectors.toList());
-                setActiveChainListByStruct(structure, structChains);
-            }
-
-            // Wait for active chain list to be set
-            waitForActiveChainList(structure);
-
-            // Compute fluctuations if needed
-            if (structuresWithFluctuations.contains(structure)) {
-                // Fix: Convert Promise<Void> to Promise<Object> 
-                return computeFluctuationsAsync(structure)
-                        .thenApply(v -> (Object) null); // Convert Void to Object
-            } else {
-                return Promises.success(null);
-            }
-        } catch (Exception e) {
-            LOG_NMA.error("Error completing normal mode loading: " + e.getMessage(), e);
-            return Promises.failure(e);
-        }
-    }
-
-    /**
      * Finds all potential files that could match the structure and file type
      *
      * .
@@ -30257,7 +30196,7 @@ public class NMAController extends AbstractVisController implements StructureLis
      * Add this method to ensure all correlation-related progress handles are
      * properly closed Call this at the end of your workspace loading process
      */
-    public void cleanupCorrelationProgressHandles() {
+    private void cleanupCorrelationProgressHandles() {
         // Schedule this to run a bit after workspace loading completes
         ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.schedule(() -> {

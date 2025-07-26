@@ -12,7 +12,6 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
-import cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
@@ -23,10 +22,8 @@ import cz.caver.visualization.matrix.MatrixPlot;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
-import java.awt.AlphaComposite;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.awt.GraphicsConfiguration;
 import java.awt.Image;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
@@ -44,11 +41,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
-import javax.swing.SwingUtilities;
-import net.tascalate.concurrent.Promise;
 import org.apache.commons.collections4.iterators.IteratorIterable;
 import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.jfree.chart.axis.NumberAxis;
@@ -56,7 +50,7 @@ import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 
-public class CorrelationPlot extends MatrixPlot implements DatasetEventListener, NMAListener {
+public class CorrelationPlot extends MatrixPlot implements DatasetEventListener, NMAListener, RenderCompletionListener {
 
     SelectionController sc = SelectionController.getDefault();
     static NMAController nmaController = NMAController.getDefault();
@@ -100,6 +94,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     private void init() {
         nmaController.registerListener(this);
+        // FIX: Register this plot as a listener to its own rendering manager.
+        // This is where the connection is made.
+        this.renderingManager.addListener(this);
     }
 
     @Override
@@ -158,6 +155,28 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     public void nmaBatchProcessingComplete() {
     }
 
+    /**
+     * FIX: Implementation of the RenderCompletionListener interface. This
+     * method will be called on the EDT when a render finishes.
+     *
+     * @param completedStructure The structure that just finished rendering.
+     */
+    @Override
+    public void onRenderCompleted(Structure completedStructure) {
+        Structure activeStructure = nmaController.getSelectedStructure();
+
+        // We only care if the completed render is for the structure currently visible.
+        if (completedStructure != null && completedStructure.equals(activeStructure)) {
+            LOG.info("Render completion event received for active structure (" + activeStructure.getName() + "). Firing chart change event to repaint.");
+            // fireChangeEvent() is the standard JFreeChart method to trigger a full repaint of the chart panel.
+            fireChangeEvent();
+        } else {
+            LOG.info("Render completion event received for an INACTIVE structure ("
+                    + (completedStructure != null ? completedStructure.getName() : "null")
+                    + "). No repaint triggered.");
+        }
+    }
+
     private class ResidueSequence {
 
         public int start;
@@ -198,199 +217,63 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
-     * {@inheritDoc} Enhanced to properly handle structure switching and
-     * rendering management.
+     * {@inheritDoc} FIX: This method is now the central point for deciding WHAT
+     * to draw, but it delegates the decision of WHEN to render to the
+     * CorrelationRenderingManager. This breaks the repaint->render->repaint
+     * feedback loop.
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
-        // Standard size for offscreen buffer
-        int size = 2048;
-        Rectangle2D offscreenArea = new Rectangle2D.Float(0, 0, size, size);
-
-        // Get current structure
         Structure structure = nmaController.getSelectedStructure();
         if (structure == null) {
-            LOG.info("No active structure selected");
+            drawNoDataMessage(g2d, area);
             return;
         }
 
-        // Check if this structure has a newly completed background render
-        checkForCompletedBackgroundRenders(structure);
+        // Get the state for the current structure
+        StructureRenderingState state = renderingManager.getState(structure);
 
-        // Get rendering state for this structure
-        StructureRenderingState renderingState = renderingManager.getState(structure);
+        // --- Decision Logic ---
+        if (state.hasCompletedBuffer()) {
+            // STATE 1: We have a valid, complete buffer. Draw it.
+            LOG.fine("Drawing completed buffer for: " + structure.getName());
+            drawBufferAndLegend(g2d, area, state.getBuffer(), structure);
 
-        // Log the current state for debugging
-        /*        LOG.info("Draw called for structure: " + structure.getName()
-        + " (thread: " + Thread.currentThread().getName() + ")");*/
-        // CRITICAL FIX: Try to load buffer from disk FIRST, before making rendering decision
-        // This ensures that when we check status below, it reflects disk-loaded buffers
-        if (!renderingState.hasCompletedBuffer() && renderingState.getBuffer() == null) {
-            // Only attempt to load if we don't already have a buffer
-            boolean loaded = renderingState.loadBufferFromDisk();
-            if (loaded) {
-                LOG.info("Preemptively loaded buffer from disk for " + structure.getName());
-            }
-        }
-
-        // Now determine if we need to render
-        boolean needRendering;
-
-        // Get current state information for logging and decision making
-        /*        LOG.info("Render decision for structure " + structure.getName()
-        + ": Status=" + renderingState.getStatus()
-        + ", HasBuffer=" + (renderingState.getBuffer() != null)
-        + ", IsRendering=" + renderingState.isRendering()
-        + ", HasCompletedBuffer=" + renderingState.hasCompletedBuffer()
-        + ", CompletionPercentage=" + renderingState.getCompletionPercentage()
-        + ", IsReset=" + nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, false));*/
-        // CRITICAL FIX: Force rendering in these scenarios:
-        // 1. Reset was requested
-        // 2. Previous rendering was cancelled
-        // 3. Previous rendering had an error
-        // 4. Buffer exists but is marked invalid
-        // 5. Rendering is incomplete (< 95%)
-        boolean forceRendering
-                = nmaController.getIsCorrelationResetMapByStruct().getOrDefault(structure, Boolean.FALSE)
-                || renderingState.getStatus() == RenderingStatus.CANCELLED
-                || renderingState.getStatus() == RenderingStatus.ERROR
-                || (renderingState.getBuffer() != null && !renderingState.hasCompletedBuffer())
-                || renderingState.getCompletionPercentage() < 95;
-
-        if (forceRendering) {
-            // Force re-rendering when needed
-            needRendering = true;
-            LOG.info("Forcing rendering for structure: " + structure.getName()
-                    + " - status: " + renderingState.getStatus()
-                    + ", completion: " + renderingState.getCompletionPercentage() + "%");
-
-            // Reset state to ensure clean rendering
-            if (renderingState.getStatus() != RenderingStatus.RENDERING) {
-                renderingState.setStatus(RenderingStatus.IDLE);
-            }
-        } else {
-            // Normal rendering decision logic
-            boolean hasCompletedRendering = renderingState.hasCompletedBuffer();
-            boolean isCurrentlyRendering = renderingState.isRendering();
-
-            needRendering = !isCurrentlyRendering && !hasCompletedRendering;
-        }
-
-        // Get the current correlation dataset
-        CorrelationDataset currentDataset = null;
-
-        // Try to get the dataset specifically for this structure
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (nmaResult.isPresent()) {
-            currentDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                    nmaResult.get().getNMAs(), structure);
-        }
-
-        // Fall back to the current dataset if we couldn't find a structure-specific one
-        if (currentDataset == null && dataset instanceof CorrelationDataset) {
-            currentDataset = (CorrelationDataset) dataset;
-        }
-
-        // Require a valid dataset to proceed with rendering
-        if (needRendering) {
-            if (currentDataset == null || currentDataset.isEmpty()) {
-                LOG.warning("No correlation dataset available for structure: " + structure.getName());
-                // Draw a message if there's no dataset
-                g2d.setColor(java.awt.Color.BLACK);
-                g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
-                g2d.drawString("No correlation data available for " + structure.getName(),
-                        (int) area.getX() + 20, (int) (area.getY() + area.getHeight() / 2));
-                return;
-            }
-
-            LOG.info("Starting new rendering for structure: " + structure.getName()
-                    + " with dataset size: " + currentDataset.size());
-
-            // Create or get buffer for this structure
-            GraphicsConfiguration gc = g2d.getDeviceConfiguration();
-            size = renderingManager.determineOptimalBufferSize(structure);
-            Image buffer = renderingManager.prepareBuffer(structure, gc, size);
-
-            Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
-
-            // Clear the buffer
-            offscreen.setComposite(AlphaComposite.Clear);
-            offscreen.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
-            offscreen.setComposite(AlphaComposite.SrcOver);
-
-            // Create rendering context before starting the task
-            RenderingContext renderContext = new RenderingContext(
-                    structure, currentDataset, buffer, offscreen, offscreenArea);
-
-            // Start async rendering task for this structure
-            Promise<Void> renderTask = nmaController.renderCorrelationChart(
-                    currentDataset, buffer, offscreen, offscreenArea, renderContext, renderingManager)
-                    .whenComplete((r, t) -> {
-                        SwingUtilities.invokeLater(() -> {
-                            boolean success = t == null;
-
-                            if (success) {
-                                LOG.info("Rendering completed successfully for: " + structure.getName());
-                                nmaController.getIsCorrelationResetMapByStruct().put(structure, false);
-
-                                // Only trigger repaint if this structure is STILL selected
-                                Structure currentStructure = nmaController.getSelectedStructure();
-                                if (structure.equals(currentStructure)) {
-                                    LOG.info("Requesting repaint for structure: " + structure.getName());
-                                    try {
-                                        // Use fireChangeEvent to avoid infinite repaint loops
-                                        fireChangeEvent();
-                                    } catch (Exception e) {
-                                        LOG.log(Level.WARNING, "Error requesting repaint: " + e.getMessage(), e);
-                                    }
-                                } else {
-                                    LOG.info("Skipping repaint for " + structure.getName()
-                                            + " as it's no longer the active structure");
-                                }
-                            } else {
-                                LOG.warning("Rendering failed for: " + structure.getName()
-                                        + (t != null ? " - " + t.getMessage() : ""));
-                            }
-                        });
-                    });
-        }
-
-        // Check if we have a buffer to display
-        Image stateBuffer = renderingState.getBuffer();
-        if (stateBuffer != null) {
-            // CRITICAL: Only draw completed buffers - never show partial renders
-            if (renderingState.hasCompletedBuffer()) {
-                LOG.fine("Drawing completed buffer for: " + structure.getName());
-                try {
-                    drawBufferAndLegend(g2d, area, stateBuffer, structure);
-                } catch (Exception e) {
-                    LOG.log(Level.SEVERE, "Error drawing buffer: " + e.getMessage(), e);
-                    // Draw error message instead
-                    drawRenderingError(g2d, area, structure, e);
-                }
-            } else if (renderingState.isRendering()) {
-                // Show "rendering in progress" for incomplete buffers
-                drawRenderingInProgress(g2d, area, structure);
-            } else {
-                // For CANCELLED, ERROR states - show appropriate message
-                if (renderingState.getStatus() == StructureRenderingState.RenderingStatus.CANCELLED) {
-                    drawRenderingCancelled(g2d, area, structure);
-                } else if (renderingState.getStatus() == StructureRenderingState.RenderingStatus.ERROR) {
-                    drawRenderingError(g2d, area, structure, null);
-                } else {
-                    // Generic message
-                    drawRenderingInProgress(g2d, area, structure);
-                }
-            }
-        } else if (renderingState.isRendering()) {
-            // No buffer but rendering is in progress
+        } else if (state.isRendering()) {
+            // STATE 2: Rendering is in progress. Draw a progress message.
+            LOG.fine("Drawing 'in progress' message for: " + structure.getName());
             drawRenderingInProgress(g2d, area, structure);
+
         } else {
-            // No buffer and not rendering - show a message
-            g2d.setColor(java.awt.Color.BLACK);
-            g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
-            g2d.drawString("No correlation visualization available for " + structure.getName(),
-                    (int) area.getX() + 20, (int) (area.getY() + area.getHeight() / 2));
+            // STATE 3: Idle, Cancelled, or Error. We need to (re)start rendering.
+            // First, try to load a buffer from disk if one exists.
+            if (state.loadBufferFromDisk()) {
+                LOG.info("Loaded buffer from disk for " + structure.getName() + ". Redrawing.");
+                // Loading was successful, the state is now COMPLETED. We can redraw immediately.
+                drawBufferAndLegend(g2d, area, state.getBuffer(), structure);
+            } else {
+                // No buffer on disk, we must render from scratch.
+                LOG.info("Requesting new render for structure: " + structure.getName() + " with state: " + state.getStatus());
+
+                // Get the current dataset required for rendering.
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                if (nmaResult.isPresent()) {
+                    CorrelationDataset datasetToRender = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                            nmaResult.get().getNMAs(), structure);
+
+                    if (datasetToRender != null && !datasetToRender.isEmpty()) {
+                        // Delegate the actual task creation to the NMAController/Manager
+                        // This call will be non-blocking and will only start a task if not already running.
+                        nmaController.requestCorrelationRender(structure, datasetToRender, renderingManager);
+                        // While waiting for the render to start, draw the progress message.
+                        drawRenderingInProgress(g2d, area, structure);
+                    } else {
+                        drawNoDataMessage(g2d, area); // No data available to render
+                    }
+                } else {
+                    drawNoDataMessage(g2d, area); // No NMA result available
+                }
+            }
         }
     }
 
@@ -1071,6 +954,29 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 area = new Rectangle2D.Double(0, 0, 1, 1); // Default small rectangle
             }
 
+            // The plot's 'dataset' field is the only source of truth for rendering.
+            // The complex and error-prone lookup logic has been removed.
+            /*IMatrixDataset currentDataset = this.dataset;
+            java.awt.Color finalColor = java.awt.Color.GRAY; // Default fallback color
+
+            if (currentDataset != null) {
+                try {
+                    // The Z property contains the coloring information (the correlation value).
+                    QuantitativeProperty_OLD zProperty = (QuantitativeProperty_OLD) currentDataset.getZProperty();
+                    if (zProperty != null) {
+                        // Get the color for the item based on its Z value within the scientific range of [-1, 1].
+                        Color color = item.getColor(zProperty, new Range(-1d, 1d));
+                        if (color != null) {
+                            finalColor = color.toColor();
+                        }
+                    }
+                } catch (Exception e) {
+                    // This is where the 'Lookup table is null' error would have been caught.
+                    // We log it for diagnostics but allow the rendering to continue with the default color.
+                    log.warn("Error getting color from dataset for item. This may be the source of the 'grey chart' issue. Error: " + e.getMessage());
+                }
+            }
+             */
             // Determine structure from the item if it's a CorrelationDataItem
             Structure itemStructure = null;
             if (item instanceof CorrelationDataItem) {

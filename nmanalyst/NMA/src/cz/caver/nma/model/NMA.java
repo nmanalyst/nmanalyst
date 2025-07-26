@@ -276,7 +276,7 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         }
         this.modeArray = myModeArray;
 
-        log.debug("Initialized mode array for " + getName() + " with size " + size);
+        //log.debug("Initialized mode array for " + getName() + " with size " + size);
     }
 
     public void initModeArrayFromVectors(double[] myEigenVectorsMode) {

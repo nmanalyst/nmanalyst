@@ -48,7 +48,8 @@ public class StructureRenderingState {
     private volatile long lastCompletionTime = 0;
     private volatile boolean recentlyCompleted = false;
 
-    // Lock for coordinating access to mutable state
+    // FIX: Add a lock to synchronize access to mutable state like the buffer and task.
+    // This is more robust than relying solely on atomic variables for complex state changes.
     private final ReentrantLock stateLock = new ReentrantLock();
 
     /**
@@ -59,6 +60,90 @@ public class StructureRenderingState {
     public StructureRenderingState(Structure structure) {
         this.structure = structure;
         this.lastUpdateTimestamp = System.currentTimeMillis();
+    }
+
+    /**
+     * Atomically begins a rendering operation. REASON: This centralizes the
+     * logic for starting a render, preventing race conditions. The check for
+     * 'isRendering' and setting the status to 'RENDERING' now happens within a
+     * single locked, atomic block.
+     *
+     * @param newRenderingTask The promise associated with the new rendering
+     * task.
+     * @return true if the rendering operation was successfully started, false
+     * otherwise.
+     */
+    public boolean beginRendering(Promise<?> newRenderingTask) {
+        stateLock.lock();
+        try {
+            if (status.get() == RenderingStatus.RENDERING) {
+                LOG.warning("Attempted to begin rendering for " + structure.getName() + ", but it is already in progress.");
+                return false;
+            }
+            this.status.set(RenderingStatus.RENDERING);
+            this.renderingTask = newRenderingTask;
+            this.renderingStartTime = System.currentTimeMillis();
+            this.completionPercentage = 0;
+            this.bufferValid = false; // Mark buffer as invalid until render completes.
+            this.lastUpdateTimestamp = System.currentTimeMillis();
+            LOG.info("State for " + structure.getName() + " transitioned to RENDERING.");
+            return true;
+        } finally {
+            stateLock.unlock();
+        }
+    }
+
+    /**
+     * Completes a rendering operation.
+     *
+     * @param success true if the render completed successfully, false if it was
+     * cancelled or errored.
+     */
+    public void endRendering(boolean success) {
+        stateLock.lock();
+        try {
+            if (success && completionPercentage >= MINIMUM_VALID_COMPLETION) {
+                this.status.set(RenderingStatus.COMPLETED);
+                this.bufferValid = true;
+                this.lastCompletionTime = System.currentTimeMillis();
+                this.recentlyCompleted = true; // For debouncing immediate re-renders.
+                LOG.info("State for " + structure.getName() + " transitioned to COMPLETED.");
+            } else if (!success) {
+                this.status.set(RenderingStatus.ERROR);
+                LOG.warning("State for " + structure.getName() + " transitioned to ERROR.");
+            } else {
+                this.status.set(RenderingStatus.CANCELLED);
+                LOG.warning("State for " + structure.getName() + " transitioned to CANCELLED (insufficient completion: " + completionPercentage + "%).");
+            }
+            this.renderingTask = null; // Clear the completed/failed task.
+            this.lastUpdateTimestamp = System.currentTimeMillis();
+        } finally {
+            stateLock.unlock();
+        }
+    }
+
+    /**
+     * Cancels the current rendering task if it is running.
+     *
+     * @return true if a task was successfully cancelled, false otherwise.
+     */
+    public boolean cancelRendering() {
+        stateLock.lock();
+        try {
+            Promise<?> task = this.renderingTask;
+            if (task != null && !task.isDone()) {
+                boolean cancelled = task.cancel(true);
+                if (cancelled) {
+                    this.status.set(RenderingStatus.CANCELLED);
+                    this.renderingTask = null;
+                    LOG.info("Cancelled rendering task and updated state for structure: " + structure.getName());
+                }
+                return cancelled;
+            }
+            return false;
+        } finally {
+            stateLock.unlock();
+        }
     }
 
     /**
@@ -149,40 +234,28 @@ public class StructureRenderingState {
         }
     }
 
-    /**
-     * Sets the completion percentage with proper thread safety.
-     */
-    public void setCompletionPercentage(int percentage) {
-        stateLock.lock();
-        try {
-            this.completionPercentage = Math.max(0, Math.min(100, percentage));
-        } finally {
-            stateLock.unlock();
-        }
+    public Image getBuffer() {
+        // This can be lock-free as it's just a read of a volatile variable.
+        return buffer;
     }
 
-    /**
-     * Cancels the current rendering task with proper state transition.
-     *
-     * @return true if a task was cancelled, false otherwise
-     */
-    public boolean cancelRendering() {
-        stateLock.lock();
-        try {
-            Promise<?> task = renderingTask;
-            if (task != null && !task.isDone()) {
-                boolean cancelled = task.cancel(true);
-                if (cancelled) {
-                    setStatus(RenderingStatus.CANCELLED);
-                    LOG.info("Cancelled rendering task for structure: " + structure.getName()
-                            + " (completion: " + completionPercentage + "%)");
-                }
-                return cancelled;
-            }
-            return false;
-        } finally {
-            stateLock.unlock();
-        }
+    public boolean hasCompletedBuffer() {
+        // Check multiple conditions for a truly valid buffer.
+        return status.get() == RenderingStatus.COMPLETED && buffer != null && bufferValid;
+    }
+
+    public boolean isRendering() {
+        // A more robust check for the rendering state.
+        return status.get() == RenderingStatus.RENDERING && renderingTask != null && !renderingTask.isDone();
+    }
+
+    // Add a simple getter for the lock
+    public ReentrantLock getLock() {
+        return stateLock;
+    }
+
+    public void setCompletionPercentage(int percentage) {
+        this.completionPercentage = Math.max(0, Math.min(100, percentage));
     }
 
     /**
@@ -213,13 +286,6 @@ public class StructureRenderingState {
     }
 
     /**
-     * Gets the current buffer.
-     */
-    public Image getBuffer() {
-        return buffer;
-    }
-
-    /**
      * Sets the buffer with proper thread safety.
      */
     public void setBuffer(Image buffer) {
@@ -244,21 +310,6 @@ public class StructureRenderingState {
      */
     public long getLastUpdateTimestamp() {
         return lastUpdateTimestamp;
-    }
-
-    /**
-     * Checks if this rendering state has a completed and valid buffer.
-     */
-    public boolean hasCompletedBuffer() {
-        return status.get() == RenderingStatus.COMPLETED && buffer != null && bufferValid;
-    }
-
-    /**
-     * Checks if a computation is currently rendering.
-     */
-    public boolean isRendering() {
-        Promise<?> task = renderingTask;
-        return status.get() == RenderingStatus.RENDERING && task != null && !task.isDone();
     }
 
     /**
