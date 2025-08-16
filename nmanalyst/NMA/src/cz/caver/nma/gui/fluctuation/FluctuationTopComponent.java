@@ -155,8 +155,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         workspaceController = Lookup.getDefault().lookup(WorkspaceController.class);
 
         init();
-        refreshGUI();
-        refresh();
+        SwingUtilities.invokeLater(() -> this.refresh());
     }
 
     private void init() {
@@ -1005,7 +1004,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
 
-        fluctuationPanel1.createSelection();
+        fluctuationPanel1.createSelection(false);
     }//GEN-LAST:event_newSelectionButtonActionPerformed
 
     private void comparativeToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comparativeToggleButtonActionPerformed
@@ -1444,6 +1443,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         Set<Structure> muldipleStructureSet = nmaController.getSelectedStructuresFromFirst();
 
         if (activeStructure == null && muldipleStructureSet == null) {
+            if (comparativeToggleButton != null && structuralAlignmentToggleButton != null
+                && alignStructuresJButton != null) {
+                comparativeToggleButton.setEnabled(false);
+                structuralAlignmentToggleButton.setEnabled(false);
+                alignStructuresJButton.setEnabled(false);
+                newSelectionButton.setEnabled(false);
+            }
             return;
         }
 
@@ -1467,10 +1473,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     && !nmaController.getFluctMapByStruct(s).isEmpty());
 
             comparativeToggleButton.setEnabled(
-                    ((activeStructure != null
+                    (multipleStructures && ((activeStructure != null
                     && nmaController.getFluctMapByStruct(activeStructure) != null
                     && !nmaController.getFluctMapByStruct(activeStructure).isEmpty())
-                    || (multipleStructures && isAnyFluctuationComputed))
+                    || (isAnyFluctuationComputed)))
                     || (comparativeToggleButton.isSelected() && activeStructure != null));
 
             alignStructuresJButton.setEnabled(
@@ -1479,8 +1485,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
             newSelectionButton.setEnabled(
                     selectionController.getSelections().size() >= 1
-                    && structureController.getStructureCount() >= 1
-                    && fluctuationPanel1.globalSelection == null
+                    //&& structureController.getStructureCount() >= 1
+                    //&& fluctuationPanel1.globalSelection == null
             );
         }
 
@@ -1828,7 +1834,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         }
 
-        comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());    
+        comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
 
         structuralAlignmentToggleButton.setSelected(nmaController.isAlignStructuresToggleButtonState());
         nmaController.setIsStructuralAlignmentToggle(nmaController.isAlignStructuresToggleButtonState());

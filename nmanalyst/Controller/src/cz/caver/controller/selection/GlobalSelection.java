@@ -29,7 +29,7 @@ import org.openide.util.Lookup;
  * @author <a href="mailto:author11@nmanalyst.invalid">Vilém Šustr</a>
  */
 public class GlobalSelection extends SimpleLockable implements Selection, Colorable {
-    
+
     private StructureController structureController;
     private SelectionController selectionController = Lookup.getDefault().lookup(SelectionController.class);
     /**
@@ -48,7 +48,7 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
      * Structure selections mapped by their structure.
      */
     private Map<Structure, StructureSelection> structureSelections;
-    
+
     public GlobalSelection(int id, String name) {
         init(id);
         this.name = name;
@@ -60,6 +60,102 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
             // structure selection for the selection is also added to the structure
             selectionController.addStructureSelection(structure, id, ss);
         }
+    }
+
+    // Minimal key that distinguishes residues across structures
+    private static final class ResidueKey {
+
+        final int structureId;          // identity-based: guarantees uniqueness per loaded Structure
+        final String chainId;
+        final int seq;
+        final char ins;                 // '\0' if absent
+
+        ResidueKey(Residue r) {
+            Structure s = r.getStructure();
+            this.structureId = System.identityHashCode(s);
+            this.chainId = r.getChain().getIdentifier();
+            this.seq = r.getSequenceNumber();
+            char ic = r.getInsertionCode();
+            this.ins = (ic == 0 || ic == '\0') ? '\0' : ic;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof ResidueKey)) {
+                return false;
+            }
+            ResidueKey that = (ResidueKey) o;
+            return structureId == that.structureId
+                    && seq == that.seq
+                    && ins == that.ins
+                    && java.util.Objects.equals(chainId, that.chainId);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(structureId, chainId, seq, ins);
+        }
+    }
+
+    /**
+     * Structure-aware union of residues across all structures. Unlike
+     * getResidues(), this does NOT collapse residues that share chain|seq|ins
+     * on different structures.
+     */
+    public java.util.Set<Residue> getResiduesStructureAware() {
+        java.util.LinkedHashMap<ResidueKey, Residue> map = new java.util.LinkedHashMap<>();
+        for (StructureSelection ss : structureSelections.values()) {
+            // ss.getResidues() is per-structure; duplicates across structures are preserved by our map
+            for (Residue r : ss.getResidues()) {
+                if (r != null) {
+                    map.put(new ResidueKey(r), r);
+                }
+            }
+        }
+        return new java.util.LinkedHashSet<>(map.values());
+    }
+
+    /**
+     * Structure-aware view grouped by structure. Handy when a caller wants
+     * exactly the residues for one Structure without any cross-structure
+     * effects.
+     */
+    public java.util.Map<Structure, java.util.Set<Residue>> getResiduesStructureAwareByStructure() {
+        java.util.LinkedHashMap<Structure, java.util.Set<Residue>> out = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<Structure, StructureSelection> e : structureSelections.entrySet()) {
+            // copy into a LinkedHashSet to avoid TreeSet comparator side-effects
+            java.util.LinkedHashSet<Residue> copy = new java.util.LinkedHashSet<>(e.getValue().getResidues());
+            out.put(e.getKey(), copy);
+        }
+        return out;
+    }
+
+    /**
+     * Structure-aware membership check. Uses the per-structure selection to
+     * avoid cross-structure collisions.
+     */
+    public boolean containsResidueStructureAware(Residue r) {
+        if (r == null) {
+            return false;
+        }
+        StructureSelection ss = structureSelections.get(r.getStructure());
+        return ss != null && ss.getResidues().contains(r);
+    }
+
+    /**
+     * Structure-aware selected elements union. Useful if a caller wants to
+     * rebuild residues from raw elements without cross-structure collapse.
+     */
+    public java.util.Set<StructureElement> getSelectedElementsStructureAware() {
+        java.util.LinkedHashSet<StructureElement> elements = new java.util.LinkedHashSet<>();
+        // keep atoms/residues/chains separate so callers can rebuild as they wish
+        elements.addAll(getAtoms());    // atoms are already per-structure via StructureSelection
+        elements.addAll(getResiduesStructureAware()); // use structure-aware residues
+        elements.addAll(getChains());   // chains are per-structure by definition
+        return elements;
     }
 
     public final void init(int id) {
@@ -84,10 +180,10 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
                 return false;
             }
         }
-        
+
         return true;
     }
-    
+
     public int getId() {
         return id;
     }
@@ -223,13 +319,13 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
      * Determines, if given structure element is selected.
      *
      * @param atom
-     * 
+     *
      * @return true if given atom is selected, false otherwise
      */
     @Override
     public boolean isSelected(StructureElement element) {
         StructureSelection ss = structureSelections.get(element.getStructure());
-        if (ss == null){
+        if (ss == null) {
             return false;
         }
         return ss.isSelected(element);
@@ -298,7 +394,7 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
 
     /**
      * @deprecated TODO this might be needed when hash codes get broken due to
-     *   change of Residue.id and other ids
+     * change of Residue.id and other ids
      */
     @Deprecated
     public void refreshSelection() {
@@ -338,8 +434,8 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
 
     /**
      * Gets all atoms including their alternate locations.
-     * 
-     * @return 
+     *
+     * @return
      */
     @Override
     public Set<Atom> getAtoms() {
@@ -419,15 +515,15 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
 
     /**
      * TODO what about chains
-     * 
+     *
      * @param relatedStructure
-     * @return 
+     * @return
      */
     @Override
     public Site toSite(Structure relatedStructure) {
         Site site = new Site(relatedStructure, SiteSource.CUSTOM);
         List<Atom> alreadyAddedAtoms = new ArrayList<>();
-        
+
         // add residues
         for (Residue residue : getResidues()) {
             if (residue.getStructure() == relatedStructure) {
@@ -435,7 +531,7 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
                 alreadyAddedAtoms.addAll(residue.getAtoms());
             }
         }
-        
+
         // add atoms
         for (Atom atom : getAtoms()) {
             if (atom.getStructure() == relatedStructure) {
@@ -447,7 +543,7 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
 
         return site;
     }
-    
+
     @Override
     public int hashCode() {
         int hash = 5;
@@ -469,5 +565,5 @@ public class GlobalSelection extends SimpleLockable implements Selection, Colora
         }
         return true;
     }
-    
+
 }

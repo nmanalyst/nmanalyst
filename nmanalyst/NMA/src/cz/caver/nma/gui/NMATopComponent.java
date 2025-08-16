@@ -4344,8 +4344,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         comparativeFeedbackLabel.setText(message);
         comparativeFeedbackLabel.setVisible(true);
 
-        // Use a Swing Timer to hide the message after 2 seconds.
-        Timer timer = new Timer(4000, e -> comparativeFeedbackLabel.setVisible(false));
+        // Use a Swing Timer to hide the message after 8 seconds.
+        Timer timer = new Timer(8000, e -> comparativeFeedbackLabel.setVisible(false));
         timer.setRepeats(false);
         timer.start();
     }

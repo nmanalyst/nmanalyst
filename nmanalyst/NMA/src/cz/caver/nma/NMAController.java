@@ -298,7 +298,6 @@ import org.jfree.chart.event.ChartChangeEvent;
 import org.jfree.data.Range;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
-import org.openide.DialogDisplayer;
 import org.openide.util.Cancellable;
 import org.openide.util.lookup.ServiceProviders;
 import org.openide.windows.TopComponent;
@@ -5169,7 +5168,6 @@ public class NMAController extends AbstractVisController implements StructureLis
 
             return computeAsyncTask(
                     "Filter Correlation Chart based on selection.", runnable)
-                    //return correlationController.runComputation(runnable)
                     .thenAccept(r -> {
                         //SwingUtilities.invokeLater(() -> {
                         dataset.restoreBroadcast();
@@ -24319,15 +24317,15 @@ public class NMAController extends AbstractVisController implements StructureLis
             // Experimental dialog can still be shown immediately if desired
             if (pendingStorableData != null && pendingStorableData.isWorkspaceExperimental) {
                 // Option 1: Use NetBeans NotifyDescriptor for non-blocking notification
-                SwingUtilities.invokeLater(() -> {
-                    NotifyDescriptor nd = new NotifyDescriptor.Message(
-                            "<html><body>The workspace you are loading is EXPERIMENTAL:<br/>"
-                            + "You are loading an experimental workspace<br/>"
-                            + "and it might take long time to process.</body></html>",
-                            NotifyDescriptor.WARNING_MESSAGE
-                    );
-                    DialogDisplayer.getDefault().notifyLater(nd);
-                });
+                /*SwingUtilities.invokeLater(() -> {
+                NotifyDescriptor nd = new NotifyDescriptor.Message(
+                "<html><body>The workspace you are loading is EXPERIMENTAL:<br/>"
+                + "You are loading an experimental workspace<br/>"
+                + "and it might take long time to process.</body></html>",
+                NotifyDescriptor.WARNING_MESSAGE
+                );
+                DialogDisplayer.getDefault().notifyLater(nd);
+                });*/
 
                 // Option 2: Use a status bar notification if available
                 // StatusDisplayer.getDefault().setStatusText("Loading experimental workspace - this may take some time...");
@@ -25010,7 +25008,7 @@ public class NMAController extends AbstractVisController implements StructureLis
         // For example, if you have other controllers that support event suppression
     }
 
-       /**
+    /**
      * Complete the normal mode loading process with proper executor.
      */
     private Promise<Object> completeNormalModeLoading(Structure structure, NMAResult nmaResult,
@@ -25033,14 +25031,14 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                         // The sensible default is all chains that are not ligands or solvent.
                         List<Chain> defaultChains = structure.getChains().stream()
-                                .filter(c -> !c.isEmpty()&& !c.isMarkedAsRemoved())
+                                .filter(c -> !c.isEmpty() && !c.isMarkedAsRemoved())
                                 .collect(Collectors.toList());
 
                         if (defaultChains.isEmpty()) {
                             // Failsafe for structures with no protein chains
-                             defaultChains = structure.getChains();
+                            defaultChains = structure.getChains();
                         }
-                        
+
                         // Set this default list in the controller.
                         setActiveChainListByStruct(structure, defaultChains);
                     }

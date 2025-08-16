@@ -16,7 +16,8 @@ import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.OnShowing;
 
 /**
- * Displays warnings about partial charge coloring of atoms when hydrogens are not present in the colored selection.
+ * Displays warnings about partial charge coloring of atoms when hydrogens are
+ * not present in the colored selection.
  *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
@@ -92,8 +93,8 @@ public class SelectionPartialChargeColoringWarningManager implements ColorListen
             structureWarningManager.warnIfHydrogensMissing(getStructures(selection));
         }
     }
-    
-     @Override
+
+    @Override
     public void selectionNameChanged(GlobalSelection selection) {
         // nothing
     }
@@ -106,6 +107,10 @@ public class SelectionPartialChargeColoringWarningManager implements ColorListen
     }
 
     private boolean coloredByPartialCharge(GlobalSelection selection) {
+        if (colorController.getColorProfiles(selection) == null) {
+            return false;
+        }
+
         return colorController.getColorProfiles(selection).stream()
                 .filter(cp -> cp.getColoringStrategy() instanceof SelectionPartialChargeColoringStrategy)
                 .count() > 0;

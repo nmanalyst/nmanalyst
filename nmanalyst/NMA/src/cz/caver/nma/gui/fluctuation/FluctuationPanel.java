@@ -191,16 +191,18 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         // Registers the WorkspaceStateListener.
         WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
-        wc.addWorkspaceStateListener(this);
+        if (wc != null) {
+            wc.addWorkspaceStateListener(this);
+        }
 
         if (selectionController != null) {
             selectionController.addSelectionListener(this);
             selectionController.addSelectionActivityListener(this);
             selectionController.addSelectionChangeListener(this);
-            structureController.addStructureActivityListener(this);
         }
         if (structureController != null) {
             structureController.addStructureListener(this);
+            structureController.addStructureActivityListener(this);
         }
 
         this.setDisplayToolTips(true);
@@ -270,10 +272,30 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 ? seriesByStruct.get(structure).size() : 0));
     }
 
-    public void createSelection() {
-        if (globalSelection == null) {
-            Structure structure = getActiveStructure();
-            globalSelection = new GlobalSelection(selectionController.generateSelectionId(), "NMA Global Selection #" + selectionController.generateSelectionId());
+    public void createSelection(boolean isFromMousePressed) {
+        Structure structure = nmaController.getSelectedStructure() != null ? nmaController.getSelectedStructure()
+                : nmaController.getSelectedStructuresFromFirst().iterator().next();
+
+        if (isFromMousePressed) {
+            if (globalSelection == null) {
+                int selectionId = selectionController.generateSelectionId();
+                globalSelection = new GlobalSelection(selectionId, "NMA Global Selection #" + selectionId);
+                if (globalSelection != null) {
+                    StructureSelection selection = new StructureSelection(structure, globalSelection);
+                    globalSelection.addStructureSelection(structure, selection);
+                    selectionController.addSelection(globalSelection.getName(), globalSelection);
+                }
+            }
+        } else {
+            Map<Integer, StructureSelection> activeStructureSelections = selectionController.getStructureSelections(structure);
+            if (activeStructureSelections != null && !activeStructureSelections.isEmpty()) {
+                for (StructureSelection structureSel : activeStructureSelections.values()) {
+                    selectionController.deactivateSelection(structureSel.getGlobalSelection());
+                }
+            }
+
+            int selectionId = selectionController.generateSelectionId();
+            globalSelection = new GlobalSelection(selectionId, "NMA Global Selection #" + selectionId);
             if (globalSelection != null) {
                 StructureSelection selection = new StructureSelection(structure, globalSelection);
                 globalSelection.addStructureSelection(structure, selection);
@@ -2269,7 +2291,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if ((event.getModifiers() & this.selectionMask) == this.selectionMask) {
             setZoomFillPaint(new Color(0, 255, 0, 63).toColor());
             if (selectionController.getActiveSelectionCount() != 1 && globalSelection == null) {
-                createSelection();
+                createSelection(true);
             } else if (globalSelection == null) {
                 globalSelection = selectionController.getActiveSelections().get(0);
             }

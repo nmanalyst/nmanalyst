@@ -1,12 +1,17 @@
 package cz.caver.nma.gui.correlation;
 
 import com.caversoft.color.Color;
+import com.caversoft.color.ColorProfile;
+import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
+import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.color.SelectionColorController;
+import cz.caver.controller.selection.color.SelectionColoringGroup;
+import cz.caver.controller.selection.color.SelectionUniformColoringStrategy;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
@@ -19,13 +24,20 @@ import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPlot;
+import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
+import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
+import geometry.primitives.Point;
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Shape;
+import java.awt.Stroke;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
@@ -34,6 +46,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,8 +56,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
-import org.apache.commons.collections4.iterators.IteratorIterable;
-import org.apache.commons.collections4.iterators.ReverseListIterator;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
@@ -64,7 +75,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     // Various legend settings.
     public int LEGEND_HEIGHT = 200;
-    public int LEGEND_WIDHT = 80;
+    public int LEGEND_WIDTH = 80;
     public int insets = 10;
     public int axis_offset = 30;
 
@@ -74,6 +85,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     int minDistanceBetweenLabelsX = 50; // 50 pixels between each label on the x-axis
     int minDistanceBetweenLabelsY = 50; // 50 pixels between each label on the y-axis
     int originalFontSize = 18;
+
+    private double lastXAxisY = 0;  // Track where X-axis was drawn
+    private double lastYAxisX = 0;  // Track where Y-axis was drawn
+
+    private List<Residue> allResidues = new ArrayList<>();
+
+    private List<Chain> allChainsFiltered = new ArrayList<>();
 
     // Here you can get initial size
     private boolean isWindowWidthInitialized = false;
@@ -85,6 +103,68 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private static final Logger LOG = Logger.getLogger(CorrelationPlot.class.getName());
 
     private final CorrelationRenderingManager renderingManager = new CorrelationRenderingManager();
+
+    private static final class ResidueKey {
+
+        final int structureId;
+        final String chainId;
+        final int seq;
+        final char ins;
+
+        ResidueKey(Residue r) {
+            Structure s = r.getStructure();
+            this.structureId = System.identityHashCode(s);
+            this.chainId = r.getChain().getIdentifier();
+            this.seq = r.getSequenceNumber();
+            char ic = r.getInsertionCode();
+            this.ins = (ic == 0 || ic == '\0') ? '\0' : ic;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof ResidueKey)) {
+                return false;
+            }
+            ResidueKey that = (ResidueKey) o;
+            return structureId == that.structureId
+                    && seq == that.seq
+                    && ins == that.ins
+                    && java.util.Objects.equals(chainId, that.chainId);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(structureId, chainId, seq, ins);
+        }
+    }
+
+    /**
+     * Return residues of this selection that truly belong to the given
+     * structure, without cross-structure collapsing. Filters to amino-acid,
+     * non-solvent residues.
+     */
+    private Set<Residue> getStructureResidues(GlobalSelection sel, Structure structure) {
+        if (sel == null || structure == null) {
+            return Collections.emptySet();
+        }
+
+        Map<Structure, Set<Residue>> byStruct = sel.getResiduesStructureAwareByStructure();
+        Set<Residue> raw = (byStruct != null) ? byStruct.get(structure) : null;
+        if (raw == null || raw.isEmpty()) {
+            return Collections.emptySet();
+        }
+
+        LinkedHashSet<Residue> out = new LinkedHashSet<>();
+        for (Residue r : raw) {
+            if (r != null && r.isAminoAcid() && !r.isSolvent()) {
+                out.add(r);
+            }
+        }
+        return out;
+    }
 
     public CorrelationPlot(CorrelationDataset dataset) {
         super(dataset);
@@ -217,11 +297,15 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
-     * {@inheritDoc} FIX: This method is now the central point for deciding WHAT
-     * to draw, but it delegates the decision of WHEN to render to the
-     * CorrelationRenderingManager. This breaks the repaint->render->repaint
-     * feedback loop.
+     * REFACTORED: The main draw method now acts as a router, deciding whether
+     * to use the high-performance buffered rendering path or the dynamic
+     * filtered rendering path.
      */
+    public void setSelectionShapeQuietly(AbstractSelectionShape selectionShape) {
+        this.selectionShape = selectionShape;
+        // DON'T call fireChangeEvent() - this is the key to avoiding full redraws
+    }
+
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
         Structure structure = nmaController.getSelectedStructure();
@@ -230,50 +314,381 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return;
         }
 
-        // Get the state for the current structure
+        boolean isFiltered = nmaController.getIsCorrelationMatrixFilteredMapByStruct()
+                .getOrDefault(structure, false);
+
+        // Always draw the base layer first
+        if (isFiltered) {
+            drawFilteredView(g2d, area, structure);
+        } else {
+            drawBufferedView(g2d, area, structure);
+        }
+
+        // Then draw selection overlay on top if it exists
+        if (this.selectionShape != null) {
+            drawSelectionOverlayOnly(g2d, area);
+        }
+    }
+
+    // Method for drawing ONLY the selection overlay
+    private void drawSelectionOverlayOnly(Graphics2D g2d, Rectangle2D area) {
+        if (this.selectionShape != null) {
+            Graphics2D g2dOverlay = (Graphics2D) g2d.create();
+
+            // Make it VERY visible for debugging
+            g2dOverlay.setStroke(new BasicStroke(4.0f));
+            g2dOverlay.setColor(java.awt.Color.MAGENTA); // Bright color for visibility
+            Shape shape = selectionShape.getShape();
+            g2dOverlay.draw(shape);
+
+            // Fill with semi-transparent yellow for high visibility
+            g2dOverlay.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.4f));
+            g2dOverlay.setColor(java.awt.Color.YELLOW);
+            g2dOverlay.fill(shape);
+
+            // Draw size info for debugging
+            Rectangle2D bounds = shape.getBounds2D();
+            g2dOverlay.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 1.0f));
+            g2dOverlay.setColor(java.awt.Color.BLACK);
+            g2dOverlay.setFont(new Font("Arial", Font.BOLD, 12));
+            String sizeText = String.format("%.0fx%.0f", bounds.getWidth(), bounds.getHeight());
+            g2dOverlay.drawString(sizeText, (float) bounds.getCenterX() - 20, (float) bounds.getCenterY());
+
+            g2dOverlay.dispose();
+
+            LOG.info("Drew selection overlay: " + bounds);
+        }
+    }
+
+    private void drawFilteredView(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        // Draw the basic plot background
+        drawBackground(g2d, area);
+        drawOutline(g2d, area);
+
+        // Check if there's anything to draw
+        if (dataset == null || !dataset.hasVisibleItems()) {
+            drawNoDataMessage(g2d, "No residues in the current selection match the correlation data.");
+            return;
+        }
+
+        // Get the filtered keys and residues
+        List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
+        List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+
+        if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
+            drawNoDataMessage(g2d, "No residues in the current selection match the correlation data.");
+            return;
+        }
+
+        // Get the filtered residues list for axis labels
+        List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
+
+        // Define legend dimensions (EXACTLY matching drawBufferAndLegend)
+        int LEGEND_HEIGHT = 200;
+        int LEGEND_WIDTH = 100;
+        int LEGEND_INTERNAL_LEFT_PADDING = 35;
+        int COLOR_BAR_WIDTH = 20;
+        int LEGEND_LABELS_WIDTH = 45;
+        int LEGEND_VISIBLE_WIDTH = COLOR_BAR_WIDTH + LEGEND_LABELS_WIDTH;
+        int DESIRED_VISUAL_GAP = 10;
+        int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
+
+        // Calculate margins
+        int leftMargin = 80;
+        int topMargin = 20;
+        int bottomMargin = 70;
+        int rightMargin = DESIRED_VISUAL_GAP + LEGEND_VISIBLE_WIDTH + 20;
+
+        // Calculate data area
+        dataArea = new Rectangle2D.Double(
+                area.getX() + leftMargin,
+                area.getY() + topMargin,
+                area.getWidth() - leftMargin - rightMargin,
+                area.getHeight() - topMargin - bottomMargin
+        );
+
+        // Update axis positions
+        lastYAxisX = dataArea.getX() - 1;
+        lastXAxisY = dataArea.getMaxY() + 1;
+
+        // Position legend
+        double legendX = dataArea.getMaxX() + DESIRED_VISUAL_GAP - LEGEND_INTERNAL_LEFT_PADDING;
+        double maxLegendX = area.getMaxX() - LEGEND_WIDTH;
+        if (legendX > maxLegendX) {
+            LOG.warning("Legend would extend beyond bounds! Adjusting position.");
+            legendX = maxLegendX;
+        }
+
+        Rectangle2D legend = new Rectangle2D.Double(
+                legendX,
+                area.getY() + LEGEND_TOP_PADDING,
+                LEGEND_WIDTH,
+                LEGEND_HEIGHT
+        );
+
+        // Draw legend
+        if (dataset != null && dataset.getZProperty() != null) {
+            QuantitativeProperty_OLD datasetZProperty = (QuantitativeProperty_OLD) dataset.getZProperty();
+            Shape savedClip = g2d.getClip();
+            g2d.setClip(area);
+            datasetZProperty.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
+            g2d.setClip(savedClip);
+        }
+
+        // Calculate cell dimensions for the filtered view
+        double blockWidth = dataArea.getWidth() / (double) columnKeys.size();
+        double blockHeight = dataArea.getHeight() / (double) rowKeys.size();
+
+        // Draw each visible cell WITHOUT using getDataItemShape (which creates crosshatch)
+        Shape savedClip = g2d.getClip();
+        g2d.setClip(dataArea);
+
+        for (int i = 0; i < columnKeys.size(); i++) {
+            PropertyValue_OLD columnKey = columnKeys.get(i);
+            for (int j = 0; j < rowKeys.size(); j++) {
+                PropertyValue_OLD rowKey = rowKeys.get(j);
+
+                IDataItem_OLD pair = dataset.getPair(rowKey, columnKey);
+
+                if (pair != null && pair.isVisible()) {
+                    Rectangle2D itemArea = new Rectangle2D.Double(
+                            dataArea.getX() + i * blockWidth,
+                            dataArea.getMaxY() - (j + 1) * blockHeight,
+                            blockWidth,
+                            blockHeight
+                    );
+
+                    // Directly get and draw the correlation color WITHOUT crosshatch
+                    java.awt.Color fillColor = java.awt.Color.GRAY;
+
+                    if (pair instanceof CorrelationDataItem) {
+                        CorrelationDataItem corrItem = (CorrelationDataItem) pair;
+                        float corrValue = corrItem.getCorrelation();
+
+                        // Use the Z property to get the proper color
+                        QuantitativeProperty_OLD zProperty = (QuantitativeProperty_OLD) dataset.getZProperty();
+                        if (zProperty != null) {
+                            Color color = pair.getColor(zProperty, new Range(-1d, 1d));
+                            if (color != null) {
+                                fillColor = color.toColor();
+                            }
+                        }
+                    }
+
+                    // Simply fill the rectangle with the correlation color - NO border, NO crosshatch
+                    g2d.setColor(fillColor);
+                    g2d.fill(itemArea);
+                }
+            }
+        }
+
+        g2d.setClip(savedClip);
+
+        // Draw rotated residue labels on axes
+        drawFilteredAxisLabels(g2d, dataArea, filteredResiduesFiltered);
+
+        // Draw the descriptive text overlay
+        LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+        if (filteredResidues != null && !filteredResidues.isEmpty()) {
+            String overlayText = "Filtered by selection (" + filteredResidues.size() + " residues)";
+            g2d.setFont(new Font("SansSerif", Font.BOLD, 16));
+            g2d.setColor(new java.awt.Color(0, 0, 0, 150));
+            int textWidth = g2d.getFontMetrics().stringWidth(overlayText);
+            g2d.drawString(overlayText, (int) (dataArea.getX() + (dataArea.getWidth() - textWidth) / 2), (int) dataArea.getY() + 25);
+        }
+
+        // Draw selections on top
+        try {
+            drawSelections(g2d, area, structure);
+        } catch (Exception e) {
+            LOG.warning("Error drawing selections on filtered view: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Draws rotated residue labels for the filtered correlation matrix axes
+     */
+    private void drawFilteredAxisLabels(Graphics2D g2d, Rectangle2D dataArea, List<Residue> filteredResidues) {
+        if (filteredResidues == null || filteredResidues.isEmpty()) {
+            return;
+        }
+
+        // Save original transform and font
+        AffineTransform originalTransform = g2d.getTransform();
+        Font originalFont = g2d.getFont();
+
+        // Calculate scale for positioning
+        double scaleX = dataArea.getWidth() / filteredResidues.size();
+        double scaleY = dataArea.getHeight() / filteredResidues.size();
+
+        // INCREASED FONT SIZE for better readability
+        int baseFontSize = 18;  // Increased from 12
+        int minFontSize = 14;    // Increased from 8
+        int maxFontSize = 22;    // Increased from 14
+
+        // Calculate adaptive font size based on density of labels
+        double spacingFactor = Math.min(scaleX, scaleY);
+        int fontSize = (int) Math.max(minFontSize, Math.min(maxFontSize, spacingFactor / 1.5)); // Changed divisor from 2 to 1.5
+
+        // Use BOLD font for better visibility
+        Font labelFont = new Font("SansSerif", Font.BOLD, fontSize);
+        g2d.setFont(labelFont);
+        FontMetrics fm = g2d.getFontMetrics();
+
+        // Calculate label skip factor to avoid overcrowding
+        int minDistanceBetweenLabels = 40; // Increased from 30
+        int skipFactorX = Math.max(1, (int) Math.ceil(minDistanceBetweenLabels / scaleX));
+        int skipFactorY = Math.max(1, (int) Math.ceil(minDistanceBetweenLabels / scaleY));
+
+        // SIGNIFICANTLY INCREASED offset for label positioning
+        int xAxisLabelOffset = 15;  // Distance from matrix bottom edge
+        int yAxisLabelOffset = 15;  // Distance from matrix left edge
+
+        g2d.setColor(java.awt.Color.BLACK);
+
+        // Draw axis lines FIRST (before labels)
+        g2d.setStroke(new BasicStroke(1.5f));
+        g2d.drawLine((int) dataArea.getX(), (int) dataArea.getMaxY(),
+                (int) dataArea.getMaxX(), (int) dataArea.getMaxY()); // X-axis
+        g2d.drawLine((int) dataArea.getX(), (int) dataArea.getY(),
+                (int) dataArea.getX(), (int) dataArea.getMaxY()); // Y-axis
+
+        // Draw tick marks for labeled residues
+        g2d.setStroke(new BasicStroke(1.0f));
+
+        // Draw X-axis labels (bottom)
+        for (int i = 0; i < filteredResidues.size(); i++) {
+            if (i % skipFactorX == 0) { // Skip labels to avoid overcrowding
+                Residue residue = filteredResidues.get(i);
+                String label = String.valueOf(residue.getSequenceNumber());
+
+                // Calculate position - CENTER of cell
+                double xPos = dataArea.getX() + (i + 0.5) * scaleX;
+                double yPos = dataArea.getMaxY() + xAxisLabelOffset;
+
+                // Draw tick mark
+                g2d.drawLine((int) xPos, (int) dataArea.getMaxY(),
+                        (int) xPos, (int) (dataArea.getMaxY() + 5));
+
+                // Save current transform
+                AffineTransform saved = g2d.getTransform();
+
+                // Translate to label position and rotate -45 degrees
+                g2d.translate(xPos, yPos);
+                g2d.rotate(Math.toRadians(-45));
+
+                // Draw the label - adjusted positioning for better alignment
+                g2d.drawString(label, 0, fm.getAscent());
+
+                // Restore transform
+                g2d.setTransform(saved);
+            }
+        }
+
+        // Draw Y-axis labels (left)
+        for (int i = 0; i < filteredResidues.size(); i++) {
+            if (i % skipFactorY == 0) { // Skip labels to avoid overcrowding
+                Residue residue = filteredResidues.get(i);
+                String label = String.valueOf(residue.getSequenceNumber());
+
+                // Calculate position (Y-axis is inverted in the matrix display)
+                double xPos = dataArea.getX() - yAxisLabelOffset;
+                double yPos = dataArea.getMaxY() - (i + 0.5) * scaleY; // Center of cell, from bottom
+
+                // Draw tick mark
+                g2d.drawLine((int) (dataArea.getX() - 5), (int) yPos,
+                        (int) dataArea.getX(), (int) yPos);
+
+                // Save current transform
+                AffineTransform saved = g2d.getTransform();
+
+                // Translate to label position and rotate -45 degrees
+                g2d.translate(xPos, yPos);
+                g2d.rotate(Math.toRadians(-45));
+
+                // Draw the label with better positioning
+                int labelWidth = fm.stringWidth(label);
+                g2d.drawString(label, -labelWidth - 3, fm.getAscent() / 2);
+
+                // Restore transform
+                g2d.setTransform(saved);
+            }
+        }
+
+        // Draw minor tick marks for unlabeled residues (optional, thinner)
+        g2d.setStroke(new BasicStroke(0.5f));
+        g2d.setColor(new java.awt.Color(150, 150, 150));
+
+        // X-axis minor ticks
+        for (int i = 0; i < filteredResidues.size(); i++) {
+            if (i % skipFactorX != 0) { // Only for unlabeled positions
+                double xPos = dataArea.getX() + (i + 0.5) * scaleX;
+                g2d.drawLine((int) xPos, (int) dataArea.getMaxY(),
+                        (int) xPos, (int) (dataArea.getMaxY() + 2));
+            }
+        }
+
+        // Y-axis minor ticks
+        for (int i = 0; i < filteredResidues.size(); i++) {
+            if (i % skipFactorY != 0) { // Only for unlabeled positions
+                double yPos = dataArea.getMaxY() - (i + 0.5) * scaleY;
+                g2d.drawLine((int) (dataArea.getX() - 2), (int) yPos,
+                        (int) dataArea.getX(), (int) yPos);
+            }
+        }
+
+        // Restore original font and transform
+        g2d.setFont(originalFont);
+        g2d.setTransform(originalTransform);
+    }
+
+    // You can add a convenience override for drawNoDataMessage
+    private void drawNoDataMessage(Graphics2D g2d, String message) {
+        String originalMessage = getNoDataMessage();
+        setNoDataMessage(message);
+        drawNoDataMessage(g2d, getDataArea());
+        setNoDataMessage(originalMessage);
+    }
+
+    /**
+     * Handles the rendering logic for the default, high-performance, buffered
+     * view. This method contains the state management logic we previously
+     * implemented.
+     */
+    private void drawBufferedView(Graphics2D g2d, Rectangle2D area, Structure structure) {
         StructureRenderingState state = renderingManager.getState(structure);
 
-        // --- Decision Logic ---
         if (state.hasCompletedBuffer()) {
-            // STATE 1: We have a valid, complete buffer. Draw it.
-            LOG.fine("Drawing completed buffer for: " + structure.getName());
-            drawBufferAndLegend(g2d, area, state.getBuffer(), structure);
-
+            drawBufferAndLegend(g2d, area, structure);
         } else if (state.isRendering()) {
-            // STATE 2: Rendering is in progress. Draw a progress message.
-            LOG.fine("Drawing 'in progress' message for: " + structure.getName());
             drawRenderingInProgress(g2d, area, structure);
-
         } else {
-            // STATE 3: Idle, Cancelled, or Error. We need to (re)start rendering.
-            // First, try to load a buffer from disk if one exists.
             if (state.loadBufferFromDisk()) {
-                LOG.info("Loaded buffer from disk for " + structure.getName() + ". Redrawing.");
-                // Loading was successful, the state is now COMPLETED. We can redraw immediately.
-                drawBufferAndLegend(g2d, area, state.getBuffer(), structure);
+                drawBufferAndLegend(g2d, area, structure);
             } else {
-                // No buffer on disk, we must render from scratch.
-                LOG.info("Requesting new render for structure: " + structure.getName() + " with state: " + state.getStatus());
-
-                // Get the current dataset required for rendering.
                 Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
                 if (nmaResult.isPresent()) {
                     CorrelationDataset datasetToRender = nmaController.getPrecomputedCorrelationDatasetByStruct(
                             nmaResult.get().getNMAs(), structure);
-
                     if (datasetToRender != null && !datasetToRender.isEmpty()) {
-                        // Delegate the actual task creation to the NMAController/Manager
-                        // This call will be non-blocking and will only start a task if not already running.
                         nmaController.requestCorrelationRender(structure, datasetToRender, renderingManager);
-                        // While waiting for the render to start, draw the progress message.
                         drawRenderingInProgress(g2d, area, structure);
                     } else {
-                        drawNoDataMessage(g2d, area); // No data available to render
+                        drawNoDataMessage(g2d, area);
                     }
                 } else {
-                    drawNoDataMessage(g2d, area); // No NMA result available
+                    drawNoDataMessage(g2d, area);
                 }
             }
+        }
+
+        // Draw persistent selections
+        try {
+            drawSelections(g2d, area, structure);
+        } catch (Exception e) {
+            LOG.warning("Error drawing selections on buffered view: " + e.getMessage());
+            e.printStackTrace();
         }
     }
 
@@ -356,139 +771,716 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
-     * Draws the buffer and legend in the specified area.
+     * Fixed drawBufferAndLegend method with proper bounds checking
      */
-    /**
-     * Draws the buffer and legend in the specified area.
-     */
-    private void drawBufferAndLegend(Graphics2D g2d, Rectangle2D area, Image buffer, Structure structure) {
-        // Renders the legend
+    protected void drawBufferAndLegend(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        LOG.info("=== START drawBufferAndLegend ===");
+        LOG.info("Total drawable area: x=" + area.getX() + ", y=" + area.getY()
+                + ", width=" + area.getWidth() + ", height=" + area.getHeight());
+        LOG.info("Area right edge at: " + area.getMaxX());
+
+        AffineTransform originalTransform = g2d.getTransform();
+        Shape originalClip = g2d.getClip();
+
+        // 1) Build chain list and flatten residues (unchanged)
+        AtomicReference<List<String>> tempComputedChains = new AtomicReference<>();
+        tempComputedChains.set(nmaController.getTempComputedForChainListByStruct(structure));
+        if (tempComputedChains.get() == null) {
+            tempComputedChains.set(Collections.emptyList());
+        }
+        allChainsFiltered = structure.getChains().stream()
+                .filter(c -> tempComputedChains.get().contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+        if (allChainsFiltered.isEmpty()) {
+            LOG.warning("No chains available for axis rendering: " + structure.getName());
+            return;
+        }
+        allResidues = new ArrayList<>();
+        for (Chain chain : allChainsFiltered) {
+            allResidues.addAll(chain.getResidues().stream()
+                    .filter(r -> r.isAminoAcid() && !r.isSolvent())
+                    .collect(Collectors.toList()));
+        }
+
+        // 2) Legend geometry (unchanged)
+        int LEGEND_HEIGHT = 200;
+        int LEGEND_WIDTH = 100;
+        int LEGEND_INTERNAL_LEFT_PADDING = 35;
+        int COLOR_BAR_WIDTH = 20;
+        int LEGEND_LABELS_WIDTH = 45;
+        int LEGEND_VISIBLE_WIDTH = COLOR_BAR_WIDTH + LEGEND_LABELS_WIDTH;
+        int DESIRED_VISUAL_GAP = 10;
         int LEGEND_TOP_PADDING = (int) (area.getHeight() - LEGEND_HEIGHT) / 2;
-        Rectangle2D legend = new Rectangle2D.Double(area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING,
-                LEGEND_WIDHT, LEGEND_HEIGHT);
 
-        // Get the dataset from controller to ensure we're using the right one
-        CorrelationDataset structureDataset = null;
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (nmaResult.isPresent()) {
-            structureDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                    nmaResult.get().getNMAs(), structure);
+        // 3) Margins (unchanged)
+        int leftMargin = 50;
+        int topMargin = 20;
+        int bottomMargin = 40;
+        int rightMargin = DESIRED_VISUAL_GAP + LEGEND_VISIBLE_WIDTH + 20;
+
+        // 4) Data area
+        dataArea = new Rectangle2D.Double(
+                area.getX() + leftMargin,
+                area.getY() + topMargin,
+                area.getWidth() - leftMargin - rightMargin,
+                area.getHeight() - topMargin - bottomMargin
+        );
+
+        // 5) Legend placement
+        double legendX = dataArea.getMaxX() + DESIRED_VISUAL_GAP - LEGEND_INTERNAL_LEFT_PADDING;
+        double maxLegendX = area.getMaxX() - LEGEND_WIDTH;
+        if (legendX > maxLegendX) {
+            LOG.warning("Legend would extend beyond bounds! Adjusting position.");
+            legendX = maxLegendX;
+        }
+        Rectangle2D legend = new Rectangle2D.Double(
+                legendX,
+                area.getY() + LEGEND_TOP_PADDING,
+                LEGEND_WIDTH,
+                LEGEND_HEIGHT
+        );
+
+        // Draw legend (unchanged)
+        if (dataset != null && dataset.getZProperty() != null) {
+            QuantitativeProperty_OLD zprop = (QuantitativeProperty_OLD) dataset.getZProperty();
+            Shape savedClip = g2d.getClip();
+            g2d.setClip(area);
+            zprop.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
+            g2d.setClip(savedClip);
         }
 
-        // Fall back to the current dataset if needed
-        if (structureDataset == null) {
-            structureDataset = (CorrelationDataset) dataset;
+        // 6) Draw the precomputed buffer with Y-flip (the actual fix)
+        StructureRenderingState renderingState = renderingManager.getState(structure);
+        Image buffer = renderingState != null ? renderingState.getBuffer() : null;
+
+        if (buffer != null) {
+            LOG.info("Drawing buffer");
+
+            AffineTransform savedTx = g2d.getTransform();
+            Shape savedClip = g2d.getClip();
+
+            int bufferWidth = buffer.getWidth(null);
+            int bufferHeight = buffer.getHeight(null);
+
+            double scaleX = dataArea.getWidth() / bufferWidth;
+            double scaleY = dataArea.getHeight() / bufferHeight;
+
+            AffineTransform bufferTx = new AffineTransform();
+            // translate to bottom-left of dataArea, then flip Y
+            bufferTx.translate(dataArea.getX(), dataArea.getMaxY());
+            bufferTx.scale(scaleX, -scaleY);
+
+            g2d.setClip(dataArea);
+            g2d.setTransform(bufferTx);
+            g2d.drawImage(buffer, 0, 0, null);
+
+            g2d.setTransform(savedTx);
+            g2d.setClip(savedClip);
         }
 
-        // Draw the legend if we have a dataset
-        if (structureDataset != null) {
-            QuantitativeProperty_OLD datasetZProperty
-                    = (QuantitativeProperty_OLD) structureDataset.getZProperty();
-            datasetZProperty.drawLegend(g2d, RectangleEdge.LEFT, legend, new Range(-1d, 1d));
+        // 6.1) Chain boundaries on top of buffer
+        if (allChainsFiltered.size() > 1) {
+            drawChainBoundariesInDataArea(g2d, dataArea, allResidues);
         }
 
-        // Update the area excluding the legend
-        dataArea = new Rectangle2D.Double(area.getX() + insets + axis_offset, area.getY() + insets,
-                area.getWidth() - LEGEND_WIDHT - 2 * insets - axis_offset,
-                area.getHeight() - 2 * insets - axis_offset);
-
-        // Render the precomputed matrix
-        double scaleX = dataArea.getWidth() / buffer.getWidth(null);
-        double scaleY = dataArea.getHeight() / buffer.getHeight(null);
-        AffineTransform transform = AffineTransform.getTranslateInstance(dataArea.getX(), dataArea.getY());
-        transform.scale(scaleX, scaleY);
-        g2d.drawImage(buffer, transform, null);
-
-        // Draw axes if needed
-        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            // Use AtomicReference to wrap the list
-            AtomicReference<List<String>> tempComputedChainsRef = new AtomicReference<>(
-                    nmaController.getTempComputedForChainListByStruct(structure)
+        // 7) Axes (unchanged; positions already consistent with dataArea)
+        if (!allResidues.isEmpty()) {
+            Rectangle2D xAxisRect = new Rectangle2D.Double(
+                    dataArea.getX(),
+                    dataArea.getMaxY(),
+                    dataArea.getWidth(),
+                    bottomMargin
             );
+            drawHorizontalAxis(g2d, xAxisRect, allResidues);
+            lastXAxisY = dataArea.getMaxY();
 
-            // Handle potential null value
-            if (tempComputedChainsRef.get() == null) {
-                tempComputedChainsRef.set(Collections.emptyList());
+            Rectangle2D yAxisRect = new Rectangle2D.Double(
+                    area.getX(),
+                    dataArea.getY(),
+                    leftMargin,
+                    dataArea.getHeight()
+            );
+            drawVerticalAxis(g2d, yAxisRect, allResidues);
+            lastYAxisX = dataArea.getX() - 1;
+        }
+
+        g2d.setTransform(originalTransform);
+        g2d.setClip(originalClip);
+        LOG.info("=== END drawBufferAndLegend ===");
+    }
+
+    /**
+     * Enhanced drawHorizontalAxis with consistent styling and fixed separators
+     */
+    protected void drawHorizontalAxis(Graphics2D g2d, Rectangle2D axisArea, List<Residue> residues) {
+        LOG.info("=== DRAWING HORIZONTAL AXIS ===");
+
+        // Save graphics state
+        AffineTransform savedTransform = g2d.getTransform();
+        Font savedFont = g2d.getFont();
+        Shape savedClip = g2d.getClip();
+        Stroke savedStroke = g2d.getStroke();
+
+        // Draw axis line at TOP of axis area
+        g2d.setColor(java.awt.Color.BLACK);
+        g2d.setStroke(new BasicStroke(1.5f));
+        g2d.drawLine((int) axisArea.getMinX(), (int) axisArea.getMinY(),
+                (int) axisArea.getMaxX(), (int) axisArea.getMinY());
+
+        // FIXED: Use consistent font size with Y-axis (12 instead of 10)
+        Font labelFont = new Font("SansSerif", Font.PLAIN, 12);
+        g2d.setFont(labelFont);
+        FontMetrics fm = g2d.getFontMetrics();
+
+        // Calculate label spacing
+        int totalResidues = residues.size();
+        double spacePerResidue = axisArea.getWidth() / totalResidues;
+
+        // Determine label frequency
+        int labelFrequency = 1;
+        if (spacePerResidue < 30) {
+            labelFrequency = 10;
+        } else if (spacePerResidue < 15) {
+            labelFrequency = 20;
+        } else if (spacePerResidue < 8) {
+            labelFrequency = 50;
+        } else if (spacePerResidue < 4) {
+            labelFrequency = 100;
+        }
+
+        // Calculate chain boundaries FIRST
+        Map<Chain, Integer> chainStartIndices = new LinkedHashMap<>();
+        Map<Chain, Integer> chainEndIndices = new LinkedHashMap<>();
+
+        int currentIndex = 0;
+        for (Chain chain : allChainsFiltered) {
+            chainStartIndices.put(chain, currentIndex);
+            int chainResidueCount = (int) residues.stream()
+                    .filter(r -> r.getChain().equals(chain))
+                    .count();
+            chainEndIndices.put(chain, currentIndex + chainResidueCount - 1);
+            currentIndex += chainResidueCount;
+        }
+
+        // Draw chain backgrounds FIRST (before labels)
+        /*for (int i = 0; i < allChainsFiltered.size(); i++) {
+        Chain chain = allChainsFiltered.get(i);
+        
+        int startIdx = chainStartIndices.get(chain);
+        int endIdx = chainEndIndices.get(chain);
+        
+        double chainStartX = axisArea.getX() + startIdx * spacePerResidue;
+        double chainEndX = axisArea.getX() + (endIdx + 1) * spacePerResidue;
+        
+        // Draw subtle background for chain region
+        if (i % 2 == 0) {
+        g2d.setColor(new java.awt.Color(240, 240, 240, 100));
+        } else {
+        g2d.setColor(new java.awt.Color(250, 250, 250, 100));
+        }
+        g2d.fillRect((int) chainStartX, (int) axisArea.getMinY(),
+        (int) (chainEndX - chainStartX), (int) axisArea.getHeight());
+        }*/
+        // Draw labels and ticks (FIXED: consistent black color and spacing)
+        g2d.setColor(java.awt.Color.BLACK);  // Ensure BLACK color for all labels
+        g2d.setStroke(new BasicStroke(1.0f));
+
+        for (int i = 0; i < totalResidues; i++) {
+            double x = axisArea.getX() + i * spacePerResidue + spacePerResidue / 2;
+
+            if (i % labelFrequency == 0) {
+                // Draw tick mark
+                g2d.drawLine((int) x, (int) axisArea.getMinY(),
+                        (int) x, (int) axisArea.getMinY() + 5);
+
+                Residue residue = residues.get(i);
+                String label = String.valueOf(residue.getSequenceNumber());
+
+                int labelWidth = fm.stringWidth(label);
+
+                // FIXED: Increased spacing from axis (was 13, now 18)
+                g2d.drawString(label, (float) (x - labelWidth / 2),
+                        (float) (axisArea.getMinY() + 18));
             }
+        }
 
-            List<Chain> listAllChains = structure.getChains().stream()
-                    .filter(c -> tempComputedChainsRef.get().contains(c.getIdentifier()))
-                    .collect(Collectors.toList());
+        // Draw chain separators AFTER labels to avoid overlap
+        g2d.setStroke(new BasicStroke(2.0f));
+        for (int i = 1; i < allChainsFiltered.size(); i++) {  // Start from 1 to skip first chain
+            Chain chain = allChainsFiltered.get(i);
+            int startIdx = chainStartIndices.get(chain);
+            double chainStartX = axisArea.getX() + startIdx * spacePerResidue;
 
-            // Check if listAllChains is empty to avoid division by zero
-            if (listAllChains.isEmpty()) {
-                // Handle the case when there are no chains to render
-                LOG.warning("No chains available for axis rendering: " + structure.getName());
+            // Draw separator line WITHOUT the white rectangle that causes overlap
+            g2d.setColor(new java.awt.Color(100, 100, 100));
+            g2d.drawLine((int) chainStartX, (int) axisArea.getMinY() - 5,
+                    (int) chainStartX, (int) axisArea.getMaxY());
+
+            // Draw a thin vertical line instead of rectangle to avoid overlap
+            g2d.setStroke(new BasicStroke(1.0f));
+            g2d.setColor(new java.awt.Color(200, 200, 200));
+            g2d.drawLine((int) chainStartX - 1, (int) axisArea.getMinY(),
+                    (int) chainStartX - 1, (int) axisArea.getMaxY());
+            g2d.drawLine((int) chainStartX + 1, (int) axisArea.getMinY(),
+                    (int) chainStartX + 1, (int) axisArea.getMaxY());
+            g2d.setStroke(new BasicStroke(2.0f));
+        }
+
+        // Draw chain labels with backgrounds
+        g2d.setFont(new Font("SansSerif", Font.BOLD, 12));
+        for (Chain chain : allChainsFiltered) {
+            String chainLabel = "Chain " + chain.getIdentifier();
+            FontMetrics fmBold = g2d.getFontMetrics();
+            int labelWidth = fmBold.stringWidth(chainLabel);
+            int labelHeight = fmBold.getHeight();
+
+            int startIdx = chainStartIndices.get(chain);
+            int endIdx = chainEndIndices.get(chain);
+
+            double chainStartX = axisArea.getX() + startIdx * spacePerResidue;
+            double chainEndX = axisArea.getX() + (endIdx + 1) * spacePerResidue;
+            float labelX = (float) ((chainStartX + chainEndX - labelWidth) / 2);
+            float labelY = (float) (axisArea.getMinY() + 35);  // Adjusted position
+
+            // Draw label background
+            g2d.setColor(new java.awt.Color(255, 255, 255, 200));
+            g2d.fillRoundRect((int) labelX - 3, (int) labelY - labelHeight + 3,
+                    labelWidth + 6, labelHeight, 5, 5);
+
+            // Draw label border
+            g2d.setColor(new java.awt.Color(100, 100, 100));
+            g2d.setStroke(new BasicStroke(1.0f));
+            g2d.drawRoundRect((int) labelX - 3, (int) labelY - labelHeight + 3,
+                    labelWidth + 6, labelHeight, 5, 5);
+
+            // Draw label text in BLACK
+            g2d.setColor(java.awt.Color.BLACK);
+            g2d.drawString(chainLabel, labelX, labelY);
+        }
+
+        // Restore graphics state
+        g2d.setTransform(savedTransform);
+        g2d.setFont(savedFont);
+        g2d.setClip(savedClip);
+        g2d.setStroke(savedStroke);
+
+        LOG.info("=== HORIZONTAL AXIS COMPLETE ===");
+    }
+
+    /**
+     * Enhanced drawVerticalAxis with fixed separator overlap
+     */
+    protected void drawVerticalAxis(Graphics2D g2d, Rectangle2D axisArea, List<Residue> residues) {
+        LOG.info("=== DRAWING VERTICAL AXIS ===");
+
+        // Save graphics state
+        AffineTransform savedTransform = g2d.getTransform();
+        Font savedFont = g2d.getFont();
+        Stroke savedStroke = g2d.getStroke();
+
+        // Draw axis line at the right edge of axis area
+        double axisLineX = axisArea.getMaxX();
+        g2d.setColor(java.awt.Color.BLACK);
+        g2d.setStroke(new BasicStroke(1.5f));
+        g2d.drawLine((int) axisLineX, (int) axisArea.getMinY(),
+                (int) axisLineX, (int) axisArea.getMaxY());
+
+        // Setup for labels - CONSISTENT with X-axis
+        Font labelFont = new Font("SansSerif", Font.PLAIN, 12);  // Increased from 10 to 12
+        g2d.setFont(labelFont);
+        FontMetrics fm = g2d.getFontMetrics();
+
+        // Calculate label spacing
+        int totalResidues = residues.size();
+        double spacePerResidue = axisArea.getHeight() / totalResidues;
+
+        // Determine label frequency
+        int labelFrequency = 1;
+        if (spacePerResidue < 30) {
+            labelFrequency = 10;
+        } else if (spacePerResidue < 15) {
+            labelFrequency = 20;
+        } else if (spacePerResidue < 8) {
+            labelFrequency = 50;
+        } else if (spacePerResidue < 4) {
+            labelFrequency = 100;
+        }
+
+        // Calculate chain boundaries
+        Map<Chain, Integer> chainStartIndices = new LinkedHashMap<>();
+        Map<Chain, Integer> chainEndIndices = new LinkedHashMap<>();
+
+        int currentIndex = 0;
+        for (Chain chain : allChainsFiltered) {
+            chainStartIndices.put(chain, currentIndex);
+            int chainResidueCount = (int) residues.stream()
+                    .filter(r -> r.getChain().equals(chain))
+                    .count();
+            chainEndIndices.put(chain, currentIndex + chainResidueCount - 1);
+            currentIndex += chainResidueCount;
+        }
+
+        // Draw chain backgrounds FIRST
+        /*for (int i = 0; i < allChainsFiltered.size(); i++) {
+        Chain chain = allChainsFiltered.get(i);
+        
+        int startIdx = chainStartIndices.get(chain);
+        int endIdx = chainEndIndices.get(chain);
+        
+        double chainStartY = axisArea.getMaxY() - startIdx * spacePerResidue;
+        double chainEndY = axisArea.getMaxY() - (endIdx + 1) * spacePerResidue;
+        
+        // Draw subtle background for chain region
+        if (i % 2 == 0) {
+        g2d.setColor(new java.awt.Color(240, 240, 240, 100));
+        } else {
+        g2d.setColor(new java.awt.Color(250, 250, 250, 100));
+        }
+        g2d.fillRect((int) axisArea.getX(), (int) chainEndY,
+        (int) axisArea.getWidth(), (int) (chainStartY - chainEndY));
+        }*/
+        // Draw labels and ticks SECOND
+        g2d.setColor(java.awt.Color.BLACK);
+        g2d.setStroke(new BasicStroke(1.0f));
+
+        for (int i = 0; i < totalResidues; i++) {
+            double y = axisArea.getMaxY() - i * spacePerResidue - spacePerResidue / 2;
+
+            if (i % labelFrequency == 0) {
+                g2d.drawLine((int) axisLineX - 5, (int) y,
+                        (int) axisLineX, (int) y);
+
+                Residue residue = residues.get(i);
+                String label = String.valueOf(residue.getSequenceNumber());
+
+                int labelWidth = fm.stringWidth(label);
+                float labelX = (float) (axisLineX - 10 - labelWidth);
+                float labelY = (float) (y + fm.getAscent() / 2 - 2);
+
+                if (labelX >= axisArea.getX()) {
+                    g2d.drawString(label, labelX, labelY);
+                }
+            }
+        }
+
+        // Draw chain separators LAST (after labels) to avoid overlap
+        g2d.setStroke(new BasicStroke(2.0f));
+        for (int i = 1; i < allChainsFiltered.size(); i++) {  // Start from 1
+            Chain chain = allChainsFiltered.get(i);
+            int startIdx = chainStartIndices.get(chain);
+            double chainStartY = axisArea.getMaxY() - startIdx * spacePerResidue;
+
+            // Draw separator line WITHOUT the white rectangle
+            g2d.setColor(new java.awt.Color(100, 100, 100));
+            g2d.drawLine((int) axisArea.getX(), (int) chainStartY,
+                    (int) axisLineX + 5, (int) chainStartY);
+
+            // Draw thin lines instead of rectangle
+            g2d.setStroke(new BasicStroke(1.0f));
+            g2d.setColor(new java.awt.Color(200, 200, 200));
+            g2d.drawLine((int) axisArea.getX(), (int) chainStartY - 1,
+                    (int) axisLineX, (int) chainStartY - 1);
+            g2d.drawLine((int) axisArea.getX(), (int) chainStartY + 1,
+                    (int) axisLineX, (int) chainStartY + 1);
+            g2d.setStroke(new BasicStroke(2.0f));
+        }
+
+        // Update Y-axis position
+        lastYAxisX = axisArea.getMaxX();
+
+        // Restore graphics state
+        g2d.setTransform(savedTransform);
+        g2d.setFont(savedFont);
+        g2d.setStroke(savedStroke);
+
+        LOG.info("=== VERTICAL AXIS COMPLETE ===");
+    }
+
+    // CorrelationPlot.java
+    /**
+     * Map an arbitrary residue set (possibly from multiple structures) to the
+     * residues of the target structure, using correlation sequence indices.
+     * Works in both unfiltered and filtered modes.
+     */
+    private Set<Residue> mapResiduesToStructure(Set<Residue> input,
+            Structure target,
+            boolean filtered) {
+        Set<Residue> out = new LinkedHashSet<>();
+        if (input == null || input.isEmpty() || target == null) {
+            return out;
+        }
+
+        // Build chain list used by correlation for the target
+        List<String> chainIds = nmaController.getTempComputedForChainListByStruct(target);
+        if (chainIds == null) {
+            chainIds = Collections.emptyList();
+        }
+        List<Chain> compChains = new ArrayList<>();
+        for (String id : chainIds) {
+            Chain ch = target.getChain(id);
+            if (ch != null) {
+                compChains.add(ch);
+            }
+        }
+        if (compChains.isEmpty()) {
+            return out;
+        }
+
+        // Convert each residue to its correlation sequence index,
+        // dedupe on the integer index, then map to the target's residue
+        Set<Integer> seqs = input.stream()
+                .filter(r -> r != null && r.isAminoAcid() && !r.isSolvent())
+                .map(this::resolveResidueSequence) // correlation-wide index
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
+        for (Integer seq : seqs) {
+            if (seq == null) {
+                continue;
+            }
+            if (filtered) {
+                mapFilteredResidueToResidue(seq).ifPresent(out::add);
+            } else {
+                Residue r = resolveUniqueResidue(target, compChains, seq);
+                if (r != null && r.isAminoAcid() && !r.isSolvent()) {
+                    out.add(r);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Fixed drawSelection method with perfect highlight bar alignment
+     */
+    private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2,
+            Color color1, Color color2, double spaceX, double spaceY) {
+        Structure structure = nmaController.getSelectedStructure();
+
+        if (dataArea == null) {
+            LOG.warning("DataArea is null in drawSelection!");
+            return;
+        }
+
+        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            List<Chain> testChainList = new ArrayList<>(structure.getChains(
+                    new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+
+            Residue residueSequence1Start = resolveUniqueResidue(structure, testChainList, sequence1.start);
+            Residue residueSequence2Start = resolveUniqueResidue(structure, testChainList, sequence2.start);
+            Residue residueSequence1End = resolveUniqueResidue(structure, testChainList, sequence1.end);
+            Residue residueSequence2End = resolveUniqueResidue(structure, testChainList, sequence2.end);
+
+            if ((residueSequence1Start == null && residueSequence1End == null)
+                    || (residueSequence2Start == null && residueSequence2End == null)) {
                 return;
             }
 
-            List<Double> axisCoeffList = new ArrayList<>();
-            List<Double> axisCoeffListVert = new ArrayList<>();
-            axisCoeffList.add(dataArea.getX());
-            axisCoeffListVert.add(dataArea.getY());
-            for (int i = 1; i <= listAllChains.size(); i++) {
-                axisCoeffList.add(((i * dataArea.getWidth()) / listAllChains.size()));
-                axisCoeffListVert.add(((i * dataArea.getHeight()) / listAllChains.size()));
-            }
-            int chCpt = 0;
-            int chCptVert = 0;
-
-            for (Chain ch : listAllChains) {
-                List<Residue> listRes = ch.getResidues().stream()
-                        .filter(r -> r.isBase20AminoAcid() && !r.isSolvent())
-                        .collect(Collectors.toList());
-
-                if (listRes.isEmpty()) {
-                    // Skip this chain if it has no valid residues
-                    continue;
-                }
-
-                axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5);
-                axis.setLabel("Chain " + ch.getIdentifier());
-
-                Rectangle2D newRectangleChainHoriz;
-
-                if (chCpt == 0) {
-                    g2d.translate(0, dataArea.getHeight() + 2 * insets);
-                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt), dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
-                } else {
-                    newRectangleChainHoriz = new Rectangle2D.Double(axisCoeffList.get(chCpt) + CHAIN_OFFSET + 1, dataArea.getY(), (dataArea.getWidth() / listAllChains.size()), dataArea.getHeight());
-                }
-
-                axis.draw(g2d, 0, area, newRectangleChainHoriz, RectangleEdge.BOTTOM, null);
-
-                chCpt += 1;
+            // Get all residues
+            List<Residue> allResidues = new ArrayList<>();
+            for (Chain chain : testChainList) {
+                allResidues.addAll(chain.getResidues().stream()
+                        .filter(r -> r.isAminoAcid() && !r.isSolvent())
+                        .collect(Collectors.toList()));
             }
 
-            Iterable<Chain> reverse = new IteratorIterable(new ReverseListIterator(listAllChains));
-            for (Chain ch : reverse) {
-                List<Residue> listRes = ch.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
-                axis.setRange(listRes.get(0).getSequenceNumber() - 0.5, listRes.get(listRes.size() - 1).getSequenceNumber() + 0.5); // 0.5 to move the axis tick into the middle
-                axis.setLabel("");
-
-                Rectangle2D newRectangleChainVert;
-
-                if (chCptVert == 0) {
-                    g2d.translate(dataArea.getX() - 2, -dataArea.getHeight() - insets * 2);
-                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert), dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
-                } else {
-                    newRectangleChainVert = new Rectangle2D.Double(dataArea.getX(), axisCoeffListVert.get(chCptVert) + CHAIN_VERTICAL_OFFSET, dataArea.getWidth(), (dataArea.getHeight() / listAllChains.size()));
+            // Find indices
+            int index1Start = -1, index1End = -1, index2Start = -1, index2End = -1;
+            for (int i = 0; i < allResidues.size(); i++) {
+                Residue r = allResidues.get(i);
+                if (r.equals(residueSequence1Start)) {
+                    index1Start = i;
                 }
-
-                axis.draw(g2d, 0, area, newRectangleChainVert, RectangleEdge.LEFT, null);
-
-                chCptVert += 1;
+                if (r.equals(residueSequence1End)) {
+                    index1End = i;
+                }
+                if (r.equals(residueSequence2Start)) {
+                    index2Start = i;
+                }
+                if (r.equals(residueSequence2End)) {
+                    index2End = i;
+                }
             }
 
-            List<Residue> chainListResidues = listAllChains.stream()
-                    .flatMap(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && !r.isSolvent()))
-                    .collect(Collectors.toList());
-            if (listAllChains.size() != 1 && !nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-                axis.setRange(1, chainListResidues.size() + 1);
-            } else {
-                axis.setRange(1, chainListResidues.size() + 1 /* since the area includes both start and end, we need to pretend there is an extra residue*/);
+            if (index1Start == -1 || index1End == -1 || index2Start == -1 || index2End == -1) {
+                LOG.warning("Could not find residue indices for selection");
+                return;
+            }
+
+            // FIXED: Calculate positions with proper alignment
+            // The selection should span from the START of the first residue to the END of the last residue
+            double x1 = dataArea.getX() + (index1Start * spaceX);
+            double x2 = dataArea.getX() + ((index1End + 1) * spaceX);  // End of last residue
+            double y1 = dataArea.getMaxY() - (index2Start * spaceY);
+            double y2 = dataArea.getMaxY() - ((index2End + 1) * spaceY);  // End of last residue
+
+            double minX = Math.min(x1, x2);
+            double maxX = Math.max(x1, x2);
+            double minY = Math.min(y1, y2);
+            double maxY = Math.max(y1, y2);
+
+            // Draw selection rectangle
+            g2d.setColor(color1.toColor());
+            g2d.setStroke(new BasicStroke(2.0f));
+            g2d.drawLine((int) minX, (int) minY, (int) maxX, (int) minY);
+            g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY);
+
+            // FIXED: X-axis highlight bar - properly centered on axis line
+            g2d.setStroke(new BasicStroke(4.0f));  // Thicker for visibility
+            g2d.setColor(color1.toColor());
+            int xAxisY = (int) lastXAxisY;
+
+            // Draw the highlight bar exactly on the axis
+            g2d.drawLine((int) minX, xAxisY, (int) maxX, xAxisY);
+
+            // Draw end caps for clarity
+            g2d.drawLine((int) minX, xAxisY - 3, (int) minX, xAxisY + 3);
+            g2d.drawLine((int) maxX, xAxisY - 3, (int) maxX, xAxisY + 3);
+
+            // Vertical lines of selection rectangle
+            g2d.setColor(color2.toColor());
+            g2d.setStroke(new BasicStroke(2.0f));
+            g2d.drawLine((int) minX, (int) minY, (int) minX, (int) maxY);
+            g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY);
+
+            // FIXED: Y-axis highlight bar - properly centered on axis line
+            g2d.setStroke(new BasicStroke(4.0f));  // Thicker for visibility
+            g2d.setColor(color2.toColor());
+            int yAxisX = (int) lastYAxisX;
+
+            // Draw the highlight bar exactly on the axis
+            g2d.drawLine(yAxisX, (int) minY, yAxisX, (int) maxY);
+
+            // Draw end caps for clarity
+            g2d.drawLine(yAxisX - 3, (int) minY, yAxisX + 3, (int) minY);
+            g2d.drawLine(yAxisX - 3, (int) maxY, yAxisX + 3, (int) maxY);
+
+            g2d.setStroke(new BasicStroke(1.0f));
+        }
+    }
+
+    /**
+     * Optional: Add chain boundary lines to the data area itself
+     */
+    private void drawChainBoundariesInDataArea(Graphics2D g2d, Rectangle2D dataArea, List<Residue> residues) {
+        if (allChainsFiltered.size() <= 1) {
+            return; // No boundaries needed for single chain
+        }
+
+        g2d.setStroke(new BasicStroke(1.0f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER,
+                10.0f, new float[]{5.0f, 5.0f}, 0.0f));
+        g2d.setColor(new java.awt.Color(150, 150, 150, 150));
+
+        double spacePerResidue = dataArea.getWidth() / residues.size();
+
+        int currentIndex = 0;
+        for (int i = 0; i < allChainsFiltered.size() - 1; i++) {
+            Chain chain = allChainsFiltered.get(i);
+            int chainResidueCount = (int) residues.stream()
+                    .filter(r -> r.getChain().equals(chain))
+                    .count();
+            currentIndex += chainResidueCount;
+
+            double boundaryX = dataArea.getX() + currentIndex * spacePerResidue;
+            double boundaryY = dataArea.getMaxY() - currentIndex * (dataArea.getHeight() / residues.size());
+
+            // Vertical line
+            g2d.drawLine((int) boundaryX, (int) dataArea.getY(),
+                    (int) boundaryX, (int) dataArea.getMaxY());
+
+            // Horizontal line
+            g2d.drawLine((int) dataArea.getX(), (int) boundaryY,
+                    (int) dataArea.getMaxX(), (int) boundaryY);
+        }
+    }
+
+    /**
+     * Helper method to convert mouse position to residue indices
+     */
+    protected java.awt.Point convertMouseToResidueIndices(Point mousePos, Rectangle2D dataArea,
+            int numResidues) {
+        if (!dataArea.contains(mousePos.getX(), mousePos.getY())) {
+            return null;
+        }
+
+        double spaceX = dataArea.getWidth() / numResidues;
+        double spaceY = dataArea.getHeight() / numResidues;
+
+        int xIndex = (int) ((mousePos.getX() - dataArea.getX()) / spaceX);
+        int yIndex = (int) ((dataArea.getMaxY() - mousePos.getY()) / spaceY);
+
+        // Clamp to valid range
+        xIndex = Math.max(0, Math.min(numResidues - 1, xIndex));
+        yIndex = Math.max(0, Math.min(numResidues - 1, yIndex));
+
+        return new java.awt.Point(xIndex, yIndex);
+    }
+
+    // Add this method to CorrelationPlot to test coordinate alignment
+    public void testCoordinateSystem(Graphics2D g2d) {
+        if (dataArea == null || allResidues == null || allResidues.isEmpty()) {
+            LOG.warning("Cannot test coordinate system - dataArea or residues not initialized");
+            return;
+        }
+
+        LOG.info("=== COORDINATE SYSTEM TEST ===");
+        LOG.info("DataArea: " + dataArea);
+        LOG.info("Total residues: " + allResidues.size());
+
+        // Calculate space per residue
+        double spaceX = dataArea.getWidth() / allResidues.size();
+        double spaceY = dataArea.getHeight() / allResidues.size();
+        LOG.info("Space per residue: X=" + spaceX + ", Y=" + spaceY);
+
+        // Test specific residue positions
+        int[] testIndices = {0, 29, 49, allResidues.size() - 1}; // First, 30th, 50th, and last
+
+        g2d.setFont(new Font("SansSerif", Font.BOLD, 10));
+
+        for (int index : testIndices) {
+            if (index >= allResidues.size()) {
+                continue;
+            }
+
+            Residue res = allResidues.get(index);
+
+            // Calculate pixel position for this residue
+            double pixelX = dataArea.getX() + (index * spaceX);
+            double pixelY = dataArea.getY() + dataArea.getHeight() - ((index + 1) * spaceY);
+
+            // Draw marker
+            g2d.setColor(java.awt.Color.RED);
+            g2d.fillOval((int) pixelX - 3, (int) pixelY - 3, 6, 6);
+
+            // Draw label
+            String label = res.getIdentifier() + res.getSequenceNumber() + " [" + index + "]";
+            g2d.drawString(label, (int) pixelX + 5, (int) pixelY - 5);
+
+            LOG.info("Residue " + label + " at pixel (" + (int) pixelX + ", " + (int) pixelY + ")");
+        }
+
+        // Test axis value conversion
+        NumberAxis axis = this.axis;
+        if (axis != null) {
+            // Test conversion at key points
+            double[] testX = {dataArea.getX(), dataArea.getCenterX(), dataArea.getMaxX()};
+
+            for (double x : testX) {
+                double axisValue = axis.java2DToValue(x, dataArea, RectangleEdge.TOP);
+                LOG.info("X=" + x + " -> axis value=" + axisValue);
+
+                // Draw marker
+                /*g2d.setColor(java.awt.Color.GREEN);
+                g2d.drawLine((int) x, (int) dataArea.getY(), (int) x, (int) (dataArea.getY() + 10));
+                g2d.drawString(String.format("%.1f", axisValue), (int) x - 10, (int) dataArea.getY() - 2);*/
             }
         }
+
+        LOG.info("=== END COORDINATE SYSTEM TEST ===");
+    }
+
+    public void setSelectionShapeWithoutRedraw(AbstractSelectionShape selectionShape) {
+        this.selectionShape = selectionShape;
+        // DON'T call fireChangeEvent() here
     }
 
     /**
@@ -596,44 +1588,294 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         return sequences;
     }
 
-    private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2, Color color1, Color color2, double spaceX, double spaceY) {
-        // TODO Becareful here, Correlation dataset and matrix must be sync with active structure change. To check
-        Structure structure = nmaController.getSelectedStructure();
-        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+    /**
+     * Draws selection rectangles for all active selections. This method works
+     * for both buffered and filtered views.
+     */
+    private void drawSelections(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        if (structure == null || dataArea == null) {
+            LOG.warning("Cannot draw selections: structure or dataArea is null");
+            return;
+        }
 
-            Residue residueSequence1Start = resolveUniqueResidue(structure, testChainList, sequence1.start);
-            Residue residueSequence2Start = resolveUniqueResidue(structure, testChainList, sequence2.start);
-            Residue residueSequence1End = resolveUniqueResidue(structure, testChainList, sequence1.end);
-            Residue residueSequence2End = resolveUniqueResidue(structure, testChainList, sequence2.end);
+        ColoringStrategy uniform = scc.getColoringStrategy(
+                SelectionColorController.getDefault().UNIFORM_COLORING_TYPE,
+                SelectionUniformColoringStrategy.NAME);
 
-            if ((residueSequence1Start == null && residueSequence1End == null) || (residueSequence2Start == null
-                    && residueSequence2End == null)) {
-                return;
+        boolean isFiltered = nmaController.getIsCorrelationMatrixFilteredMapByStruct()
+                .getOrDefault(structure, false);
+
+        // Compute per-residue pixel span for the current matrix
+        double spaceX = 0.0;
+        double spaceY = 0.0;
+        if (!isFiltered) {
+            List<Residue> residuesAll = new ArrayList<>();
+            List<String> chainLetters = nmaController.getTempComputedForChainListByStruct(structure);
+            if (chainLetters == null) {
+                chainLetters = Collections.emptyList();
+            }
+            for (String c : chainLetters) {
+                Chain ch = structure.getChain(c);
+                if (ch != null) {
+                    for (Residue r : ch.getResidues()) {
+                        if (r.isAminoAcid() && !r.isSolvent()) {
+                            residuesAll.add(r);
+                        }
+                    }
+                }
+            }
+            if (!residuesAll.isEmpty()) {
+                spaceX = dataArea.getWidth() / residuesAll.size();
+                spaceY = dataArea.getHeight() / residuesAll.size();
+            }
+        } else {
+            LinkedHashSet<Residue> filtered = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+            if (filtered != null && !filtered.isEmpty()) {
+                int n = filtered.size();
+                spaceX = dataArea.getWidth() / n;
+                spaceY = dataArea.getHeight() / n;
+            }
+        }
+
+        g2d.setStroke(new BasicStroke(4f));
+
+        // Collect all active selections and their colors
+        List<GlobalSelection> activeSelections = new ArrayList<>(sc.getActiveSelections());
+        Map<GlobalSelection, Color> selectionColors = new HashMap<>();
+        Map<GlobalSelection, Set<ResidueSequence>> selectionSequences = new HashMap<>();
+
+        // First pass: collect all sequences and colors for each selection
+        for (GlobalSelection sel : activeSelections) {
+            if (sel == null || sel.isEmpty()) {
+                continue;
             }
 
-            int x1 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1Start) - 1 /* we need to strat on the left*/) * spaceX));
-            int x2 = (int) ((dataArea.getMinX() + (resolveResidueSequence(residueSequence1End) /*+ 1*/) * spaceX));
-            int y1 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2Start) - 1 /* we need to move one down as we render from bottom up*/) * spaceY));
-            int y2 = (int) ((dataArea.getMaxY() - (resolveResidueSequence(residueSequence2End) /*+ 1*/) * spaceY));
+            Set<Residue> rset = getStructureResidues(sel, structure);
+            if (rset.isEmpty()) {
+                continue;
+            }
 
-            int minX = Math.min(x1, x2);
-            int minY = Math.min(y1, y2);
-            int maxX = Math.max(x1, x2);
-            int maxY = Math.max(y1, y2);
+            ColorProfile profile = scc.getColorProfile(SelectionColoringGroup.ATOMS_AND_BONDS, sel);
+            Color color = uniform.getColor(sel.getId(), profile);
+            selectionColors.put(sel, color);
 
-            // horizontal
-            g2d.setColor(color1.toColor());
-            g2d.drawLine(minX, minY, maxX, minY);
-            g2d.drawLine(minX, maxY, maxX, maxY);
-            g2d.drawLine(minX, (int) dataArea.getHeight() + 20, maxX, (int) dataArea.getHeight() + 20);
-
-            // vertical
-            g2d.setColor(color2.toColor());
-            g2d.drawLine(minX, minY, minX, maxY);
-            g2d.drawLine(maxX, minY, maxX, maxY);
-            g2d.drawLine((int) dataArea.getX() - 2, minY, (int) dataArea.getX() - 2, maxY);
+            Set<ResidueSequence> sequences = isFiltered ? getSequencesFiltered(rset) : getSequences(rset);
+            selectionSequences.put(sel, sequences);
         }
+
+        // Handle multiple active selections with combined coloring
+        if (activeSelections.size() > 1) {
+            // Draw combined rectangles with multi-colored edges
+            drawCombinedSelectionsWithMultiColoredEdges(g2d, selectionSequences, selectionColors, spaceX, spaceY, isFiltered);
+        } else if (activeSelections.size() == 1) {
+            // Single selection - use existing logic
+            GlobalSelection sel = activeSelections.get(0);
+            Set<ResidueSequence> sequences = selectionSequences.get(sel);
+            Color color = selectionColors.get(sel);
+
+            if (sequences != null && color != null) {
+                if (sequences.size() == 1) {
+                    // Single continuous sequence - render diagonal
+                    for (ResidueSequence seq : sequences) {
+                        if (!isFiltered) {
+                            drawSelection(g2d, seq, seq, color, color, spaceX, spaceY);
+                        } else {
+                            drawFilteredSelection(g2d, seq, seq);
+                        }
+                    }
+                } else if (sequences.size() > 1) {
+                    // Multiple sequences - render cross-correlations only
+                    for (ResidueSequence a : sequences) {
+                        for (ResidueSequence b : sequences) {
+                            if (!a.equals(b)) {
+                                if (!isFiltered) {
+                                    drawSelection(g2d, a, b, color, color, spaceX, spaceY);
+                                } else {
+                                    drawFilteredSelection(g2d, a, b);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Method for drawing combined selections with multi-colored edges
+    private void drawCombinedSelectionsWithMultiColoredEdges(Graphics2D g2d,
+            Map<GlobalSelection, Set<ResidueSequence>> selectionSequences,
+            Map<GlobalSelection, Color> selectionColors,
+            double spaceX, double spaceY, boolean isFiltered) {
+
+        Structure structure = nmaController.getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+
+        // Process each pair of selections
+        for (GlobalSelection sel1 : selectionSequences.keySet()) {
+            Color color1 = selectionColors.get(sel1);
+            Set<ResidueSequence> seqs1 = selectionSequences.get(sel1);
+
+            for (GlobalSelection sel2 : selectionSequences.keySet()) {
+                Color color2 = selectionColors.get(sel2);
+                Set<ResidueSequence> seqs2 = selectionSequences.get(sel2);
+
+                // Draw rectangles for all combinations, using appropriate edge colors
+                for (ResidueSequence seq1 : seqs1) {
+                    for (ResidueSequence seq2 : seqs2) {
+                        // Skip self-correlation on diagonal unless it's the only thing
+                        if (sel1 == sel2 && seq1.equals(seq2) && seqs1.size() > 1) {
+                            continue;
+                        }
+
+                        if (!isFiltered) {
+                            // Draw with multi-colored edges:
+                            // - Horizontal edges (top/bottom) use color from first selection
+                            // - Vertical edges (left/right) use color from second selection
+                            drawSelectionWithColors(g2d, seq1, seq2, color1, color2, spaceX, spaceY);
+                        } else {
+                            drawFilteredSelectionWithColors(g2d, seq1, seq2, color1, color2);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Update the drawSelection method to handle colored edges properly
+    private void drawSelectionWithColors(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2,
+            Color color1, Color color2, double spaceX, double spaceY) {
+        Structure structure = nmaController.getSelectedStructure();
+        if (dataArea == null || structure == null) {
+            return;
+        }
+
+        List<Chain> testChainList = new ArrayList<>(structure.getChains(
+                new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+
+        Residue residueSequence1Start = resolveUniqueResidue(structure, testChainList, sequence1.start);
+        Residue residueSequence2Start = resolveUniqueResidue(structure, testChainList, sequence2.start);
+        Residue residueSequence1End = resolveUniqueResidue(structure, testChainList, sequence1.end);
+        Residue residueSequence2End = resolveUniqueResidue(structure, testChainList, sequence2.end);
+
+        if ((residueSequence1Start == null && residueSequence1End == null)
+                || (residueSequence2Start == null && residueSequence2End == null)) {
+            return;
+        }
+
+        // Get all residues for index calculation
+        List<Residue> allResidues = new ArrayList<>();
+        for (Chain chain : testChainList) {
+            allResidues.addAll(chain.getResidues().stream()
+                    .filter(r -> r.isAminoAcid() && !r.isSolvent())
+                    .collect(Collectors.toList()));
+        }
+
+        // Find indices
+        int index1Start = -1, index1End = -1, index2Start = -1, index2End = -1;
+        for (int i = 0; i < allResidues.size(); i++) {
+            Residue r = allResidues.get(i);
+            if (r.equals(residueSequence1Start)) {
+                index1Start = i;
+            }
+            if (r.equals(residueSequence1End)) {
+                index1End = i;
+            }
+            if (r.equals(residueSequence2Start)) {
+                index2Start = i;
+            }
+            if (r.equals(residueSequence2End)) {
+                index2End = i;
+            }
+        }
+
+        if (index1Start == -1 || index1End == -1 || index2Start == -1 || index2End == -1) {
+            return;
+        }
+
+        // Calculate positions
+        double x1 = dataArea.getX() + (index1Start * spaceX);
+        double x2 = dataArea.getX() + ((index1End + 1) * spaceX);
+        double y1 = dataArea.getMaxY() - (index2Start * spaceY);
+        double y2 = dataArea.getMaxY() - ((index2End + 1) * spaceY);
+
+        double minX = Math.min(x1, x2);
+        double maxX = Math.max(x1, x2);
+        double minY = Math.min(y1, y2);
+        double maxY = Math.max(y1, y2);
+
+        // Draw horizontal edges with color1
+        g2d.setColor(color1.toColor());
+        g2d.drawLine((int) minX, (int) minY, (int) maxX, (int) minY); // Bottom edge
+        g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY); // Top edge
+
+        // Draw X-axis highlight with color1
+        g2d.setStroke(new BasicStroke(4.0f));
+        int xAxisY = (int) lastXAxisY;
+        if (xAxisY > 0) {
+            g2d.drawLine((int) minX, xAxisY, (int) maxX, xAxisY);
+            g2d.drawLine((int) minX, xAxisY - 3, (int) minX, xAxisY + 3);
+            g2d.drawLine((int) maxX, xAxisY - 3, (int) maxX, xAxisY + 3);
+        }
+
+        // Draw vertical edges with color2
+        g2d.setColor(color2.toColor());
+        g2d.drawLine((int) minX, (int) minY, (int) minX, (int) maxY); // Left edge
+        g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY); // Right edge
+
+        // Draw Y-axis highlight with color2
+        int yAxisX = (int) lastYAxisX;
+        if (yAxisX > 0) {
+            g2d.drawLine(yAxisX, (int) minY, yAxisX, (int) maxY);
+            g2d.drawLine(yAxisX - 3, (int) minY, yAxisX + 3, (int) minY);
+            g2d.drawLine(yAxisX - 3, (int) maxY, yAxisX + 3, (int) maxY);
+        }
+    }
+
+    // Add colored version for filtered selection
+    private void drawFilteredSelectionWithColors(Graphics2D g2d, ResidueSequence sequence1,
+            ResidueSequence sequence2, Color color1, Color color2) {
+        Structure structure = nmaController.getSelectedStructure();
+
+        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            return;
+        }
+
+        List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
+
+        int startResidueSequence1 = sequence1.start;
+        int endResidueSequence1 = sequence1.end;
+        int startResidueSequence2 = sequence2.start;
+        int endResidueSequence2 = sequence2.end;
+
+        if ((startResidueSequence1 == -1 && endResidueSequence1 == -1)
+                || (startResidueSequence2 == -1 && endResidueSequence2 == -1)) {
+            return;
+        }
+
+        double scaleX = dataArea.getWidth() / filteredResiduesFiltered.size();
+        double scaleY = dataArea.getHeight() / filteredResiduesFiltered.size();
+
+        int x1 = (int) (dataArea.getMinX() + (startResidueSequence1 * scaleX));
+        int x2 = (int) (dataArea.getMinX() + ((endResidueSequence1 + 1) * scaleX));
+        int y1 = (int) (dataArea.getMaxY() - (startResidueSequence2 * scaleY));
+        int y2 = (int) (dataArea.getMaxY() - ((endResidueSequence2 + 1) * scaleY));
+
+        int minX = Math.min(x1, x2);
+        int minY = Math.min(y1, y2);
+        int maxX = Math.max(x1, x2);
+        int maxY = Math.max(y1, y2);
+
+        // Draw horizontal edges with color1
+        g2d.setColor(color1.toColor());
+        g2d.drawLine(minX, minY, maxX, minY);
+        g2d.drawLine(minX, maxY, maxX, maxY);
+
+        // Draw vertical edges with color2
+        g2d.setColor(color2.toColor());
+        g2d.drawLine(minX, minY, minX, maxY);
+        g2d.drawLine(maxX, minY, maxX, maxY);
     }
 
     public List<Residue> getFilteredResiduesFiltered(Structure structure) {
@@ -648,71 +1890,166 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     public void drawFilteredSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2) {
-        // TODO Becareful here, Correlation dataset and matrix must be sync with active structure change. To check
         Structure structure = nmaController.getSelectedStructure();
 
-        if (nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+            return;
+        }
 
-            List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
+        List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
 
-            //List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
-            int startResidueSequence1 = sequence1.start;
-            int endResidueSequence1 = sequence1.end;
-            int startResidueSequence2 = sequence2.start;
-            int endResidueSequence2 = sequence2.end;
+        int startResidueSequence1 = sequence1.start;
+        int endResidueSequence1 = sequence1.end;
+        int startResidueSequence2 = sequence2.start;
+        int endResidueSequence2 = sequence2.end;
 
-            if ((startResidueSequence1 == -1 && endResidueSequence1 == -1) || (startResidueSequence2 == -1
-                    && endResidueSequence2 == -1)) {
-                return;
+        if ((startResidueSequence1 == -1 && endResidueSequence1 == -1)
+                || (startResidueSequence2 == -1 && endResidueSequence2 == -1)) {
+            return;
+        }
+
+        // Renders the precomputed matrix.
+        double scaleX = dataArea.getWidth() / filteredResiduesFiltered.size();
+        double scaleY = dataArea.getHeight() / filteredResiduesFiltered.size();
+
+        int x1 = (int) ((dataArea.getMinX() + (startResidueSequence1) * scaleX));
+        int x2 = (int) ((dataArea.getMinX() + (endResidueSequence1 + 1) * scaleX));
+        int y1 = (int) ((dataArea.getMaxY() - (startResidueSequence2) * scaleY));
+        int y2 = (int) ((dataArea.getMaxY() - (endResidueSequence2 + 1) * scaleY));
+
+        int minX = Math.min(x1, x2);
+        int minY = Math.min(y1, y2);
+        int maxX = Math.max(x1, x2);
+        int maxY = Math.max(y1, y2);
+
+        // Draw the selection rectangle
+        g2d.setColor(java.awt.Color.BLACK);
+        g2d.setStroke(new BasicStroke(2.0f));
+        g2d.drawLine(minX, minY, maxX, minY);
+        g2d.drawLine(minX, maxY, maxX, maxY);
+        g2d.drawLine(minX, minY, minX, maxY);
+        g2d.drawLine(maxX, minY, maxX, maxY);
+
+        // Get the residues for labeling
+        Residue xStartResidue = filteredResiduesFiltered.get(startResidueSequence1);
+        Residue xEndResidue = filteredResiduesFiltered.get(endResidueSequence1);
+        Residue yStartResidue = filteredResiduesFiltered.get(startResidueSequence2);
+        Residue yEndResidue = filteredResiduesFiltered.get(endResidueSequence2);
+
+        // Format the residue range strings
+        String xAxisRange = formatResidueRange(xStartResidue, xEndResidue);
+        String yAxisRange = formatResidueRange(yStartResidue, yEndResidue);
+
+        // Setup font for labels
+        g2d.setColor(java.awt.Color.BLACK);
+        g2d.setFont(new Font("SansSerif", Font.BOLD, 14));
+        FontMetrics fm = g2d.getFontMetrics();
+
+        // Check if this is a diagonal or off-diagonal selection
+        boolean isDiagonal = (sequence1.equals(sequence2));
+
+        if (isDiagonal) {
+            // For diagonal selections, show simple corner labels (unchanged)
+            String startLabel = xStartResidue.getIdentifier() + " " + xStartResidue.getSequenceNumber();
+            String endLabel = xEndResidue.getIdentifier() + " " + xEndResidue.getSequenceNumber();
+
+            // Bottom-left label
+            g2d.drawString(startLabel, minX + 5, maxY - 5);
+
+            // Top-right label
+            int endLabelWidth = fm.stringWidth(endLabel);
+            g2d.drawString(endLabel, maxX - endLabelWidth - 5, minY + fm.getHeight());
+        } else {
+            // For off-diagonal selections, position labels to avoid overlap
+
+            // Calculate dimensions to determine if selection is "thin"
+            int selectionWidth = maxX - minX;
+            int selectionHeight = maxY - minY;
+
+            // Prepare labels
+            String xLabel = "X: " + xAxisRange;
+            String yLabel = "Y: " + yAxisRange;
+            int xLabelWidth = fm.stringWidth(xLabel);
+            int yLabelWidth = fm.stringWidth(yLabel);
+            int labelHeight = fm.getHeight();
+
+            // Determine if labels would overlap
+            boolean labelsFitHorizontally = selectionWidth > xLabelWidth + 20;
+            boolean labelsFitVertically = selectionHeight > yLabelWidth + 20;
+
+            // Draw X-axis label BELOW the rectangle (outside)
+            int xLabelX, xLabelY;
+            if (labelsFitHorizontally) {
+                // Center the label horizontally
+                xLabelX = minX + (selectionWidth - xLabelWidth) / 2;
+            } else {
+                // Position at the right edge if too narrow
+                xLabelX = maxX + 5;
+            }
+            xLabelY = maxY + labelHeight + 3; // Below the rectangle
+
+            // Draw background for X label
+            g2d.setColor(new java.awt.Color(255, 255, 255, 200));
+            g2d.fillRect(xLabelX - 2, xLabelY - labelHeight + 2, xLabelWidth + 4, labelHeight + 2);
+
+            g2d.setColor(java.awt.Color.BLACK);
+            g2d.drawString(xLabel, xLabelX, xLabelY);
+
+            // Draw Y-axis label to the LEFT of the rectangle (outside)
+            int yLabelX, yLabelY;
+
+            if (labelsFitVertically) {
+                // Center the label vertically
+                yLabelX = minX - yLabelWidth - 10; // Further left to avoid overlap
+                yLabelY = minY + (selectionHeight + yLabelWidth) / 2;
+            } else {
+                // Position above the rectangle if too thin
+                yLabelX = minX - yLabelWidth - 10;
+                yLabelY = minY - 5;
             }
 
-            // Renders the precomputed matrix.
-            double scaleX = dataArea.getWidth() / filteredResiduesFiltered.size();
-            double scaleY = dataArea.getHeight() / filteredResiduesFiltered.size();
+            // Save current transform
+            AffineTransform savedTransform = g2d.getTransform();
 
-            int x1 = (int) ((dataArea.getMinX() + (startResidueSequence1 /* we need to strat on the left*/) * scaleX));
-            int x2 = (int) ((dataArea.getMinX() + (endResidueSequence1 + 1) * scaleX));
-            int y1 = (int) ((dataArea.getMaxY() - (startResidueSequence2 /* we need to move one down as we render from bottom up*/) * scaleY));
-            int y2 = (int) ((dataArea.getMaxY() - (endResidueSequence2 + 1) * scaleY));
+            // For vertical label positioning
+            if (labelsFitVertically) {
+                // Draw rotated Y label on the left
+                g2d.translate(yLabelX + yLabelWidth, yLabelY);
+                g2d.rotate(-Math.PI / 2);
 
-            int minX = Math.min(x1, x2);
-            int minY = Math.min(y1, y2);
-            int maxX = Math.max(x1, x2);
-            int maxY = Math.max(y1, y2);
+                g2d.setColor(new java.awt.Color(255, 255, 255, 200));
+                g2d.fillRect(-2, -labelHeight + 2, yLabelWidth + 4, labelHeight + 2);
 
-            // horizontal
-            //g2d.setColor(color1.toColor());
-            g2d.drawLine(minX, minY, maxX, minY);
-            g2d.drawLine(minX, maxY, maxX, maxY);
+                g2d.setColor(java.awt.Color.BLACK);
+                g2d.drawString(yLabel, 0, 0);
+            } else {
+                // Draw horizontal Y label above if selection is too thin
+                g2d.setColor(new java.awt.Color(255, 255, 255, 200));
+                g2d.fillRect(minX - 2, yLabelY - labelHeight + 2, yLabelWidth + 4, labelHeight + 2);
 
-            // vertical
-            //g2d.setColor(color2.toColor());
-            g2d.drawLine(minX, minY, minX, maxY);
-            g2d.drawLine(maxX, minY, maxX, maxY);
+                g2d.setColor(java.awt.Color.BLACK);
+                g2d.drawString(yLabel, minX, yLabelY);
+            }
 
-            // Get the residues at the start and end of the sequences
-            Residue bottomLeftResidue = filteredResiduesFiltered.get(startResidueSequence1);
-            Residue upperRightResidue = filteredResiduesFiltered.get(endResidueSequence1);
+            // Restore transform
+            g2d.setTransform(savedTransform);
+        }
+    }
 
-            // Format the residue strings
-            String bottomLeftResidueStr = bottomLeftResidue.getIdentifier() + " " + bottomLeftResidue.getSequenceNumber();
-            String upperRightResidueStr = upperRightResidue.getIdentifier() + " " + upperRightResidue.getSequenceNumber();
-
-            int xOffset = (int) ((maxX - minX) * 0.02);
-            int yOffsetBottom = (int) ((maxY - minY) * 0.02);
-            int yOffsetUpper = (int) ((maxY - minY) * 0.01);
-
-            g2d.setColor(Color.black);
-            g2d.setFont(new Font("Serif", Font.BOLD, 25));
-
-            int bottomLeftX = minX + xOffset;
-            int bottomLeftY = maxY - yOffsetBottom;
-            int upperRightX = maxX - g2d.getFontMetrics().stringWidth(upperRightResidueStr) - xOffset;
-            int upperRightY = minY + yOffsetUpper + g2d.getFontMetrics().getHeight();
-
-            g2d.drawString(bottomLeftResidueStr, bottomLeftX, bottomLeftY);
-            g2d.drawString(upperRightResidueStr, upperRightX, upperRightY);
-
+    // Helper method to format residue ranges:
+    private String formatResidueRange(Residue start, Residue end) {
+        if (start.equals(end)) {
+            return start.getIdentifier() + " " + start.getSequenceNumber();
+        } else {
+            // For ranges, show compact format
+            if (start.getIdentifier().equals(end.getIdentifier())) {
+                // Same residue type
+                return start.getIdentifier() + " " + start.getSequenceNumber() + "-" + end.getSequenceNumber();
+            } else {
+                // Different residue types
+                return start.getIdentifier() + " " + start.getSequenceNumber() + " - "
+                        + end.getIdentifier() + " " + end.getSequenceNumber();
+            }
         }
     }
 
@@ -918,6 +2255,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
         }
         return r;
+    }
+
+    public List<Residue> getAllResidues() {
+        return allResidues;
+    }
+
+    public List<Chain> getAllChainsFiltered() {
+        return allChainsFiltered;
     }
 
 //==============================================================================

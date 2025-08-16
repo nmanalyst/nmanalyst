@@ -31,12 +31,14 @@ import javax.swing.JProgressBar;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Vector3f;
 import net.tascalate.concurrent.Promise;
+import org.jfree.data.general.DatasetChangeEvent;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
+import org.openide.windows.WindowManager;
 
 /**
  * The normal mode analysis example top component.
@@ -229,7 +231,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         );
         correlationPanel1Layout.setVerticalGroup(
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 347, Short.MAX_VALUE)
+            .addGap(0, 736, Short.MAX_VALUE)
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton2.text")); // NOI18N
@@ -342,7 +344,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             .addGroup(layout.createSequentialGroup()
                 .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 58, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 336, Short.MAX_VALUE))
+                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 736, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -358,11 +360,11 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         if (filterPromise != null) {
             filterPromise
                     .whenComplete((r, t) -> {
-                        //correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
-                        //correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
+                        correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
+                        correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
 
                         // either fnished or failed, re-enable all GUI components
-                        //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
+                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
                     });
         }
     }//GEN-LAST:event_matrixSelectionFilterJButtonActionPerformed
