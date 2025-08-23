@@ -51,6 +51,9 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
 
         // Update the display
         updateDisplay();
+
+        // FIX: Clear focus to prevent blue highlight
+        clearFocus();
     }
 
     private void togglePopup() {
@@ -62,6 +65,16 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
                 popup.show();
             }
         }
+    }
+
+    public void clearFocus() {
+        // Clear any selection state and repaint
+        setSelectedItem(null);
+        setFocusable(false);
+        SwingUtilities.invokeLater(() -> {
+            setFocusable(true);
+            repaint();
+        });
     }
 
     public List<String> getItems() {
@@ -285,12 +298,15 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
         public Component getListCellRendererComponent(JList<?> list, Object value,
                 int index, boolean isSelected, boolean cellHasFocus) {
             // Call super method to ensure proper initialization
-            super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+            super.getListCellRendererComponent(list, value, index, false, false); // Never show as selected or focused
 
             if (index == -1) {
                 // Combo box displayed value
                 String displayText = String.join(", ", selectedItems);
                 setText(displayText);
+                // Ensure no selection/focus colors
+                setBackground(UIManager.getColor("ComboBox.background"));
+                setForeground(UIManager.getColor("ComboBox.foreground"));
             } else {
                 // Items in the drop-down list (we have none)
                 setText("");
