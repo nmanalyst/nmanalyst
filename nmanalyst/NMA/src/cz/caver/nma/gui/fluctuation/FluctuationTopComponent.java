@@ -858,37 +858,41 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     private void comparativeToggleButtonAction(boolean isSelected) {
-        // Determine whether comparative mode should be active.
-        nmaController.setIsComparativeModeFlucts(isSelected, true);
+        // Set the flag at the START of the entire operation
+        nmaController.setComparativeModeTransitionFlag(true);
+        try {
 
-        // Use direct mapping or invert based on isReversed if needed.
-        comparativeMode = isSelected;
+            //boolean isSelected = comparativeToggleButton.isSelected();
+            nmaController.setIsComparativeModeFlucts(isSelected, true);
 
-        // Retrieve the current main slider values.
-        int currentLower = modeRangeSlider.getLowerValue();
-        int currentUpper = modeRangeSlider.getUpperValue();
+            // Retrieve the current main slider values.
+            int currentLower = modeRangeSlider.getLowerValue();
+            int currentUpper = modeRangeSlider.getUpperValue();
 
-        // In comparative mode (when toggled on), force the override on all computed structures.
-        if (isSelected) {
-            // This call will update the ad-hoc slider (and spinners) in FluctuationTopComponent
-            // and force the active combination (or single mode) override on all computed structures.
-            handleComparativeModeSliderFinished(currentLower, currentUpper);
+            if (isSelected) {
+                // This call will update the ad-hoc slider (and spinners) in FluctuationTopComponent
+                // and force the active combination (or single mode) override on all computed structures.
+                handleComparativeModeSliderFinished(currentLower, currentUpper);
 
-            // Explicitly mark the sync operation as coming from a toggle
-            syncNMATopComponentForToggle(lastPlottedStructure, currentLower, currentUpper);
-        } else {
-            // When comparative mode is toggled off, simply sync the fluctuation slider from the main slider.
-            nmaController.syncFluctuationTopComponent(currentLower, currentUpper);
+                // Explicitly mark the sync operation as coming from a toggle
+                syncNMATopComponentForToggle(lastPlottedStructure, currentLower, currentUpper);
+            } else {
+                // When comparative mode is toggled off, simply sync the fluctuation slider from the main slider.
+                nmaController.syncFluctuationTopComponent(currentLower, currentUpper);
+            }
+
+            SwingUtilities.invokeLater(() -> {
+                nmaController.setIsComparativeToggleSyncing(false);
+
+                this.refresh();
+            });
+            setGUIEnabled(true);
+
+            SwingUtilities.invokeLater(() -> adjustLayoutForSize());
+        } finally {
+            // Clear the flag at the END of the entire operation
+            nmaController.setComparativeModeTransitionFlag(false);
         }
-
-        SwingUtilities.invokeLater(() -> {
-            nmaController.setIsComparativeToggleSyncing(false);
-
-            this.refresh();
-        });
-        setGUIEnabled(true);
-
-        SwingUtilities.invokeLater(() -> adjustLayoutForSize());
     }
 
     private void syncNMATopComponentForToggle(Structure structure, int lowerValue, int upperValue) {

@@ -535,6 +535,8 @@ public class NMAController extends AbstractVisController implements StructureLis
     private static final Map<String, Double> RESIDUE_MASS_CACHE = new ConcurrentHashMap<>();
     private static final AtomicBoolean MASS_DATA_LOADED = new AtomicBoolean(false);
 
+    private volatile boolean isComparativeModeTransition = false;
+
     // Load once at startup
     static {
         CompletableFuture.runAsync(() -> preloadMassData());
@@ -16134,7 +16136,17 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
     }
 
+    public void setComparativeModeTransitionFlag(boolean value) {
+        this.isComparativeModeTransition = value;
+    }
+
     public void colorChangedFluctuations(Structure struct) {
+        // Skip color change during comparative mode transition
+        if (isComparativeModeTransition) {
+            LOG_NMA.debug("Skipping color change during comparative mode transition");
+            return;
+        }
+
         if (isColorStrategyFluctWanted
                 && struct != null
                 && hasFluctuations(struct)) {
@@ -30991,18 +31003,19 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void setIsComparativeModeFlucts(boolean isComparativeModeFlucts, boolean fireOnComparativeActivated) {
+        // DON'T set/clear the isComparativeModeFlucts flag here
         this.isComparativeModeFlucts = isComparativeModeFlucts;
         if (fireOnComparativeActivated) {
             if (isComparativeModeFlucts) {
-                getSpecificListeners(NMAFluctuationListener.class
-                ).stream().forEach((listener) -> {
-                    listener.onComparativeModeActivated();
-                });
+                getSpecificListeners(NMAFluctuationListener.class)
+                        .stream().forEach((listener) -> {
+                            listener.onComparativeModeActivated();
+                        });
             } else {
-                getSpecificListeners(NMAFluctuationListener.class
-                ).stream().forEach((listener) -> {
-                    listener.onComparativeModeDeactivated();
-                });
+                getSpecificListeners(NMAFluctuationListener.class)
+                        .stream().forEach((listener) -> {
+                            listener.onComparativeModeDeactivated();
+                        });
             }
         }
     }

@@ -1,14 +1,26 @@
 package cz.caver.nma.gui.fluctuation;
 
 import com.caversoft.color.Color;
+import com.caversoft.color.ColorListener;
 import com.caversoft.color.ColorProfile;
+import com.caversoft.color.ColorScheme;
+import com.caversoft.color.Colorable;
+import com.caversoft.color.ColoringGlobalType;
+import com.caversoft.color.ColoringType;
+import com.caversoft.color.settings.ColorsOptionsPanelController;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.color.StructureColorController;
+import com.caversoft.structure.color.StructureColoringType;
+import com.caversoft.structure.color.strategy.AtomColoringStrategy;
+import com.caversoft.structure.color.strategy.AtomElementColoringStrategy;
+import com.caversoft.structure.color.strategy.StructureUniformColoringStrategy;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
+import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
@@ -102,7 +114,7 @@ import org.openide.util.Lookup;
  */
 public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDataItem_OLD>, NMAController> implements SelectionListener,
         SelectionActivityListener, SelectionChangeListener, NMAListener, NMACombinationListener, NMAFluctuationListener, IStructureActivityListener, StructureListener,
-        NMAActiveChainListener, WorkspaceStateListener {
+        NMAActiveChainListener, WorkspaceStateListener, ColorListener {
 
     private static final Log log = new Log(Functions.class);
 
@@ -114,6 +126,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     StructureController structureController;
     SelectionColorController selectionColorController;
     NMAController nmaController;
+    // Get the SelectionColorController instance
+    StructureColorController structureColorController;
 
     XYSeriesCollection mainCollection;
     XYSeriesCollection selectedCollection;
@@ -175,6 +189,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         nmaController = Lookup.getDefault().lookup(NMAController.class);
 
+        structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
+
         initSelectedCollection();
 
     }
@@ -209,6 +225,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         if (nmaController != null) {
             nmaController.registerListener(this);
+        }
+
+        if (structureColorController != null) {
+            structureColorController.addColorListener(this);
         }
     }
 
@@ -630,33 +650,40 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Set xAxis label to AlignmentID
                 plot.getDomainAxis().setLabel("Alignment ID");
 
-                // Set unique color for each structure's series
-                int structureIndex = 0;
+                // Set colors based on active coloring strategy
                 for (Structure struct : structureController.getStructures()) {
                     if (seriesByStruct.get(struct) != null) {
+                        Color structureColor = getColorForStructure(struct);
+
                         for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                             int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                             if (seriesIndex >= 0) {
-                                renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                                // Use structure-specific color instead of gray
+                                renderer.setSeriesPaint(seriesIndex, structureColor.toColor());
+                                // Set line thickness - thinner for non-selected
+                                renderer.setSeriesStroke(seriesIndex, new BasicStroke(1.0f));
                             }
                         }
                     }
-                    structureIndex++;
                 }
 
-                // Update line thickness for the selected structure
+                // Update line thickness for the selected structure (keep existing color)
                 if (structure != null && seriesByStruct.get(structure) != null) {
-                    int structureSelectedIndex = structureController.getStructures().indexOf(structure);
-                    if (structureSelectedIndex >= 0) {
-                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
-                            int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                    Color baseColor = getColorForStructure(structure);
+
+                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
+                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                        if (seriesIndex >= 0) {
+                            // Make selected structure's line thicker
                             renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
+                            // Make the color slightly brighter for emphasis
+                            java.awt.Color brighterColor = baseColor.toColor().brighter();
+                            renderer.setSeriesPaint(seriesIndex, brighterColor);
                         }
                     }
                 }
-
-                // Compartive mode flucts + NOT Structural alignment
-            } else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
+            } // Compartive mode flucts + NOT Structural alignment
+            else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
                 StringBuilder sb = new StringBuilder("Comparative:");
 
                 // Set xAxis label to AlignmentID
@@ -687,30 +714,34 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     renderer.setSeriesStroke(i, new BasicStroke(1.0f));
                 }
 
-                // Set unique color for each structure's series
-                int structureIndex = 0;
+                // Set colors based on active coloring strategy
                 for (Structure struct : allComputedStructureList) {
                     if (seriesByStruct.get(struct) != null) {
+                        Color structureColor = getColorForStructure(struct);
+
                         for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                             int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                            renderer.setSeriesPaint(seriesIndex, java.awt.Color.GRAY);
+                            if (seriesIndex >= 0) {
+                                renderer.setSeriesPaint(seriesIndex, structureColor.toColor());
+                                renderer.setSeriesStroke(seriesIndex, new BasicStroke(1.0f));
+                            }
                         }
                     }
-                    structureIndex++;
                 }
 
-                // Update line thickness for the selected structure
-                if (structure != null && seriesByStruct.get(structure) != null
-                        || (structure != null && nmaController.isComparativeModeFlucts
-                        && structAllList.stream().anyMatch(s -> {
-                            return controller.getFluctuationsComputationCompleteByStruct(s) != null
-                                    && controller.getFluctuationsComputationCompleteByStruct(s);
-                        }))) {
-                    int structureSelectedIndex = structureController.getStructures().indexOf(structure);
-                    if (structureSelectedIndex >= 0 && seriesByStruct.get(structure) != null) {
-                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
+                // Make selected structures more prominent
+                for (Structure struct : selectedStructSet) {
+                    if (seriesByStruct.get(struct) != null) {
+                        Color baseColor = getColorForStructure(struct);
+
+                        for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                             int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
-                            renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
+                            if (seriesIndex >= 0) {
+                                renderer.setSeriesStroke(seriesIndex, new BasicStroke(3.0f));
+                                // Brighten the color
+                                java.awt.Color brighterColor = baseColor.toColor().brighter();
+                                renderer.setSeriesPaint(seriesIndex, brighterColor);
+                            }
                         }
                     }
                 }
@@ -745,8 +776,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 createData(structure, isActiveModeChanged);
 
                 XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
+
+                // Get color for the single structure
+                Color structureColor = getColorForStructure(structure);
+
                 for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
                     renderer.setSeriesStroke(i, new BasicStroke(1.0f));
+                    // Apply the structure's color to all series
+                    renderer.setSeriesPaint(i, structureColor.toColor());
                 }
             }
 
@@ -805,6 +842,232 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 selectedCollection.setNotify(true);
             }
         }
+    }
+
+    // Helper method to get color for a structure
+    private Color getColorForStructure(Structure struct) {
+        if (struct == null) {
+            return getDefaultColorForIndex(0);
+        }
+
+        // Try structure color controller first (most relevant for structure visualization)
+        Color structureColor = getStructureControllerColor(struct);
+        if (structureColor != null) {
+            return structureColor;
+        }
+
+        // Final fallback to default palette
+        int structIndex = structureController.getStructures().indexOf(struct);
+        return getDefaultColorForIndex(structIndex);
+    }
+
+    private Color getStructureControllerColor(Structure struct) {
+        if (structureColorController == null) {
+            structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
+        }
+
+        if (structureColorController == null) {
+            return null;
+        }
+
+        try {
+            // CRITICAL: Get the color profile specifically for THIS structure, not just the active one
+            Set<ColorProfile> allProfiles = structureColorController.getColorProfiles(struct);
+
+            if (allProfiles == null || allProfiles.isEmpty()) {
+                return null;
+            }
+
+            // Find the active profile for THIS specific structure
+            ColorProfile structureProfile = null;
+            for (ColorProfile profile : allProfiles) {
+                // Check if this profile is active for this structure
+                if (structureColorController.getActiveColorProfiles().contains(profile)) {
+                    structureProfile = profile;
+                    break;
+                }
+            }
+
+            // If no active profile found, use the first available
+            if (structureProfile == null) {
+                structureProfile = allProfiles.iterator().next();
+            }
+
+            ColoringType activeType = structureProfile.getColoringType();
+
+            // Handle Uniform coloring
+            if (activeType.getName().equals(StructureColoringType.UNIFORM.getName())) {
+                return getUniformColorFromProfile(structureProfile, struct);
+            } // Handle Atom coloring - get the actual color being used
+            else if (activeType.getName().equals(StructureColoringType.ATOM.getName())) {
+                return getActualAtomColor(struct, structureProfile);
+            } // Handle Chain coloring
+            else if (activeType.getName().equals(StructureColoringType.CHAIN.getName())) {
+                // Get chain color for first chain
+                List<Chain> chains = struct.getChains();
+                if (!chains.isEmpty()) {
+                    Chain firstChain = chains.get(0);
+                    int chainIndex = struct.getChains().indexOf(firstChain);
+                    return structureProfile.getColor(chainIndex);
+                }
+            } // Handle Residue coloring
+            else if (activeType.getName().equals(StructureColoringType.RESIDUE.getName())) {
+                return getFirstResidueColor(struct, structureProfile);
+            }
+        } catch (Exception e) {
+            LOG_FLUCTS.warn("Error getting structure color for " + struct.getName() + ": " + e.getMessage());
+        }
+
+        return null;
+    }
+
+    private Color getActualAtomColor(Structure struct, ColorProfile profile) {
+        try {
+            ColoringStrategy strategy = profile.getColoringStrategy();
+
+            if (strategy == null) {
+                return null;
+            }
+
+            // Find a C-alpha carbon atom to use as reference
+            List<Chain> chains = struct.getChains();
+            if (!chains.isEmpty()) {
+                for (Chain chain : chains) {
+                    List<Residue> residues = chain.getResidues();
+                    for (Residue res : residues) {
+                        if (res.isAminoAcid() && !res.isSolvent()) {
+                            Atom cAlpha = res.getAlphaCarbon();
+                            if (cAlpha != null) {
+                                // CRITICAL: For AtomElementColoringStrategy, we need to use
+                                // the strategy's getColor method which handles element-based indexing
+
+                                if (strategy instanceof AtomElementColoringStrategy) {
+                                    // Use the strategy's getColor method which properly handles
+                                    // carbon coloring with the special offset
+                                    AtomElementColoringStrategy atomStrategy = (AtomElementColoringStrategy) strategy;
+                                    return atomStrategy.getColor(cAlpha, profile);
+                                } else if (strategy instanceof AtomColoringStrategy) {
+                                    // For other atom strategies, use the atom-based method
+                                    AtomColoringStrategy atomStrategy = (AtomColoringStrategy) strategy;
+                                    return atomStrategy.getColor(cAlpha, profile);
+                                } else {
+                                    // Fallback: For element-based coloring, use element type as index
+                                    byte elementByte = cAlpha.getElement();
+
+                                    // Check if carbon coloring is enabled
+                                    if (elementByte == 6 && ColorsOptionsPanelController.getColorCarbons()) {
+                                        // Use the special carbon color index
+                                        int structureId = struct.getId();
+                                        int carbonColorIndex = 1000 + structureId; // COLORED_CARBON_ELEMENT_OFFSET
+                                        return profile.getColor(carbonColorIndex);
+                                    } else {
+                                        // Use element type as index
+                                        return profile.getColor(elementByte);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Only check first chain
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            LOG_FLUCTS.debug("Error getting atom color: " + e.getMessage());
+        }
+
+        return null;
+    }
+
+    // Simplified residue color method - just get the first residue's color
+    private Color getFirstResidueColor(Structure struct, ColorProfile profile) {
+        try {
+            List<Chain> chains = struct.getChains();
+            if (!chains.isEmpty()) {
+                Chain firstChain = chains.get(0);
+                List<Residue> residues = firstChain.getResidues();
+                for (Residue res : residues) {
+                    if (res.isAminoAcid() && !res.isSolvent()) {
+                        // Get the color for this residue from the profile
+                        int resIndex = res.getId();
+                        Color resColor = profile.getColor(resIndex);
+
+                        if (resColor != null) {
+                            // This is the color assigned by the strategy
+                            return resColor;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_FLUCTS.debug("Error getting residue color: " + e.getMessage());
+        }
+
+        return null;
+    }
+
+    // IMPROVED: Get uniform color that respects the actual color shown
+    private Color getUniformColorFromProfile(ColorProfile profile, Structure struct) {
+        try {
+            ColoringStrategy strategy = profile.getColoringStrategy();
+            if (strategy != null) {
+                // For uniform coloring, get the actual uniform color
+                // This should be the same color shown in the 3D view
+
+                // Try getting from the strategy's stored color
+                if (strategy instanceof StructureUniformColoringStrategy) {
+                    // Get the uniform color for this structure
+                    // Usually stored at index 0 or a special index
+                    Color uniformColor = profile.getColor(0);
+                    if (uniformColor != null && !uniformColor.equals(Color.BLACK)) {
+                        return uniformColor;
+                    }
+                }
+
+                // Try getting from active scheme
+                ColorScheme activeScheme = profile.getActiveScheme();
+                if (activeScheme != null) {
+                    Map<Integer, Color> colors = activeScheme.getColors();
+                    if (colors != null && !colors.isEmpty()) {
+                        return colors.values().iterator().next();
+                    }
+                }
+
+                // Try getting from any stored color in the profile
+                Map<Integer, Color> colors = profile.getColors(strategy);
+                if (colors != null && !colors.isEmpty()) {
+                    // Get the first non-black color
+                    for (Color c : colors.values()) {
+                        if (!c.equals(Color.BLACK)) {
+                            return c;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_FLUCTS.debug("Could not get uniform color: " + e.getMessage());
+        }
+
+        // Fallback based on structure index for differentiation
+        int structIndex = structureController.getStructures().indexOf(struct);
+        return getDefaultColorForIndex(structIndex);
+    }
+
+    // Default color palette remains the same
+    private Color getDefaultColorForIndex(int index) {
+        Color[] palette = {
+            new Color(31, 119, 180), // Blue
+            new Color(255, 127, 14), // Orange  
+            new Color(44, 160, 44), // Green
+            new Color(214, 39, 40), // Red
+            new Color(148, 103, 189), // Purple
+            new Color(140, 86, 75), // Brown
+            new Color(227, 119, 194), // Pink
+            new Color(127, 127, 127), // Gray
+            new Color(188, 189, 34), // Olive
+            new Color(23, 190, 207) // Cyan
+        };
+        return palette[Math.abs(index) % palette.length];
     }
 
     private void createData(Structure structure, Boolean isActiveModeChange) {
@@ -1191,6 +1454,38 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     @Override
     public void nmaBatchProcessingComplete() {
         recomputeDataset(true);
+    }
+
+    @Override
+    public void colorableAdded(Colorable colorable) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void colorableRemoved(Colorable colorable) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void activeColorableChanged(Colorable colorable) {
+        // Recompute when active colorable changes
+        if (!isWorkspaceLoading) {
+            SwingUtilities.invokeLater(() -> recomputeDataset(false));
+        }
+    }
+
+    @Override
+    public void coloringChanged(ColoringGlobalType type) {
+        // Recompute dataset when coloring changes
+        if (!isWorkspaceLoading
+                && (type == ColoringGlobalType.SELECTION || type == ColoringGlobalType.STRUCTURE)) {
+            SwingUtilities.invokeLater(() -> recomputeDataset(false));
+        }
+    }
+
+    @Override
+    public void coloringGroupRegistered() {
+        throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
     }
 
     /**
