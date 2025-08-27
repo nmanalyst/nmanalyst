@@ -1,5 +1,6 @@
 package cz.caver.nma.gui;
 
+import com.caversoft.color.ColorProfile;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -226,16 +227,21 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                                         // Apply coloring to each structure sequentially
                                         for (Structure structure : structuresNeedingComputation) {
                                             try {
-                                                // Apply coloring strategy for this structure
-                                                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                                                // Update the profiles without firing events
+                                                Set<ColorProfile> structureProfiles = structureColorController.getColorProfiles(structure);
+                                                if (structureProfiles != null) {
+                                                    for (ColorProfile profile : structureProfiles) {
+                                                        profile.setColoringStrategy(nmaColoringStrategy);
+                                                    }
+                                                }
 
                                                 // Update state
                                                 nmaController.setActionFluctuationBooleanStructMap(structure, true);
                                                 updateStructureState(structure, true);
                                                 handleChainComputations(structure);
 
-                                                // Fire color change and notify listeners
-                                                nmaController.colorChangeForStructuresAndRefresh();
+                                                structureColorController.fireColoringChanged();
+                                                RenderingRefresher.requestRefresh();
                                             } catch (Exception ex) {
                                                 log.error("Error applying coloring strategy to structure: " + structure.getName(), ex);
                                             }

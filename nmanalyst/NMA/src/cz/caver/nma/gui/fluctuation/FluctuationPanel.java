@@ -173,6 +173,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private final Object datasetRecomputeLock = new Object();
     private volatile boolean isRecomputingDataset = false;
 
+    // Add a new field to FluctuationPanel to track chain for each series
+    private Map<Long, Chain> seriesKeyToChain = new HashMap<>();
+
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -372,6 +375,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (seriesByStruct != null) {
             seriesByStruct.clear();
         }
+        if (seriesKeyToChain != null) {
+            seriesKeyToChain.clear();
+        }
+
         if (mappingResidueSequResidueIndexComparativeByStruct != null) {
             mappingResidueSequResidueIndexComparativeByStruct.clear();
         }
@@ -603,6 +610,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (seriesByStruct != null) {
                 seriesByStruct.clear();
             }
+            if (seriesKeyToChain != null) {
+                seriesKeyToChain.clear();
+            }
 
             // Similarly, clear other maps if necessary
             if (mappingResidueSequResidueIndexComparativeByStruct != null) {
@@ -653,12 +663,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Set colors based on active coloring strategy
                 for (Structure struct : structureController.getStructures()) {
                     if (seriesByStruct.get(struct) != null) {
-                        Color structureColor = getColorForStructure(struct);
-
                         for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                             int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                             if (seriesIndex >= 0) {
-                                // Use structure-specific color instead of gray
+                                // Get the chain for this series
+                                Chain chain = seriesKeyToChain.get(seriesEntry.getKey());
+
+                                // Get chain-specific color
+                                Color structureColor = getColorForStructure(struct, chain);
+
                                 renderer.setSeriesPaint(seriesIndex, structureColor.toColor());
                                 // Set line thickness - thinner for non-selected
                                 renderer.setSeriesStroke(seriesIndex, new BasicStroke(1.0f));
@@ -669,15 +682,21 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                 // Update line thickness for the selected structure (keep existing color)
                 if (structure != null && seriesByStruct.get(structure) != null) {
-                    Color baseColor = getColorForStructure(structure);
+                    //Color baseColor = getColorForStructure(structure);
 
                     for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
                         int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                         if (seriesIndex >= 0) {
+                            // Get the chain for this series
+                            Chain chain = seriesKeyToChain.get(seriesEntry.getKey());
+
+                            // Get chain-specific color
+                            Color structureColor = getColorForStructure(structure, chain);
+
                             // Make selected structure's line thicker
                             renderer.setSeriesStroke(seriesIndex, new BasicStroke(4.0f));
                             // Make the color slightly brighter for emphasis
-                            java.awt.Color brighterColor = baseColor.toColor().brighter();
+                            java.awt.Color brighterColor = structureColor.toColor().brighter();
                             renderer.setSeriesPaint(seriesIndex, brighterColor);
                         }
                     }
@@ -717,11 +736,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Set colors based on active coloring strategy
                 for (Structure struct : allComputedStructureList) {
                     if (seriesByStruct.get(struct) != null) {
-                        Color structureColor = getColorForStructure(struct);
-
                         for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                             int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                             if (seriesIndex >= 0) {
+                                // Get the chain for this series
+                                Chain chain = seriesKeyToChain.get(seriesEntry.getKey());
+
+                                // Get chain-specific color
+                                Color structureColor = getColorForStructure(struct, chain);
+
                                 renderer.setSeriesPaint(seriesIndex, structureColor.toColor());
                                 renderer.setSeriesStroke(seriesIndex, new BasicStroke(1.0f));
                             }
@@ -732,14 +755,20 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Make selected structures more prominent
                 for (Structure struct : selectedStructSet) {
                     if (seriesByStruct.get(struct) != null) {
-                        Color baseColor = getColorForStructure(struct);
+                        //Color baseColor = getColorForStructure(struct);
 
                         for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(struct)) {
                             int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
                             if (seriesIndex >= 0) {
+                                // Get the chain for this series
+                                Chain chain = seriesKeyToChain.get(seriesEntry.getKey());
+
+                                // Get chain-specific color
+                                Color structureColor = getColorForStructure(structure, chain);
+
                                 renderer.setSeriesStroke(seriesIndex, new BasicStroke(3.0f));
                                 // Brighten the color
-                                java.awt.Color brighterColor = baseColor.toColor().brighter();
+                                java.awt.Color brighterColor = structureColor.toColor().brighter();
                                 renderer.setSeriesPaint(seriesIndex, brighterColor);
                             }
                         }
@@ -778,12 +807,21 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
 
                 // Get color for the single structure
-                Color structureColor = getColorForStructure(structure);
+                // Apply chain-specific colors to each series
+                if (seriesByStruct.get(structure) != null) {
+                    for (Map.Entry<Long, XYSeries> seriesEntry : seriesByStruct.get(structure)) {
+                        int seriesIndex = mainCollection.indexOf(seriesEntry.getValue().getKey());
+                        if (seriesIndex >= 0) {
+                            // Get the chain for this series
+                            Chain chain = seriesKeyToChain.get(seriesEntry.getKey());
 
-                for (int i = 0; i < mainCollection.getSeriesCount(); i++) {
-                    renderer.setSeriesStroke(i, new BasicStroke(1.0f));
-                    // Apply the structure's color to all series
-                    renderer.setSeriesPaint(i, structureColor.toColor());
+                            // Get chain-specific color
+                            Color chainColor = getColorForStructure(structure, chain);
+
+                            renderer.setSeriesPaint(seriesIndex, chainColor.toColor());
+                            renderer.setSeriesStroke(seriesIndex, new BasicStroke(1.0f));
+                        }
+                    }
                 }
             }
 
@@ -844,24 +882,23 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
     }
 
-    // Helper method to get color for a structure
-    private Color getColorForStructure(Structure struct) {
+    private Color getColorForStructure(Structure struct, Chain chain) {
         if (struct == null) {
             return getDefaultColorForIndex(0);
         }
 
-        // Try structure color controller first (most relevant for structure visualization)
-        Color structureColor = getStructureControllerColor(struct);
+        // Try structure color controller first
+        Color structureColor = getStructureControllerColor(struct, chain);
         if (structureColor != null) {
             return structureColor;
         }
 
-        // Final fallback to default palette
+        // Final fallback
         int structIndex = structureController.getStructures().indexOf(struct);
         return getDefaultColorForIndex(structIndex);
     }
 
-    private Color getStructureControllerColor(Structure struct) {
+    private Color getStructureControllerColor(Structure struct, Chain specificChain) {
         if (structureColorController == null) {
             structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
         }
@@ -902,13 +939,22 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             else if (activeType.getName().equals(StructureColoringType.ATOM.getName())) {
                 return getActualAtomColor(struct, structureProfile);
             } // Handle Chain coloring
+            // Handle Chain coloring - use the specific chain if provided
             else if (activeType.getName().equals(StructureColoringType.CHAIN.getName())) {
-                // Get chain color for first chain
-                List<Chain> chains = struct.getChains();
-                if (!chains.isEmpty()) {
-                    Chain firstChain = chains.get(0);
-                    int chainIndex = struct.getChains().indexOf(firstChain);
-                    return structureProfile.getColor(chainIndex);
+                if (specificChain != null) {
+                    // Get color for the specific chain
+                    int chainIndex = struct.getChains().indexOf(specificChain);
+                    if (chainIndex >= 0) {
+                        return structureProfile.getColor(chainIndex);
+                    }
+                } else {
+                    // Fallback to first chain if no specific chain provided
+                    List<Chain> chains = struct.getChains();
+                    if (!chains.isEmpty()) {
+                        Chain firstChain = chains.get(0);
+                        int chainIndex = struct.getChains().indexOf(firstChain);
+                        return structureProfile.getColor(chainIndex);
+                    }
                 }
             } // Handle Residue coloring
             else if (activeType.getName().equals(StructureColoringType.RESIDUE.getName())) {
@@ -1164,6 +1210,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             long currentSeriesKey = getUniqueMainSeriesKey();
             XYSeries series = new XYSeries(currentSeriesKey);
 
+            // IMPORTANT: Track chain for initial segment
+            seriesKeyToChain.put(currentSeriesKey, chain);
+
             List<Residue> chainResidues = chain.getResidues();
             int chainResidueIndex = 0;
             List<Map.Entry<Integer, Residue>> listIntResEntry = new ArrayList<>();
@@ -1199,6 +1248,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         // 3. ALWAYS get a new, guaranteed unique key for the next segment.
                         currentSeriesKey = getUniqueMainSeriesKey();
                         series = new XYSeries(currentSeriesKey);
+
+                        // IMPORTANT: Track chain for new segment
+                        seriesKeyToChain.put(currentSeriesKey, chain);
                     }
                 }
                 residueIndex++;
@@ -1288,6 +1340,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Get a unique key using our safe method
                 long uniqueKey = getUniqueMainSeriesKey();
                 XYSeries series = new XYSeries(uniqueKey);
+
+                // IMPORTANT: Track which chain this series belongs to
+                seriesKeyToChain.put(uniqueKey, chain);
 
                 int lastSequenceNumber = 0;
                 for (Residue residue : chain.getResidues()) {

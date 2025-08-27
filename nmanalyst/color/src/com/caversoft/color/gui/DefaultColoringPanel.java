@@ -177,6 +177,57 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
         }
     }
 
+    private void updateComboBoxesFromActiveProfile() {
+        if (!colorController.hasActiveColorProfiles()) {
+            return;
+        }
+
+        // Get the first active profile (or the one for active colorable)
+        ColorProfile activeProfile = null;
+        Colorable activeColorable = colorController.getActiveColorable();
+        if (activeColorable != null) {
+            Set<ColorProfile> profiles = colorController.getColorProfiles(activeColorable);
+            if (profiles != null && !profiles.isEmpty()) {
+                activeProfile = profiles.stream()
+                        .filter(p -> colorController.getActiveColorProfiles().contains(p))
+                        .findFirst()
+                        .orElse(profiles.iterator().next());
+            }
+        }
+
+        if (activeProfile == null) {
+            activeProfile = colorController.getActiveColorProfiles().iterator().next();
+        }
+
+        // Temporarily disable event reactions to avoid loops
+        // Ensure reactToEvents is false during ALL combo updates
+        boolean wasReacting = reactToEvents;
+        reactToEvents = false;
+        try {
+            // Update the combo boxes to match the active profile
+            ColoringType activeType = activeProfile.getColoringType();
+            ColoringStrategy activeStrategy = activeProfile.getColoringStrategy();
+            ColorScheme activeScheme = activeProfile.getActiveScheme();
+
+            // Update all combos here
+            if (!activeType.equals(coloringTypesModel.getSelectedItem())) {
+                coloringTypesModel.setSelectedItem(activeType);
+                refreshColoringStrategies(false); // Pass false to not react
+            }
+
+            if (!activeStrategy.equals(coloringStrategiesModel.getSelectedItem())) {
+                coloringStrategiesModel.setSelectedItem(activeStrategy);
+                refreshColorSchemes(false); // Pass false to not react
+            }
+
+            if (activeScheme != null && !activeScheme.equals(colorSchemesModel.getSelectedItem())) {
+                colorSchemesModel.setSelectedItem(activeScheme);
+            }
+        } finally {
+            reactToEvents = wasReacting; // Restore original state
+        }
+    }
+
     protected void refreshColoringGroups(boolean withReaction) {
         reactToEvents = false;
 
@@ -429,6 +480,9 @@ public abstract class DefaultColoringPanel extends ColoringPanel implements Colo
     @Override
     public void coloringChanged(ColoringGlobalType globalType) {
         if (reactToEvents) {
+            // Update combo boxes to reflect the actual active strategy
+            updateComboBoxesFromActiveProfile();
+
             refreshColorLabels();
             refreshParameters();
         }
