@@ -217,6 +217,9 @@ import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.WindowManager;
 import com.caversoft.color.ColorProfile;
+import com.caversoft.color.ColorScheme;
+import com.caversoft.color.ColorSchemeManager;
+import com.caversoft.color.ColoringType;
 import com.caversoft.loader.TrajectoryPlaceholderRegistry;
 import com.caversoft.structure.color.strategy.ResidueColoringStrategy;
 import com.caversoft.structure.tertiary.FastAtomPositions;
@@ -919,9 +922,19 @@ public class NMAController extends AbstractVisController implements StructureLis
      */
     private final ConcurrentHashMap<Structure, Long> disabledPanelsTimestamps = new ConcurrentHashMap<>();
 
-// Maximum time a structure can remain locked (10 minutes)
+    // Maximum time a structure can remain locked (10 minutes)
     private static final long MAX_STRUCTURE_LOCK_DURATION = 10 * 60 * 1000; // 10 minutes max lock
     private final ChartCacheManager chartCacheManager = new ChartCacheManager(new MemoryMonitor(0.75f));
+
+    private final Map<Structure, Boolean> structureHadCustomColoring = new HashMap<>();
+    private final Map<Structure, ColoringStrategy> originalColoringStrategies = new HashMap<>();
+    private final Map<Structure, Boolean> coloringDecisionsMade = new HashMap<>();
+    private final Map<Structure, ColoringStrategy> originalColoringBeforeFluctuations = new HashMap<>();
+    private final Map<Structure, Boolean> shouldPreserveOriginalColoring = new HashMap<>();
+    private final Map<Structure, Boolean> structureShouldUseFluctuationColoring = new HashMap<>();
+    private final Map<Structure, ColoringStrategy> preservedColoringStrategies = new HashMap<>();
+    private volatile boolean isInWorkspaceLoadingContext = false;
+    private final Map<Structure, Boolean> deferredColoringDecisions = new HashMap<>();
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -16121,18 +16134,23 @@ public class NMAController extends AbstractVisController implements StructureLis
         }
         activeModeStructMap.remove(struct);
 
-        // TOOD check later if this was necessary here (separation of concerns)
-        // removeStructInNmaListSelIndexMapByStruct(struct);
         if (checkModeObjectsSelectedForCombination) {
             checkModeObjectSelectedFromNmaListSelForCombinationByStruct(struct, null);
         }
 
-        // Color change for FLuctuations
-        try {
-            colorChangedFluctuations(struct);
-        } catch (NullPointerException ex) {
-            RenderingRefresher.requestRefresh();
-            LOG_NMA.error(ex.getMessage());
+        // CRITICAL: Skip automatic coloring during workspace loading
+        if (!isInWorkspaceLoadingContext) {
+            // Normal operation - apply coloring changes immediately
+            try {
+                colorChangedFluctuations(struct);
+            } catch (NullPointerException ex) {
+                RenderingRefresher.requestRefresh();
+                LOG_NMA.error(ex.getMessage());
+            }
+        } else {
+            // During loading - defer the coloring decision
+            LOG_NMA.debug("Deferring coloring change for " + struct.getName() + " during workspace loading");
+            deferredColoringDecisions.put(struct, true);
         }
     }
 
@@ -16141,25 +16159,455 @@ public class NMAController extends AbstractVisController implements StructureLis
     }
 
     public void colorChangedFluctuations(Structure struct) {
+        // Skip during workspace loading entirely
+        if (isInWorkspaceLoadingContext) {
+            LOG_NMA.debug("Skipping colorChangedFluctuations during workspace loading for: " + struct.getName());
+            return;
+        }
+
         // Skip color change during comparative mode transition
         if (isComparativeModeTransition) {
             LOG_NMA.debug("Skipping color change during comparative mode transition");
             return;
         }
 
-        if (isColorStrategyFluctWanted
-                && struct != null
-                && hasFluctuations(struct)) {
+        // Check per-structure flag instead of global flag
+        if (struct != null && shouldUseFluctuationColoring(struct) && hasFluctuations(struct)) {
+            LOG_NMA.debug("Applying fluctuation coloring to structure: " + struct.getName());
             ColoringStrategy nmaColoringStrategy = structureColorController
                     .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
             try {
-                structureColorController.applyColoringStrategy(nmaColoringStrategy);
+                structureColorController.setColoringStrategy(nmaColoringStrategy, struct);
             } catch (NullPointerException ex) {
                 LOG_NMA.error(ex.getMessage());
             }
 
             colorChangeForStructuresAndRefresh();
+        } else if (struct != null && !shouldUseFluctuationColoring(struct)) {
+            // Maintain preserved coloring
+            ColoringStrategy preserved = preservedColoringStrategies.get(struct);
+            if (preserved != null) {
+                LOG_NMA.debug("Maintaining preserved coloring for structure: " + struct.getName());
+                try {
+                    structureColorController.setColoringStrategy(preserved, struct);
+                } catch (Exception ex) {
+                    LOG_NMA.error("Failed to maintain preserved coloring for " + struct.getName(), ex);
+                }
+            }
         }
+    }
+
+    /**
+     * Helper method to determine if a structure has custom coloring applied.
+     * Custom coloring is defined as any non-default strategy or a default
+     * strategy with modified color values.
+     */
+    private boolean hasCustomColoringStrategy(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        StructureColorController colorController = Lookup.getDefault().lookup(StructureColorController.class);
+        if (colorController == null) {
+            LOG_NMA.warn("StructureColorController not available for coloring query");
+            return false;
+        }
+
+        // Get color profiles for this structure
+        Set<ColorProfile> profiles = colorController.getColorProfiles(structure);
+        if (profiles == null || profiles.isEmpty()) {
+            LOG_NMA.debug("No color profiles found for structure: " + structure.getName());
+            return false;
+        }
+
+        // Check each profile for custom coloring
+        for (ColorProfile profile : profiles) {
+            ColoringStrategy activeStrategy = profile.getColoringStrategy();
+            if (activeStrategy == null) {
+                continue;
+            }
+
+            // Check if this is NOT the default strategy for its type
+            ColoringType type = activeStrategy.getType();
+            ColoringStrategy defaultStrategy = colorController.getDefaultColoringStrategy(type);
+
+            // If strategies differ by reference, it's custom
+            if (defaultStrategy != activeStrategy) {
+                LOG_NMA.debug("Structure " + structure.getName() + " has non-default strategy: "
+                        + activeStrategy.getName());
+                return true;
+            }
+
+            // Check if the default strategy has been modified
+            // Look for color scheme changes or manual color modifications
+            if (profile.isSchemeChanged()) {
+                LOG_NMA.debug("Structure " + structure.getName() + " has modified color scheme");
+                return true;
+            }
+
+            // Check if active scheme differs from default
+            ColorScheme activeScheme = profile.getActiveScheme();
+            if (activeScheme != null) {
+                ColorSchemeManager schemeManager = Lookup.getDefault().lookup(ColorSchemeManager.class);
+                ColorScheme defaultScheme = schemeManager.getDefaultColorScheme(activeStrategy);
+                if (defaultScheme != activeScheme) {
+                    LOG_NMA.debug("Structure " + structure.getName() + " has non-default color scheme");
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Stores the current coloring strategy for a structure before any
+     * modifications. This allows for potential rollback or debugging.
+     */
+    private void captureOriginalColoringStrategy(Structure structure) {
+        if (structure == null || originalColoringStrategies.containsKey(structure)) {
+            return;
+        }
+
+        StructureColorController colorController = Lookup.getDefault().lookup(StructureColorController.class);
+        if (colorController == null) {
+            return;
+        }
+
+        Set<ColorProfile> profiles = colorController.getColorProfiles(structure);
+        if (profiles != null && !profiles.isEmpty()) {
+            ColorProfile firstProfile = profiles.iterator().next();
+            if (firstProfile != null) {
+                ColoringStrategy strategy = firstProfile.getColoringStrategy();
+                originalColoringStrategies.put(structure, strategy);
+                LOG_NMA.debug("Captured original coloring strategy for " + structure.getName()
+                        + ": " + (strategy != null ? strategy.getName() : "null"));
+            }
+        }
+    }
+
+    /**
+     * Inner class to handle coloring strategy decisions during workspace
+     * loading. Determines whether to apply fluctuation coloring or preserve
+     * existing coloring.
+     */
+    private class ColoringStrategyDecisionHandler {
+
+        private final StructureColorController colorController;
+
+        public ColoringStrategyDecisionHandler() {
+            this.colorController = Lookup.getDefault().lookup(StructureColorController.class);
+        }
+
+        /**
+         * Main decision method: determines if fluctuation coloring should be
+         * applied.
+         *
+         * @param structure The structure to evaluate
+         * @param hasFluctuations Whether fluctuations were computed for this
+         * structure
+         * @return true if NormalModeColoringStrategy should be applied, false
+         * to keep existing
+         */
+        public boolean shouldApplyFluctuationColoring(Structure structure, boolean hasFluctuations) {
+            // No fluctuations = no fluctuation coloring
+            if (!hasFluctuations) {
+                LOG_NMA.debug("Structure " + structure.getName()
+                        + ": No fluctuations, keeping existing coloring");
+                return false;
+            }
+
+            // Check if structure has custom coloring from workspace
+            boolean hasCustom = hasCustomColoringStrategy(structure);
+
+            // Store this decision for potential debugging
+            structureHadCustomColoring.put(structure, hasCustom);
+
+            if (hasCustom) {
+                LOG_NMA.info("Structure " + structure.getName()
+                        + ": Has custom coloring, preserving it instead of applying fluctuation coloring");
+                return false;
+            }
+
+            LOG_NMA.info("Structure " + structure.getName()
+                    + ": Has default coloring, will apply fluctuation coloring");
+            return true;
+        }
+
+        /**
+         * Applies the appropriate coloring strategy based on decision logic.
+         *
+         * @param structure The structure to color
+         * @param hasFluctuations Whether this structure has fluctuations
+         */
+        public void applyAppropriateColoring(Structure structure, boolean hasFluctuations) {
+            // Capture original state before any changes
+            captureOriginalColoringStrategy(structure);
+
+            boolean shouldApplyNMA = shouldApplyFluctuationColoring(structure, hasFluctuations);
+            coloringDecisionsMade.put(structure, shouldApplyNMA);
+
+            if (shouldApplyNMA) {
+                // Apply fluctuation coloring
+                applyFluctuationColoring(structure);
+            } else {
+                // Keep existing coloring, just log the decision
+                LOG_NMA.info("Preserving existing coloring for structure: " + structure.getName());
+            }
+        }
+
+        /**
+         * Applies the NormalModeColoringStrategy to a structure.
+         */
+        private void applyFluctuationColoring(Structure structure) {
+            structureController.lockStructureWrite(structure);
+            try {
+                ColoringStrategy nmaColoringStrategy = colorController
+                        .getColoringStrategy(colorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
+
+                if (nmaColoringStrategy != null) {
+                    colorController.setColoringStrategy(nmaColoringStrategy, structure);
+                    LOG_NMA.info("Applied NormalModeColoringStrategy to structure: " + structure.getName());
+                } else {
+                    LOG_NMA.error("NormalModeColoringStrategy not found for structure: " + structure.getName());
+                }
+            } catch (Exception ex) {
+                LOG_NMA.error("Failed to apply fluctuation coloring strategy for " + structure.getName(), ex);
+            } finally {
+                structureController.unlockStructureWrite(structure);
+            }
+        }
+    }
+
+    /**
+     * Captures the current coloring strategy BEFORE any fluctuation
+     * computation. Must be called before computeFluctuationsAsync().
+     */
+    private void capturePreFluctuationColoring(Structure structure) {
+        if (structure == null || originalColoringBeforeFluctuations.containsKey(structure)) {
+            return;
+        }
+
+        StructureColorController colorController = Lookup.getDefault().lookup(StructureColorController.class);
+        if (colorController == null) {
+            return;
+        }
+
+        Set<ColorProfile> profiles = colorController.getColorProfiles(structure);
+        if (profiles != null && !profiles.isEmpty()) {
+            ColorProfile firstProfile = profiles.iterator().next();
+            if (firstProfile != null) {
+                ColoringStrategy currentStrategy = firstProfile.getColoringStrategy();
+                originalColoringBeforeFluctuations.put(structure, currentStrategy);
+
+                // Determine if this is custom coloring that should be preserved
+                boolean isCustom = isCustomColoringStrategy(currentStrategy, firstProfile, colorController);
+                shouldPreserveOriginalColoring.put(structure, isCustom);
+
+                LOG_NMA.info("Captured pre-fluctuation coloring for " + structure.getName()
+                        + ": " + (currentStrategy != null ? currentStrategy.getName() : "null")
+                        + " (custom: " + isCustom + ")");
+            }
+        }
+    }
+
+    /**
+     * Check if a strategy represents custom user-modified coloring.
+     * NormalModeColoringStrategy is handled separately and should not be
+     * checked here.
+     */
+    private boolean isCustomColoringStrategy(ColoringStrategy strategy, ColorProfile profile,
+            StructureColorController colorController) {
+        if (strategy == null) {
+            return false;
+        }
+
+        // NormalModeColoringStrategy should be handled separately
+        if (strategy.getName().equals("NormalModeColoringStrategy")) {
+            // This shouldn't be called for NormalModeColoringStrategy
+            LOG_NMA.warn("isCustomColoringStrategy called for NormalModeColoringStrategy - this is unexpected");
+            return false;
+        }
+
+        ColoringType type = strategy.getType();
+        ColoringStrategy defaultStrategy = colorController.getDefaultColoringStrategy(type);
+
+        // Check if it's not the default strategy for its type
+        if (defaultStrategy == null || !defaultStrategy.getName().equals(strategy.getName())) {
+            LOG_NMA.debug("Strategy " + strategy.getName() + " is not the default for type " + type.getName());
+            return true; // Different strategy = custom
+        }
+
+        // Check for color modifications
+        Map<Integer, com.caversoft.color.Color> colors = profile.getColors(strategy);
+        if (colors != null && !colors.isEmpty()) {
+            // Any color assignments indicate customization
+            // For Atom element strategy, check if Carbon atoms have non-default color
+            if (strategy.getName().equals("Atom element (structure)")) {
+                // Check for yellow carbon (or any non-default carbon color)
+                for (Map.Entry<Integer, com.caversoft.color.Color> entry : colors.entrySet()) {
+                    // Carbon element typically has index 6
+                    if (entry.getKey() >= 1000) { // Colored carbon offset
+                        LOG_NMA.debug("Found custom carbon coloring");
+                        return true;
+                    }
+                }
+            }
+
+            // Check any other color modifications
+            for (Map.Entry<Integer, com.caversoft.color.Color> entry : colors.entrySet()) {
+                com.caversoft.color.Color defaultColor = defaultStrategy.getColor(entry.getKey(), profile);
+                if (!entry.getValue().equals(defaultColor)) {
+                    LOG_NMA.debug("Found modified color at index " + entry.getKey());
+                    return true;
+                }
+            }
+        }
+
+        // Check color scheme changes
+        if (profile.isSchemeChanged()) {
+            return true;
+        }
+
+        ColorScheme activeScheme = profile.getActiveScheme();
+        if (activeScheme != null) {
+            ColorSchemeManager schemeManager = Lookup.getDefault().lookup(ColorSchemeManager.class);
+            ColorScheme defaultScheme = schemeManager.getDefaultColorScheme(strategy);
+            if (defaultScheme != null && !defaultScheme.equals(activeScheme)) {
+                LOG_NMA.debug("Color scheme differs from default");
+                return true;
+            }
+        }
+
+        return false; // It's the default, unmodified strategy
+    }
+
+    /**
+     * Check if a specific structure should use fluctuation coloring. This
+     * replaces checking the global isColorStrategyFluctWanted flag.
+     */
+    public boolean shouldUseFluctuationColoring(Structure structure) {
+        return structureShouldUseFluctuationColoring.getOrDefault(structure, false);
+    }
+
+    /**
+     * Set whether a specific structure should use fluctuation coloring.
+     */
+    public void setStructureFluctuationColoring(Structure structure, boolean useFluctuation) {
+        structureShouldUseFluctuationColoring.put(structure, useFluctuation);
+        LOG_NMA.debug("Set fluctuation coloring for " + structure.getName() + " to: " + useFluctuation);
+    }
+
+    /**
+     * Check if a strategy is the default, unmodified strategy for its type.
+     */
+    private boolean isDefaultUnmodifiedStrategy(ColoringStrategy strategy, ColorProfile profile,
+            StructureColorController colorController) {
+        if (strategy == null) {
+            return true; // Null is considered "default"
+        }
+
+        // If it's already NormalModeColoringStrategy, check if it was intentionally saved
+        if (strategy.getName().equals("NormalModeColoringStrategy")) {
+            // This would only happen if it was explicitly saved with fluctuation coloring
+            // In this case, we consider it "custom" because user chose to save it this way
+            LOG_NMA.debug("Found NormalModeColoringStrategy as saved strategy - treating as custom choice");
+            return false; // User explicitly wanted fluctuation coloring
+        }
+
+        ColoringType type = strategy.getType();
+        ColoringStrategy defaultStrategy = colorController.getDefaultColoringStrategy(type);
+
+        // Check if it's the default strategy
+        if (defaultStrategy == null || !defaultStrategy.getName().equals(strategy.getName())) {
+            LOG_NMA.debug("Strategy " + strategy.getName() + " is not the default for type " + type.getName());
+            return false; // Not default
+        }
+
+        // Check for any modifications to colors
+        Map<Integer, com.caversoft.color.Color> colors = profile.getColors(strategy);
+        if (colors != null && !colors.isEmpty()) {
+            // If there are any custom color assignments, it's modified
+            for (Map.Entry<Integer, com.caversoft.color.Color> entry : colors.entrySet()) {
+                // Check if this color differs from the default
+                com.caversoft.color.Color defaultColor = defaultStrategy.getColor(entry.getKey(), profile);
+                if (!entry.getValue().equals(defaultColor)) {
+                    LOG_NMA.debug("Found modified color at index " + entry.getKey());
+                    return false; // Modified colors
+                }
+            }
+        }
+
+        // Check color scheme
+        ColorScheme activeScheme = profile.getActiveScheme();
+        if (activeScheme != null) {
+            ColorSchemeManager schemeManager = Lookup.getDefault().lookup(ColorSchemeManager.class);
+            ColorScheme defaultScheme = schemeManager.getDefaultColorScheme(strategy);
+            if (defaultScheme != null && !defaultScheme.equals(activeScheme)) {
+                LOG_NMA.debug("Color scheme differs from default");
+                return false; // Different scheme
+            }
+        }
+
+        return true; // It's the default, unmodified strategy
+    }
+
+    /**
+     * Set whether we're currently in workspace loading context. During loading,
+     * automatic coloring changes are suppressed.
+     */
+    public void setWorkspaceLoadingContext(boolean loading) {
+        this.isInWorkspaceLoadingContext = loading;
+        if (!loading) {
+            // Apply any deferred coloring decisions when exiting loading context
+            applyDeferredColoringDecisions();
+        }
+    }
+
+    public boolean isInWorkspaceLoadingContext() {
+        return isInWorkspaceLoadingContext;
+    }
+
+    /**
+     * Apply any coloring decisions that were deferred during workspace loading.
+     * This ensures proper coloring is applied based on our preservation logic.
+     */
+    private void applyDeferredColoringDecisions() {
+        if (deferredColoringDecisions.isEmpty()) {
+            return;
+        }
+
+        LOG_NMA.info("Applying deferred coloring decisions for " + deferredColoringDecisions.size() + " structures");
+
+        SwingUtilities.invokeLater(() -> {
+            for (Map.Entry<Structure, Boolean> entry : deferredColoringDecisions.entrySet()) {
+                Structure struct = entry.getKey();
+
+                if (shouldUseFluctuationColoring(struct)) {
+                    // Apply fluctuation coloring
+                    LOG_NMA.debug("Applying deferred fluctuation coloring to: " + struct.getName());
+                    colorChangedFluctuations(struct);
+                } else {
+                    // Apply preserved coloring
+                    ColoringStrategy preserved = preservedColoringStrategies.get(struct);
+                    if (preserved != null) {
+                        LOG_NMA.info("Applying deferred preserved coloring '" + preserved.getName()
+                                + "' to: " + struct.getName());
+                        try {
+                            structureColorController.setColoringStrategy(preserved, struct);
+                        } catch (Exception ex) {
+                            LOG_NMA.error("Failed to apply deferred preserved coloring for " + struct.getName(), ex);
+                        }
+                    }
+                }
+            }
+
+            // Clear the deferred decisions
+            deferredColoringDecisions.clear();
+
+            // Fire a single coloring changed event
+            structureColorController.fireColoringChanged();
+        });
     }
 
     /**
@@ -24408,6 +24856,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             this.pendingLoadContext = null;
         }
 
+        // SET LOADING CONTEXT AT THE START
+        setWorkspaceLoadingContext(true);
+
         // Create a dedicated thread pool for heavy processing with lower priority
         final ExecutorService heavyProcessingExecutor = Executors.newFixedThreadPool(
                 Math.max(4, Runtime.getRuntime().availableProcessors() * 2),
@@ -24533,6 +24984,46 @@ public class NMAController extends AbstractVisController implements StructureLis
                     }
                 }
             }
+
+            // Phase 1.5: Capture original coloring strategies BEFORE any NMA processing
+            LOG_NMA.info("Capturing original coloring strategies for all structures...");
+            SwingUtilities.invokeAndWait(() -> {
+                StructureColorController colorController = Lookup.getDefault().lookup(StructureColorController.class);
+                if (colorController != null) {
+                    for (Structure structure : structureController.getStructures()) {
+                        Set<ColorProfile> profiles = colorController.getColorProfiles(structure);
+                        if (profiles != null && !profiles.isEmpty()) {
+                            ColorProfile profile = profiles.iterator().next();
+                            ColoringStrategy currentStrategy = profile.getColoringStrategy();
+
+                            // Store the original strategy
+                            preservedColoringStrategies.put(structure, currentStrategy);
+
+                            // FIXED LOGIC: Determine if fluctuation coloring should be used
+                            boolean useFluctuationColoring;
+
+                            if (currentStrategy != null && currentStrategy.getName().equals("NormalModeColoringStrategy")) {
+                                // Structure was saved WITH fluctuation coloring - user wants it
+                                useFluctuationColoring = true;
+                                LOG_NMA.info("Structure " + structure.getName()
+                                        + " was saved with NormalModeColoringStrategy - will use fluctuation coloring");
+                            } else if (isCustomColoringStrategy(currentStrategy, profile, colorController)) {
+                                // Structure has custom coloring - preserve it
+                                useFluctuationColoring = false;
+                                LOG_NMA.info("Structure " + structure.getName()
+                                        + " has custom coloring (" + currentStrategy.getName() + ") - will preserve it");
+                            } else {
+                                // Structure has default unmodified coloring - can use fluctuation if computed
+                                useFluctuationColoring = true;
+                                LOG_NMA.info("Structure " + structure.getName()
+                                        + " has default coloring - will use fluctuation coloring if available");
+                            }
+
+                            setStructureFluctuationColoring(structure, useFluctuationColoring);
+                        }
+                    }
+                }
+            });
 
             // Phase 2: Pre-resolve NMA files synchronously
             updateProgressBatched(progress, progressCounter, lastProgressUpdate,
@@ -24836,6 +25327,10 @@ public class NMAController extends AbstractVisController implements StructureLis
                                     }
                                 }
 
+                                // CRITICAL: Clear loading context BEFORE updateUIAndActiveModes
+                                // This allows updateUIAndActiveModes to make final coloring decisions
+                                setWorkspaceLoadingContext(false);
+
                                 // Update UI and active modes
                                 LOG_NMA.info("Updating UI and active modes...");
                                 updateUIAndActiveModes(storableDataToProcess, storableStructuresWithNMAResult, structuresWithFluctuations);
@@ -24870,12 +25365,18 @@ public class NMAController extends AbstractVisController implements StructureLis
 
                             } catch (Exception e) {
                                 LOG_NMA.error("Error during final Swing UI update after workspace load", e);
+                                setWorkspaceLoadingContext(false); // Ensure we clear the flag
                                 progress.finish();
                                 setGlobalUIUpdatesEnabled(true);
                             }
                         });
                     })
                     .whenComplete((result, ex) -> {
+                        // Ensure loading context is cleared even on error
+                        if (isInWorkspaceLoadingContext) {
+                            setWorkspaceLoadingContext(false);
+                        }
+
                         // Cleanup executor
                         heavyProcessingExecutor.shutdown();
                         try {
@@ -24888,6 +25389,11 @@ public class NMAController extends AbstractVisController implements StructureLis
                             Thread.currentThread().interrupt();
                         }
 
+                        // Clear coloring decision maps
+                        originalColoringBeforeFluctuations.clear();
+                        shouldPreserveOriginalColoring.clear();
+                        coloringDecisionsMade.clear();
+
                         if (ex != null) {
                             LOG_NMA.error("Unhandled error occurred during final stages of workspace loading", ex);
                             progress.finish();
@@ -24897,11 +25403,19 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         } catch (Exception e) {
             LOG_NMA.error("Unexpected error in processAfterLoad", e);
+
+            // Ensure loading context is cleared on exception
+            setWorkspaceLoadingContext(false);
+
             heavyProcessingExecutor.shutdownNow();
             progress.finish();
             setGlobalUIUpdatesEnabled(true);
             setGlobalLoadingFromWorkspace(false);
-            throw e;
+            try {
+                throw e;
+            } catch (Exception ex) {
+                Exceptions.printStackTrace(ex);
+            }
         }
 
         LOG_NMA.info("NMAController.processAfterLoad: Asynchronous tasks launched and final composition set up");
@@ -25032,22 +25546,23 @@ public class NMAController extends AbstractVisController implements StructureLis
                 waitForMassDataLoaded(structure);
                 LOG_NMA.info("Mass data loaded for structure: " + structure.getName());
 
-                // FIX: Proactively establish a default active chain list if none exists.
-                // This is the core of the fix. It ensures that even without a visible UI,
-                // every structure being loaded gets a valid default chain selection.
-                // We synchronize to prevent race conditions on the map.
+                // CRITICAL: Capture the original coloring BEFORE any fluctuation computation
+                // This must happen on EDT to ensure consistency
+                SwingUtilities.invokeAndWait(() -> {
+                    capturePreFluctuationColoring(structure);
+                });
+
+                // [Rest of the existing code for setting active chain list...]
                 synchronized (activeChainListByStruct) {
                     if (!activeChainListByStruct.containsKey(structure)) {
                         LOG_NMA.warn("No active chain list found for structure '" + structure.getName()
                                 + "' during headless workspace load. Setting default to all protein chains.");
 
-                        // The sensible default is all chains that are not ligands or solvent.
                         List<Chain> defaultChains = structure.getChains().stream()
                                 .filter(c -> !c.isEmpty() && !c.isMarkedAsRemoved())
                                 .collect(Collectors.toList());
 
                         if (defaultChains.isEmpty()) {
-                            // Failsafe for structures with no protein chains
                             defaultChains = structure.getChains();
                         }
 
@@ -25082,7 +25597,7 @@ public class NMAController extends AbstractVisController implements StructureLis
                 // Check if fluctuations need to be computed
                 if (structuresWithFluctuations.contains(structure)) {
                     LOG_NMA.info("Structure " + structure.getName() + " requires fluctuation computation");
-                    return true; // Signal that fluctuations are needed
+                    return true;
                 } else {
                     return false;
                 }
@@ -25093,6 +25608,9 @@ public class NMAController extends AbstractVisController implements StructureLis
         }, executor)
                 .thenCompose(needsFluctuations -> {
                     if (needsFluctuations) {
+                        // Set a flag to indicate we're in workspace loading mode
+                        setIsFromWorkspaceVolatile(true);
+
                         // Compute fluctuations on the executor
                         return computeFluctuationsAsync(structure)
                                 .thenApply(v -> (Object) null);
@@ -27934,6 +28452,9 @@ public class NMAController extends AbstractVisController implements StructureLis
             Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult,
             Set<Structure> structuresWithFluctuations) {
 
+        // Create decision handler for coloring logic
+        ColoringStrategyDecisionHandler coloringHandler = new ColoringStrategyDecisionHandler();
+
         // Process all structures first, regardless of active state
         for (Map.Entry<StorableStructure, Structure> storableStructureEntry : storableStructuresWithNMAResult) {
             Structure structure = storableStructureEntry.getValue();
@@ -27962,6 +28483,10 @@ public class NMAController extends AbstractVisController implements StructureLis
 
         // Now process UI updates on EDT
         SwingUtilities.invokeLater(() -> {
+            // IMPORTANT: Set loading context for mode/combination restoration
+            setWorkspaceLoadingContext(true);
+
+            // First, handle mode/combination restoration
             for (Map.Entry<StorableStructure, Structure> storableStructureEntry : storableStructuresWithNMAResult) {
                 // Setting the combine / single selected modes from the saved workspace
                 Structure structure = storableStructureEntry.getValue();
@@ -28033,22 +28558,82 @@ public class NMAController extends AbstractVisController implements StructureLis
                 }
             }
 
-            // Apply coloring for structures with fluctuations
-            for (Structure structure : structuresWithFluctuations) {
-                structureController.lockStructureWrite(structure);
-                try {
-                    ColoringStrategy nmaColoringStrategy = structureColorController
-                            .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
-                    structureColorController.applyColoringStrategy(nmaColoringStrategy);
-                    LOG_NMA.info("Coloring strategy applied for structure: " + structure.getName());
-                } catch (Exception ex) {
-                    LOG_NMA.error("Failed to apply coloring strategy for " + structure.getName(), ex);
-                } finally {
-                    structureController.unlockStructureWrite(structure);
+            // Clear loading context
+            setWorkspaceLoadingContext(false);
+
+            // NOW apply final coloring decisions
+            LOG_NMA.info("Applying final coloring decisions based on preservation logic");
+
+            for (Structure structure : storableStructuresWithNMAResult.stream()
+                    .map(Map.Entry::getValue)
+                    .collect(Collectors.toList())) {
+
+                boolean hasFluctuations = structuresWithFluctuations.contains(structure);
+                boolean useFluctuationColoring = shouldUseFluctuationColoring(structure);
+                ColoringStrategy preservedStrategy = preservedColoringStrategies.get(structure);
+
+                LOG_NMA.info("Structure " + structure.getName() + ": hasFluctuations=" + hasFluctuations
+                        + ", useFluctuationColoring=" + useFluctuationColoring
+                        + ", preservedStrategy=" + (preservedStrategy != null ? preservedStrategy.getName() : "null"));
+
+                if (hasFluctuations) {
+                    if (useFluctuationColoring) {
+                        // Check if preserved strategy is already NormalModeColoringStrategy
+                        if (preservedStrategy != null && preservedStrategy.getName().equals("NormalModeColoringStrategy")) {
+                            // Already has fluctuation coloring - just ensure flags are correct
+                            LOG_NMA.info("Final: Structure " + structure.getName()
+                                    + " already has NormalModeColoringStrategy - maintaining it");
+                            setFluctuationBooleanStructMap(structure, true);
+                        } else {
+                            // Need to apply fluctuation coloring
+                            LOG_NMA.info("Final: Applying fluctuation coloring to structure: " + structure.getName());
+                            ColoringStrategy nmaColoringStrategy = structureColorController
+                                    .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
+                                            "NormalModeColoringStrategy");
+                            structureController.lockStructureWrite(structure);
+                            try {
+                                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                                setFluctuationBooleanStructMap(structure, true);
+                            } finally {
+                                structureController.unlockStructureWrite(structure);
+                            }
+                        }
+                    } else {
+                        // Preserve non-fluctuation coloring
+                        if (preservedStrategy != null && !preservedStrategy.getName().equals("NormalModeColoringStrategy")) {
+                            LOG_NMA.info("Final: Restoring preserved coloring '" + preservedStrategy.getName()
+                                    + "' for structure: " + structure.getName());
+                            structureController.lockStructureWrite(structure);
+                            try {
+                                structureColorController.setColoringStrategy(preservedStrategy, structure);
+                                setFluctuationBooleanStructMap(structure, false);
+                            } finally {
+                                structureController.unlockStructureWrite(structure);
+                            }
+                        } else {
+                            LOG_NMA.warn("Structure " + structure.getName()
+                                    + " marked to not use fluctuation but has no alternative strategy to restore");
+                        }
+                    }
                 }
             }
-            setIsColorStrategyFluctWanted(true);
+
+            // Update global flag
+            boolean anyUsingFluctuation = structureController.getStructures().stream()
+                    .anyMatch(this::shouldUseFluctuationColoring);
+            setIsColorStrategyFluctWanted(anyUsingFluctuation);
+
             structureColorController.fireColoringChanged();
+
+            // Log final summary
+            LOG_NMA.info("=== Final Coloring Summary ===");
+            for (Structure struct : structureController.getStructures()) {
+                ColoringStrategy preserved = preservedColoringStrategies.get(struct);
+                LOG_NMA.info("  " + struct.getName() + ": "
+                        + (shouldUseFluctuationColoring(struct)
+                        ? "Fluctuation coloring"
+                        : "Preserved: " + (preserved != null ? preserved.getName() : "unknown")));
+            }
         });
     }
 
