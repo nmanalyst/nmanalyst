@@ -57,6 +57,8 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     private double temperature = 300.;
     private final NMAs nmas;
 
+    private volatile boolean suppressSelectionEvents = false;
+
     private static final Log log = new Log(NMA.class);
 
     public NMA(int id, int number, NMAs nmas) throws IncompleteDataException {
@@ -616,22 +618,46 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
         return name;
     }
 
+    /**
+     * Sets selection state with optional event suppression.
+     *
+     * @param selected The selection state
+     * @param silent If true, attempts to suppress events
+     * @param forceSuppress If true, completely blocks all events (used during
+     * batch loading)
+     */
+    public void setSelected(boolean selected, boolean silent, boolean forceSuppress) {
+        if (forceSuppress) {
+            suppressSelectionEvents = true;
+        }
+
+        try {
+            // Call existing setSelected method
+            setSelected(selected, silent);
+        } finally {
+            if (forceSuppress) {
+                suppressSelectionEvents = false;
+            }
+        }
+    }
+
     @Override
     protected void onSelectionChanged() {
-        // Note: This method is called AFTER this.isSelected has been set,
+        // CHECK IF WE'RE IN RE-ASSERTION PHASE
+        if (nmaController != null && nmaController.isReassertingSelections()) {
+            log.debug("Selection event suppressed during re-assertion for NMA " + this.getName());
+            return;  // Skip ALL processing during re-assertion
+        }
 
-        super.onSelectionChanged(); // Call superclass method if necessary
+        super.onSelectionChanged();
 
         final Structure struct = this.getStructure();
-        final NMA changedNma = this; // Reference to the NMA whose selection changed
-        final boolean nowSelected = this.isSelected(); // Get the new state
+        final NMA changedNma = this;
+        final boolean nowSelected = this.isSelected();
 
         if (nmaController == null) {
-            log.warn("onSelectionChanged for NMA " + changedNma.getName() + ": NMAController not available. Cannot synchronize state.");
-            return;
-        }
-        if (struct == null) {
-            log.error("onSelectionChanged for NMA " + changedNma.getName() + ": Associated Structure is null. Cannot synchronize state.");
+            log.warn("onSelectionChanged for NMA " + changedNma.getName()
+                    + ": NMAController not available. Cannot synchronize state.");
             return;
         }
 

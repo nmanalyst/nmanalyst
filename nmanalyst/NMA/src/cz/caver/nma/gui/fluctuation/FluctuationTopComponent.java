@@ -14,7 +14,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
-import cz.caver.gui.functions.Functions;
+import cz.caver.gui.rangeslider.RangeSlider;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -60,6 +60,7 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -144,7 +145,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     // A variable to remember the user's comparative mode choice.
     private volatile boolean lastComparativeModeState = false;
 
-    private static final Log LOG = new Log(Functions.class);
+    private static final Log LOG = new Log(FluctuationTopComponent.class);
 
     private boolean sliderPanelReorganized = false;
 
@@ -904,6 +905,90 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }
 
+    /**
+     * Stores the initial slider values for all structures in comparative mode.
+     * This is used during workspace loading to initialize the slider state
+     * without triggering any events.
+     *
+     * @param lowerValue The lower bound value to set for all structures
+     * @param upperValue The upper bound value to set for all structures
+     */
+    public void storeInitialSliderValuesForAllStructures(int lowerValue, int upperValue) {
+        LOG.info("storeInitialValuesForAllStructures called with [" + lowerValue + ", " + upperValue + "]");
+
+        NMAController controller = Lookup.getDefault().lookup(NMAController.class);
+        if (controller == null) {
+            LOG.warn("NMAController is null in storeInitialValuesForAllStructures");
+            return;
+        }
+
+        StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
+        if (structureController == null) {
+            LOG.warn("StructureController is null in storeInitialValuesForAllStructures");
+            return;
+        }
+
+        int count = 0;
+        for (Structure structure : structureController.getStructures()) {
+            if (controller.hasFluctuationData(structure)) {
+                initialLowerSliderValueMapByStruct.put(structure, lowerValue);
+                initialUpperSliderValueMapByStruct.put(structure, upperValue);
+                LOG.debug("  Stored values for structure " + structure.getName());
+                count++;
+            }
+        }
+        LOG.info("Stored initial values for " + count + " structures");
+
+        // Sync with controller
+        for (Structure structure : structureController.getStructures()) {
+            if (controller.hasFluctuationData(structure)) {
+                controller.setModeRangeSliderComparativeFluctsValue(structure, lowerValue, upperValue);
+            }
+        }
+        LOG.info("Synced values with controller");
+    }
+
+    public HashMap<Structure, Integer> getInitialLowerSliderValueMapByStruct() {
+        return initialLowerSliderValueMapByStruct;
+    }
+
+    public HashMap<Structure, Integer> getInitialUpperSliderValueMapByStruct() {
+        return initialUpperSliderValueMapByStruct;
+    }
+
+    private boolean programmaticActivation = false;
+
+    public void setProgrammaticActivation(boolean value) {
+        this.programmaticActivation = value;
+    }
+
+    public boolean isFullyInComparativeMode() {
+        // Check if we're truly in comparative mode (not just button selected)
+        return comparativeMode && allStructModeSelPanel.isVisible();
+    }
+
+    /**
+     * Programmatically activate comparative mode with specific slider values.
+     * Used during workspace loading to restore comparative mode state.
+     */
+    public void activateComparativeMode(int lowerValue, int upperValue) {
+        if (programmaticActivation) {
+            LOG.info("Activating comparative mode programmatically with values [" + lowerValue + ", " + upperValue + "]");
+        }
+
+        // Set the slider to the correct values first
+        withModeRangeSliderListenerDisabled(() -> {
+            modeRangeSlider.setLowerValue(lowerValue);
+            modeRangeSlider.setUpperValue(upperValue);
+        });
+
+        withLowerSpinnerListenerDisabled(() -> modeRangeLowerSpinner.setValue(lowerValue));
+        withUpperSpinnerListenerDisabled(() -> modeRangeUpperSpinner.setValue(upperValue));
+
+        // Now trigger the comparative mode action
+        comparativeToggleButtonAction(true);
+    }
+
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
@@ -1287,7 +1372,23 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private javax.swing.JToggleButton structuralAlignmentToggleButton;
     // End of variables declaration//GEN-END:variables
 
-    private void withLowerSpinnerListenerDisabled(Runnable action) {
+    public void withModeRangeSliderListenerDisabled(Runnable action) {
+        ChangeListener[] changeListeners = modeRangeSlider.getChangeListeners();
+        // Remove all change listeners
+        for (ChangeListener listener : changeListeners) {
+            modeRangeSlider.removeChangeListener(listener);
+        }
+        try {
+            action.run();
+        } finally {
+            // Re-add all change listeners
+            for (ChangeListener listener : changeListeners) {
+                modeRangeSlider.addChangeListener(listener);
+            }
+        }
+    }
+
+    public void withLowerSpinnerListenerDisabled(Runnable action) {
         ChangeListener[] changeListeners = modeRangeLowerSpinner.getChangeListeners();
         // Remove all change listeners
         for (ChangeListener listener : changeListeners) {
@@ -1303,7 +1404,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
     }
 
-    private void withUpperSpinnerListenerDisabled(Runnable action) {
+    public void withUpperSpinnerListenerDisabled(Runnable action) {
         ChangeListener[] changeListeners = modeRangeUpperSpinner.getChangeListeners();
         // Remove all change listeners
         for (ChangeListener listener : changeListeners) {
@@ -1865,27 +1966,31 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     public void onWorkspaceLoadFinished() {
         loading = false;
 
-        // Init upper mode range slider value
-        setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+        // SKIP the problematic slider update if we're in comparative mode
+        // because we'll programmatically activate it properly right after
+        if (!nmaController.isComparativeModeFlucts()) {
+            // Only set max mode value for single-structure mode
+            // Comparative mode will be handled by programmatic activation
+            setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+        }
 
-        for (Structure structure : structureController.getStructures()) {
+        // Skip the slider update loop if we're about to do programmatic activation
+        if (!nmaController.isComparativeModeFlucts() || !programmaticActivation) {
+            for (Structure structure : structureController.getStructures()) {
+                if (nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+                    int lowerValue = nmaController.getModeRangeSliderValue(structure).getKey();
+                    int upperValue = nmaController.getModeRangeSliderValue(structure).getValue();
 
-            // ============= Slider Nma Range Min/Max 
-            // Be careful of already loaded combination / single mode here!
-            if (nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
-                int lowerValue = nmaController.getModeRangeSliderValue(structure).getKey();
-                int upperValue = nmaController.getModeRangeSliderValue(structure).getValue();
-
-                SwingUtilities.invokeLater(() -> {
-                    // Simply set the mode range slider values
-                    modeRangeSlider.setLowerValue(lowerValue);
-                    modeRangeSlider.setUpperValue(upperValue);
-                });
+                    SwingUtilities.invokeLater(() -> {
+                        modeRangeSlider.setLowerValue(lowerValue);
+                        modeRangeSlider.setUpperValue(upperValue);
+                    });
+                }
             }
         }
 
+        // Set button states without triggering events
         comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
-
         structuralAlignmentToggleButton.setSelected(nmaController.isAlignStructuresToggleButtonState());
         nmaController.setIsStructuralAlignmentToggle(nmaController.isAlignStructuresToggleButtonState());
 
@@ -2522,6 +2627,22 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         width += 60;
 
         return width;
+    }
+
+    public JSpinner getModeRangeLowerSpinner() {
+        return modeRangeLowerSpinner;
+    }
+
+    public RangeSlider getModeRangeSlider() {
+        return modeRangeSlider;
+    }
+
+    public JSpinner getModeRangeUpperSpinner() {
+        return modeRangeUpperSpinner;
+    }
+
+    public JPanel getAllStructModeSelPanel() {
+        return allStructModeSelPanel;
     }
 
     @Override

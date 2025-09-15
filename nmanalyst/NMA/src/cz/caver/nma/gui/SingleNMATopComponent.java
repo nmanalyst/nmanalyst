@@ -153,6 +153,16 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         refreshComboBoxes(false);
     }
 
+    @Override
+    public void componentClosed() {
+        // Unregister listener
+        NMAController controller = Lookup.getDefault().lookup(NMAController.class);
+        if (controller != null) {
+            controller.removeListener(this);
+        }
+        super.componentClosed();
+    }
+
     private void initTextLabel(JLabel label, String jLabelStringValue) {
         label.setText(jLabelStringValue);
     }
@@ -1145,6 +1155,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
+        if (singleNMAPanel2 != null) {
+            singleNMAPanel2.repaint();
+        }
+
         refreshComboBoxes(false);
 
         refresh();
@@ -1153,6 +1167,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     @Override
     public void activeNMASetsChanged() {
         setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+
+        if (singleNMAPanel2 != null) {
+            singleNMAPanel2.repaint();
+        }
 
         refreshComboBoxes(false);
 
@@ -1233,6 +1251,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         refresh();
         refreshComboBoxes(true);
+
+        if (singleNMAPanel2 != null) {
+            singleNMAPanel2.forceChartRedraw();
+        }
     }
 
     @Override

@@ -1,0 +1,133 @@
+/*
+ * To change this license header, choose License Headers in Project Properties.
+ * To change this template file, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package cz.caver.nma.util;
+
+/**
+ * Centralized index management for Normal Mode Analysis components. This class
+ * ensures consistency between different indexing schemes: - Mode numbers
+ * (1-based, as displayed to users) - Array indices (0-based, for internal data
+ * structures) - JList indices (relative to displayed range) - SNMV column
+ * indices (relative to chart display)
+ *
+ * @author Pierre
+ */
+public final class ModeIndexManager {
+// Private constructor to prevent instantiation
+
+    private ModeIndexManager() {
+    }
+
+    /**
+     * Converts a mode number (1-based) to array index (0-based). Mode #1 →
+     * Index 0, Mode #32 → Index 31
+     */
+    public static int modeNumberToArrayIndex(int modeNumber) {
+        if (modeNumber < 1) {
+            throw new IllegalArgumentException("Mode number must be >= 1, got: " + modeNumber);
+        }
+        return modeNumber - 1;
+    }
+
+    /**
+     * Converts an array index (0-based) to mode number (1-based). Index 0 →
+     * Mode #1, Index 31 → Mode #32
+     */
+    public static int arrayIndexToModeNumber(int arrayIndex) {
+        if (arrayIndex < 0) {
+            throw new IllegalArgumentException("Array index must be >= 0, got: " + arrayIndex);
+        }
+        return arrayIndex + 1;
+    }
+
+    /**
+     * Converts a mode number to JList index based on the list's range. If list
+     * starts at mode 7 and mode 32 is selected, returns index 25 (32-7).
+     *
+     * @param modeNumber The mode number to convert
+     * @param listStartMode The first mode number displayed in the list
+     * @return The list index for selection
+     */
+    public static int modeNumberToListIndex(int modeNumber, int listStartMode) {
+        if (modeNumber < listStartMode) {
+            throw new IllegalArgumentException(
+                    String.format("Mode number %d is before list start %d", modeNumber, listStartMode));
+        }
+        return modeNumber - listStartMode;
+    }
+
+    /**
+     * Converts a JList index to mode number based on the list's range.
+     *
+     * @param listIndex The index in the JList
+     * @param listStartMode The first mode number displayed in the list
+     * @return The actual mode number
+     */
+    public static int listIndexToModeNumber(int listIndex, int listStartMode) {
+        if (listIndex < 0) {
+            throw new IllegalArgumentException("List index must be >= 0, got: " + listIndex);
+        }
+        return listIndex + listStartMode;
+    }
+
+    /**
+     * Converts mode numbers to JList selection indices. Handles discontinuous
+     * selections properly.
+     *
+     * @param modeNumbers List of mode numbers to select
+     * @param listStartMode The first mode displayed in the list
+     * @return Array of list indices for setSelectedIndices()
+     */
+    public static int[] modeNumbersToListIndices(java.util.List<Integer> modeNumbers, int listStartMode) {
+        return modeNumbers.stream()
+                .filter(mode -> mode >= listStartMode) // Only include modes within range
+                .mapToInt(mode -> modeNumberToListIndex(mode, listStartMode))
+                .sorted()
+                .toArray();
+    }
+
+    /**
+     * Converts a mode number to SNMV column index. CRITICAL: This ensures SNMV
+     * highlighting matches JList selection exactly.
+     *
+     * @param modeNumber The mode number to highlight
+     * @param chartStartMode The first mode displayed in the chart (usually 1)
+     * @return The column index in the SNMV chart
+     */
+    public static int modeNumberToSNMVColumnIndex(int modeNumber, int chartStartMode) {
+        // SNMV typically shows all modes starting from mode 1
+        // Column 0 = Mode 1, Column 31 = Mode 32
+        return modeNumberToArrayIndex(modeNumber);
+    }
+
+    /**
+     * Validates and adjusts a mode range to ensure consistency.
+     *
+     * @param lowerBound The lower bound (inclusive, 1-based)
+     * @param upperBound The upper bound (inclusive, 1-based)
+     * @param totalModes Total number of modes available
+     * @return Adjusted range as int[2] {lower, upper}
+     */
+    public static int[] validateModeRange(int lowerBound, int upperBound, int totalModes) {
+        int adjustedLower = Math.max(1, Math.min(lowerBound, totalModes));
+        int adjustedUpper = Math.max(adjustedLower, Math.min(upperBound, totalModes));
+        return new int[]{adjustedLower, adjustedUpper};
+    }
+
+    /**
+     * Converts a slider value to mode number. Sliders use mode numbers directly
+     * (1-based).
+     */
+    public static int sliderValueToModeNumber(int sliderValue) {
+        return sliderValue; // Sliders should display mode numbers directly
+    }
+
+    /**
+     * Converts mode number to slider value.
+     */
+    public static int modeNumberToSliderValue(int modeNumber) {
+        return modeNumber; // Direct mapping for user clarity
+    }
+}
