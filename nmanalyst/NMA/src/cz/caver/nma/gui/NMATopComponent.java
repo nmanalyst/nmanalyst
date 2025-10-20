@@ -13,6 +13,7 @@ import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.controller.StructureModificationListener;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.structure.primary.Chain;
+import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
@@ -31,6 +32,7 @@ import cz.caver.nma.NMAListener;
 import cz.caver.nma.SynchronizationManager;
 import static cz.caver.nma.gui.OpenModeFileWizardAction.showOpenWizard;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
+import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -120,6 +122,8 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -222,6 +226,68 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * Tracks structure panels that have been disabled for computation
      */
     private final ConcurrentHashMap<Structure, Long> disabledStructurePanelsTimestamp = new ConcurrentHashMap<>();
+
+    /**
+     * Configuration flags for automatic fluctuation computation
+     */
+    private static final boolean AUTO_COMPUTE_FLUCTUATIONS = true;
+    private static final boolean AUTO_APPLY_FLUCTUATION_COLORING = true;
+
+    /**
+     * Tracking for dual-phase computation (NMA + Fluctuation)
+     */
+    private static class DualComputationState {
+
+        volatile boolean nmaCompleted = false;
+        volatile boolean fluctuationAttempted = false;
+        volatile boolean fluctuationCompleted = false;
+        volatile Exception fluctuationError = null;
+        final Object lock = new Object();
+
+        /**
+         * Check if all computation phases are complete (success or failure)
+         */
+        synchronized boolean isFullyComplete() {
+            return nmaCompleted && (fluctuationCompleted || fluctuationError != null || !AUTO_COMPUTE_FLUCTUATIONS);
+        }
+
+        /**
+         * Check if ready for fluctuation computation
+         */
+        synchronized boolean isReadyForFluctuation() {
+            return nmaCompleted && !fluctuationAttempted && AUTO_COMPUTE_FLUCTUATIONS;
+        }
+
+        /**
+         * Get completion percentage for progress tracking
+         */
+        synchronized double getCompletionPercentage() {
+            if (!nmaCompleted) {
+                return 0.0;
+            }
+            if (!AUTO_COMPUTE_FLUCTUATIONS) {
+                return 1.0;
+            }
+            if (fluctuationCompleted || fluctuationError != null) {
+                return 1.0;
+            }
+            return 0.5; // NMA done, fluctuation pending
+        }
+    }
+
+    /**
+     * Flag to prevent manual fluctuation toggle during auto-computation
+     */
+    private volatile boolean autoFluctuationInProgress = false;
+
+    /**
+     * Update the fluctuation toggle button state for a structure Uses a flag to
+     * prevent recursive listener triggers
+     */
+    private volatile boolean updatingToggleButton = false;
+
+    // Track which structures are in auto-computation workflow
+    private final Set<Structure> structuresInAutoComputation = Collections.synchronizedSet(new HashSet<>());
 
     @Override
     public void nmaBatchProcessingComplete() {
@@ -1065,7 +1131,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaGetPanel.setLayout(nmaGetPanelLayout);
         nmaGetPanelLayout.setHorizontalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 902, Short.MAX_VALUE)
+            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 905, Short.MAX_VALUE)
             .addGroup(nmaGetPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(advancedSettingsCheckBox)
@@ -1698,7 +1764,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(isNmVecNormalizedRadioButton)
                             .addComponent(isAChainFilterRadioButton))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 213, Short.MAX_VALUE)
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(isOnlyCalphasRadioButton)
                             .addComponent(isWholeSetRadioButton)
@@ -1765,7 +1831,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addGroup(testListSelSelectionPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 103, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(105, Short.MAX_VALUE))
+                .addContainerGap(34, Short.MAX_VALUE))
         );
         testListSelSelectionPanelLayout.setVerticalGroup(
             testListSelSelectionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1780,21 +1846,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaComputationPanelLayout.setHorizontalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 914, Short.MAX_VALUE)
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 917, Short.MAX_VALUE)
                 .addGap(2, 2, 2))
-            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 916, Short.MAX_VALUE)
-            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(18, 18, 18)
-                .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 285, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(0, 0, Short.MAX_VALUE))
+            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 919, Short.MAX_VALUE)
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
-                    .addComponent(jPanel1, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, 744, Short.MAX_VALUE)
+                .addContainerGap()
+                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                        .addContainerGap()
-                        .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 734, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 172, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(0, 0, Short.MAX_VALUE))
+                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                        .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 744, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(0, 0, Short.MAX_VALUE))
+                            .addGroup(nmaComputationPanelLayout.createSequentialGroup()
+                                .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 734, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addContainerGap())))
         );
         nmaComputationPanelLayout.setVerticalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1803,14 +1873,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 232, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
                     .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(23, 23, 23)
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 134, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(18, 18, 18)
-                .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addComponent(nmaSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 231, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 134, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(431, Short.MAX_VALUE))
         );
 
         jScrollPane4.setViewportView(nmaComputationPanel);
@@ -2616,7 +2686,346 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jToggleFluctuationAction();
     }//GEN-LAST:event_jToggleFluctuationActionPerformed
 
+    /**
+     * Compute fluctuations for a structure asynchronously after NMA computation
+     * This method is extracted and adapted from jToggleFluctuationAction for
+     * reuse
+     *
+     * @param structure The structure to compute fluctuations for
+     * @param nmaResult The completed NMA result
+     * @param shouldApplyColoring Whether to apply coloring after computation
+     * @param progressHandle Optional progress handle for updates
+     * @param progressStep The current progress step number
+     * @return Promise that completes when fluctuation computation is done
+     */
+    /**
+     * Compute fluctuations for a structure asynchronously after NMA computation
+     * UPDATED VERSION accounting for existing
+     * setTempComputedForChainListByStruct
+     */
+    private Promise<Void> computeFluctuationForStructureAsync(
+            final Map<Structure, DualComputationState> computationStates,
+            final Structure initialActiveStructure,
+            final Structure structure,
+            final NMAResult nmaResult,
+            final boolean shouldApplyColoring,
+            final ProgressHandle progressHandle,
+            final int progressStep,
+            final AtomicInteger completedSteps,
+            final int totalSteps,
+            final StructureTopComponent structureTopComponent
+    ) {
+        log.info("Starting automatic fluctuation computation for structure: " + structure.getName());
+
+        List<String> currentChains = nmaController.getActiveChainCompSelectionByStruct(structure);
+        final List<String> computationChains = new ArrayList<>(currentChains);
+
+        // CRITICAL: Check if already computing
+        if (!nmaController.tryStartFluctuationComputation(structure)) {
+            log.warn("Fluctuation computation already in progress for structure: " + structure.getName());
+            return Promises.success(null);
+        }
+
+        try {
+            nmaController.setTempComputedForChainListByStruct(structure, computationChains);
+
+            // Check cache
+            Map<NMA, Map<Residue, Double>> cachedFluctMap = nmaController.getFluctMapByStruct(structure);
+            boolean hasCachedFluctuations = cachedFluctMap != null && !cachedFluctMap.isEmpty();
+            boolean rawCacheIsValid = false;
+
+            if (hasCachedFluctuations) {
+                Set<String> cachedChains = extractAllChainsFromFluctuationMap(cachedFluctMap);
+                Set<String> currentChainSet = new HashSet<>(computationChains);
+
+                rawCacheIsValid = cachedChains.equals(currentChainSet);
+
+                if (!rawCacheIsValid) {
+                    log.info("Raw fluctuation cache for structure " + structure.getName()
+                            + " is stale. Cached chains: " + cachedChains
+                            + ", Current chains: " + currentChainSet + ". Clearing raw cache only.");
+
+                    nmaController.clearRawFluctuationData(structure);
+                    hasCachedFluctuations = false; // Force recomputation
+                }
+            }
+
+            if (hasCachedFluctuations && rawCacheIsValid) {
+                log.info("Using valid cached raw fluctuations for structure: " + structure.getName());
+
+                SwingUtilities.invokeLater(() -> {
+                    preserveAndRefreshChainState(structure, computationChains);
+                    nmaController.fireFluctuationsComputed(Collections.singletonList(structure));
+
+                    if (shouldApplyColoring) {
+                        applyFluctuationColoring(structure, true);
+                        updateFluctuationToggleState(structure, true);
+                    }
+                });
+
+                if (progressHandle != null) {
+                    progressHandle.progress(
+                            "Fluctuations retrieved from cache for " + structure.getName(),
+                            progressStep
+                    );
+                }
+
+                // ============ CRITICAL FIX ============
+                // MUST release the lock before returning!
+                nmaController.endFluctuationComputation(structure);
+                log.info("Released fluctuation computation lock for structure: " + structure.getName()
+                        + " (cache hit)");
+
+                return Promises.success(null);
+            }
+
+            // Compute new fluctuations
+            log.info("Computing new fluctuations for structure: " + structure.getName()
+                    + " with chains: " + computationChains);
+
+            nmaController.setIsFromWorkspaceVolatile(false);
+            List<Chain> savedChainState = saveCurrentChainState(structure);
+
+            return nmaController.computeFluctuations(nmaResult)
+                    .whenComplete((result, throwable) -> {
+                        try {
+                            if (throwable != null) {
+                                log.error("Failed to compute fluctuations for structure: "
+                                        + structure.getName(), throwable);
+                                log.error("Failed to compute fluctuations for structure: "
+                                        + structure.getName(), throwable);
+
+                                if (progressHandle != null) {
+                                    SwingUtilities.invokeLater(() -> {
+                                        progressHandle.progress(
+                                                "Fluctuation computation failed for " + structure.getName(),
+                                                progressStep
+                                        );
+                                    });
+                                }
+                            } else {
+                                log.info("Successfully computed fluctuations for structure: "
+                                        + structure.getName());
+
+                                // Set chain state BEFORE invoking on EDT
+                                List<Chain> correctChains = structure.getChains().stream()
+                                        .filter(c -> computationChains.contains(c.getIdentifier()))
+                                        .collect(Collectors.toList());
+
+                                nmaController.setTempComputedForChainListByStruct(structure, computationChains);
+                                nmaController.setActiveChainFluctuationsListByStruct(structure, correctChains, false);
+
+                                // ============ CRITICAL: Only update UI if this is the ACTIVE structure ============
+                                final Structure currentActiveStructure = nmaController.getSelectedStructure();
+                                final boolean isActiveStructure = structure.equals(currentActiveStructure);
+
+                                if (isActiveStructure) {
+                                    SwingUtilities.invokeLater(() -> {
+                                        nmaController.fireFluctuationsComputed(Collections.singletonList(structure));
+
+                                        if (shouldApplyColoring) {
+                                            applyFluctuationColoring(structure, true);
+                                            updateFluctuationToggleState(structure, true);
+                                        }
+
+                                        if (progressHandle != null) {
+                                            progressHandle.progress(
+                                                    "Fluctuations computed for " + structure.getName(),
+                                                    progressStep
+                                            );
+                                        }
+
+                                        log.info("Updated UI for active structure: " + structure.getName()
+                                                + " with chains: " + computationChains);
+                                    });
+                                } else {
+                                    log.info("Fluctuations computed for background structure: " + structure.getName()
+                                            + " - NOT updating UI (active structure is: "
+                                            + (currentActiveStructure != null ? currentActiveStructure.getName() : "none") + ")");
+
+                                    if (progressHandle != null) {
+                                        progressHandle.progress(
+                                                "Fluctuations computed for " + structure.getName() + " (background)",
+                                                progressStep
+                                        );
+                                    }
+                                }
+                            }
+                        } finally {
+                            // Release lock after computation
+                            nmaController.endFluctuationComputation(structure);
+                            log.info("Released fluctuation computation lock for structure: "
+                                    + structure.getName() + " (after computation)");
+
+                            // Mark that this structure's dual computation is complete
+                            DualComputationState state = computationStates.get(structure);
+                            if (state != null) {
+                                state.fluctuationCompleted = true;
+                            }
+
+                            if (progressHandle != null) {
+                                int steps = completedSteps.incrementAndGet();
+                                progressHandle.progress(steps);
+                                if (steps >= totalSteps) {
+                                    progressHandle.finish();
+                                }
+                            }
+
+                            // Check if all computations are complete
+                            // DON'T clear the auto-computation flag here - let checkAndFinalizeComputations do it
+                            // after ALL UI updates complete
+                            checkAndFinalizeComputations(computationStates, initialActiveStructure,
+                                    structure, structureTopComponent);
+                        }
+                    });
+        } catch (Exception e) {
+            // Ensure lock is released on any error during setup
+            nmaController.endFluctuationComputation(structure);
+            log.error("Released fluctuation computation lock due to exception for structure: "
+                    + structure.getName(), e);
+            throw e;
+        }
+    }
+
+    /**
+     * Extract ALL chains from fluctuation map - more thorough version
+     */
+    private Set<String> extractAllChainsFromFluctuationMap(Map<NMA, Map<Residue, Double>> fluctMap) {
+        Set<String> chains = new HashSet<>();
+
+        if (fluctMap == null || fluctMap.isEmpty()) {
+            return chains;
+        }
+
+        // Check ALL NMA entries to be thorough
+        for (Map<Residue, Double> residueMap : fluctMap.values()) {
+            if (residueMap != null) {
+                for (Residue residue : residueMap.keySet()) {
+                    if (residue != null && residue.getChain() != null) {
+                        String chainId = residue.getChain().getIdentifier();
+                        if (chainId != null && !chainId.isEmpty()) {
+                            chains.add(chainId);
+                        }
+                    }
+                }
+                // Once we have all chains from one map, we can break
+                if (!chains.isEmpty()) {
+                    break;
+                }
+            }
+        }
+
+        log.debug("Extracted ALL chains from fluctuation map: " + chains);
+        return chains;
+    }
+
+    /**
+     * Save current chain state before computation
+     */
+    private List<Chain> saveCurrentChainState(Structure structure) {
+        List<Chain> currentState = nmaController.getActiveChainFluctuationsListByStruct(structure);
+        return currentState != null ? new ArrayList<>(currentState) : new ArrayList<>();
+    }
+
+    /**
+     * Preserve and refresh chain state when using cache
+     */
+    private void preserveAndRefreshChainState(Structure structure, List<String> computationChains) {
+        // Ensure correct chains are set
+        List<Chain> correctChains = structure.getChains().stream()
+                .filter(c -> computationChains.contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+
+        nmaController.setTempComputedForChainListByStruct(structure, computationChains);
+        nmaController.setActiveChainFluctuationsListByStruct(structure, correctChains, true); // Fire event
+
+        // Force refresh
+        FluctuationTopComponent fluctComp = (FluctuationTopComponent) WindowManager.getDefault().findTopComponent("FluctuationTopComponent");
+
+        if (fluctComp != null && fluctComp.isOpened()) {
+            fluctComp.refresh();
+        }
+    }
+
+    /**
+     * Apply fluctuation coloring to a structure Extracted from
+     * jToggleFluctuationAction for reuse
+     */
+    private void applyFluctuationColoring(Structure structure, boolean enable) {
+        try {
+            if (enable) {
+                // Set global flag for fluctuation coloring
+                nmaController.setIsColorStrategyFluctWanted(true);
+
+                // Get and apply NMA coloring strategy
+                ColoringStrategy nmaColoringStrategy = structureColorController
+                        .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
+                                "NormalModeColoringStrategy");
+
+                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                nmaController.colorChangeForStructuresAndRefresh();
+
+                // Update state maps
+                nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                updateFluctuationStructureState(structure, true);
+                handleChainComputations(structure);
+            } else {
+                // Apply default atom coloring
+                nmaController.setIsColorStrategyFluctWanted(false);
+
+                ColoringStrategy atomColoringStrategy = structureColorController
+                        .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE,
+                                "Atom element (structure)");
+
+                handleStructureToggleOff(structure, atomColoringStrategy);
+            }
+        } catch (Exception ex) {
+            log.error("Error applying coloring strategy to structure: "
+                    + structure.getName(), ex);
+        }
+    }
+
+    /**
+     * Update the fluctuation toggle button state for a structure
+     */
+    private void updateFluctuationToggleState(Structure structure, boolean computed) {
+        // Only update if this is the currently selected structure
+        Structure currentStructure = nmaController.getSelectedStructure();
+        if (currentStructure != null && currentStructure.equals(structure)) {
+            // Update toggle button to reflect computed state
+            // Prevent recursive listener triggers
+            updatingToggleButton = true;
+            try {
+                jToggleFluctuation.setSelected(computed);
+            } finally {
+                updatingToggleButton = false;
+            }
+        }
+    }
+
+    /**
+     * Modified jToggleFluctuationAction to handle auto-computation conflict
+     */
     private void jToggleFluctuationAction() {
+        // Ignore programmatic changes
+        if (updatingToggleButton) {
+            return;
+        }
+
+        // Check if auto-computation is in progress
+        if (autoFluctuationInProgress) {
+            NotifyDescriptor.Message msg = new NotifyDescriptor.Message(
+                    "Automatic fluctuation computation is in progress.\n"
+                    + "Please wait for it to complete before manual toggling.",
+                    NotifyDescriptor.INFORMATION_MESSAGE
+            );
+            DialogDisplayer.getDefault().notify(msg);
+
+            // Reset toggle to previous state
+            jToggleFluctuation.setSelected(!jToggleFluctuation.isSelected());
+            return;
+        }
+
         // Get all selected structures
         Set<Structure> selectedStructures = getSelectedStructuresFromFirst();
         if (selectedStructures == null || selectedStructures.isEmpty()) {
@@ -2665,6 +3074,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // Only proceed with computation if there are structures needing it
             if (!structuresNeedingComputation.isEmpty()) {
+                // ============ NEW: Filter structures that can acquire lock ============
+                Set<Structure> structuresReadyForComputation = new HashSet<>();
+                for (Structure structure : structuresNeedingComputation) {
+                    if (nmaController.tryStartFluctuationComputation(structure)) {
+                        structuresReadyForComputation.add(structure);
+                        log.info("Acquired fluctuation lock for: " + structure.getName());
+                    } else {
+                        log.warn("Fluctuation computation already in progress for: " + structure.getName()
+                                + " - skipping");
+                    }
+                }
+
+                if (structuresReadyForComputation.isEmpty()) {
+                    log.info("No structures available for computation (all locked)");
+                    return;
+                }
+
                 // Disable GUI components during computation
                 setGUIEnabled(false, false, false);
 
@@ -2716,6 +3142,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                         }
                                     }
                                 } finally {
+                                    // ============ NEW: Release locks ============
+                                    structuresReadyForComputation.forEach(structure -> {
+                                        nmaController.endFluctuationComputation(structure);
+                                        log.info("Released fluctuation lock for: " + structure.getName());
+                                    });
+
                                     setGUIEnabled(true, false, false);
                                 }
                             });
@@ -3041,18 +3473,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
-     * Helper method to check if all computations are complete
-     */
-    private boolean allComputationsComplete(Map<Structure, Boolean> computationStatus) {
-        for (Boolean status : computationStatus.values()) {
-            if (!status) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
      * Safely disable a structure panel's close button
      *
      * @param structure The structure to disable
@@ -3103,6 +3523,94 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             StructurePanel panel = currentStp.getStructurePanel(structure);
             if (panel != null) {
                 panel.setCloseEnabled(true);
+            }
+        }
+    }
+
+    /**
+     * Check if a structure is currently in auto-computation workflow
+     */
+    public boolean isStructureInAutoComputation(Structure structure) {
+        return structuresInAutoComputation.contains(structure);
+    }
+
+    /**
+     * Check if all computations are complete and finalize if so
+     */
+    private void checkAndFinalizeComputations(
+            Map<Structure, DualComputationState> computationStates,
+            Structure initialActiveStructure,
+            Structure completedStructure,
+            StructureTopComponent structureTopComponent) {
+
+        boolean allComplete = computationStates.values().stream()
+                .allMatch(DualComputationState::isFullyComplete);
+
+        if (allComplete) {
+            log.info("All dual-phase computations complete");
+
+            // Log summary
+            log.info("Computation Summary:");
+            log.info("  Total structures: " + computationStates.size());
+            log.info("  NMA completed: " + computationStates.values().stream()
+                    .filter(s -> s.nmaCompleted).count());
+            log.info("  Fluctuations completed: " + computationStates.values().stream()
+                    .filter(s -> s.fluctuationCompleted).count());
+
+            // Re-enable GUI on EDT
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                setGUIEnabled(true, false, false);
+
+                // Check if completed structure is currently selected
+                HashSet<Structure> currentlySelectedStructures = getSelectedStructuresFromFirst();
+
+                boolean completedStructureIsCurrentlySelected = false;
+                if (currentlySelectedStructures != null && !currentlySelectedStructures.isEmpty()) {
+                    completedStructureIsCurrentlySelected = currentlySelectedStructures.contains(completedStructure);
+                }
+
+                if (completedStructureIsCurrentlySelected) {
+                    SwingUtilities.invokeLater(() -> {
+                        log.info("Updating visualization for completed structure: "
+                                + completedStructure.getName() + " (currently selected)");
+                        nmaController.fireFluctuationsComputed(Collections.singletonList(completedStructure));
+
+                        // ============ CRITICAL: Clear flags AFTER visualization events fire ============
+                        SwingUtilities.invokeLater(() -> {
+                            computationStates.keySet().forEach(structure -> {
+                                structuresInAutoComputation.remove(structure);
+                                log.info("Cleared auto-computation flag for: " + structure.getName()
+                                        + " (after UI updates)");
+                            });
+                            autoFluctuationInProgress = false;
+                            log.info("Disabled auto-fluctuation progress flag");
+                        });
+                    });
+                } else {
+                    log.info("Completed structure " + completedStructure.getName()
+                            + " is not currently selected - NOT firing fluctuation events");
+
+                    if (currentlySelectedStructures != null && !currentlySelectedStructures.isEmpty()) {
+                        log.info("Currently selected structures: "
+                                + currentlySelectedStructures.stream()
+                                        .map(Structure::getName)
+                                        .collect(Collectors.joining(", ")));
+                    }
+
+                    // Clear flags immediately since no UI updates needed
+                    SwingUtilities.invokeLater(() -> {
+                        computationStates.keySet().forEach(structure -> {
+                            structuresInAutoComputation.remove(structure);
+                            log.info("Cleared auto-computation flag for: " + structure.getName());
+                        });
+                        autoFluctuationInProgress = false;
+                    });
+                }
+            });
+
+            // Re-enable structure panels
+            for (Structure structure : computationStates.keySet()) {
+                reEnableStructurePanel(structure, structureTopComponent);
             }
         }
     }
@@ -3224,53 +3732,254 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Track which structure is currently active before we start computation
         final Structure initialActiveStructure = nmaController.getSelectedStructure();
 
-        // Setup progress tracking
+        // ========== MODIFIED SECTION: Enhanced Progress Tracking ==========
+        // Calculate total steps: NMA + optional Fluctuation for each structure
         int totalStructures = selectedStructures.size();
-        final AtomicInteger completedStructures = new AtomicInteger(0);
+        final int stepsPerStructure = AUTO_COMPUTE_FLUCTUATIONS ? 2 : 1;
+        final int totalSteps = totalStructures * stepsPerStructure;
+        final AtomicInteger completedSteps = new AtomicInteger(0);
 
-        // Show progress if multiple structures are selected
+        // Show progress with updated message
         final ProgressHandle progressHandle = totalStructures > 1
-                ? ProgressHandleFactory.createHandle("Computing Normal Modes") : null;
+                ? ProgressHandleFactory.createHandle(
+                        AUTO_COMPUTE_FLUCTUATIONS
+                                ? "Computing Normal Modes and Fluctuations"
+                                : "Computing Normal Modes"
+                ) : null;
 
         if (progressHandle != null) {
-            progressHandle.start(totalStructures);
+            progressHandle.start(totalSteps);
         }
 
-        // Use a map to track completion status per structure
-        final Map<Structure, Boolean> computationCompleted = new ConcurrentHashMap<>();
+        // ========== MODIFIED SECTION: Use DualComputationState ==========
+        // Use enhanced state tracking for dual-phase computation
+        final Map<Structure, DualComputationState> computationStates = new ConcurrentHashMap<>();
 
-        // Pre-populate completion map
+        // Pre-populate state map
         for (Structure structure : selectedStructures) {
-            computationCompleted.put(structure, false);
+            computationStates.put(structure, new DualComputationState());
         }
+
+        // Set flag to prevent manual fluctuation toggle during auto-computation
+        autoFluctuationInProgress = AUTO_COMPUTE_FLUCTUATIONS;
 
         // Find StructureTopComponent once to avoid repeated lookups
         final StructureTopComponent structureTopComponent
-                = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+                = (StructureTopComponent) WindowManager.getDefault()
+                        .findTopComponent(StructureTopComponent.UNIQUE_ID);
 
         // Process structures - filter to only allow structures that aren't already computing
         final List<Structure> allowedStructures = new ArrayList<>();
+        final List<Structure> cachedStructures = new ArrayList<>();  // NEW
+
         for (Structure structure : selectedStructures) {
             if (computationManager.tryStartComputation(structure)) {
+
+                // ============ NEW: Check cache before computing ============
+                List<String> currentChains = nmaController.getActiveChainCompSelectionByStruct(structure);
+
+                if (nmaController.hasValidNormalModes(structure, currentChains)) {
+                    log.info("Normal modes already cached for " + structure.getName()
+                            + " with chains: " + currentChains + " - using cached data");
+
+                    // ============ CRITICAL: Restore the cached NMAResult to the structure ============
+                    NMAResult cachedResult = nmaController.getCachedNMAResult(structure, currentChains);
+
+                    if (cachedResult != null) {
+                        // Update the controller state to register this NMAResult
+                        nmaController.updateState(cachedResult);
+
+                        // Store in the latest completed map
+                        nmaController.storeLatestNMAResult(structure, cachedResult);
+
+                        log.info("Restored cached NMA result with " + cachedResult.getNMAs().size()
+                                + " modes for structure: " + structure.getName());
+                    } else {
+                        log.error("Cached NMA result is null for " + structure.getName() + " - skipping cache");
+                        cachedStructures.add(structure);
+                        computationManager.endComputation(structure);
+                        continue;
+                    }
+
+                    // Check fluctuations
+                    if (AUTO_COMPUTE_FLUCTUATIONS && nmaController.hasValidFluctuations(structure, currentChains)) {
+                        log.info("Fluctuations also cached - complete cache hit");
+
+                        // Mark both phases as complete
+                        DualComputationState state = computationStates.get(structure);
+                        state.nmaCompleted = true;
+                        state.fluctuationCompleted = true;
+
+                        // Update progress
+                        if (progressHandle != null) {
+                            int steps = completedSteps.addAndGet(stepsPerStructure);
+                            progressHandle.progress("Using cached data for " + structure.getName(), steps);
+                            if (steps >= totalSteps) {
+                                progressHandle.finish();
+                            }
+                        }
+
+                        // Get cached fluctuation data
+                        ConcurrentHashMap<NMA, Map<Residue, Double>> cachedFluct
+                                = nmaController.getCachedFluctuations(structure, currentChains);
+
+                        if (cachedFluct != null) {
+                            // IMPORTANT: Set chain state to match the cached data
+                            nmaController.setTempComputedForChainListByStruct(structure, currentChains);
+
+                            // Get the actual chain objects for this structure
+                            List<Chain> targetChains = structure.getChains().stream()
+                                    .filter(c -> currentChains.contains(c.getIdentifier()))
+                                    .collect(Collectors.toList());
+
+                            // Set active chains for fluctuation visualization
+                            nmaController.setActiveChainFluctuationsListByStruct(structure, targetChains, false);
+
+                            // Now restore the data
+                            nmaController.restoreCachedFluctuations(structure, cachedFluct);
+
+                            log.info("Restored chain state and fluctuation data for " + structure.getName()
+                                    + " with chains: " + currentChains);
+                        }
+
+                        // ============ CRITICAL: Update UI to show the loaded modes ============
+                        final boolean isActiveStructure = structure.equals(initialActiveStructure);
+
+                        SwingUtilities.invokeLater(() -> {
+                            // Load the modes into the UI
+                            withListenerDisabled(() -> {
+                                setNmaListSelWholeRangeAsync(structure,
+                                        getModeRangeSliderValueLower(),
+                                        getModeRangeSliderValueUpper()
+                                );
+                            });
+
+                            // Update active mode list
+                            List<NMA> nmaListContent = nmaController.loadModesFromSliderRange(
+                                    structure,
+                                    getModeRangeSliderValueLower(),
+                                    getModeRangeSliderValueUpper()
+                            );
+
+                            nmaController.setActiveNmaListSelMapByStruct(structure, nmaListContent, true);
+
+                            log.info("Updated mode list for cached structure: " + structure.getName()
+                                    + " with " + nmaListContent.size() + " modes");
+
+                            // Fire fluctuation events ONLY for active structure
+                            if (isActiveStructure) {
+                                nmaController.fireFluctuationsComputed(Collections.singletonList(structure));
+                                log.info("Fired fluctuation events for active structure: " + structure.getName());
+                            } else {
+                                log.info("Skipped firing events for cached structure " + structure.getName()
+                                        + " (not currently active)");
+                            }
+                        });
+                    } else if (AUTO_COMPUTE_FLUCTUATIONS) {
+                        log.info("Computing fluctuations for cached normal modes");
+
+                        // ============ CRITICAL: Update UI to show the loaded modes ============
+                        SwingUtilities.invokeLater(() -> {
+                            withListenerDisabled(() -> {
+                                setNmaListSelWholeRangeAsync(structure,
+                                        getModeRangeSliderValueLower(),
+                                        getModeRangeSliderValueUpper()
+                                );
+                            });
+
+                            List<NMA> nmaListContent = nmaController.loadModesFromSliderRange(
+                                    structure,
+                                    getModeRangeSliderValueLower(),
+                                    getModeRangeSliderValueUpper()
+                            );
+
+                            nmaController.setActiveNmaListSelMapByStruct(structure, nmaListContent, true);
+
+                            log.info("Updated mode list before fluctuation computation for: " + structure.getName());
+                        });
+
+                        // Compute only fluctuations
+                        int fluctuationStep = completedSteps.incrementAndGet();
+                        if (progressHandle != null) {
+                            progressHandle.progress("Using cached modes for " + structure.getName(), fluctuationStep);
+                        }
+
+                        computeFluctuationForStructureAsync(
+                                computationStates,
+                                initialActiveStructure,
+                                structure,
+                                cachedResult,
+                                AUTO_APPLY_FLUCTUATION_COLORING,
+                                progressHandle,
+                                fluctuationStep + 1,
+                                completedSteps,
+                                totalSteps,
+                                structureTopComponent
+                        );
+                    }
+
+                    cachedStructures.add(structure);
+                    computationManager.endComputation(structure);  // Release lock
+                    continue;  // Skip computation
+                }
+
                 allowedStructures.add(structure);
             } else {
                 log.info("Computation already in progress or recently requested for structure: "
                         + structure.getName() + " - ignoring request");
 
-                // Update progress tracking
-                computationCompleted.put(structure, true);
+                // Mark as completed in state tracking
+                DualComputationState state = computationStates.get(structure);
+                state.nmaCompleted = true;
+                state.fluctuationCompleted = true;
+
                 if (progressHandle != null) {
-                    progressHandle.progress(completedStructures.incrementAndGet());
-                    if (completedStructures.get() >= totalStructures) {
+                    int steps = completedSteps.addAndGet(stepsPerStructure);
+                    progressHandle.progress(steps);
+                    if (steps >= totalSteps) {
                         progressHandle.finish();
                     }
                 }
             }
         }
 
+        for (Structure structure : allowedStructures) {
+            structuresInAutoComputation.add(structure);
+            log.info("Marked " + structure.getName() + " as in auto-computation workflow");
+        }
+
         // Proceed with allowed structures
         for (Structure selectedStructure : allowedStructures) {
             try {
+                // ============ CRITICAL: Clear old state before new computation ============
+                // This prevents stale data from being used in cache validation
+                nmaController.clearFluctuationComputationalDataForStructure(selectedStructure);
+                log.info("Cleared fluctuation map before computation for: " + selectedStructure.getName());
+
+                // ========== DIAGNOSTIC LOGGING ==========
+                Map<NMA, Map<Residue, Double>> existingFluctMap = nmaController.getFluctMapByStruct(selectedStructure);
+                if (existingFluctMap != null && !existingFluctMap.isEmpty()) {
+                    log.error("HYPOTHESIS H1 VIOLATED: Fluctuation map NOT empty after clearing! Size: " + existingFluctMap.size());
+
+                    // Sample first entry
+                    Map.Entry<NMA, Map<Residue, Double>> firstEntry = existingFluctMap.entrySet().iterator().next();
+                    NMA sampleNMA = firstEntry.getKey();
+                    Map<Residue, Double> sampleResidues = firstEntry.getValue();
+
+                    log.error("Sample NMA: mode=" + sampleNMA.getName()
+                            + ", hashCode=" + System.identityHashCode(sampleNMA));
+
+                    if (sampleResidues != null && !sampleResidues.isEmpty()) {
+                        Residue sampleRes = sampleResidues.keySet().iterator().next();
+                        Double sampleValue = sampleResidues.get(sampleRes);
+                        log.error("Sample residue: " + sampleRes.getChain().getIdentifier()
+                                + ":" + sampleRes.getIdentifier()
+                                + " = " + sampleValue);
+                    }
+                } else {
+                    log.info("HYPOTHESIS H1 OK: Fluctuation map properly cleared");
+                }
+
                 // Cancel any existing computation for this structure
                 nmaController.cleanupProgressMonitorsForStructures(
                         Collections.singleton(selectedStructure));
@@ -3278,24 +3987,46 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // Disable structure removal
                 disableStructurePanel(selectedStructure, structureTopComponent);
 
-                // Create completion handler to ensure lock is released
-                final Consumer<NMAResult> wrappedCallback = result -> {
+                // ========== MODIFIED SECTION: Enhanced Callback with Fluctuation ==========
+                // Create enhanced completion handler with fluctuation computation
+                final Consumer<NMAResult> wrappedCallback = nmaResult -> {
+                    final DualComputationState state = computationStates.get(selectedStructure);
+
                     try {
-                        // Update progress if needed
-                        if (progressHandle != null) {
-                            progressHandle.progress(completedStructures.incrementAndGet());
-                            if (completedStructures.get() >= totalStructures) {
-                                progressHandle.finish();
-                            }
+                        // ===== PHASE 1: NMA Completion Processing =====
+
+                        // Mark NMA as completed
+                        synchronized (state.lock) {
+                            state.nmaCompleted = true;
                         }
 
-                        // Mark as completed
-                        computationCompleted.put(selectedStructure, true);
+                        // Update progress for NMA completion
+                        if (progressHandle != null) {
+                            int currentSteps = completedSteps.incrementAndGet();
+                            progressHandle.progress(
+                                    "Normal modes computed for " + selectedStructure.getName(), currentSteps);
+                        }
 
-                        // Process UI updates on EDT
+                        // ============ CRITICAL FIX: Extract NMAs from nmaResult FIRST ============
+                        // Get the actual computed NMA objects BEFORE any UI updates
+                        final List<NMA> allComputedNMAs = new ArrayList<>(nmaResult.getNMAs().getNMAList());
+
+                        // Filter to slider range
+                        final int lowerMode = getModeRangeSliderValueLower();
+                        final int upperMode = getModeRangeSliderValueUpper();
+                        final List<NMA> filteredNMAs = allComputedNMAs.stream()
+                                .filter(nma -> {
+                                    int modeNumber = nma.getNumber();
+                                    return modeNumber >= lowerMode && modeNumber <= upperMode;
+                                })
+                                .collect(Collectors.toList());
+
+                        log.info("Extracted " + filteredNMAs.size() + " NMA objects directly from nmaResult for structure: "
+                                + selectedStructure.getName() + " (avoiding cache lookup)");
+
+                        // Process NMA results on EDT
                         SwingUtilities.invokeLater(() -> {
                             try {
-                                // Critical section for UI updates
                                 synchronized (NMATopComponent.this) {
                                     log.info("Processing computation result for structure: "
                                             + selectedStructure.getName());
@@ -3304,66 +4035,107 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     boolean isCurrentStructure = (currentStructure != null
                                             && currentStructure.equals(selectedStructure));
 
-                                    // Update controller state
+                                    // ============ CRITICAL: Set active NMAs FIRST using computed objects ============
+                                    nmaController.setActiveNmaListSelMapByStruct(
+                                            selectedStructure, filteredNMAs, false);  // Use computed NMAs, not cached!
+
+                                    log.info("Set " + filteredNMAs.size() + " computed NMA objects as active for structure: "
+                                            + selectedStructure.getName());
+
+                                    // Update controller state for NMA
                                     withListenerDisabled(() -> {
                                         setNmaListSelWholeRangeAsync(selectedStructure,
-                                                getModeRangeSliderValueLower(),
-                                                getModeRangeSliderValueUpper()
+                                                lowerMode,
+                                                upperMode
                                         );
                                     });
 
-                                    // UI state updates
-                                    List<NMA> nmaListSelContent = Collections.list(nmaListSelModel.elements());
-                                    if (!nmaListSelContent.isEmpty() && isCurrentStructure) {
+                                    // Update UI state for NMA results
+                                    AtomicReference<List<NMA>> nmaListSelContent = new AtomicReference();
+                                    withListenerDisabled(() -> nmaListSelContent.set(Collections.list(nmaListSelModel.elements())));
+                                    if (!nmaListSelContent.get().isEmpty() && isCurrentStructure) {
                                         nmaController.setActiveNmaListSelMapByStruct(
-                                                selectedStructure, nmaListSelContent, true);
+                                                selectedStructure, nmaListSelContent.get(), true);
                                         log.info("Updated nmaListSel content for current structure: "
                                                 + selectedStructure.getName() + " with "
-                                                + nmaListSelContent.size() + " modes");
+                                                + nmaListSelContent.get().size() + " modes");
                                     } else if (!isCurrentStructure) {
                                         List<NMA> newModeList = nmaController.loadModesFromSliderRange(
                                                 selectedStructure,
-                                                getModeRangeSliderValueLower()/* - 1*/,
+                                                getModeRangeSliderValueLower(),
                                                 getModeRangeSliderValueUpper());
 
                                         nmaController.setActiveNmaListSelMapByStruct(
-                                                selectedStructure, newModeList, true);
+                                                selectedStructure, newModeList, false);
                                         log.info("Preserved mode list for non-active structure: "
                                                 + selectedStructure.getName() + " with "
                                                 + newModeList.size() + " modes");
                                     }
-
-                                    // Refresh UI if all done
-                                    if (allComputationsComplete(computationCompleted)
-                                            && initialActiveStructure != null
-                                            && initialActiveStructure.equals(currentStructure)) {
-
-                                        log.info("All computations complete, refreshing UI for "
-                                                + "initial structure: " + initialActiveStructure.getName());
-                                        updateNmaListSel(initialActiveStructure, true);
-                                    }
                                 }
                             } catch (Exception ex) {
-                                log.error("Error updating UI after computation for "
+                                log.error("Error updating UI after NMA computation for "
                                         + selectedStructure.getName(), ex);
-                            } finally {
-                                // re-enable structure removal when computation is done
-                                reEnableStructurePanel(selectedStructure, structureTopComponent);
-
-                                // Re-enable GUI components
-                                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                    setGUIEnabled(true, false, false);
-                                });
                             }
                         });
+
+                        // ===== PHASE 2: Automatic Fluctuation Computation =====
+                        if (AUTO_COMPUTE_FLUCTUATIONS && nmaResult != null) {
+                            synchronized (state.lock) {
+                                if (state.isReadyForFluctuation()) {
+                                    state.fluctuationAttempted = true;
+
+                                    log.info("Starting automatic fluctuation computation for: "
+                                            + selectedStructure.getName());
+
+                                    // Compute fluctuations asynchronously
+                                    int fluctuationStep = completedSteps.get() + 1;
+                                    computeFluctuationForStructureAsync(
+                                            computationStates,
+                                            initialActiveStructure,
+                                            selectedStructure,
+                                            nmaResult,
+                                            AUTO_APPLY_FLUCTUATION_COLORING,
+                                            progressHandle,
+                                            fluctuationStep,
+                                            completedSteps,
+                                            totalSteps,
+                                            structureTopComponent
+                                    );
+                                }
+                            }
+                        } else {
+                            // No fluctuation computation, mark as complete
+                            synchronized (state.lock) {
+                                state.fluctuationCompleted = true;
+                            }
+
+                            // Check if all computations are complete
+                            checkAndFinalizeComputations(
+                                    computationStates,
+                                    initialActiveStructure,
+                                    selectedStructure,
+                                    structureTopComponent
+                            );
+                        }
+
+                    } catch (Exception ex) {
+                        log.error("Error in wrapped callback for " + selectedStructure.getName(), ex);
+
+                        // Ensure state is updated even on error
+                        synchronized (state.lock) {
+                            state.nmaCompleted = true;
+                            state.fluctuationCompleted = true;
+                        }
+
                     } finally {
-                        // IMPORTANT: Release the structure lock regardless of any exceptions
+                        // IMPORTANT: Release the structure lock for NMA computation
                         computationManager.endComputation(selectedStructure);
-                        log.info("Released computation lock for structure: " + selectedStructure.getName());
+                        log.info("Released NMA computation lock for structure: "
+                                + selectedStructure.getName());
                     }
                 };
 
-                // Start the computation
+                // Start the NMA computation with enhanced callback
                 final Promise<LinkedHashSet<NMAResult>> promisedComputation
                         = nmaController.computeNormalModesAsync(
                                 selectedStructure,
@@ -3371,9 +4143,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         );
 
                 if (promisedComputation != null) {
-                    // We need final references for the callback
+                    // We need final references for the error callback
                     final Structure capturedStructure = selectedStructure;
                     final StructureTopComponent capturedStp = structureTopComponent;
+                    final DualComputationState capturedState = computationStates.get(selectedStructure);
 
                     // Add completion handler for cleanup on error
                     promisedComputation.exceptionally(error -> {
@@ -3389,13 +4162,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                         + capturedStructure.getName(), error);
                             }
 
-                            // Mark as completed
-                            computationCompleted.put(capturedStructure, true);
+                            // Mark both phases as completed due to NMA failure
+                            synchronized (capturedState.lock) {
+                                capturedState.nmaCompleted = true;
+                                capturedState.fluctuationCompleted = true; // Skip fluctuation on NMA error
+                            }
 
-                            // Update progress even on error
+                            // Update progress for both skipped steps
                             if (progressHandle != null) {
-                                progressHandle.progress(completedStructures.incrementAndGet());
-                                if (completedStructures.get() >= totalStructures) {
+                                int steps = completedSteps.addAndGet(stepsPerStructure);
+                                progressHandle.progress(steps);
+                                if (steps >= totalSteps) {
                                     progressHandle.finish();
                                 }
                             }
@@ -3403,7 +4180,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             // Re-enable GUI components
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
                                 setGUIEnabled(true, false, false);
+                                autoFluctuationInProgress = false;
                             });
+
                         } finally {
                             // Re-enable the structure panel
                             reEnableStructurePanel(capturedStructure, capturedStp);
@@ -3416,16 +4195,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                         return null;
                     });
+
                 } else {
                     // If computation couldn't be started, clean up
                     log.warn("Failed to start computation for structure: "
                             + selectedStructure.getName());
 
-                    // Update progress
-                    computationCompleted.put(selectedStructure, true);
+                    // Update state and progress
+                    DualComputationState state = computationStates.get(selectedStructure);
+                    synchronized (state.lock) {
+                        state.nmaCompleted = true;
+                        state.fluctuationCompleted = true;
+                    }
+
                     if (progressHandle != null) {
-                        progressHandle.progress(completedStructures.incrementAndGet());
-                        if (completedStructures.get() >= totalStructures) {
+                        int steps = completedSteps.addAndGet(stepsPerStructure);
+                        progressHandle.progress(steps);
+                        if (steps >= totalSteps) {
                             progressHandle.finish();
                         }
                     }
@@ -3441,18 +4227,26 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // Re-enable GUI
                     WindowManager.getDefault().invokeWhenUIReady(() -> {
                         setGUIEnabled(true, false, false);
+                        autoFluctuationInProgress = false;
                     });
                 }
+
             } catch (Exception ex) {
                 // Handle any unexpected exceptions during setup
                 log.error("Error setting up computation for structure: "
                         + selectedStructure.getName(), ex);
 
-                // Update progress
-                computationCompleted.put(selectedStructure, true);
+                // Update state and progress
+                DualComputationState state = computationStates.get(selectedStructure);
+                synchronized (state.lock) {
+                    state.nmaCompleted = true;
+                    state.fluctuationCompleted = true;
+                }
+
                 if (progressHandle != null) {
-                    progressHandle.progress(completedStructures.incrementAndGet());
-                    if (completedStructures.get() >= totalStructures) {
+                    int steps = completedSteps.addAndGet(stepsPerStructure);
+                    progressHandle.progress(steps);
+                    if (steps >= totalSteps) {
                         progressHandle.finish();
                     }
                 }
@@ -3468,14 +4262,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // Re-enable GUI
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                     setGUIEnabled(true, false, false);
+                    autoFluctuationInProgress = false;
                 });
             }
         }
 
-        // Always re-enable UI if no computations were allowed
-        if (allowedStructures.isEmpty()) {
+        // Re-enable UI if all structures were cached
+        if (allowedStructures.isEmpty() && !cachedStructures.isEmpty()) {
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 setGUIEnabled(true, false, false);
+                autoFluctuationInProgress = false;
+
+                // Refresh UI for cached structures
+                if (cachedStructures.contains(initialActiveStructure)) {
+                    refresh(true);
+                }
             });
         }
     }//GEN-LAST:event_computeModesActionPerformed
@@ -5962,7 +6763,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
             boolean vectorfieldCondition = resultPresent && selectedStructures.stream()
-                    .anyMatch(structure -> nmaController.getActiveModeByStruct(structure) != null && !nmaListSelModel.isEmpty());
+                    .anyMatch(structure -> nmaController.getActiveModeByStruct(structure) != null && !testListSelModel.isEmpty());
             jToggleVectors.setEnabled(vectorfieldCondition);
         });
 

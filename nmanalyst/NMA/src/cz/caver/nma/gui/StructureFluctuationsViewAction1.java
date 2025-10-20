@@ -48,7 +48,8 @@ import org.openide.util.actions.BooleanStateAction;
 @ActionRegistration(displayName = "Fluctuations", lazy = false)
 @ActionReferences({
     @ActionReference(path = "Menu/Visualization", position = 80),
-    @ActionReference(path = "Toolbars/Structure Visualization", position = 80)
+    //@ActionReference(path = "Toolbars/Structure Visualization", position = 80)
+    @ActionReference(path = "Toolbars/Tools", position = 10)
 })
 public final class StructureFluctuationsViewAction1 extends BooleanStateAction implements IStructureRenderingListener,
         NMAListener, NMAFluctuationListener, IStructureActivityListener {
@@ -195,6 +196,23 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
 
             // Only proceed with computation if there are structures needing it
             if (!structuresNeedingComputation.isEmpty()) {
+                // ============ NEW: Filter structures that can acquire lock ============
+                Set<Structure> structuresReadyForComputation = new HashSet<>();
+                for (Structure structure : structuresNeedingComputation) {
+                    if (nmaController.tryStartFluctuationComputation(structure)) {
+                        structuresReadyForComputation.add(structure);
+                        log.info("Acquired fluctuation lock for: " + structure.getName() + " (menu button)");
+                    } else {
+                        log.warn("Fluctuation computation already in progress for: " + structure.getName()
+                                + " - skipping (menu button)");
+                    }
+                }
+
+                if (structuresReadyForComputation.isEmpty()) {
+                    log.info("No structures available for computation (all locked)");
+                    return;
+                }
+
                 // Lock structures needing computation
                 structuresNeedingComputation.forEach(structure
                         -> structureController.lockStructureWrite(structure));
@@ -248,6 +266,12 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                                         }
                                     }
                                 } finally {
+                                    // ============ NEW: Release locks ============
+                                    structuresReadyForComputation.forEach(structure -> {
+                                        nmaController.endFluctuationComputation(structure);
+                                        log.info("Released fluctuation lock for: " + structure.getName() + " (menu button)");
+                                    });
+
                                     // Update button state after all operations
                                     updateFluctuationStrategyButtonState();
                                 }

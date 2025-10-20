@@ -1664,11 +1664,28 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             if (active != null) {
                 Set<String> persistent = persistentChainSelectionByStruct.get(active);
                 if (persistent == null) {
+                    // No persistent selection exists, select all available chains
                     selectedItems.addAll(availableChains);
                 } else {
-                    selectedItems.addAll(availableChains.stream()
-                            .filter(s -> persistent.contains(s))
-                            .collect(Collectors.toList()));
+                    // Get previously selected chains that are still available
+                    List<String> validPersistentChains = availableChains.stream()
+                            .filter(persistent::contains)
+                            .collect(Collectors.toList());
+
+                    // Find newly available chains that weren't in the persistent selection
+                    List<String> newChains = availableChains.stream()
+                            .filter(chain -> !persistent.contains(chain))
+                            .collect(Collectors.toList());
+
+                    // Add valid persistent chains
+                    selectedItems.addAll(validPersistentChains);
+
+                    // If there are new chains, automatically include them and update persistent map
+                    if (!newChains.isEmpty()) {
+                        selectedItems.addAll(newChains);
+                        // Update the persistent map to include new chains
+                        persistent.addAll(newChains);
+                    }
                 }
             } else {
                 selectedItems.clear();
@@ -2808,14 +2825,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     @Override
-    public void activeNMACombinationsChanged(NMACombinationEvent e
-    ) {
+    public void activeNMACombinationsChanged(NMACombinationEvent e) {
         // 1) Skip if not in comparative mode
         if (!comparativeMode) {
             return;
         }
 
-        // 2) Skip if we’re already in the middle of a combo change
+        // 2) Skip if we're already in the middle of a combo change
         if (isHandlingCombinationChange) {
             return;
         }
@@ -2825,25 +2841,26 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
 
+        // Set the flag to prevent re-entry
         isHandlingCombinationChange = true;
+
         try {
             // 4) Identify the structure and combination
             final Structure s = e.getStructure();
             if (s == null) {
                 return;
             }
+
             final NMACombination comb = e.getNMACombination();
             if (comb == null) {
                 return;
             }
-            // Also ensure comb is truly the active combination (optional):
-            // if (comb != nmaController.getActiveCombinationByStruct(s)) return;
 
-            // 5) Extract min and max mode number from the combination’s set
-            //    Suppose each NMA is 0-based internally, so we do nma.getNumber() + 1 for the slider
+            // 5) Extract min and max mode number from the combination's set
             List<Integer> modeNumbers = comb.getNmaSet().stream()
                     .map(nma -> nma.getNumber() + 1)
                     .collect(Collectors.toList());
+
             if (modeNumbers.isEmpty()) {
                 return;
             }
@@ -2851,13 +2868,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             int localMin = Collections.min(modeNumbers);
             int localMax = Collections.max(modeNumbers);
 
-            // 6) Temporarily disable local slider events so we don’t push changes up
-            //==================================================================
-            // TODO Important deactivation here
-            // important addition of isUpdatingFromSpinner true
-            //==================================================================
+            // 6) Update local slider/spinner values WITHOUT triggering events
             isUpdatingFromSlider = true;
-            isUpdatingFromSpinner = true;  // Also block spinner events explicitly
+            isUpdatingFromSpinner = true;
             try {
                 modeRangeSlider.setLowerValue(localMin);
                 modeRangeSlider.setUpperValue(localMax);
@@ -2868,44 +2881,63 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 isUpdatingFromSpinner = false;
             }
 
-            // 8) If you want the chart to immediately reflect the new combination,
-            //    just re-plot. The combination is already set in NMAController,
-            //    so the chart should reflect the actual discontinuous set.
-            //    e.g.:
-            // We use a brief delay to ensure the UI updates first
-            SwingUtilities.invokeLater(() -> {
-                // TODO CRITICAL ADDITION: Directly propagate the combination to all structures
-                // This ensures discontinuous selections are propagated, without relying
-                // on spinner state change handlers
-
-                if (comparativeMode && !isHandlingCombinationChange) {
-                    boolean wasHandling = isHandlingCombinationChange;
-                    isHandlingCombinationChange = true;
-                    try {
-                        if (!isUpdatingFromOtherComponent) {
-                            NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                            if (nmaTC != null && nmaTC.isOpened()) {
-                                nmaTC.updateComparativeFeedback("Global comparative combination applied to all structures");
-                            }
+            // 7) Propagate the combination to all structures SYNCHRONOUSLY
+            //    This ensures all structure states are updated BEFORE we recompute the chart
+            if (comparativeMode) {
+                try {
+                    // Update feedback in NMATopComponent if not already coming from there
+                    if (!isUpdatingFromOtherComponent) {
+                        NMATopComponent nmaTC = (NMATopComponent) WindowManager.getDefault()
+                                .findTopComponent(NMATopComponent.UNIQUE_NAME);
+                        if (nmaTC != null && nmaTC.isOpened()) {
+                            nmaTC.updateComparativeFeedback(
+                                    "Global comparative combination applied to all structures");
                         }
-                        // Use the controller's method to propagate based on combination
-                        nmaController.propagateModePatternsInComparativeMode(
-                                s, // Source structure
-                                comb, // Source combination (which may be discontinuous)
-                                null, // No source mode
-                                localMin, localMax, // Provide the slider bounds
-                                false // Don't update the source structure again
-                        );
-                    } finally {
-                        isHandlingCombinationChange = wasHandling;
                     }
-                }
 
-                fluctuationPanel1.recomputeDataset(true);
-                refresh();
+                    // Propagate combination to all structures
+                    // This is SYNCHRONOUS - it completes before we continue
+                    nmaController.propagateModePatternsInComparativeMode(
+                            s, // Source structure
+                            comb, // Source combination (may be discontinuous)
+                            null, // No source mode
+                            localMin, // Lower bound
+                            localMax, // Upper bound
+                            false // Don't update source structure again
+                    );
+
+                    // Small delay to ensure all state updates have propagated through listeners
+                    // This is necessary because some listeners may update asynchronously
+                    Thread.sleep(10);
+
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    LOG.warn("Interrupted while waiting for combination propagation", ex);
+                } catch (Exception ex) {
+                    LOG.error("Error propagating combination in comparative mode", ex);
+                }
+            }
+
+            // 8) Now schedule the chart update on the EDT
+            //    At this point, all structure states should be correct
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    // Recompute the dataset with the updated combination
+                    // The debouncing in recomputeDataset will prevent cascading calls
+                    fluctuationPanel1.recomputeDataset(true);
+
+                    // Refresh the UI
+                    refresh();
+
+                } catch (Exception ex) {
+                    LOG.error("Error updating fluctuation chart after combination change", ex);
+                }
             });
 
+        } catch (Exception ex) {
+            LOG.error("Error in activeNMACombinationsChanged", ex);
         } finally {
+            // Always reset the flag, even if an exception occurred
             isHandlingCombinationChange = false;
         }
     }

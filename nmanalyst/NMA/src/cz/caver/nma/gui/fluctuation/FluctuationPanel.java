@@ -39,6 +39,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationPlot;
 import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
 import cz.caver.nma.model.NMA;
@@ -70,6 +71,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -106,6 +108,7 @@ import org.jfree.ui.RectangleEdge;
 import org.jfree.ui.RectangleInsets;
 import org.jfree.util.ShapeUtilities;
 import org.openide.util.Lookup;
+import org.openide.windows.TopComponent;
 
 /**
  * The visualization fluctuation per residue.
@@ -140,7 +143,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     HashMap<Structure, List<Map.Entry<Integer, Residue>>> mappingResidueSequResidueIndexComparativeByStruct = new HashMap<>();
 
-    private static final Log LOG_FLUCTS = new Log(Functions.class);
+    private static final Log LOG_FLUCTS = new Log(FluctuationPanel.class);
 
     private static final java.awt.Color[] COLORS = new java.awt.Color[]{
         java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY, java.awt.Color.GRAY
@@ -173,8 +176,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private final Object datasetRecomputeLock = new Object();
     private volatile boolean isRecomputingDataset = false;
 
-    // Add a new field to FluctuationPanel to track chain for each series
+    // track chain for each series
     private Map<Long, Chain> seriesKeyToChain = new HashMap<>();
+
+    private final Map<Structure, SeriesCacheKey> currentSeriesCacheKeyByStruct = new HashMap<>();
+
+    private volatile boolean recomputeScheduled = false;
+    private final Object recomputeLock = new Object();
+    private static final long RECOMPUTE_DEBOUNCE_MS = 50;
 
 //==============================================================================
 // Constructors
@@ -378,6 +387,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         if (seriesKeyToChain != null) {
             seriesKeyToChain.clear();
         }
+        // Clear cache keys
+        if (currentSeriesCacheKeyByStruct != null) {
+            currentSeriesCacheKeyByStruct.clear();
+        }
 
         if (mappingResidueSequResidueIndexComparativeByStruct != null) {
             mappingResidueSequResidueIndexComparativeByStruct.clear();
@@ -513,8 +526,34 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return needsRepair;
     }
 
-    // Modified recomputeDataset method with synchronization
     public void recomputeDataset(Boolean isActiveModeChanged) {
+        synchronized (recomputeLock) {
+            if (recomputeScheduled) {
+                LOG_FLUCTS.debug("Recompute already scheduled - skipping duplicate call");
+                return;
+            }
+            recomputeScheduled = true;
+        }
+
+        // Schedule the actual recompute with a small delay to batch multiple calls
+        SwingUtilities.invokeLater(() -> {
+            try {
+                Thread.sleep(RECOMPUTE_DEBOUNCE_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+
+            synchronized (recomputeLock) {
+                recomputeScheduled = false;
+            }
+
+            // Now do the actual recompute
+            recomputeDatasetWithLock(isActiveModeChanged);
+        });
+    }
+
+    // Modified recomputeDataset method with synchronization
+    private void recomputeDatasetWithLock(Boolean isActiveModeChanged) {
         // Prevent concurrent recomputation
         synchronized (datasetRecomputeLock) {
             if (isRecomputingDataset) {
@@ -557,7 +596,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     .filter(s -> selectedStructSet.contains(s)).collect(Collectors.toList());
         }
 
-        if (structAllList == null || structAllList.isEmpty() || structure == null /*|| selectedStructSet == null*/
+        if (structAllList == null || structAllList.isEmpty() || structure == null
                 && filteredSelectedStructList.isEmpty()) {
             LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
 
@@ -601,19 +640,26 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         try {
-            // Clear existing data to prevent key conflicts
-            if (mainCollection.getSeriesCount() > 0) {
-                mainCollection.removeAllSeries();
+            // ============ CRITICAL CHANGE ============
+            // ONLY clear mainCollection, NOT seriesByStruct
+            synchronized (mainCollectionLock) {
+                if (mainCollection.getSeriesCount() > 0) {
+                    LOG_FLUCTS.debug("Clearing " + mainCollection.getSeriesCount()
+                            + " existing series from mainCollection");
+                    mainCollection.removeAllSeries();
+                }
             }
+
+            // Clear series key tracking so keys can be reused
+            clearMainSeriesKeys();
 
             // Clear the seriesByStruct map to avoid reusing old XYSeries instances
-            if (seriesByStruct != null) {
-                seriesByStruct.clear();
+            /*            if (seriesByStruct != null) {
+            seriesByStruct.clear();
             }
             if (seriesKeyToChain != null) {
-                seriesKeyToChain.clear();
-            }
-
+            seriesKeyToChain.clear();
+            }*/
             // Similarly, clear other maps if necessary
             if (mappingResidueSequResidueIndexComparativeByStruct != null) {
                 mappingResidueSequResidueIndexComparativeByStruct.clear();
@@ -836,6 +882,83 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+
+            // ========== DIAGNOSTIC LOGGING ==========
+            if (structure != null) {
+                List<NMA> activeNMAs = nmaController.getActiveNmaListSelMapByStruct(structure);
+
+                LOG_FLUCTS.info("RETRIEVAL: Structure=" + structure.getName());
+                LOG_FLUCTS.info("RETRIEVAL: ActiveNMAs count=" + (activeNMAs != null ? activeNMAs.size() : 0));
+                LOG_FLUCTS.info("RETRIEVAL: FluctMap size=" + (fluctMap != null ? fluctMap.size() : 0));
+
+                if (activeNMAs != null && fluctMap != null) {
+                    // Check first 3 NMA objects
+                    int count = 0;
+                    int foundCount = 0;
+                    int notFoundCount = 0;
+
+                    for (NMA nma : activeNMAs) {
+                        if (count < 2) {
+                            boolean found = fluctMap.containsKey(nma);
+                            Map<Residue, Double> residueMap = fluctMap.get(nma);
+
+                            LOG_FLUCTS.info("RETRIEVAL NMA[" + count + "]: mode=" + nma.getNumber()
+                                    + ", hashCode=" + System.identityHashCode(nma)
+                                    + ", FOUND=" + found
+                                    + ", residueCount=" + (residueMap != null ? residueMap.size() : 0));
+
+                            if (found && residueMap != null && !residueMap.isEmpty()) {
+                                double maxValue = residueMap.values().stream()
+                                        .mapToDouble(Double::doubleValue).max().orElse(0.0);
+                                LOG_FLUCTS.info("RETRIEVAL NMA[" + count + "] maxFluctuation=" + maxValue);
+                                foundCount++;
+                            } else {
+                                notFoundCount++;
+                            }
+                            count++;
+                        } else {
+                            break;
+                        }
+                    }
+
+                    LOG_FLUCTS.info("HYPOTHESIS H2 RESULT: Found=" + foundCount + ", NotFound=" + notFoundCount);
+
+                    // ============ NEW: Check ALL modes, not just first 3 ============
+                    if (activeNMAs != null && fluctMap != null && activeNMAs.size() > 3) {
+                        int totalFound = 0;
+                        int totalNotFound = 0;
+
+                        for (NMA nma : activeNMAs) {
+                            if (fluctMap.containsKey(nma)) {
+                                totalFound++;
+                            } else {
+                                totalNotFound++;
+                            }
+                        }
+
+                        LOG_FLUCTS.info("COMPLETE CHECK: Total modes=" + activeNMAs.size()
+                                + ", Found=" + totalFound + ", NotFound=" + totalNotFound);
+
+                        if (totalNotFound > 0) {
+                            LOG_FLUCTS.error("CRITICAL: " + totalNotFound + " out of " + activeNMAs.size()
+                                    + " modes NOT FOUND in fluctuation map!");
+
+                            // Log which modes are missing
+                            for (NMA nma : activeNMAs) {
+                                if (!fluctMap.containsKey(nma)) {
+                                    LOG_FLUCTS.error("  Missing mode: " + nma.getNumber()
+                                            + ", hashCode=" + System.identityHashCode(nma));
+                                }
+                            }
+                        }
+                    }
+
+                    if (notFoundCount > 0) {
+                        LOG_FLUCTS.error("HYPOTHESIS H2 VIOLATED: NMA objects not matching between storage and retrieval!");
+                    }
+                }
+            }
+
             if ((fluctMap != null && !fluctMap.isEmpty())
                     || (structure != null && nmaController.isComparativeModeFlucts
                     && structAllList.stream().anyMatch(s -> {
@@ -851,6 +974,31 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 if (mainCollection.getSeriesCount() > 0) {
                     plot.setDataset(mainCollection);
                     plot.isNoMessageDrawn = false;
+
+                    // ========= COMPREHENSIVE Y-AXIS FIX =========
+                    ValueAxis rangeAxis = plot.getRangeAxis();
+                    if (rangeAxis != null && rangeAxis instanceof NumberAxis) {
+                        NumberAxis numberAxis = (NumberAxis) rangeAxis;
+
+                        // Force auto-range ON
+                        numberAxis.setAutoRange(true);
+
+                        // CRITICAL: Configure auto-range behavior
+                        numberAxis.setAutoRangeIncludesZero(false);
+                        numberAxis.setAutoRangeStickyZero(false);
+
+                        // Force immediate recalculation of axis bounds
+                        numberAxis.configure();
+
+                        LOG_FLUCTS.info("FORCED Y-axis auto-range: new range is "
+                                + numberAxis.getLowerBound() + " to " + numberAxis.getUpperBound());
+                    }
+
+                    // Force chart to redraw with new axis settings
+                    if (getChart() != null) {
+                        getChart().fireChartChanged();
+                    }
+
                 } else {
                     plot.setDataset(null);
                     plot.isNoMessageDrawn = true;
@@ -1117,19 +1265,41 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void createData(Structure structure, Boolean isActiveModeChange) {
-        // Creates a new data.
         if (controller.getActiveChainFluctuationsListByStruct(structure) != null) {
-            if (seriesByStruct.get(structure) == null) {
-                computeSeriesData(structure);
-            } else if (seriesByStruct.get(structure) != null) {
-                // Check if we should reuse existing series data
-                boolean shouldReuseData = !isActiveModeChange
-                        && comparativeHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
-                        && alignmentToggleHasBeenChangedByStruct.values().stream().allMatch(i -> i == false)
-                        && chainFluctuationsHasBeenChangedByStruct.values().stream().allMatch(i -> i == false);
 
-                // During workspace loading or when data hasn't changed, reuse existing series
+            // Create cache key for current state
+            List<Chain> activeChains = controller.getActiveChainFluctuationsListByStruct(structure);
+            SeriesCacheKey currentKey = new SeriesCacheKey(structure, activeChains);
+
+            // LOG the current state FIRST
+            LOG_FLUCTS.info("Creating data for structure: " + structure.getName()
+                    + " with current key: " + currentKey.toString());
+
+            if (seriesByStruct.get(structure) == null) {
+                // No cached data exists
+                LOG_FLUCTS.info("No cached series exists - computing fresh data");
+                computeSeriesData(structure);
+                currentSeriesCacheKeyByStruct.put(structure, currentKey);
+            } else {
+                // Check if cached data is valid for current chain selection
+                SeriesCacheKey cachedKey = currentSeriesCacheKeyByStruct.get(structure);
+                boolean cacheValid = cachedKey != null && cachedKey.equals(currentKey);
+
+                // LOG the cache comparison
+                LOG_FLUCTS.info("Cache comparison - cached key: "
+                        + (cachedKey != null ? cachedKey.toString() : "none")
+                        + ", current key: " + currentKey.toString()
+                        + ", cache valid: " + cacheValid);
+
+                boolean shouldReuseData = cacheValid
+                        && !isActiveModeChange
+                        && !comparativeHasBeenChangedByStruct.getOrDefault(structure, false)
+                        && !alignmentToggleHasBeenChangedByStruct.getOrDefault(structure, false)
+                        && !chainFluctuationsHasBeenChangedByStruct.getOrDefault(structure, false);
+
                 if (shouldReuseData || isWorkspaceLoading) {
+                    LOG_FLUCTS.info("Reusing cached series data for: " + structure.getName());
+
                     // Add existing series to mainCollection
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
                         if (seriesMapEntry != null && seriesMapEntry.getValue() != null) {
@@ -1146,10 +1316,19 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             }
                         }
                     }
-                    LOG_FLUCTS.debug("Reused existing series data for structure: " + structure.getName());
+                    LOG_FLUCTS.debug("Reused existing series data for structure: " + structure.getName()
+                            + " with cache key: " + currentKey);
                 } else {
-                    // Recompute series data
+                    // Cache invalid - recompute
+                    if (!cacheValid) {
+                        LOG_FLUCTS.info("Cache INVALIDATED - recomputing series data");
+                    } else {
+                        LOG_FLUCTS.info("Flags changed - recomputing series data");
+                    }
                     computeSeriesData(structure);
+                    currentSeriesCacheKeyByStruct.put(structure, currentKey);
+
+                    // Reset flags after recomputation
                     comparativeHasBeenChangedByStruct.put(structure, false);
                     alignmentToggleHasBeenChangedByStruct.put(structure, false);
                     chainFluctuationsHasBeenChangedByStruct.put(structure, false);
@@ -1159,17 +1338,33 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     private void createDataComparative(Structure structure, Boolean isActiveModeChange, String residuesWithGaps) {
-        // Creates a new data.
         if (controller.getActiveChainFluctuationsListByStruct(structure) != null) {
-            if (seriesByStruct.get(structure) == null) {
-                computeSeriesDataComparative(structure, residuesWithGaps);
-            } else if (seriesByStruct.get(structure) != null) {
-                // Check if we should reuse existing series data
-                boolean shouldReuseData = !isActiveModeChange && !controller.isComparativeModeFlucts;
 
-                // During workspace loading or when in comparative mode and data exists, reuse it
+            // Create cache key for current state
+            List<Chain> activeChains = controller.getActiveChainFluctuationsListByStruct(structure);
+            SeriesCacheKey currentKey = new SeriesCacheKey(structure, activeChains);
+
+            if (seriesByStruct.get(structure) == null) {
+                // No cached data exists - compute fresh
+                LOG_FLUCTS.debug("No cached comparative series data for structure: " + structure.getName()
+                        + ", computing with cache key: " + currentKey);
+                computeSeriesDataComparative(structure, residuesWithGaps);
+                currentSeriesCacheKeyByStruct.put(structure, currentKey);
+            } else {
+                // Check if cached data is valid for current chain selection
+                SeriesCacheKey cachedKey = currentSeriesCacheKeyByStruct.get(structure);
+                boolean cacheValid = cachedKey != null && cachedKey.equals(currentKey);
+
+                // For comparative mode, also check alignment and comparative flags
+                boolean shouldReuseData = cacheValid
+                        && !isActiveModeChange
+                        && !comparativeHasBeenChangedByStruct.getOrDefault(structure, false)
+                        && !alignmentToggleHasBeenChangedByStruct.getOrDefault(structure, false)
+                        && !chainFluctuationsHasBeenChangedByStruct.getOrDefault(structure, false);
+
+                // During workspace loading or when cache is valid, reuse existing data
                 if (shouldReuseData || isWorkspaceLoading) {
-                    // Add existing series to mainCollection
+                    // Reuse existing series
                     for (Map.Entry<Long, XYSeries> seriesMapEntry : seriesByStruct.get(structure)) {
                         if (seriesMapEntry != null && seriesMapEntry.getValue() != null) {
                             // Check if series is already in collection to avoid duplicates
@@ -1185,10 +1380,22 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             }
                         }
                     }
-                    LOG_FLUCTS.debug("Reused existing comparative series data for structure: " + structure.getName());
+                    LOG_FLUCTS.debug("Reused existing comparative series data for structure: " + structure.getName()
+                            + " with cache key: " + currentKey);
                 } else {
-                    // Recompute series data
+                    // Cache invalid - recompute
+                    if (!cacheValid) {
+                        LOG_FLUCTS.info("Comparative cache invalidated for " + structure.getName()
+                                + ": cached key=" + (cachedKey != null ? cachedKey.toString() : "none")
+                                + ", current key=" + currentKey.toString());
+                    }
                     computeSeriesDataComparative(structure, residuesWithGaps);
+                    currentSeriesCacheKeyByStruct.put(structure, currentKey);
+
+                    // Reset flags after recomputation
+                    comparativeHasBeenChangedByStruct.put(structure, false);
+                    alignmentToggleHasBeenChangedByStruct.put(structure, false);
+                    chainFluctuationsHasBeenChangedByStruct.put(structure, false);
                 }
             }
         }
@@ -1230,7 +1437,17 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                         // Add data point for this residue
                         double value = controller.getFluctuationByStruct(structure, residue);
-                        series.add(residueIndex, value);
+                        double xValue = residueIndex;
+                        double yValue = value;
+                        series.add(xValue, yValue);
+
+                        // Log first 3 points being added
+                        if (series.getItemCount() <= 3) {
+                            LOG_FLUCTS.info("CHART ADD COMPARATIVE [" + structure.getName()
+                                    + ", chain=" + chain.getIdentifier()
+                                    + "]: point #" + series.getItemCount()
+                                    + ", x=" + xValue + ", y=" + yValue);
+                        }
 
                         // store the Residue object for its given alignmentIndex!
                         alignedResdiuesByAlignmentIndex.put(residue, i);
@@ -1259,6 +1476,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             // 4. After the loop, add the final series segment if it has data.
             if (!series.isEmpty()) {
+                // Log series bounds BEFORE adding to collection
+                LOG_FLUCTS.info("SERIES COMPLETE COMPARATIVE: structure=" + structure.getName()
+                        + ", chain=" + chain.getIdentifier()
+                        + ", key=" + currentSeriesKey
+                        + ", itemCount=" + series.getItemCount()
+                        + ", minY=" + series.getMinY()
+                        + ", maxY=" + series.getMaxY());
+
                 seriesList.add(new SimpleEntry<>(currentSeriesKey, series));
                 mainCollection.addSeries(series);
             }
@@ -1356,13 +1581,30 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             LOG_FLUCTS.error("Exception while calling getFluctuationByStruct for Struct: "
                                     + structure.getName(), ex);
                         }
-                        series.add(residue.getSequenceNumber() + offset, value);
+                        double xValue = residue.getSequenceNumber() + offset;
+                        double yValue = value;
+                        series.add(xValue, yValue);
+
+                        // Log first 3 points being added
+                        if (series.getItemCount() <= 3) {
+                            LOG_FLUCTS.info("CHART ADD [" + structure.getName() + ", chain=" + chain.getIdentifier()
+                                    + "]: point #" + series.getItemCount()
+                                    + ", x=" + xValue + ", y=" + yValue);
+                        }
                         lastSequenceNumber = residue.getSequenceNumber();
                     }
                 }
 
                 // Only add non-empty series
                 if (!series.isEmpty()) {
+                    // Log series bounds BEFORE adding to collection
+                    LOG_FLUCTS.info("SERIES COMPLETE: structure=" + structure.getName()
+                            + ", chain=" + chain.getIdentifier()
+                            + ", key=" + uniqueKey
+                            + ", itemCount=" + series.getItemCount()
+                            + ", minY=" + series.getMinY()
+                            + ", maxY=" + series.getMaxY());
+
                     // Store the series with its key
                     seriesList.add(new SimpleEntry<>(uniqueKey, series));
                     seriesToAdd.add(series);
@@ -2398,6 +2640,56 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
     }
 
+    /**
+     * Cache key for series data that includes structure and chain selection.
+     * Series data is only valid if computed for the same structure with the
+     * same chain selection.
+     */
+    private static class SeriesCacheKey {
+
+        private final Structure structure;
+        private final Set<String> chainIds;
+        private final int hashCode;
+
+        public SeriesCacheKey(Structure structure, List<Chain> chains) {
+            this.structure = structure;
+            this.chainIds = chains.stream()
+                    .map(Chain::getIdentifier)
+                    .collect(Collectors.toSet());
+            this.hashCode = Objects.hash(structure, this.chainIds);
+        }
+
+        public SeriesCacheKey(Structure structure, Set<String> chainIds) {
+            this.structure = structure;
+            this.chainIds = new HashSet<>(chainIds);
+            this.hashCode = Objects.hash(structure, this.chainIds);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (o == null || getClass() != o.getClass()) {
+                return false;
+            }
+            SeriesCacheKey that = (SeriesCacheKey) o;
+            return structure.equals(that.structure)
+                    && chainIds.equals(that.chainIds);
+        }
+
+        @Override
+        public int hashCode() {
+            return hashCode;
+        }
+
+        @Override
+        public String toString() {
+            return structure.getName() + "_chains:"
+                    + chainIds.stream().sorted().collect(Collectors.joining(","));
+        }
+    }
+
     class MyXYPlot extends XYPlot {
 
         public boolean isNoMessageDrawn = true;
@@ -2866,7 +3158,49 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 //==============================================================================
     @Override
     public void nmaResultAdded(NMAEvent e) {
-        recomputeDataset(true);
+        Structure eventStructure = e.getStructure();
+
+        // ============ CRITICAL: Skip if in auto-computation workflow ============
+        // During auto-computation, visualization is handled by fluctuationsComputed event
+        // Attempting to visualize here would use stale/incomplete data
+        NMATopComponent topComponent = null;
+        for (TopComponent tc : TopComponent.getRegistry().getOpened()) {
+            if (tc instanceof NMATopComponent) {
+                topComponent = (NMATopComponent) tc;
+                break;
+            }
+        }
+
+        if (topComponent != null && eventStructure != null
+                && topComponent.isStructureInAutoComputation(eventStructure)) {
+            LOG_FLUCTS.info("Structure " + eventStructure.getName()
+                    + " is in auto-computation workflow - skipping premature visualization");
+            return;
+        }
+
+        // Get the structure whose fluctuations are currently being displayed
+        Structure displayedStructure = nmaController.getSelectedStructure();
+
+        // Handle multiple selection case
+        if (displayedStructure == null) {
+            HashSet<Structure> selectedStructures = nmaController.getSelectedStructuresFromFirst();
+            if (selectedStructures != null && selectedStructures.size() == 1) {
+                displayedStructure = selectedStructures.iterator().next();
+            }
+        }
+
+        // Only recompute if the event is for the structure we're displaying
+        if (eventStructure != null && eventStructure.equals(displayedStructure)) {
+            LOG_FLUCTS.info("NMA result added for displayed structure " + eventStructure.getName()
+                    + " - recomputing dataset");
+            recomputeDataset(true);
+        } else {
+            LOG_FLUCTS.info("NMA result added for structure "
+                    + (eventStructure != null ? eventStructure.getName() : "unknown")
+                    + " but currently displaying "
+                    + (displayedStructure != null ? displayedStructure.getName() : "multiple/none")
+                    + " - skipping recompute");
+        }
     }
 
     @Override
@@ -2961,16 +3295,37 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     @Override
     public void onFluctuationsComputed(List<Structure> structList) {
         SwingUtilities.invokeLater(() -> {
-            // Mark that fluctuations are ready
             fluctuationsReady = true;
 
-            structList.stream().forEach(struct -> {
+            structList.forEach(struct -> {
                 if (struct != null) {
-                    // IMPORTANT: Ensure activeChainFluctuationsList is set before computing series
+                    // Get current active chains - with validation
                     List<Chain> activeChains = controller.getActiveChainFluctuationsListByStruct(struct);
+                    List<String> tempComputedChains = controller.getTempComputedForChainListByStruct(struct);
+
+                    // CRITICAL: Verify chain state consistency
+                    if (activeChains != null && tempComputedChains != null) {
+                        Set<String> activeChainIds = activeChains.stream()
+                                .map(Chain::getIdentifier)
+                                .collect(Collectors.toSet());
+                        Set<String> tempChainIds = new HashSet<>(tempComputedChains);
+
+                        if (!activeChainIds.equals(tempChainIds)) {
+                            LOG_FLUCTS.warn("Chain state mismatch detected! "
+                                    + "activeChains: " + activeChainIds
+                                    + ", tempComputed: " + tempChainIds
+                                    + ". Correcting...");
+
+                            // Correct the mismatch
+                            activeChains = struct.getChains().stream()
+                                    .filter(c -> tempComputedChains.contains(c.getIdentifier()))
+                                    .collect(Collectors.toList());
+                            controller.setActiveChainFluctuationsListByStruct(struct, activeChains, false);
+                        }
+                    }
+
                     if (activeChains == null || activeChains.isEmpty()) {
-                        // Try to set it from available data
-                        List<String> tempComputedChains = controller.getTempComputedForChainListByStruct(struct);
+                        // Recovery logic as before
                         if (tempComputedChains != null && !tempComputedChains.isEmpty()) {
                             List<Chain> structChains = struct.getChains().stream()
                                     .filter(c -> tempComputedChains.contains(c.getIdentifier()))
@@ -2981,42 +3336,60 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                         .getOrDefault(struct, false);
                                 if (isFluctuationToggleOn) {
                                     controller.setActiveChainFluctuationsListByStruct(struct, structChains, false);
-                                    LOG_FLUCTS.info("Set active chain fluctuations list in onFluctuationsComputed for: "
-                                            + struct.getName());
+                                    activeChains = structChains;
+                                    LOG_FLUCTS.info("Recovered active chains for: " + struct.getName());
                                 }
                             }
                         }
                     }
 
-                    // Compute series data for this structure
+                    // Validate visualization cache using cache keys
+                    if (activeChains != null && !activeChains.isEmpty()) {
+                        SeriesCacheKey newKey = new SeriesCacheKey(struct, activeChains);
+                        SeriesCacheKey oldKey = currentSeriesCacheKeyByStruct.get(struct);
+
+                        LOG_FLUCTS.info("Checking visualization cache - old key: "
+                                + (oldKey != null ? oldKey.toString() : "none")
+                                + ", new key: " + newKey.toString());
+
+                        if (oldKey == null || !oldKey.equals(newKey)) {
+                            LOG_FLUCTS.info("Visualization cache INVALIDATED for " + struct.getName()
+                                    + " - recomputing series");
+
+                            // Clear visualization cache
+                            seriesByStruct.remove(struct);
+                            currentSeriesCacheKeyByStruct.put(struct, newKey);
+                        } else {
+                            LOG_FLUCTS.info("Visualization cache remains valid for " + struct.getName());
+                        }
+                    }
+
+                    // Compute series for this structure
                     computeSeriesForStructure(struct);
 
+                    // Handle completion future if exists
                     CompletableFuture<Void> computationFuture = nmaController.getFluctuationComputationFuture(struct);
                     if (computationFuture != null) {
                         computationFuture.thenRun(() -> {
-                            // Check if this structure is currently active or in the active set
                             boolean isActiveStructure = struct.equals(getActiveStructure());
                             boolean isInActiveSet = controller.getSelectedStructuresFromFirst() != null
                                     && controller.getSelectedStructuresFromFirst().contains(struct);
 
-                            // Recompute dataset if this structure is active or in the active set
                             if (isActiveStructure || isInActiveSet) {
                                 recomputeDataset(false);
                             }
 
-                            // Fire event indicating that series are now available
                             firePropertyChange("seriesAvailable", false, true);
                         }).exceptionally(ex -> {
-                            LOG_FLUCTS.error("Error recomputing fluctuation data for structure: " + struct.getName(), ex);
+                            LOG_FLUCTS.error("Error recomputing fluctuation data for structure: "
+                                    + struct.getName(), ex);
                             return null;
                         });
                     } else {
-                        // Check if this structure is currently active or in the active set
                         boolean isActiveStructure = struct.equals(getActiveStructure());
                         boolean isInActiveSet = controller.getSelectedStructuresFromFirst() != null
                                 && controller.getSelectedStructuresFromFirst().contains(struct);
 
-                        // Recompute dataset if this structure is active or in the active set
                         if (isActiveStructure || isInActiveSet) {
                             recomputeDataset(false);
                         }

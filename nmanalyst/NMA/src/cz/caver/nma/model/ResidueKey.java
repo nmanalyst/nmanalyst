@@ -42,4 +42,17 @@ public class ResidueKey {
     public int hashCode() {
         return Objects.hash(sequenceNumber, insertionCode, chainIdentifier);
     }
+
+    public int getSequenceNumber() {
+        return sequenceNumber;
+    }
+
+    public char getInsertionCode() {
+        return insertionCode;
+    }
+
+    public String getChainIdentifier() {
+        return chainIdentifier;
+    }
+
 }
