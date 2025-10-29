@@ -485,8 +485,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private Map<Structure, LinkedHashSet<TunnelResult>> activeTunnelResultStructSetMap = new HashMap<>();
     private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
     private Map<Structure, Tunnel> activeTunnelByStruct = new HashMap<>();
-    private final ConcurrentHashMap<Structure, ConcurrentHashMap<NMA, Map<Residue, Double>>> fluctMapByStruct = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<Structure, ConcurrentHashMap<Residue, Double>> fluctMapAllByStruct = new ConcurrentHashMap<>();
+
+    // Stores RAW (un-normalized) per-mode fluctuation contributions: |u_i,mode|² / λ_mode
+    private final Map<Structure, Map<NMA, Map<Residue, Double>>> fluctMapRawByMode = new ConcurrentHashMap<>();
+
+    // Optional: Keep as display cache (computed on-demand, cleared on recompute)
+    private final Map<Structure, Map<String, Map<Residue, Double>>> fluctMapNormalizedCache = new ConcurrentHashMap<>();
 
     private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new HashMap<>();
     private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
@@ -634,7 +638,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             } else {
                 // Fluctuation toggle is off; ensure coloring strategy is updated if necessary
-                if (getFluctMapByStruct(structure) != null) {
+                if (getFluctMapRawByMode(structure) != null) {
                     Set<ColorProfile> profiles = structureColorController.getActiveColorProfiles();
                     boolean isFluctuationStrategyActive = profiles.stream().anyMatch(c
                             -> c.getColoringStrategy() instanceof ResidueColoringStrategy
@@ -1035,6 +1039,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * count) Value: Fluctuation map
      */
     private final Map<NMACacheKey, ConcurrentHashMap<NMA, Map<Residue, Double>>> cachedFluctuationData = new ConcurrentHashMap<>();
+
+    private final Map<Structure, Boolean> isFromCacheByStruct = new ConcurrentHashMap<>();
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -4703,14 +4709,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                         SimpleEntry<Vector4f, Double> inSphereOverlap = new SimpleEntry(sphere, overlap);
                                         result.setSphereO(inSphereOverlap);
                                         // set sphere Fluctuations
-                                        if (nmaResult.isPresent() && getFluctMapByStruct(struct).isEmpty()) {
-                                            compFlucts(nmaResult.get());
+                                        if (nmaResult.isPresent() && getFluctMapRawByMode(struct).isEmpty()) {
+                                            computeFluctuationsSequentially(struct, nmaResult.get());
                                         }
                                         double fluctSum = 0d;
                                         for (NMA mode : combMapNMAList) {
                                             for (Residue res : getSphereResidueMap(struct).get(sphere)) {
                                                 if (res.isAminoAcid()) {
-                                                    fluctSum += getFluctMapByStruct(struct).get(mode).get(res);
+                                                    fluctSum += getFluctMapRawByMode(struct).get(mode).get(res);
                                                 }
                                             }
                                         }
@@ -5016,10 +5022,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private double calculateSphereFluctuation(Vector4f sphere, Set<NMA> modes, ModeExploration modeExpl, Structure struct) {
         // Try to compute fluctuations if not available
-        if (getFluctMapByStruct(struct) == null || getFluctMapByStruct(struct).isEmpty()) {
+        if (getFluctMapRawByMode(struct) == null || getFluctMapRawByMode(struct).isEmpty()) {
             try {
                 LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
-                compFlucts(getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
+                computeFluctuationsSequentially(struct, getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
                         -> new RuntimeException("No NMA result found")));
             } catch (IOException | RuntimeException ex) {
                 LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
@@ -5028,7 +5034,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Get the maps with appropriate null checks
-        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapByStruct(struct);
+        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(struct);
         if (fluctMap == null) {
             LOG_NMA.warn("Fluctuation map is null for structure: " + struct.getName());
             return 0.0;
@@ -7389,17 +7395,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         double fluctSum = 0d;
 
         // Check for cached fluctuation data
-        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapByStruct(structure);
+        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
 
         if (fluctMap == null || fluctMap.isEmpty()) {
             // Compute fluctuations if needed
-            try {
-                compFlucts(nma.getNmas().getNMAResult());
-                fluctMap = getFluctMapByStruct(structure);
-            } catch (IOException ex) {
-                LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
-                throw ex;
-            }
+            computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult());
+            fluctMap = getFluctMapRawByMode(structure);
         }
 
         // Get sphere residues
@@ -8945,7 +8946,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         return computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
             try {
-                compFlucts(nmaRes);
+                computeFluctuationsSequentially(structure, nmaRes);
                 // Ensure all fluctuation data structures are fully populated here
             } catch (Exception e) {
                 LOG_NMA.error("Error during fluctuation computation for structure: " + structure.getName(), e);
@@ -8971,7 +8972,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // ============ NEW: Store in cache with proper key ============
                     List<String> currentChains = getTempComputedForChainListByStruct(structure);
-                    ConcurrentHashMap<NMA, Map<Residue, Double>> fluctMap = fluctMapByStruct.get(structure);
+                    Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
 
                     if (currentChains != null && !currentChains.isEmpty() && fluctMap != null) {
                         NMACacheKey cacheKey = new NMACacheKey(structure, currentChains);
@@ -8982,28 +8983,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         // ========== DIAGNOSTIC LOGGING ==========
                         // Log NMA object identities being used as keys
-                        /*Set<NMA> storedNMAKeys = fluctMap.keySet();  // NOT resultMap, it's fluctMap
-                        LOG_NMA.info("STORAGE: Cached " + storedNMAKeys.size() + " NMA keys for chains: " + currentChains);
+                        LOG_NMA.info("Cached raw fluctuation data for "
+                                + getFluctMapRawByMode(structure).size() + " modes");
 
-                        // Sample 3 NMA objects
-                        int count = 0;
-                        for (NMA nma : storedNMAKeys) {
-                            if (count < 3) {
-                                Map<Residue, Double> residueMap = fluctMap.get(nma);
-                                double maxValue = residueMap != null ? residueMap.values().stream()
-                                        .mapToDouble(Double::doubleValue).max().orElse(0.0) : 0.0;
-
-                                LOG_NMA.info("STORAGE NMA[" + count + "]: mode=" + nma.getNumber()
-                                        + ", hashCode=" + System.identityHashCode(nma)
-                                        + ", maxFluctuation=" + maxValue
-                                        + ", residueCount=" + (residueMap != null ? residueMap.size() : 0));
-                                count++;
-                            } else {
-                                break;
+                        // Log sample
+                        if (!getFluctMapRawByMode(structure).isEmpty()) {
+                            NMA firstMode = getFluctMapRawByMode(structure).keySet().iterator().next();
+                            Map<Residue, Double> firstModeData = getFluctMapRawByMode(structure).get(firstMode);
+                            if (!firstModeData.isEmpty()) {
+                                double maxRaw = Collections.max(firstModeData.values());
+                                LOG_NMA.info("Sample: mode=" + firstMode.getNumber()
+                                        + ", maxRaw=" + maxRaw + ", residueCount=" + firstModeData.size());
                             }
-                        }*/
+                        }
                     }
-                    // ============================================================
 
                     LOG_NMA.info("Fluctuations marked as complete for structure: " + structure.getName());
                 });
@@ -11641,7 +11634,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         boolean isSameChains = false;
         NMAResult nmaResult = e.getNMAResult();
         if (nmaResult != null) {
-            Map<NMA, Map<Residue, Double>> fluctuationMap = getFluctMapByStruct(structure);
+            Map<NMA, Map<Residue, Double>> fluctuationMap = getFluctMapRawByMode(structure);
             if (fluctuationMap != null && !fluctuationMap.isEmpty()) {
                 Map<Residue, Double> fluctuationResiduesMap = fluctuationMap.values().iterator().next();
 
@@ -11732,7 +11725,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         } else {
             // Fluctuation toggle is off; ensure coloring strategy is updated if necessary
-            if (getFluctMapByStruct(structure) != null) {
+            if (getFluctMapRawByMode(structure) != null) {
                 Set<ColorProfile> profiles = structureColorController.getActiveColorProfiles();
                 boolean isFluctuationStrategyActive = profiles.stream().anyMatch(c
                         -> c.getColoringStrategy() instanceof ResidueColoringStrategy
@@ -18688,7 +18681,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ConcurrentHashMap<NMA, Map<Residue, Double>> dataCopy = new ConcurrentHashMap<>(cachedData);
 
         // Restore the fluctuation map
-        fluctMapByStruct.put(structure, dataCopy);
+        fluctMapRawByMode.put(structure, dataCopy);
 
         // Mark fluctuations as complete
         setFluctuationsComputationComplete(structure, true);
@@ -18804,6 +18797,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return resultsMap;
     }
 
+    public boolean isFromCache(Structure structure) {
+        return isFromCacheByStruct.getOrDefault(structure, false);
+    }
+
+    public void setIsFromCache(Structure structure, boolean isFromCache) {
+        if (isFromCache) {
+            isFromCacheByStruct.put(structure, true);
+        } else {
+            isFromCacheByStruct.remove(structure);
+        }
+    }
+
     public Map<Structure, NMACorrelationResult> getAllNMACorrelationResults(Set<NMACorrelationResult> setNMACorrelationResults) {
         Map<Structure, NMACorrelationResult> resultsMap = new HashMap<>();
 
@@ -18891,7 +18896,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public boolean hasFluctuations(Structure structure) {
-        Map<NMA, Map<Residue, Double>> result = getFluctMapByStruct(structure);
+        Map<NMA, Map<Residue, Double>> result = getFluctMapRawByMode(structure);
         Iterator resultIterator = result.values().iterator();
         if (!result.isEmpty()
                 && resultIterator.hasNext()) {
@@ -19960,6 +19965,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return activeNmaListSelMapByStruct.get(struct);
     }
 
+    public Map<Structure, List<NMA>> getActiveNmaListSelMapByStructObject() {
+        return activeNmaListSelMapByStruct;
+    }
+
+    public Map<Structure, Promise<LinkedHashSet<NMAResult>>> getActiveNMAResultStructPromiseSetMap() {
+        return activeNMAResultStructPromiseSetMap;
+    }
+
     public void setActiveNmaListSelMapByStruct(Structure struct, List<NMA> activeNmaListSel, boolean isGUIStateUpdated) {
         if (struct == null) {
             return;
@@ -20181,7 +20194,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.asyncStateHandler = asyncStateHandler;
     }
 
-    public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStruct() {
+    public HashMap<Structure, Set<Integer>> getNmaListSelIndexMapByStructObject() {
         return nmaListSelIndexMapByStruct;
     }
 
@@ -20191,7 +20204,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    public HashMap<Structure, Set<Integer>> getTestListSelIndexMapByStruct() {
+    public HashMap<Structure, Set<Integer>> getTestListSelIndexMapByStructObject() {
         return testListSelIndexMapByStruct;
     }
 
@@ -20761,8 +20774,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public boolean hasFluctuationData(Structure structure) {
         // Example: correlation map is non-null & non-empty
-        return getFluctMapByStruct(structure) != null
-                && !getFluctMapByStruct(structure).isEmpty();
+        return getFluctMapRawByMode(structure) != null
+                && !getFluctMapRawByMode(structure).isEmpty();
     }
 
     /**
@@ -21363,14 +21376,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
-        fluctMapByStruct.keySet().removeIf(k -> {
+        fluctMapRawByMode.keySet().removeIf(k -> {
             if (k != null) {
                 return k.equals(struct);
             } else {
                 return true;
             }
         });
-        fluctMapAllByStruct.keySet().removeIf(k -> k.equals(struct));
+
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
 
         returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -21541,10 +21554,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         wereMultipleActiveStructure = bool;
     }
 
-    public Map<NMA, Map<Residue, Double>> getFluctMapByStruct(Structure struct) {
-        return fluctMapByStruct.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
-    }
-
     public boolean tryStartFluctuationComputation(Structure structure) {
         return fluctuationComputationInProgress.add(structure);
     }
@@ -21554,36 +21563,69 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Check if an NMAResult is still the current/latest one for its structure.
+     * Returns false if a newer computation has superseded it.
+     */
+    public boolean isCurrentNMAResult(NMAResult result) {
+        if (result == null) {
+            return false;
+        }
+
+        Structure structure = result.getStructure();
+        NMAResult currentResult = latestCompletedNMAResultMap.get(structure);
+
+        if (currentResult == null) {
+            // No stored result - this is the first one
+            return true;
+        }
+
+        // Compare ids - higher id = newer computation
+        boolean isCurrent = currentResult.getId() == result.getId();
+
+        if (!isCurrent) {
+            LOG_NMA.debug("NMAResult id " + result.getId() + " is stale for "
+                    + structure.getName() + " (current id: " + currentResult.getId() + ")");
+        }
+
+        return isCurrent;
+    }
+
+    /**
      * Clear the fluctuation map for a specific structure
      *
      * @param structure The structure to clear fluctuations for
      */
-    public void clearFluctuationComputationalDataForStructure(Structure structure) {
+    public synchronized void clearFluctuationComputationalDataForStructure(Structure structure) {
         if (structure == null) {
             return;
         }
 
-        // 1. Main fluctuation data
-        if (fluctMapByStruct != null) {
-            fluctMapByStruct.remove(structure);
+        LOG_NMA.info("Clearing all fluctuation-related cache for structure: " + structure.getName());
+
+        // ============ CRITICAL: Remove ALL entries related to this structure ============
+        // 1. Clear the main fluctuation map (raw per-mode data)
+        Map<NMA, Map<Residue, Double>> fluctMap = fluctMapRawByMode.get(structure);
+        if (fluctMap != null) {
+            int sizeBefore = fluctMap.size();
+            fluctMap.clear();
+            LOG_NMA.info("Cleared fluctMapRawByMode entries: " + sizeBefore);
+        } else {
+            LOG_NMA.info("No fluctMapRawByMode entries to clear");
         }
 
-        // 2. Sequence ID mapping (set by setTempComputedForChainListByStruct)
+        // 2. Clear sequence ID mapping
         if (sequenceIdComputedForChainMapByStruct != null) {
             sequenceIdComputedForChainMapByStruct.remove(structure);
+            LOG_NMA.info("Cleared sequenceIdComputedForChainMapByStruct");
         }
 
-        // 3. Temporary computed chain list
-        if (tempComputedForChainListByStruct != null) {
-            tempComputedForChainListByStruct.remove(structure);
-        }
-
-        // 4. Active chain fluctuations list (set by handleChainComputations)
+        // 3. Clear active chain fluctuations list
         if (activeChainFluctuationsListByStruct != null) {
             activeChainFluctuationsListByStruct.remove(structure);
+            LOG_NMA.info("Cleared activeChainFluctuationsListByStruct");
         }
 
-        LOG_NMA.debug("Cleared all fluctuation-related cache for structure: " + structure.getName());
+        LOG_NMA.debug("Completed clearing all fluctuation-related cache for structure: " + structure.getName());
     }
 
     /**
@@ -21592,8 +21634,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public void clearRawFluctuationData(Structure structure) {
         // Clear ONLY the raw fluctuation data
-        if (fluctMapByStruct != null) {
-            fluctMapByStruct.remove(structure);
+        if (fluctMapRawByMode != null) {
+            fluctMapRawByMode.remove(structure);
         }
 
         // Clear sequence ID mapping (used during computation)
@@ -21629,11 +21671,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.debug("Cleared ALL fluctuation data for structure: " + structure.getName());
     }
 
-    public Map<Residue, Double> getFluctMapAllByStruct(Structure struct) {
-        return fluctMapAllByStruct.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
+    public Map<NMA, Map<Residue, Double>> getFluctMapRawByMode(Structure struct) {
+        return fluctMapRawByMode.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
     }
 
     public double getFluctuationByStruct(Structure struct, Residue residue) {
+        // Validation checks
         if (getTempComputedForChainListByStruct(struct) == null
                 || !getLatestCompletedNMAResultByStructure(struct).isPresent()) {
             return 0;
@@ -21643,122 +21686,133 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return 0;
         }
 
-        List<Chain> activeChains = new ArrayList<>(struct.getChains(new HashSet(getTempComputedForChainListByStruct(struct))));
+        List<Chain> activeChains = new ArrayList<>(struct.getChains(
+                new HashSet(getTempComputedForChainListByStruct(struct))));
         if (activeChains == null || !activeChains.contains(residue.getChain())) {
             return 0;
         }
 
-        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapByStruct(struct);
-        if (fluctMap == null) {
+        Map<NMA, Map<Residue, Double>> rawFluctMap = getFluctMapRawByMode(struct);
+        if (rawFluctMap == null || rawFluctMap.isEmpty()) {
             return 0;
         }
 
-        // ========== PATH 1: Single active mode ==========
+        // Determine which modes to use
+        Set<NMA> modesToUse = determineModesToUse(struct, rawFluctMap);
+        if (modesToUse == null || modesToUse.isEmpty()) {
+            return 0;
+        }
+
+        // Get or compute normalized values for this mode selection
+        String cacheKey = generateCacheKey(modesToUse);
+        Map<Residue, Double> normalizedValues = getNormalizedFluctuations(
+                struct, modesToUse, rawFluctMap, cacheKey);
+
+        return normalizedValues.getOrDefault(residue, 0.0);
+    }
+
+    // Helper method to determine which modes to use
+    private Set<NMA> determineModesToUse(Structure struct, Map<NMA, Map<Residue, Double>> rawFluctMap) {
+        // Check for active single mode
         NMA activeMode = getActiveModeByStruct(struct);
-        if (activeMode != null && fluctMap.containsKey(activeMode)) {
-            Map<Residue, Double> modeMap = fluctMap.get(activeMode);
-            Double d = modeMap.get(residue);
-
-            // DIAGNOSTIC: Log lookup attempt
-            if (d == null) {
-                LOG_NMA.error("PATH 1 LOOKUP FAILED for residue: chain=" + residue.getChain().getIdentifier()
-                        + ", seq=" + residue.getSequenceNumber()
-                        + ", residueHashCode=" + System.identityHashCode(residue)
-                        + ", mapSize=" + modeMap.size());
-
-                // Try finding by logical equality
-                for (Map.Entry<Residue, Double> entry : modeMap.entrySet()) {
-                    Residue mapRes = entry.getKey();
-                    if (mapRes.getChain().getIdentifier().equals(residue.getChain().getIdentifier())
-                            && mapRes.getSequenceNumber() == residue.getSequenceNumber()) {
-                        LOG_NMA.error("  FOUND matching residue with DIFFERENT object instance!"
-                                + " storedHashCode=" + System.identityHashCode(mapRes)
-                                + ", value=" + entry.getValue());
-                        return entry.getValue(); // WORKAROUND: Return the value we found
-                    }
-                }
-
-                return 0;
-            }
-
-            LOG_NMA.info("PATH 1 SUCCESS: chain=" + residue.getChain().getIdentifier()
-                    + ", seq=" + residue.getSequenceNumber() + ", value=" + d);
-            return d;
+        if (activeMode != null && rawFluctMap.containsKey(activeMode)) {
+            return Collections.singleton(activeMode);
         }
 
-        // ========== PATH 2: Active combination ==========
+        // Check for active combination
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
-        if (activeCombination != null && fluctMap.keySet().containsAll(activeCombination.getNmaSet())) {
-            double sum = 0.0;
-            int successCount = 0;
-            int failCount = 0;
-
-            for (NMA nma : activeCombination.getNmaSet()) {
-                Map<Residue, Double> modeMap = fluctMap.get(nma);
-                if (modeMap != null) {
-                    Double value = modeMap.get(residue);
-                    if (value != null) {
-                        sum += value;
-                        successCount++;
-                    } else {
-                        failCount++;
-                        // Try finding by logical equality
-                        for (Map.Entry<Residue, Double> entry : modeMap.entrySet()) {
-                            Residue mapRes = entry.getKey();
-                            if (mapRes.getChain().getIdentifier().equals(residue.getChain().getIdentifier())
-                                    && mapRes.getSequenceNumber() == residue.getSequenceNumber()) {
-                                sum += entry.getValue();
-                                successCount++;
-                                failCount--;
-                                break;
-                            }
-                        }
-                    }
-                }
+        if (activeCombination != null) {
+            Set<NMA> combinationModes = activeCombination.getNmaSet().stream()
+                    .filter(rawFluctMap::containsKey)
+                    .collect(Collectors.toSet());
+            if (!combinationModes.isEmpty()) {
+                return combinationModes;
             }
-
-            if (failCount > 0) {
-                LOG_NMA.error("PATH 2 PARTIAL FAILURE: chain=" + residue.getChain().getIdentifier()
-                        + ", seq=" + residue.getSequenceNumber()
-                        + ", successCount=" + successCount + ", failCount=" + failCount
-                        + ", sum=" + sum);
-            }
-
-            return sum;
         }
 
-        // ========== PATH 3: Fallback to allFluctMap ==========
-        Map<Residue, Double> allFluctMap = getFluctMapAllByStruct(struct);
-        if (allFluctMap != null && !allFluctMap.isEmpty()) {
-            Double value = allFluctMap.get(residue);
+        // Default: use all available modes
+        return new HashSet<>(rawFluctMap.keySet());
+    }
 
-            if (value == null) {
-                LOG_NMA.error("PATH 3 LOOKUP FAILED for residue: chain=" + residue.getChain().getIdentifier()
-                        + ", seq=" + residue.getSequenceNumber()
-                        + ", residueHashCode=" + System.identityHashCode(residue)
-                        + ", mapSize=" + allFluctMap.size());
-
-                // Try finding by logical equality
-                for (Map.Entry<Residue, Double> entry : allFluctMap.entrySet()) {
-                    Residue mapRes = entry.getKey();
-                    if (mapRes.getChain().getIdentifier().equals(residue.getChain().getIdentifier())
-                            && mapRes.getSequenceNumber() == residue.getSequenceNumber()) {
-                        LOG_NMA.error("  FOUND matching residue with DIFFERENT object instance!"
-                                + " storedHashCode=" + System.identityHashCode(mapRes)
-                                + ", value=" + entry.getValue());
-                        return entry.getValue(); // WORKAROUND: Return the value we found
-                    }
-                }
-
-                return 0.0;
-            }
-
-            LOG_NMA.info("PATH 3 SUCCESS: chain=" + residue.getChain().getIdentifier()
-                    + ", seq=" + residue.getSequenceNumber() + ", value=" + value);
-            return value;
+    // Helper method to generate cache key
+    private String generateCacheKey(Set<NMA> modes) {
+        if (modes.size() == 1) {
+            return "single_" + modes.iterator().next().getNumber();
         }
 
-        return 0;
+        List<Integer> modeNumbers = modes.stream()
+                .map(NMA::getNumber)
+                .sorted()
+                .collect(Collectors.toList());
+
+        if (modeNumbers.size() > 5) {
+            // For large combinations, create compact key
+            return "combo_" + modeNumbers.get(0) + "_to_" + modeNumbers.get(modeNumbers.size() - 1);
+        } else {
+            return "combo_" + modeNumbers.stream()
+                    .map(String::valueOf)
+                    .collect(Collectors.joining("_"));
+        }
+    }
+
+    private Map<Residue, Double> getNormalizedFluctuations(
+            Structure struct,
+            Set<NMA> modes,
+            Map<NMA, Map<Residue, Double>> rawFluctMap,
+            String cacheKey) {
+
+        Map<String, Map<Residue, Double>> structCache
+                = fluctMapNormalizedCache.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
+
+        Map<Residue, Double> cached = structCache.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        // Sum raw contributions: Σ_k (|u_ki|² / λ_k)
+        Map<Residue, Double> summedRaw = new HashMap<>();
+
+        for (NMA mode : modes) {
+            Map<Residue, Double> modeContributions = rawFluctMap.get(mode);
+            if (modeContributions != null) {
+                for (Map.Entry<Residue, Double> entry : modeContributions.entrySet()) {
+                    summedRaw.merge(entry.getKey(), entry.getValue(), Double::sum);
+                }
+            }
+        }
+
+        // Apply your published equation: F_i = (k_B T × summed_raw) / m_i
+        NMAResult nmaRes = getLatestCompletedNMAResultByStructure(struct).orElse(null);
+        if (nmaRes != null) {
+            Map<ResidueKey, Double> residueMassMap = nmaRes.getNMAs().getResidueMassHashMap();
+            double temperature = nmaRes.getNMAs().getNMAList().get(0).getTemperature();
+            double kB_T = temperature; // Assuming kB = 1 in our units
+
+            for (Map.Entry<Residue, Double> entry : summedRaw.entrySet()) {
+                Residue res = entry.getKey();
+                ResidueKey resKey = new ResidueKey(res);
+                Double mass = residueMassMap.get(resKey);
+                if (mass != null && mass != 0) {
+                    double F_i = (kB_T * entry.getValue()) / mass;
+                    summedRaw.put(res, F_i);
+                }
+            }
+        }
+
+        // Normalize to sum=100 for display (Konrad paper likely normalizes to sum=1)
+        double sum = summedRaw.values().stream().mapToDouble(Double::doubleValue).sum();
+
+        Map<Residue, Double> normalized = new HashMap<>();
+        if (sum > 0) {
+            for (Map.Entry<Residue, Double> entry : summedRaw.entrySet()) {
+                // Scale to 100 for easier reading in UI
+                double normalizedVal = 100.0 * entry.getValue() / sum;
+                normalized.put(entry.getKey(), normalizedVal);
+            }
+        }
+
+        structCache.put(cacheKey, normalized);
+        return normalized;
     }
 
     public Map<NMAsCorrelationChartResult, List<Float>> getCorrListPosMap() {
@@ -25152,7 +25206,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     computationComplete.completeExceptionally(t);
                                 } else {
                                     // ADD: Verify fluctuation data before firing completion
-                                    Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapByStruct(structure);
+                                    Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
                                     if (fluctMap != null && !fluctMap.isEmpty()) {
                                         fireFluctuationsComputed(Collections.singletonList(structure));
                                         computationComplete.complete(null);
@@ -25273,73 +25327,320 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private void compFlucts(NMAResult nmaRes) throws IOException {
-        Structure structure = nmaRes.getStructure();
+    /**
+     * Check if current memoization (active modes/combos/working group) is valid
+     * for the chains we're about to use.
+     *
+     * Returns true if memoization matches the chains in the given NMAResult.
+     */
+    public boolean isMemoizationValidForNMAResult(Structure structure, NMAResult nmaResult) {
+        if (nmaResult == null || nmaResult.getNMAs() == null) {
+            LOG_NMA.warn("VALIDATION FAILED: NMAResult or NMAs is null for " + structure.getName());
+            return false;
+        }
 
+        List<String> resultChains = nmaResult.getNMAs().getComputedForChainList();
+        List<String> memoizedChains = getTempComputedForChainListByStruct(structure);
+
+        // ============ NEW: Structure identity diagnostics ============
+        LOG_NMA.info("STRUCTURE IDENTITY: name=" + structure.getName()
+                + ", hashCode=" + System.identityHashCode(structure)
+                + ", equals self=" + structure.equals(structure));
+
+        // Check what's actually in the map
+        LOG_NMA.info("MAP CONTENTS for " + structure.getName() + ":");
+        for (Map.Entry<Structure, List<String>> entry : tempComputedForChainListByStruct.entrySet()) {
+            Structure key = entry.getKey();
+            LOG_NMA.info("  - Structure: name=" + key.getName()
+                    + ", hashCode=" + System.identityHashCode(key)
+                    + ", equals target=" + key.equals(structure)
+                    + ", chains=" + entry.getValue());
+        }
+
+        LOG_NMA.info("VALIDATION CHECK for " + structure.getName()
+                + ": resultChains=" + resultChains
+                + ", memoizedChains=" + memoizedChains);
+
+        if (resultChains == null || resultChains.isEmpty()) {
+            LOG_NMA.warn("VALIDATION FAILED: NMAResult for " + structure.getName() + " has no chain info");
+            return false;
+        }
+
+        if (memoizedChains == null || memoizedChains.isEmpty()) {
+            LOG_NMA.info("VALIDATION FAILED: No previous memoization for " + structure.getName());
+            return false;
+        }
+
+        boolean chainsMatch = chainsMatch(resultChains, memoizedChains);
+
+        if (!chainsMatch) {
+            LOG_NMA.warn("VALIDATION FAILED: Chain mismatch for " + structure.getName()
+                    + " - result has " + resultChains
+                    + ", memoization has " + memoizedChains);
+        } else {
+            LOG_NMA.info("VALIDATION SUCCESS: Chains match for " + structure.getName()
+                    + ": " + resultChains);
+        }
+
+        return chainsMatch;
+    }
+
+    /**
+     * Compare two chain lists (order-independent).
+     */
+    private boolean chainsMatch(List<String> chains1, List<String> chains2) {
+        if (chains1 == null || chains2 == null) {
+            return false;
+        }
+        if (chains1.size() != chains2.size()) {
+            return false;
+        }
+
+        Set<String> set1 = new HashSet<>(chains1);
+        Set<String> set2 = new HashSet<>(chains2);
+        return set1.equals(set2);
+    }
+
+    /**
+     * Clear all memoization for a structure.
+     */
+    public void clearMemoizationForStructure(Structure structure) {
+        LOG_NMA.info("Clearing all memoization for: " + structure.getName());
+
+        // Clear active mode/combination
+        activeModeStructMap.remove(structure);
+        activeCombinationStructMap.remove(structure);
+
+        // Clear working group (nmaListSel)
+        activeNmaListSelMapByStruct.remove(structure);
+        nmaListSelIndexMapByStruct.remove(structure);
+
+        testListSelIndexMapByStruct.remove(structure);
+
+        // Clear slider values
+        initialLowerSliderValueMapByStruct.remove(structure);
+        initialUpperSliderValueMapByStruct.remove(structure);
+
+        // Note: We don't clear tempComputedForChainListByStruct here - 
+        // it will be updated when new computation completes
+    }
+
+    /**
+     * Update active mode/combination to use NMA objects from the chain
+     * computation in nmaResult. This handles: - Chain switches with active
+     * single mode - Chain switches with active combination - Returning to
+     * previously computed chains (restoration)
+     */
+    public void updateActiveModeReferencesForChain(Structure structure, NMAResult nmaResult) {
+        List<NMA> newNmaList = nmaResult.getNMAs().getNMAList();
+        List<String> resultChains = nmaResult.getNMAs().getComputedForChainList();
+
+        LOG_NMA.info("updateActiveModeReferencesForChain CALLED for " + structure.getName()
+                + " with chains: " + resultChains + ", available modes: " + newNmaList.size());
+
+        // ============ PRIORITY 1: Check active single mode ============
+        NMA oldActiveMode = getActiveModeByStruct(structure);
+
+        if (oldActiveMode != null) {
+            int modeNumber = oldActiveMode.getNumber();
+            LOG_NMA.info("Found active single mode: " + modeNumber);
+
+            // Find equivalent mode in new result
+            NMA newActiveMode = newNmaList.stream()
+                    .filter(nma -> nma.getNumber() == modeNumber)
+                    .findFirst()
+                    .orElse(null);
+
+            if (newActiveMode != null) {
+                setActiveModeByStruct(structure, newActiveMode, false);
+                LOG_NMA.info("Restored active single mode: mode=" + modeNumber
+                        + " for chains " + resultChains);
+            } else {
+                activeModeStructMap.remove(structure);
+                LOG_NMA.warn("Active mode " + modeNumber
+                        + " not available in result for chains " + resultChains + " - cleared");
+            }
+            return;
+        }
+
+        // ============ PRIORITY 2: Check active combination ============
+        NMACombination oldCombination = getActiveCombinationByStruct(structure);
+
+        if (oldCombination != null) {
+            Set<Integer> modeNumbers = oldCombination.getNmaSet().stream()
+                    .map(NMA::getNumber)
+                    .collect(Collectors.toSet());
+
+            LOG_NMA.info("Found active combination with modes: " + modeNumbers);
+
+            // Find equivalent modes in new result
+            LinkedHashSet<NMA> newModes = newNmaList.stream()
+                    .filter(nma -> modeNumbers.contains(nma.getNumber()))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+
+            if (newModes.size() >= 2) {
+                NMACombination newCombination = new NMACombination(
+                        oldCombination.getInternalId(),
+                        structure,
+                        newModes,
+                        oldCombination.getColor()
+                );
+
+                if (oldCombination.getPhases() != null && !oldCombination.getPhases().isEmpty()) {
+                    newCombination.setPhases(new ArrayList<>(oldCombination.getPhases()));
+                }
+
+                getActiveCombinationStructMap().put(structure, newCombination);
+                LOG_NMA.info("Restored active combination with " + newModes.size()
+                        + " modes for chains " + resultChains);
+            } else {
+                removeActiveCombination(structure, false);
+                LOG_NMA.warn("Active combination not fully available in result for chains "
+                        + resultChains + " (found " + newModes.size() + " of " + modeNumbers.size()
+                        + " modes) - cleared");
+            }
+            return;
+        }
+
+        // ============ FALLBACK: Check working group ============
+        List<NMA> activeNmaList = getActiveNmaListSelMapByStruct(structure);
+
+        if (activeNmaList != null && !activeNmaList.isEmpty()) {
+            Set<Integer> workingGroupModes = activeNmaList.stream()
+                    .map(NMA::getNumber)
+                    .collect(Collectors.toSet());
+
+            LOG_NMA.info("Found working group with " + workingGroupModes.size()
+                    + " modes: " + workingGroupModes);
+
+            // If only 1 mode in working group, set as active single mode
+            if (workingGroupModes.size() == 1) {
+                int modeNumber = workingGroupModes.iterator().next();
+                NMA newActiveMode = newNmaList.stream()
+                        .filter(nma -> nma.getNumber() == modeNumber)
+                        .findFirst()
+                        .orElse(null);
+
+                if (newActiveMode != null) {
+                    setActiveModeByStruct(structure, newActiveMode, false);
+                    LOG_NMA.info("Set single mode from working group: mode=" + modeNumber
+                            + " for chains " + resultChains);
+                }
+            }
+        } else {
+            LOG_NMA.info("No active mode, combination, or working group to update");
+        }
+    }
+
+    private void initFluctuationMaps(Structure structure, NMAResult nmaRes) {
+        // Initialize raw per-mode storage
+        fluctMapRawByMode.put(structure, new ConcurrentHashMap<>());
+
+        // Clear any cached normalized values
+        fluctMapNormalizedCache.remove(structure);
+
+        List<String> chainList = nmaRes.getNMAs().getComputedForChainList();
+        LOG_NMA.info("INIT FLUCT MAPS: Initializing raw per-mode storage for chains: " + chainList);
+    }
+
+    public void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes) throws IOException {
+        LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
+
+        // Wait for and validate mass data
         waitForMassDataLoaded(structure);
+        ensureCompleteMassData(structure, nmaRes);
 
-        // ADD: Force complete mass data loading for ALL modes before processing
+        // Initialize raw per-mode storage
+        initFluctuationMaps(structure, nmaRes);
+
+        // Get eigenvalues (needed for raw fluctuation formula)
+        List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(
+                nmaRes.getNMAs().getEigenvalues());
+
+        // Process modes sequentially, storing RAW contributions
+        List<NMA> modesToProcess = nmaRes.getNMAs().getNMAList().stream()
+                .skip(6)
+                .collect(Collectors.toList());
+
+        LOG_NMA.info("Processing " + modesToProcess.size()
+                + " modes sequentially for structure: " + structure.getName());
+
+        int processedCount = 0;
+        long startTime = System.currentTimeMillis();
+
+        for (NMA mode : modesToProcess) {
+            try {
+                // Store raw fluctuations for this mode
+                computeModeFluctuations(mode, structure, nmaRes, eigenvalues);
+                processedCount++;
+
+                // Log progress
+                if (processedCount % 29 == 0) {
+                    long elapsed = System.currentTimeMillis() - startTime;
+                    double rate = processedCount / (elapsed / 1000.0);
+                    LOG_NMA.info(String.format("Processed %d/%d modes for %s (%.1f modes/sec)",
+                            processedCount, modesToProcess.size(), structure.getName(), rate));
+                }
+            } catch (Exception ex) {
+                LOG_NMA.error("Error processing mode " + mode.getNumber()
+                        + " for structure " + structure.getName(), ex);
+            }
+        }
+
+        // Mark fluctuations as complete
+        fluctuationsComputationComplete.put(structure, true);
+
+        LOG_NMA.info("Cached raw fluctuation data for "
+                + getFluctMapRawByMode(structure).size() + " modes");
+
+        // Log diagnostic info
+        logFluctuationStorageInfo(structure);
+    }
+
+    // Helper method: ensure complete mass data
+    private void ensureCompleteMassData(Structure structure, NMAResult nmaRes) throws IOException {
         LOG_NMA.info("Ensuring complete mass data loading for all modes...");
-        boolean massDataComplete = false;
+
         int attempts = 0;
-        while (!massDataComplete && attempts < 3) {
+        while (attempts < 3) {
             attempts++;
             try {
-                // Load mass data if not already loaded
+                // Load mass data if empty
                 if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
                     nmaRes.getNMAs().loadMassesDataFromFile();
                 }
 
-                // Convert ALL modes to vibrational first
+                // Convert all modes to vibrational
                 for (NMA mode : nmaRes.getNMAs().getNMAList()) {
                     if (!mode.getIsVibrational() && mode.getNumber() >= 6) {
                         mode.rawModeToVibrational();
                     }
                 }
 
-                // Verify mass data completeness
-                int expectedResidueCount = structure.getResidues().stream()
+                // Verify completeness
+                List<String> computedChains = nmaRes.getNMAs().getComputedForChainList();
+                int expectedCount = (int) structure.getResidues().stream()
                         .filter(res -> res.isAminoAcid()
-                        && nmaRes.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier()))
-                        .mapToInt(res -> 1)
-                        .sum();
+                        && computedChains.contains(res.getChain().getIdentifier()))
+                        .count();
 
-                int actualMassCount = nmaRes.getNMAs().getResidueMassHashMap().size();
-
+                // FIXED: Use ResidueKey map
                 Map<ResidueKey, Double> residueMassMap = nmaRes.getNMAs().getResidueMassHashMap();
+                int actualCount = residueMassMap.size();
 
-                // ========== DIAGNOSTIC LOGGING ==========
-                LOG_NMA.info("HYPOTHESIS H3: ResidueMass map size=" + residueMassMap.size() + " for structure=" + structure.getName());
+                // Log which chains are covered
+                Set<String> coveredChains = residueMassMap.keySet().stream()
+                        .map(ResidueKey::getChainIdentifier)
+                        .collect(Collectors.toSet());
+                LOG_NMA.info("Mass data covers chains: " + coveredChains);
 
-                // Check which chains the mass data covers
-                Set<String> chainIDs = new HashSet<>();
-                for (ResidueKey key : residueMassMap.keySet()) {
-                    chainIDs.add(key.getChainIdentifier());
-                }
-                LOG_NMA.info("HYPOTHESIS H3: Mass data covers chains: " + chainIDs);
-
-                // Sample a few mass values
-                /*int sampleCount = 0;
-                for (Map.Entry<ResidueKey, Double> entry : residueMassMap.entrySet()) {
-                if (sampleCount < 3) {
-                ResidueKey key = entry.getKey();
-                Double mass = entry.getValue();
-                LOG_NMA.info("HYPOTHESIS H3: Sample mass[" + sampleCount + "]: chain="
-                + key.getChainIdentifier()
-                + ", residue=" + key.getSequenceNumber()
-                + ", mass=" + mass);
-                sampleCount++;
+                if (actualCount >= expectedCount * 0.95) {
+                    LOG_NMA.info("Mass data loading complete. Expected: ~"
+                            + expectedCount + ", Actual: " + actualCount);
+                    return;
                 } else {
-                break;
-                }
-                }*/
-                if (actualMassCount >= expectedResidueCount * 0.95) { // Allow 5% tolerance
-                    massDataComplete = true;
-                    LOG_NMA.info("Mass data loading complete. Expected: ~" + expectedResidueCount
-                            + ", Actual: " + actualMassCount);
-                } else {
-                    LOG_NMA.warn("Mass data incomplete. Expected: ~" + expectedResidueCount
-                            + ", Actual: " + actualMassCount + ". Retrying...");
+                    LOG_NMA.warn("Mass data incomplete. Expected: ~" + expectedCount
+                            + ", Actual: " + actualCount + ". Retrying...");
                     Thread.sleep(500);
                 }
             } catch (Exception e) {
@@ -25347,144 +25648,64 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        if (!massDataComplete) {
-            throw new IOException("Failed to load complete mass data after " + attempts + " attempts");
-        }
+        throw new IOException("Failed to load complete mass data after " + attempts + " attempts");
+    }
 
-        // Initialize fluctuation maps
-        initializeFluctuationMaps(structure, nmaRes);
+    // Helper method: log storage info
+    private void logFluctuationStorageInfo(Structure structure) {
+        Map<NMA, Map<Residue, Double>> rawMap = getFluctMapRawByMode(structure);
+        if (!rawMap.isEmpty()) {
+            // Log first 3 modes as samples
+            int count = 0;
+            for (Map.Entry<NMA, Map<Residue, Double>> entry : rawMap.entrySet()) {
+                if (count < 3) {
+                    NMA mode = entry.getKey();
+                    Map<Residue, Double> residueMap = entry.getValue();
+                    double maxRaw = residueMap.isEmpty() ? 0 : Collections.max(residueMap.values());
 
-        // CHANGE: Process modes sequentially to avoid concurrent modification
-        List<NMA> modesToProcess = nmaRes.getNMAs().getNMAList().stream()
-                .skip(6)
-                .collect(Collectors.toList());
-
-        LOG_NMA.info("Processing " + modesToProcess.size() + " modes sequentially for structure: " + structure.getName());
-
-        // In the mode processing loop
-        int processedCount = 0;
-        int totalModes = modesToProcess.size();
-        long startTime = System.currentTimeMillis();
-
-        for (NMA mode : modesToProcess) {
-            try {
-                processMode(mode, structure, nmaRes);
-                processedCount++;
-
-                // Log progress every 100 modes or 10%
-                if (processedCount % 100 == 0 || processedCount % (totalModes / 10) == 0) {
-                    long elapsed = System.currentTimeMillis() - startTime;
-                    double rate = processedCount / (elapsed / 1000.0);
-                    LOG_NMA.info(String.format("Processed %d/%d modes for %s (%.1f modes/sec)",
-                            processedCount, totalModes, structure.getName(), rate));
+                    LOG_NMA.info("STORAGE NMA[" + count + "]: mode=" + mode.getNumber()
+                            + ", hashCode=" + System.identityHashCode(mode)
+                            + ", maxRaw=" + maxRaw
+                            + ", residueCount=" + residueMap.size());
+                    count++;
+                } else {
+                    break;
                 }
-            } catch (IOException ex) {
-                LOG_NMA.error(String.format("Error processing mode %d for structure %s",
-                        mode.getNumber(), structure.getName()), ex);
             }
         }
-
-        // Normalize and finalize fluctuations
-        normalizeFluctuations(structure, nmaRes);
     }
 
-    private void initializeFluctuationMaps(Structure structure, NMAResult nmaRes) {
-        // Ensure maps exist
-        getFluctMapByStruct(structure);  // This will create if not exists
-        Map<Residue, Double> allFluctMap = getFluctMapAllByStruct(structure);
-
-        // Clear any existing data
-        clearFluctuationMaps(structure);
-
-        // Initialize with zero values
-        for (Residue res : structure.getResidues()) {
-            if (res.isAminoAcid() && nmaRes.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier())) {
-                allFluctMap.put(res, 0d);
-            }
-        }
-
-        List<String> computedChains = nmaRes.getNMAs().getComputedForChainList();
-        LOG_NMA.info("INIT FLUCT MAPS: getComputedForChainList() = " + computedChains);
-        LOG_NMA.info("INIT FLUCT MAPS: Initializing fluctMapAllByStruct with residues from chains: " + computedChains);
-    }
-
-    private void processMode(NMA mode, Structure structure, NMAResult nmaRes) throws IOException {
-        // REMOVE the mass loading logic here since it's now handled in compFlucts
-        // Just verify the mode is vibrational
+    private void computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, List<Double> eigenvalues) throws IOException {
         if (!mode.getIsVibrational()) {
-            LOG_NMA.error("Mode " + mode.getNumber() + " is not vibrational. This should not happen.");
-            return;
+            mode.rawModeToVibrational();
         }
 
         if (mode.getVibrationalAtomMap() == null || mode.getVibrationalAtomMap().isEmpty()) {
-            LOG_NMA.warn(String.format("Vibrational atom map is empty for mode {} in structure: {}",
-                    mode.getNumber(), structure.getName()));
+            LOG_NMA.warn("Vibrational atom map is empty for mode " + mode.getNumber());
             return;
         }
 
-        HashMap<Residue, Double> fluctResMap = new HashMap<>();
-        double sum = computeModeFluctuations(mode, structure, nmaRes, fluctResMap);
-
-        // Normalize the squared displacements
-        normalizeAndStoreModeFluctuations(fluctResMap, sum, structure, mode);
-    }
-
-    private double computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, HashMap<Residue, Double> fluctResMap) {
-        double sum = 0d;
-        List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(nmaRes.getNMAs().getEigenvalues());
+        Map<Residue, Double> modeRawFluctuations = new HashMap<>();
+        List<String> chainList = nmaRes.getNMAs().getComputedForChainList();
 
         for (Residue res : structure.getResidues()) {
-            // Filtering residues on getComputedForChainList
-            if (isResidueEligibleForFluctuation(res, nmaRes)) {
-                if (mode.getVibrationalAtomMap().get(res.getAlphaCarbon()) != null) {
-                    Vector3f modeVec = new Vector3f(mode.getVibrationalAtomMap().get(res.getAlphaCarbon()));
-                    if (modeVec != null) {
-                        double squaredLength = modeVec.lengthSquared();
-                        fluctResMap.put(res, squaredLength);
-                        sum += squaredLength;
+            if (res.isAminoAcid()
+                    && chainList.contains(res.getChain().getIdentifier())
+                    && res.getAlphaCarbon() != null) {
 
-                        updateAllModesFluctuation(res, mode, eigenvalues, structure);
-                    }
+                Vector3f modeVec = mode.getModeAtomMap().get(res.getAlphaCarbon());
+                if (modeVec != null) {
+                    double lambda = eigenvalues.get(mode.getNumber()); // λ = 4π²f²
+
+                    // Store RAW: |u|² / λ (NOT λ²!)
+                    // This gives the un-normalized contribution per published equation
+                    double rawContribution = modeVec.lengthSquared() / lambda;
+                    modeRawFluctuations.put(res, rawContribution);
                 }
             }
         }
-        return sum;
-    }
 
-    private boolean isResidueEligibleForFluctuation(Residue res, NMAResult nmaRes) {
-        return res.isAminoAcid()
-                && nmaRes.getNMAs().getComputedForChainList().contains(res.getChain().getIdentifier())
-                && res.getAlphaCarbon() != null;
-    }
-
-    private void updateAllModesFluctuation(Residue res, NMA mode, List<Double> eigenvalues, Structure structure) {
-        Vector3f modeVecRaw = new Vector3f(mode.getModeAtomMap().get(res.getAlphaCarbon()));
-        if (modeVecRaw != null) {
-            double f = getFluctMapAllByStruct(structure).getOrDefault(res, 0d);
-            f += ((modeVecRaw.lengthSquared()) / Math.pow(eigenvalues.get(mode.getNumber()), 2));
-            getFluctMapAllByStruct(structure).put(res, f);
-        }
-    }
-
-    private void normalizeAndStoreModeFluctuations(HashMap<Residue, Double> fluctResMap, double sum, Structure structure, NMA mode) {
-        // Create a new map for the normalized values to avoid modifying while iterating
-        Map<Residue, Double> normalizedMap = new HashMap<>();
-
-        for (Map.Entry<Residue, Double> entry : fluctResMap.entrySet()) {
-            double norm = 100d * entry.getValue() / sum;
-            normalizedMap.put(entry.getKey(), norm);
-        }
-
-        // Thread-safe put into the concurrent map
-        Map<NMA, Map<Residue, Double>> structFluctMap = getFluctMapByStruct(structure);
-        if (structFluctMap instanceof ConcurrentHashMap) {
-            ((ConcurrentHashMap<NMA, Map<Residue, Double>>) structFluctMap).put(mode, normalizedMap);
-        } else {
-            // Fallback with synchronization if needed
-            synchronized (structFluctMap) {
-                structFluctMap.put(mode, normalizedMap);
-            }
-        }
+        getFluctMapRawByMode(structure).put(mode, modeRawFluctuations);
     }
 
     public void clearFluctuationMaps(Structure structure) {
@@ -25492,63 +25713,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        // CRITICAL: Remove and recreate maps to ensure no stale Residue objects
-        fluctMapByStruct.remove(structure);
-        fluctMapAllByStruct.remove(structure);
-
-        // Recreate fresh maps
-        fluctMapByStruct.put(structure, new ConcurrentHashMap<>());
-        fluctMapAllByStruct.put(structure, new ConcurrentHashMap<>());
+        fluctMapRawByMode.remove(structure);
+        fluctMapNormalizedCache.remove(structure); // Clear display cache
+        fluctuationsComputationComplete.put(structure, false);
 
         LOG_NMA.info("Cleared and recreated fluctuation maps for structure: " + structure.getName());
-    }
-
-    private void normalizeFluctuations(Structure structure, NMAResult nmaRes) {
-        Map<Residue, Double> allFluctMap = getFluctMapAllByStruct(structure);
-        LOG_NMA.info("NORMALIZE: fluctMapAllByStruct size = " + allFluctMap.size());
-
-        Map<String, Long> chainCounts = allFluctMap.keySet().stream()
-                .collect(Collectors.groupingBy(r -> r.getChain().getIdentifier(), Collectors.counting()));
-        LOG_NMA.info("NORMALIZE: Residues per chain: " + chainCounts);
-
-        // === Log values BEFORE mass normalization ===
-        double sumBeforeMass = allFluctMap.values().stream().mapToDouble(v -> v).sum();
-        double maxBeforeMass = allFluctMap.values().stream().mapToDouble(v -> v).max().orElse(0);
-        LOG_NMA.info("NORMALIZE: BEFORE mass normalization - sum=" + sumBeforeMass + ", max=" + maxBeforeMass);
-
-        double temperature = nmaRes.getNMAs().getNMAList().get(0).getTemperature();
-        LOG_NMA.info("NORMALIZE: Temperature=" + temperature);
-
-        // Normalize by mass and temperature
-        for (Map.Entry<Residue, Double> entry : allFluctMap.entrySet()) {
-            Residue residue = entry.getKey();
-            Double mass = nmaRes.getNMAs().getMassForResidue(residue);
-            if (mass != null && mass != 0) {
-                double val = entry.getValue() / mass;
-                val *= (temperature / Math.pow(2 * Math.PI, 2));
-                allFluctMap.put(residue, val);
-            } else {
-                LOG_NMA.warn(String.format("Missing or zero mass for residue %s in structure %s", residue, structure.getName()));
-            }
-        }
-
-        // === Log values AFTER mass normalization but BEFORE final normalization ===
-        double sumAfterMass = allFluctMap.values().stream().mapToDouble(v -> v).sum();
-        double maxAfterMass = allFluctMap.values().stream().mapToDouble(v -> v).max().orElse(0);
-        LOG_NMA.info("NORMALIZE: AFTER mass normalization - sum=" + sumAfterMass + ", max=" + maxAfterMass);
-
-        // Final normalization
-        double sumAll = allFluctMap.values().stream()
-                .mapToDouble(v -> v * v)
-                .sum();
-        LOG_NMA.info("NORMALIZE: sumAll (sum of squares) = " + sumAll);
-
-        allFluctMap.replaceAll((k, v) -> 100d * v * v / sumAll);
-
-        // === Log final values ===
-        double sumFinal = allFluctMap.values().stream().mapToDouble(v -> v).sum();
-        double maxFinal = allFluctMap.values().stream().mapToDouble(v -> v).max().orElse(0);
-        LOG_NMA.info("NORMALIZE: FINAL values - sum=" + sumFinal + ", max=" + maxFinal);
     }
 
     /**

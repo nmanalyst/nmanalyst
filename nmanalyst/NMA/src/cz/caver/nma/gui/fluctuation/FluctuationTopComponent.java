@@ -1440,7 +1440,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private void storeInitialValuesForAllStructures(int lowerValue, int upperValue) {
         structureController.getStructures().stream()
                 .filter(s -> {
-                    Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(s);
+                    Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(s);
                     return fluctMap != null && !fluctMap.isEmpty();
                 })
                 .forEach(structure -> {
@@ -1482,8 +1482,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     private void restoreComparativeSliderFromMainSliderGUIState(Structure activeStructure) {
         GUIState st = nmaController.getGuiStateByStruct(activeStructure);
-        if (st != null && nmaController.getFluctMapByStruct(activeStructure) != null
-                && !nmaController.getFluctMapByStruct(activeStructure).isEmpty()) {
+        if (st != null && nmaController.getFluctMapRawByMode(activeStructure) != null
+                && !nmaController.getFluctMapRawByMode(activeStructure).isEmpty()) {
             // e.g. restore the previous slider range from that state
             int oldLower = st.getModeRangeSliderValueLower();
             int oldUpper = st.getModeRangeSliderValueUpper();
@@ -1620,13 +1620,13 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             );
 
             boolean isAnyFluctuationComputed = muldipleStructureSet.stream()
-                    .anyMatch(s -> nmaController.getFluctMapByStruct(s) != null
-                    && !nmaController.getFluctMapByStruct(s).isEmpty());
+                    .anyMatch(s -> nmaController.getFluctMapRawByMode(s) != null
+                    && !nmaController.getFluctMapRawByMode(s).isEmpty());
 
             comparativeToggleButton.setEnabled(
                     (multipleStructures && ((activeStructure != null
-                    && nmaController.getFluctMapByStruct(activeStructure) != null
-                    && !nmaController.getFluctMapByStruct(activeStructure).isEmpty())
+                    && nmaController.getFluctMapRawByMode(activeStructure) != null
+                    && !nmaController.getFluctMapRawByMode(activeStructure).isEmpty())
                     || (isAnyFluctuationComputed)))
                     || (comparativeToggleButton.isSelected() && activeStructure != null));
 
@@ -1828,8 +1828,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
                 // re-activate the comparative jToggle button if necessary
                 if (comparativeToggleButton.isSelected()
-                        && nmaController.getFluctMapByStruct(addingStructure) != null
-                        && !nmaController.getFluctMapByStruct(addingStructure).isEmpty()) {
+                        && nmaController.getFluctMapRawByMode(addingStructure) != null
+                        && !nmaController.getFluctMapRawByMode(addingStructure).isEmpty()) {
                     comparativeToggleButtonAction(comparativeToggleButton.isSelected());
                 }
             }
@@ -1853,8 +1853,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
 
         List<Structure> allComputedStructureList = structureController.getStructures().stream()
-                .filter(s -> nmaController.getFluctMapByStruct(s) != null
-                && !nmaController.getFluctMapByStruct(s).isEmpty())
+                .filter(s -> nmaController.getFluctMapRawByMode(s) != null
+                && !nmaController.getFluctMapRawByMode(s).isEmpty())
                 .collect(Collectors.toList());
 
         // Backup each structure’s persistent chain selection.

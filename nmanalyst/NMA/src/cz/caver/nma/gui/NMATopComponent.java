@@ -676,7 +676,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
 
             // Update nmaListSel based on the saved working group
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 setNmaListSelWholeRangeAsync(structure,
                         getModeRangeSliderValueLower(),
                         getModeRangeSliderValueUpper()
@@ -2031,7 +2031,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 : new ArrayList<>(currentContent);
 
         // Update nmaListSel model with reordered content
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             nmaListSelModel.clear();
             ADDModesToNmaListSelByStruct(struct, updatedNmaListSelContent, true, false);
         });
@@ -2084,7 +2084,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // Remove modes from the list model
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             for (NMA mode : selectedModes) {
                 nmaListSelModel.removeElement(mode);
             }
@@ -2372,7 +2372,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         Set<Integer> targetIndicesTest = getTargetIndicesForTestListSel(activeMode, activeComb);
 
         // --- Update both JLists while disabling their listeners ---
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             SETSelectedIndicesNmaListSel(targetIndicesNma.toArray(new Integer[0]));
         });
         withTestListSelListenerDisabled(() -> {
@@ -2446,7 +2446,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Get current model content (if any).
         final AtomicReference<List<NMA>> currentModelContent = new AtomicReference<>(nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
 
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             // (A) If we want to reload the content (e.g. due to a slider change),
             // then clear and repopulate the model.
             if (reloadContent) {
@@ -2603,7 +2603,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Update the nmaListSel model if it has changed.
         if (!newModel.equals(nmaListSelModel)) {
             // Use withListenerDisabled to avoid triggering events
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 nmaListSelModel.clear();
                 // Add the modes in the order of sortedList.
                 ADDModesToNmaListSelByStruct(struct, sortedList, true, true);
@@ -2634,7 +2634,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (isNmaListSelListenerNotified) {
             nmaListSel.clearSelection();
         } else {
-            withListenerDisabled(() -> nmaListSel.clearSelection());
+            withNmaListSelListenerDisabled(() -> nmaListSel.clearSelection());
         }
         if (isNmaListIndexRemoved) {
             nmaController.removeStructInNmaListSelIndexMapByStruct(structure);
@@ -2730,7 +2730,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.setTempComputedForChainListByStruct(structure, computationChains);
 
             // Check cache
-            Map<NMA, Map<Residue, Double>> cachedFluctMap = nmaController.getFluctMapByStruct(structure);
+            Map<NMA, Map<Residue, Double>> cachedFluctMap = nmaController.getFluctMapRawByMode(structure);
             boolean hasCachedFluctuations = cachedFluctMap != null && !cachedFluctMap.isEmpty();
             boolean rawCacheIsValid = false;
 
@@ -2792,8 +2792,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             if (throwable != null) {
                                 log.error("Failed to compute fluctuations for structure: "
                                         + structure.getName(), throwable);
-                                log.error("Failed to compute fluctuations for structure: "
-                                        + structure.getName(), throwable);
 
                                 if (progressHandle != null) {
                                     SwingUtilities.invokeLater(() -> {
@@ -2804,8 +2802,35 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     });
                                 }
                             } else {
+                                // ============ NEW: Verify this computation is still relevant ============
+                                if (!nmaController.isCurrentNMAResult(nmaResult)) {
+                                    log.warn("Discarding stale fluctuation results for " + structure.getName()
+                                            + " - newer computation has completed (result id: " + nmaResult.getId() + ")");
+
+                                    // Mark as complete but don't store or update UI
+                                    DualComputationState state = computationStates.get(structure);
+                                    if (state != null) {
+                                        state.fluctuationCompleted = true;
+                                    }
+                                    return;
+                                }
+
+                                // ============ NEW: Verify chains haven't changed ============
+                                if (!chainsMatch(computationChains, currentChains)) {
+                                    log.warn("Discarding stale fluctuation results for " + structure.getName()
+                                            + " - chains changed during computation (computed: " + computationChains
+                                            + ", current: " + currentChains + ")");
+
+                                    // Mark as complete but don't store or update UI
+                                    DualComputationState state = computationStates.get(structure);
+                                    if (state != null) {
+                                        state.fluctuationCompleted = true;
+                                    }
+                                    return;
+                                }
+
                                 log.info("Successfully computed fluctuations for structure: "
-                                        + structure.getName());
+                                        + structure.getName() + " (result id: " + nmaResult.getId() + ")");
 
                                 // Set chain state BEFORE invoking on EDT
                                 List<Chain> correctChains = structure.getChains().stream()
@@ -2885,6 +2910,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     + structure.getName(), e);
             throw e;
         }
+    }
+
+    /**
+     * Compare two chain lists (order-independent).
+     */
+    private boolean chainsMatch(List<String> chains1, List<String> chains2) {
+        if (chains1 == null || chains2 == null) {
+            return false;
+        }
+        if (chains1.size() != chains2.size()) {
+            return false;
+        }
+
+        Set<String> set1 = new HashSet<>(chains1);
+        Set<String> set2 = new HashSet<>(chains2);
+        return set1.equals(set2);
     }
 
     /**
@@ -3041,7 +3082,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     })
                     .collect(Collectors.groupingBy(
                             structure -> {
-                                return !nmaController.getFluctMapByStruct(structure).isEmpty();
+                                return !nmaController.getFluctMapRawByMode(structure).isEmpty();
                             },
                             Collectors.toSet()
                     ));
@@ -3163,7 +3204,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Handle toggle off for all selected structures that have computed fluctuations
             selectedStructures.forEach(structure -> {
                 // Only toggle off structures that have computed fluctuations
-                if (!nmaController.getFluctMapByStruct(structure).isEmpty()) {
+                if (!nmaController.getFluctMapRawByMode(structure).isEmpty()) {
                     handleStructureToggleOff(structure, atomColoringStrategy);
                 }
             });
@@ -3207,7 +3248,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void updateFluctuationToggleButtonState(Set<Structure> selectedStructures) {
         // Only consider structures that have computed fluctuations
         Set<Structure> computedStructures = selectedStructures.stream()
-                .filter(structure -> !nmaController.getFluctMapByStruct(structure).isEmpty())
+                .filter(structure -> !nmaController.getFluctMapRawByMode(structure).isEmpty())
                 .collect(Collectors.toSet());
 
         if (computedStructures.isEmpty()) {
@@ -3729,6 +3770,31 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
+        // ============ NEW: Cancel any in-progress computations for selected structures ============
+        for (Structure structure : selectedStructures) {
+            // Check if there's an ongoing NMA computation
+            Promise<LinkedHashSet<NMAResult>> existingTask = nmaController.getActiveNMAResultStructPromiseSetMap().get(structure);
+            if (existingTask != null && !existingTask.isDone()) {
+                log.warn("Cancelling in-progress NMA computation for " + structure.getName()
+                        + " before starting new computation");
+                existingTask.cancel(true);
+                nmaController.getActiveNMAResultStructPromiseSetMap().remove(structure);
+            }
+
+            // Also ensure any fluctuation computation is stopped
+            if (nmaController.isFluctuationComputationInProgress(structure)) {
+                log.warn("Forcing end of in-progress fluctuation computation for " + structure.getName());
+                nmaController.endFluctuationComputation(structure);
+            }
+        }
+
+        // Give computations a moment to actually cancel
+        try {
+            Thread.sleep(100);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
         // Track which structure is currently active before we start computation
         final Structure initialActiveStructure = nmaController.getSelectedStructure();
 
@@ -3782,10 +3848,28 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     log.info("Normal modes already cached for " + structure.getName()
                             + " with chains: " + currentChains + " - using cached data");
 
+                    // ============ NEW: Mark as cache restoration ============
+                    nmaController.setIsFromCache(structure, true);
                     // ============ CRITICAL: Restore the cached NMAResult to the structure ============
                     NMAResult cachedResult = nmaController.getCachedNMAResult(structure, currentChains);
 
                     if (cachedResult != null) {
+                        // ============ NEW: Diagnostic logging ============
+                        if (cachedResult.getNMAs() != null) {
+                            List<String> cachedChains = cachedResult.getNMAs().getComputedForChainList();
+                            log.info("DIAGNOSTIC: Cached result has chain info: " + cachedChains);
+                        } else {
+                            log.warn("DIAGNOSTIC: Cached result has NULL NMAs!");
+                        }
+
+                        // ============ NEW: Validate memoization against cached result ============
+                        if (!nmaController.isMemoizationValidForNMAResult(structure, cachedResult)) {
+                            log.info("Memoization invalid for cached result - clearing before restoration");
+                            nmaController.clearMemoizationForStructure(structure);
+
+                            setSliderValues(7, 33);
+                        }
+
                         // Update the controller state to register this NMAResult
                         nmaController.updateState(cachedResult);
 
@@ -3793,7 +3877,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         nmaController.storeLatestNMAResult(structure, cachedResult);
 
                         log.info("Restored cached NMA result with " + cachedResult.getNMAs().size()
-                                + " modes for structure: " + structure.getName());
+                                + " modes for structure: " + structure.getName()
+                                + " with chains: " + currentChains);
+
+                        // ============ NEW: Update active mode/combination references ============
+                        nmaController.updateActiveModeReferencesForChain(structure, cachedResult);
                     } else {
                         log.error("Cached NMA result is null for " + structure.getName() + " - skipping cache");
                         cachedStructures.add(structure);
@@ -3847,29 +3935,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                         SwingUtilities.invokeLater(() -> {
                             // Load the modes into the UI
-                            withListenerDisabled(() -> {
+                            withNmaListSelListenerDisabled(() -> {
                                 setNmaListSelWholeRangeAsync(structure,
                                         getModeRangeSliderValueLower(),
                                         getModeRangeSliderValueUpper()
                                 );
                             });
 
-                            // Update active mode list
-                            List<NMA> nmaListContent = nmaController.loadModesFromSliderRange(
-                                    structure,
-                                    getModeRangeSliderValueLower(),
-                                    getModeRangeSliderValueUpper()
-                            );
-
-                            nmaController.setActiveNmaListSelMapByStruct(structure, nmaListContent, true);
-
-                            log.info("Updated mode list for cached structure: " + structure.getName()
-                                    + " with " + nmaListContent.size() + " modes");
+                            log.info("Preserved memoized mode selection for: " + structure.getName());
 
                             // Fire fluctuation events ONLY for active structure
                             if (isActiveStructure) {
                                 nmaController.fireFluctuationsComputed(Collections.singletonList(structure));
                                 log.info("Fired fluctuation events for active structure: " + structure.getName());
+
+                                // ============ NEW: Clear flag after events ============
+                                SwingUtilities.invokeLater(() -> {
+                                    nmaController.setIsFromCache(structure, false);
+                                });
                             } else {
                                 log.info("Skipped firing events for cached structure " + structure.getName()
                                         + " (not currently active)");
@@ -3880,7 +3963,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                         // ============ CRITICAL: Update UI to show the loaded modes ============
                         SwingUtilities.invokeLater(() -> {
-                            withListenerDisabled(() -> {
+                            withNmaListSelListenerDisabled(() -> {
                                 setNmaListSelWholeRangeAsync(structure,
                                         getModeRangeSliderValueLower(),
                                         getModeRangeSliderValueUpper()
@@ -3943,21 +4026,42 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         }
 
+        // ============ UPDATED: Clear memoization for chain switches ============
         for (Structure structure : allowedStructures) {
+            // For fresh computation, we need to check against PREVIOUS computation
+            List<String> computingChains = nmaController.getActiveChainCompSelectionByStruct(structure);
+            List<String> previousChains = nmaController.getTempComputedForChainListByStruct(structure);
+
+            boolean isDifferentChain = (previousChains != null && !previousChains.equals(computingChains));
+
+            if (isDifferentChain) {
+                log.info("Chain switch detected for " + structure.getName()
+                        + " from " + previousChains + " to " + computingChains
+                        + " - clearing memoization and resetting slider");
+
+                nmaController.clearMemoizationForStructure(structure);
+
+                // Reset slider to default
+                setSliderValues(7, 33);
+            } else {
+                log.info("Same or first chain for " + structure.getName()
+                        + " (computing: " + computingChains + ", previous: " + previousChains + ")");
+            }
+
             structuresInAutoComputation.add(structure);
             log.info("Marked " + structure.getName() + " as in auto-computation workflow");
         }
 
         // Proceed with allowed structures
-        for (Structure selectedStructure : allowedStructures) {
+        for (Structure allowedStructure : allowedStructures) {
             try {
                 // ============ CRITICAL: Clear old state before new computation ============
                 // This prevents stale data from being used in cache validation
-                nmaController.clearFluctuationComputationalDataForStructure(selectedStructure);
-                log.info("Cleared fluctuation map before computation for: " + selectedStructure.getName());
+                nmaController.clearFluctuationComputationalDataForStructure(allowedStructure);
+                log.info("Cleared fluctuation map before computation for: " + allowedStructure.getName());
 
                 // ========== DIAGNOSTIC LOGGING ==========
-                Map<NMA, Map<Residue, Double>> existingFluctMap = nmaController.getFluctMapByStruct(selectedStructure);
+                Map<NMA, Map<Residue, Double>> existingFluctMap = nmaController.getFluctMapRawByMode(allowedStructure);
                 if (existingFluctMap != null && !existingFluctMap.isEmpty()) {
                     log.error("HYPOTHESIS H1 VIOLATED: Fluctuation map NOT empty after clearing! Size: " + existingFluctMap.size());
 
@@ -3981,16 +4085,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
 
                 // Cancel any existing computation for this structure
-                nmaController.cleanupProgressMonitorsForStructures(
-                        Collections.singleton(selectedStructure));
+                nmaController.cleanupProgressMonitorsForStructures(Collections.singleton(allowedStructure));
 
                 // Disable structure removal
-                disableStructurePanel(selectedStructure, structureTopComponent);
+                disableStructurePanel(allowedStructure, structureTopComponent);
 
                 // ========== MODIFIED SECTION: Enhanced Callback with Fluctuation ==========
                 // Create enhanced completion handler with fluctuation computation
                 final Consumer<NMAResult> wrappedCallback = nmaResult -> {
-                    final DualComputationState state = computationStates.get(selectedStructure);
+                    final DualComputationState state = computationStates.get(allowedStructure);
 
                     try {
                         // ===== PHASE 1: NMA Completion Processing =====
@@ -4000,11 +4103,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             state.nmaCompleted = true;
                         }
 
+                        // ============ NEW: Ensure NMAResult has chain info ============
+                        List<String> computedChains = nmaController.getActiveChainCompSelectionByStruct(allowedStructure);
+                        if (nmaResult.getNMAs() != null) {
+                            nmaResult.getNMAs().setComputedForChainList(new ArrayList<>(computedChains));
+                            log.info("Set chain info in NMAs for " + allowedStructure.getName()
+                                    + ": " + computedChains);
+                        }
+
                         // Update progress for NMA completion
                         if (progressHandle != null) {
                             int currentSteps = completedSteps.incrementAndGet();
-                            progressHandle.progress(
-                                    "Normal modes computed for " + selectedStructure.getName(), currentSteps);
+                            progressHandle.progress("Normal modes computed for " + allowedStructure.getName(), currentSteps);
                         }
 
                         // ============ CRITICAL FIX: Extract NMAs from nmaResult FIRST ============
@@ -4022,59 +4132,125 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 .collect(Collectors.toList());
 
                         log.info("Extracted " + filteredNMAs.size() + " NMA objects directly from nmaResult for structure: "
-                                + selectedStructure.getName() + " (avoiding cache lookup)");
+                                + allowedStructure.getName() + " (avoiding cache lookup)");
 
                         // Process NMA results on EDT
                         SwingUtilities.invokeLater(() -> {
                             try {
                                 synchronized (NMATopComponent.this) {
                                     log.info("Processing computation result for structure: "
-                                            + selectedStructure.getName());
+                                            + allowedStructure.getName());
 
-                                    Structure currentStructure = nmaController.getSelectedStructure();
-                                    boolean isCurrentStructure = (currentStructure != null
-                                            && currentStructure.equals(selectedStructure));
+                                    // ============ NEW: Verify this result is still current ============
+                                    if (!nmaController.isCurrentNMAResult(nmaResult)) {
+                                        log.warn("Discarding stale NMA results for " + allowedStructure.getName()
+                                                + " - newer computation has started (result id: " + nmaResult.getId() + ")");
+
+                                        // Mark as complete but don't proceed with UI updates
+                                        synchronized (state.lock) {
+                                            state.nmaCompleted = true;
+                                        }
+                                        return;
+                                    }
+
+                                    HashSet<Structure> currentSelectedStructures = getSelectedStructuresFromFirst();
+                                    boolean isActiveStructure = (currentSelectedStructures != null
+                                            && !currentSelectedStructures.isEmpty()
+                                            && currentSelectedStructures.contains(allowedStructure));
 
                                     // ============ CRITICAL: Set active NMAs FIRST using computed objects ============
-                                    nmaController.setActiveNmaListSelMapByStruct(
-                                            selectedStructure, filteredNMAs, false);  // Use computed NMAs, not cached!
+                                    nmaController.setActiveNmaListSelMapByStruct(allowedStructure, filteredNMAs, false);  // Use computed NMAs, not cached!
 
                                     log.info("Set " + filteredNMAs.size() + " computed NMA objects as active for structure: "
-                                            + selectedStructure.getName());
+                                            + allowedStructure.getName());
 
-                                    // Update controller state for NMA
-                                    withListenerDisabled(() -> {
-                                        setNmaListSelWholeRangeAsync(selectedStructure,
-                                                lowerMode,
-                                                upperMode
-                                        );
-                                    });
+                                    // Update controller state for NMA - only for currently selected structures
+                                    if (isActiveStructure) {
+                                        withNmaListSelListenerDisabled(() -> {
+                                            setNmaListSelWholeRangeAsync(allowedStructure,
+                                                    lowerMode,
+                                                    upperMode
+                                            );
+                                        });
+                                        log.info("Updated slider for active structure: " + allowedStructure.getName());
+                                    } else {
+                                        log.info("Skipped slider update for background structure: " + allowedStructure.getName()
+                                                + " (not in current selection)");
+                                    }
 
                                     // Update UI state for NMA results
                                     AtomicReference<List<NMA>> nmaListSelContent = new AtomicReference();
-                                    withListenerDisabled(() -> nmaListSelContent.set(Collections.list(nmaListSelModel.elements())));
-                                    if (!nmaListSelContent.get().isEmpty() && isCurrentStructure) {
-                                        nmaController.setActiveNmaListSelMapByStruct(
-                                                selectedStructure, nmaListSelContent.get(), true);
+                                    withNmaListSelListenerDisabled(() -> nmaListSelContent.set(Collections.list(nmaListSelModel.elements())));
+
+                                    if (!nmaListSelContent.get().isEmpty() && isActiveStructure) {
+                                        nmaController.setActiveNmaListSelMapByStruct(allowedStructure, nmaListSelContent.get(), true);
                                         log.info("Updated nmaListSel content for current structure: "
-                                                + selectedStructure.getName() + " with "
+                                                + allowedStructure.getName() + " with "
                                                 + nmaListSelContent.get().size() + " modes");
-                                    } else if (!isCurrentStructure) {
+                                    } else if (!isActiveStructure) {
+                                        // Use structure-specific slider values, not current ones
+                                        // Try to get memoized slider values for this structure
+                                        Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(allowedStructure);
+                                        Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(allowedStructure);
+
+                                        int lowerForStructure;
+                                        int upperForStructure;
+
+                                        if (memoLower != null && memoUpper != null) {
+                                            // Structure has memoized values - use them
+                                            lowerForStructure = memoLower;
+                                            upperForStructure = memoUpper;
+                                            log.info("Using memoized slider values for background structure "
+                                                    + allowedStructure.getName() + ": [" + lowerForStructure + ", " + upperForStructure + "]");
+                                        } else {
+                                            // First computation for this structure - use defaults
+                                            lowerForStructure = 7;
+                                            upperForStructure = 33;
+
+                                            // Store these as the initial values
+                                            nmaController.getInitialLowerSliderValueMapByStruct().put(allowedStructure, lowerForStructure);
+                                            nmaController.getInitialUpperSliderValueMapByStruct().put(allowedStructure, upperForStructure);
+
+                                            log.info("Using default slider values for background structure "
+                                                    + allowedStructure.getName() + ": [" + lowerForStructure + ", " + upperForStructure + "]");
+                                        }
+
                                         List<NMA> newModeList = nmaController.loadModesFromSliderRange(
-                                                selectedStructure,
-                                                getModeRangeSliderValueLower(),
-                                                getModeRangeSliderValueUpper());
+                                                allowedStructure,
+                                                lowerForStructure,
+                                                upperForStructure);
 
                                         nmaController.setActiveNmaListSelMapByStruct(
-                                                selectedStructure, newModeList, false);
+                                                allowedStructure, newModeList, false);
+
+                                        // ============ NEW: Silently establish active mode/combination WITHOUT firing events ============
+                                        if (newModeList.isEmpty()) {
+                                            nmaController.removeActiveCombination(allowedStructure, false);  // fireEvent=false
+                                            nmaController.removeModeInActiveModeStructMap(allowedStructure, false);  // fireEvent=false
+                                        } else if (newModeList.size() == 1) {
+                                            nmaController.setActiveModeByStruct(allowedStructure, newModeList.get(0), false);  // fireEvent=false
+                                            nmaController.removeActiveCombination(allowedStructure, false);  // fireEvent=false
+                                            log.info("Silently set active single mode for background structure: "
+                                                    + allowedStructure.getName() + " - mode " + newModeList.get(0).getNumber());
+                                        } else {
+                                            NMACombination newCombination = new NMACombination(
+                                                    nmaController.generateNMACombinationId(),
+                                                    allowedStructure,
+                                                    new LinkedHashSet<>(newModeList),
+                                                    Color.MAGENTA);
+                                            nmaController.setActiveCombinationByStruct(allowedStructure, newCombination, false, false);  // fireEvent=false
+                                            log.info("Silently set active combination for background structure: "
+                                                    + allowedStructure.getName() + " with " + newModeList.size() + " modes");
+                                        }
+
                                         log.info("Preserved mode list for non-active structure: "
-                                                + selectedStructure.getName() + " with "
-                                                + newModeList.size() + " modes");
+                                                + allowedStructure.getName() + " with "
+                                                + newModeList.size() + " modes (range: " + lowerForStructure + "-" + upperForStructure + ")");
                                     }
                                 }
                             } catch (Exception ex) {
                                 log.error("Error updating UI after NMA computation for "
-                                        + selectedStructure.getName(), ex);
+                                        + allowedStructure.getName(), ex);
                             }
                         });
 
@@ -4085,14 +4261,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     state.fluctuationAttempted = true;
 
                                     log.info("Starting automatic fluctuation computation for: "
-                                            + selectedStructure.getName());
+                                            + allowedStructure.getName());
 
                                     // Compute fluctuations asynchronously
                                     int fluctuationStep = completedSteps.get() + 1;
-                                    computeFluctuationForStructureAsync(
-                                            computationStates,
+                                    computeFluctuationForStructureAsync(computationStates,
                                             initialActiveStructure,
-                                            selectedStructure,
+                                            allowedStructure,
                                             nmaResult,
                                             AUTO_APPLY_FLUCTUATION_COLORING,
                                             progressHandle,
@@ -4110,16 +4285,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             }
 
                             // Check if all computations are complete
-                            checkAndFinalizeComputations(
-                                    computationStates,
+                            checkAndFinalizeComputations(computationStates,
                                     initialActiveStructure,
-                                    selectedStructure,
+                                    allowedStructure,
                                     structureTopComponent
                             );
                         }
 
                     } catch (Exception ex) {
-                        log.error("Error in wrapped callback for " + selectedStructure.getName(), ex);
+                        log.error("Error in wrapped callback for " + allowedStructure.getName(), ex);
 
                         // Ensure state is updated even on error
                         synchronized (state.lock) {
@@ -4129,24 +4303,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     } finally {
                         // IMPORTANT: Release the structure lock for NMA computation
-                        computationManager.endComputation(selectedStructure);
+                        computationManager.endComputation(allowedStructure);
                         log.info("Released NMA computation lock for structure: "
-                                + selectedStructure.getName());
+                                + allowedStructure.getName());
                     }
                 };
 
                 // Start the NMA computation with enhanced callback
                 final Promise<LinkedHashSet<NMAResult>> promisedComputation
-                        = nmaController.computeNormalModesAsync(
-                                selectedStructure,
+                        = nmaController.computeNormalModesAsync(allowedStructure,
                                 wrappedCallback
                         );
 
                 if (promisedComputation != null) {
                     // We need final references for the error callback
-                    final Structure capturedStructure = selectedStructure;
+                    final Structure capturedStructure = allowedStructure;
                     final StructureTopComponent capturedStp = structureTopComponent;
-                    final DualComputationState capturedState = computationStates.get(selectedStructure);
+                    final DualComputationState capturedState = computationStates.get(allowedStructure);
 
                     // Add completion handler for cleanup on error
                     promisedComputation.exceptionally(error -> {
@@ -4199,10 +4372,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 } else {
                     // If computation couldn't be started, clean up
                     log.warn("Failed to start computation for structure: "
-                            + selectedStructure.getName());
+                            + allowedStructure.getName());
 
                     // Update state and progress
-                    DualComputationState state = computationStates.get(selectedStructure);
+                    DualComputationState state = computationStates.get(allowedStructure);
                     synchronized (state.lock) {
                         state.nmaCompleted = true;
                         state.fluctuationCompleted = true;
@@ -4217,12 +4390,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
 
                     // Re-enable structure panel
-                    reEnableStructurePanel(selectedStructure, structureTopComponent);
+                    reEnableStructurePanel(allowedStructure, structureTopComponent);
 
                     // Release the structure lock
-                    computationManager.endComputation(selectedStructure);
+                    computationManager.endComputation(allowedStructure);
                     log.info("Released computation lock due to startup failure for structure: "
-                            + selectedStructure.getName());
+                            + allowedStructure.getName());
 
                     // Re-enable GUI
                     WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -4234,10 +4407,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             } catch (Exception ex) {
                 // Handle any unexpected exceptions during setup
                 log.error("Error setting up computation for structure: "
-                        + selectedStructure.getName(), ex);
+                        + allowedStructure.getName(), ex);
 
                 // Update state and progress
-                DualComputationState state = computationStates.get(selectedStructure);
+                DualComputationState state = computationStates.get(allowedStructure);
                 synchronized (state.lock) {
                     state.nmaCompleted = true;
                     state.fluctuationCompleted = true;
@@ -4252,12 +4425,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
 
                 // re-enable structure removal
-                reEnableStructurePanel(selectedStructure, structureTopComponent);
+                reEnableStructurePanel(allowedStructure, structureTopComponent);
 
                 // Release the structure lock
-                computationManager.endComputation(selectedStructure);
+                computationManager.endComputation(allowedStructure);
                 log.info("Released computation lock due to exception for structure: "
-                        + selectedStructure.getName());
+                        + allowedStructure.getName());
 
                 // Re-enable GUI
                 WindowManager.getDefault().invokeWhenUIReady(() -> {
@@ -4995,7 +5168,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         final AtomicReference<List<NMA>> currentModelContent = new AtomicReference<>(
                 nmaController.reorderListNmaContent(Collections.list(nmaListSelModel.elements())));
 
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             // If we want to reload, clear and repopulate with just this mode
             if (reloadContent) {
                 nmaListSelModel.clear();
@@ -5045,7 +5218,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         final List<NMA> combinationList = nmaController.reorderListNmaContent(
                 new ArrayList<>(combination.getNmaSet()));
 
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             // If reload requested, update the model
             if (reloadContent) {
                 nmaListSelModel.clear();
@@ -5269,7 +5442,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // Ensure content is updated
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             // First check if we need to add any of these modes to the list
             DefaultListModel<NMA> model = (DefaultListModel<NMA>) nmaListSelModel;
             List<NMA> currentContent = Collections.list(model.elements());
@@ -5517,24 +5690,80 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
+        log.info("ENTER setNmaListSelWholeRangeAsync for " + structure.getName()
+                + ", range: [" + defaultLower + ", " + defaultUpper + "]");
+
         // Try to retrieve memoized state (list content and selection) from internal maps.
         List<NMA> memoContent = nmaController.getActiveNmaListSelMapByStruct(structure);
         Set<Integer> memoIndices = nmaController.getNmaListSelIndexSetByStruct(structure);
 
+        log.info("  memoContent: " + (memoContent == null ? "null" : memoContent.size() + " modes"));
+        log.info("  memoIndices: " + (memoIndices == null ? "null" : memoIndices.size() + " indices"));
+
         // Check if we have a memoized state.
         if (memoContent != null && !memoContent.isEmpty()) {
-            withListenerDisabled(() -> {
+            log.info("  Taking MEMOIZED path");
+            withNmaListSelListenerDisabled(() -> {
                 nmaListSelModel.clear();
                 // Populate nmaListSel from the memoized content.
                 ADDModesToNmaListSelByStruct(structure, memoContent, true, false);
-                // Restore the memoized selection indices.
+
+                // ============ MODIFIED: Handle missing indices with reconstruction ============
                 if (memoIndices != null && !memoIndices.isEmpty()) {
+                    // Normal case: use stored indices
                     int[] idxArray = memoIndices.stream().mapToInt(Integer::intValue).toArray();
                     SETSelectedIndicesNmaListSel(ArrayUtils.toObject(idxArray));
                 } else {
-                    nmaListSelClearSelection(structure, false, true);
+                    // Missing indices: check if we should reconstruct from active mode/combination
+                    boolean shouldReconstruct = false;
+
+                    // Check if this is a cache restoration scenario
+                    NMA singleMode = nmaController.getActiveModeByStruct(structure);
+                    NMACombination activeCombination = nmaController.getActiveCombinationByStruct(structure);
+
+                    if (singleMode != null || activeCombination != null) {
+                        // Has active selection that needs indices
+                        shouldReconstruct = true;
+                    }
+
+                    if (shouldReconstruct) {
+                        Set<Integer> reconstructedIndices = new HashSet<>();
+
+                        // Check for single active mode
+                        if (singleMode != null) {
+                            int index = memoContent.indexOf(singleMode);
+                            if (index >= 0) {
+                                reconstructedIndices.add(index);
+                                log.info("Reconstructed index " + index + " from single mode " + singleMode.getNumber());
+                            }
+                        }
+
+                        // Check for active combination
+                        if (activeCombination != null) {
+                            for (NMA nma : activeCombination.getNmaSet()) {
+                                int index = memoContent.indexOf(nma);
+                                if (index >= 0) {
+                                    reconstructedIndices.add(index);
+                                }
+                            }
+                            log.info("Reconstructed " + reconstructedIndices.size() + " indices from combination");
+                        }
+
+                        // Apply reconstructed indices
+                        if (!reconstructedIndices.isEmpty()) {
+                            int[] idxArray = reconstructedIndices.stream().mapToInt(Integer::intValue).toArray();
+                            SETSelectedIndicesNmaListSel(ArrayUtils.toObject(idxArray));
+
+                            // Store for future use
+                            nmaController.getNmaListSelIndexMapByStructObject().put(structure, reconstructedIndices);
+                        }
+                    } else {
+                        // No active mode/combination - clear selection
+                        nmaListSelClearSelection(structure, false, true);
+                    }
                 }
             });
+
             // Retrieve memoized slider values from our internal maps.
             Integer memoLower = nmaController.getInitialLowerSliderValueMapByStruct().get(structure);
             Integer memoUpper = nmaController.getInitialUpperSliderValueMapByStruct().get(structure);
@@ -5547,12 +5776,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.getInitialLowerSliderValueMapByStruct().put(structure, defaultLower);
                 nmaController.getInitialUpperSliderValueMapByStruct().put(structure, defaultUpper);
             }
+            log.info("  Finished MEMOIZED path");
         } else {
+            log.info("  Taking FRESH path");
+
             // No memoized state: update slider range and recompute modes.
             nmaController.updateSliderRange(structure, defaultLower, defaultUpper);
             List<NMA> newModeList = nmaController.loadModesFromSliderRange(structure, defaultLower/* - 1*/, defaultUpper);
             nmaController.updateActiveModeOrCombinationFromSlider(structure, newModeList);
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 removeAllElementsFromNmaListSelByStruct(structure, true, false, false);
                 if (!newModeList.isEmpty()) {
                     ADDModesToNmaListSelByStruct(structure, newModeList, true, false);
@@ -5566,10 +5798,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Save these values in our memoization maps.
             nmaController.getInitialLowerSliderValueMapByStruct().put(structure, defaultLower);
             nmaController.getInitialUpperSliderValueMapByStruct().put(structure, defaultUpper);
+
+            log.info("  Finished FRESH path");
         }
         // Refresh combo boxes to update other UI components.
         refreshComboBoxes(structure, true);
         setGUIEnabled(true, true, false);
+
+        log.info("EXIT setNmaListSelWholeRangeAsync");
     }
 
     private void updateStoredIndicesOnly(Structure struct) {
@@ -5972,7 +6208,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        withListenerDisabled(() -> {
+        withNmaListSelListenerDisabled(() -> {
             // 1. Update the *content* of the list.
             nmaListSelModel.clear();
 
@@ -6840,7 +7076,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             withTestListSelListenerDisabled(() -> {
                 testListSel.setEnabled(nmaResult.isPresent());
             });
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 nmaListSel.setEnabled(nmaResult.isPresent());
             });
             addModeButton.setEnabled(nmaResult.isPresent());
@@ -7139,7 +7375,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         SwingUtilities.invokeLater(() -> {
             // 1. Handle active mode(s) content and reordering based on is from workspace
             if (structure.get() != null) {
-                if (!isFromWorkspace) {
+                if (!isFromWorkspace && !nmaController.isFromCache(structure.get())) {
                     // Only execute this block when NOT loading from workspace
 
                     // Original logic for matching structures when not loading from workspace
@@ -7153,6 +7389,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     // Update selection based on current slider values
                     updateTestListSel(structure.get(), true);
+                } else if (nmaController.isFromCache(structure.get())) {  // ← NEW
+                    // Cache hit - preserve memoization, just refresh UI
+                    log.info("Cache hit - preserving memoized state for: " + structure.get().getName());
+                    reorderAndRefreshTestListSelContent(structure.get());
+                    updateTestListSel(structure.get(), true);
+
                 } else {
                     // is from Workspace
                     reorderAndRefreshAllAvailableModeListContent(structure.get());
@@ -7184,7 +7426,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void nmaResultRemoved(NMAEvent e) {
         SwingUtilities.invokeLater(() -> {
             this.refresh(false);
-            HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = nmaController.getNmaListSelIndexMapByStruct();
+            HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = nmaController.getNmaListSelIndexMapByStructObject();
             synchronized (nmaListSelIndexMapByStruct) {
                 nmaListSelIndexMapByStruct.keySet().removeIf(k -> k.equals(nmaController.getSelectedStructure()));
             }
@@ -7543,7 +7785,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // Signal that the state is about to change
             nmaController.getAsyncStateHandler().signalStateChange();
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 nmaListSelModel.clear();
 
                 // GUIState will be updated in setActiveNamListSel
@@ -7673,7 +7915,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Only call setSelectedIndices if the sets are not equal
         if (!targetIndicesSet.equals(currentIndicesSet)) {
             int[] selectedInd = targetIndicesSet.stream().mapToInt(Integer::intValue).toArray();
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 testListSel.setSelectedIndices(selectedInd);
             });
         }
@@ -7700,14 +7942,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Only call setSelectedIndices if the sets are not equal
         if (!targetIndicesSet.equals(currentIndicesSet)) {
             int[] selectedInd = targetIndicesSet.stream().mapToInt(Integer::intValue).toArray();
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 nmaListSel.setSelectedIndices(selectedInd);
             });
         }
         nmaController.getAsyncStateHandler().signalStateStable(); // Signal that the state is stable
     }
 
-    private void withListenerDisabled(Runnable action) {
+    private void withNmaListSelListenerDisabled(Runnable action) {
         ListSelectionModel model = nmaListSel.getSelectionModel();
         try {
             model.removeListSelectionListener(mySelectionListener);
@@ -7759,7 +8001,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void ADDModesToNmaListSelByStruct(Structure structure, List<NMA> modesToAdd, boolean isGUIStateChanged, boolean isEventDisabled) {
         // Only add modes for the correct structure.
         if (isEventDisabled) {
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 modesToAdd.stream()
                         .filter(mode -> mode.getStructure().equals(structure))
                         .filter(mode -> !nmaListSelModel.contains(mode))
@@ -7857,7 +8099,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaController.getAsyncStateHandler().signalStateChange();  // Signal that a state change is about to happen
 
         if (isNmaListSelListnerDisabled) {
-            withListenerDisabled(() -> {
+            withNmaListSelListenerDisabled(() -> {
                 removeAllModesFromNmaListSel();
             });
         } else {

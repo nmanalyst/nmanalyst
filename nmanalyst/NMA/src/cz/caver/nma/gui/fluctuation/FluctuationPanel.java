@@ -43,6 +43,7 @@ import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.correlation.CorrelationPlot;
 import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
 import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.renderer.NMAActiveChainListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
@@ -275,7 +276,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         // Check if we have fluctuation data
-        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
         if (fluctMap == null || fluctMap.isEmpty()) {
             LOG_FLUCTS.debug("No fluctuation data available for structure: " + structure.getName());
             return;
@@ -639,6 +640,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             selectedCollection.setNotify(false);
         }
 
+        // ============ NEW: Diagnostic logging ============
+        NMA checkSingleMode = nmaController.getActiveModeByStruct(structure);
+        NMACombination checkCombination = nmaController.getActiveCombinationByStruct(structure);
+        List<NMA> checkWorkingGroup = nmaController.getActiveNmaListSelMapByStruct(structure);
+
+        log.info("CHART CREATE DATASET for " + structure.getName() + ":");
+        log.info("  singleMode: " + (checkSingleMode == null ? "NULL" : "mode " + checkSingleMode.getNumber()));
+        log.info("  combination: " + (checkCombination == null ? "NULL" : checkCombination.getNmaSet().size() + " modes"));
+        log.info("  workingGroup: " + (checkWorkingGroup == null ? "NULL" : checkWorkingGroup.size() + " modes"));
+
         try {
             // ============ CRITICAL CHANGE ============
             // ONLY clear mainCollection, NOT seriesByStruct
@@ -666,8 +677,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
 
             List<Structure> allComputedStructureList = structAllList.stream()
-                    .filter(s -> nmaController.getFluctMapByStruct(s) != null
-                    && !nmaController.getFluctMapByStruct(s).isEmpty())
+                    .filter(s -> nmaController.getFluctMapRawByMode(s) != null
+                    && !nmaController.getFluctMapRawByMode(s).isEmpty())
                     .collect(Collectors.toList());
 
             // Comparative mode flucts + Structural alignment
@@ -881,15 +892,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 });
             }
 
-            Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
-
+            Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
             // ========== DIAGNOSTIC LOGGING ==========
             if (structure != null) {
                 List<NMA> activeNMAs = nmaController.getActiveNmaListSelMapByStruct(structure);
 
                 LOG_FLUCTS.info("RETRIEVAL: Structure=" + structure.getName());
                 LOG_FLUCTS.info("RETRIEVAL: ActiveNMAs count=" + (activeNMAs != null ? activeNMAs.size() : 0));
-                LOG_FLUCTS.info("RETRIEVAL: FluctMap size=" + (fluctMap != null ? fluctMap.size() : 0));
+                LOG_FLUCTS.info("RETRIEVAL: Raw FluctMap size=" + (fluctMap != null ? fluctMap.size() : 0));
 
                 if (activeNMAs != null && fluctMap != null) {
                     // Check first 3 NMA objects
@@ -1681,7 +1691,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             Structure structure = getActiveStructure();
             if (structure != null) {
-                Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+                Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
                 if (fluctMap == null || fluctMap.isEmpty()) {
                     LOG_FLUCTS.debug("No fluctuation data available for structure, skipping selection recomputation");
                     return;

@@ -130,7 +130,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
             boolean anyEnable = selectedStructures.stream()
                     .anyMatch(structure -> {
                         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapByStruct(structure);
+                        Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
                         return fluctMap != null /*&& !fluctMap.isEmpty()*/
                                 && nmaResult.isPresent();
                     });
@@ -157,7 +157,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                 })
                 .collect(Collectors.groupingBy(
                         structure -> {
-                            return !nmaController.getFluctMapByStruct(structure).isEmpty();
+                            return !nmaController.getFluctMapRawByMode(structure).isEmpty();
                         },
                         Collectors.toSet()
                 ));
@@ -287,7 +287,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
 
             // Handle toggle off for all selected structures that have computed fluctuations
             selectedStructures.forEach(structure -> {
-                if (!nmaController.getFluctMapByStruct(structure).isEmpty()) {
+                if (!nmaController.getFluctMapRawByMode(structure).isEmpty()) {
                     try {
                         structureColorController.setColoringStrategy(atomColoringStrategy, structure);
                         nmaController.setActionFluctuationBooleanStructMap(structure, false);
@@ -332,7 +332,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
         }
 
         boolean anyActive = selectedStructures.stream()
-                .filter(structure -> !nmaController.getFluctMapByStruct(structure).isEmpty())
+                .filter(structure -> !nmaController.getFluctMapRawByMode(structure).isEmpty())
                 .anyMatch(structure
                         -> nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false));
 
