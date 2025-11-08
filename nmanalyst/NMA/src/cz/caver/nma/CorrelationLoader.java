@@ -308,12 +308,6 @@ public class CorrelationLoader extends AbstractController {
                                     .sort(Comparator.comparingDouble(Math::abs));
                         }
 
-                        // Set correlation stick state
-                        Boolean correlationStickBoolean = nmaController.getCorrelationStickBooleanStructMap().get(structure);
-                        if (correlationStickBoolean != null && correlationStickBoolean) {
-                            nmaController.setIsCorrelationStickEnabledStructMap(structure, true);
-                        }
-
                         // Ensure we have valid items before returning
                         LOG_NMA.info("File parsing complete, found " + allItems.size() + " items for " + structure.getName());
 

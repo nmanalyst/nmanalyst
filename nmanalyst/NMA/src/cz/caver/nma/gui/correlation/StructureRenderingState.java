@@ -1,9 +1,12 @@
 package cz.caver.nma.gui.correlation;
 
 import com.caversoft.structure.Structure;
+import cz.caver.nma.util.ChainKeyHelper;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
@@ -52,14 +55,123 @@ public class StructureRenderingState {
     // This is more robust than relying solely on atomic variables for complex state changes.
     private final ReentrantLock stateLock = new ReentrantLock();
 
+    private volatile List<String> computedChains;
+
     /**
      * Creates a new rendering state for a specific structure.
-     *
-     * @param structure The structure this state belongs to
      */
     public StructureRenderingState(Structure structure) {
         this.structure = structure;
         this.lastUpdateTimestamp = System.currentTimeMillis();
+        this.computedChains = Collections.emptyList();
+    }
+
+    /**
+     * Sets the chains this rendering is for. CRITICAL: Must be called before
+     * saving buffer to ensure correct filename.
+     */
+    public void setComputedChains(List<String> chains) {
+        this.computedChains = ChainKeyHelper.createSortedImmutableChainList(chains);
+    }
+
+    public List<String> getComputedChains() {
+        return computedChains;
+    }
+
+    /**
+     * Generates a chain-aware filename for buffer caching.
+     */
+    private String getBufferFileName() {
+        String baseName = structure.getName().replaceAll("[^a-zA-Z0-9.-]", "_");
+        String chainSuffix = ChainKeyHelper.getSortedChainKeySuffix(computedChains);
+        return baseName + chainSuffix + ".png";
+    }
+
+    /**
+     * Saves the buffer to disk if it's valid and complete. NOW CHAIN-AWARE:
+     * Different chain selections get different cache files.
+     */
+    public boolean saveBufferToDisk() {
+        if (buffer == null || !bufferValid || status.get() != RenderingStatus.COMPLETED
+                || completionPercentage < MINIMUM_VALID_COMPLETION) {
+            LOG.info("Not saving buffer for " + structure.getName()
+                    + " - buffer is null, invalid, or incomplete (status: " + status.get()
+                    + ", completion: " + completionPercentage + "%)");
+            return false;
+        }
+
+        try {
+            File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
+            if (!tempDir.exists()) {
+                tempDir.mkdirs();
+            }
+
+            // CRITICAL CHANGE: Use chain-aware filename
+            File bufferFile = new File(tempDir, getBufferFileName());
+
+            // Save buffer as PNG
+            BufferedImage bufferedImage = new BufferedImage(
+                    buffer.getWidth(null), buffer.getHeight(null), BufferedImage.TYPE_INT_ARGB);
+            bufferedImage.getGraphics().drawImage(buffer, 0, 0, null);
+            bufferedImage.getGraphics().dispose();
+
+            ImageIO.write(bufferedImage, "png", bufferFile);
+            LOG.info("Saved correlation buffer to disk: " + bufferFile.getAbsolutePath()
+                    + " (chains: " + ChainKeyHelper.getSortedChainKey(computedChains)
+                    + ", completion: " + completionPercentage + "%)");
+            return true;
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Failed to save buffer to disk: " + e.getMessage(), e);
+            return false;
+        }
+    }
+
+    /**
+     * Loads a buffer from disk with validation. NOW CHAIN-AWARE: Loads the
+     * correct cache file for current chain selection.
+     */
+    public boolean loadBufferFromDisk() {
+        try {
+            File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
+
+            // CRITICAL CHANGE: Use chain-aware filename
+            File bufferFile = new File(tempDir, getBufferFileName());
+
+            if (bufferFile.exists()) {
+                BufferedImage loadedImage = ImageIO.read(bufferFile);
+
+                if (loadedImage != null && loadedImage.getWidth() > 0 && loadedImage.getHeight() > 0) {
+                    boolean hasContent = hasImageContent(loadedImage);
+
+                    if (hasContent) {
+                        synchronized (this) {
+                            this.buffer = loadedImage;
+                            this.bufferValid = true;
+                            this.status.set(RenderingStatus.COMPLETED);
+                            this.completionPercentage = 100;
+                            this.lastUpdateTimestamp = System.currentTimeMillis();
+                        }
+                        LOG.info("Loaded validated correlation buffer from disk: "
+                                + bufferFile.getAbsolutePath()
+                                + " (chains: " + ChainKeyHelper.getSortedChainKey(computedChains)
+                                + ") - Status is now: " + status.get());
+                        return true;
+                    } else {
+                        LOG.warning("Loaded image failed content validation: " + bufferFile.getAbsolutePath());
+                        bufferFile.delete();
+                    }
+                } else {
+                    LOG.warning("Loaded image failed basic validation: " + bufferFile.getAbsolutePath());
+                    bufferFile.delete();
+                }
+            } else {
+                LOG.info("No cached buffer found for " + structure.getName()
+                        + " with chains " + ChainKeyHelper.getSortedChainKey(computedChains));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Failed to load buffer from disk: " + e.getMessage(), e);
+        }
+        return false;
     }
 
     /**
@@ -317,88 +429,6 @@ public class StructureRenderingState {
      */
     public int getCompletionPercentage() {
         return completionPercentage;
-    }
-
-    /**
-     * Saves the buffer to disk if it's valid and complete.
-     */
-    public boolean saveBufferToDisk() {
-        // Only save if buffer is valid and status is COMPLETED
-        if (buffer == null || !bufferValid || status.get() != RenderingStatus.COMPLETED
-                || completionPercentage < MINIMUM_VALID_COMPLETION) {
-
-            LOG.info("Not saving buffer for " + structure.getName()
-                    + " - buffer is null, invalid, or incomplete (status: " + status.get()
-                    + ", completion: " + completionPercentage + "%)");
-            return false;
-        }
-
-        try {
-            // Create temporary file path
-            File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
-            if (!tempDir.exists()) {
-                tempDir.mkdirs();
-            }
-
-            File bufferFile = new File(tempDir, structure.getName().replaceAll("[^a-zA-Z0-9.-]", "_") + ".png");
-
-            // Save buffer as PNG
-            BufferedImage bufferedImage = new BufferedImage(
-                    buffer.getWidth(null), buffer.getHeight(null), BufferedImage.TYPE_INT_ARGB);
-            bufferedImage.getGraphics().drawImage(buffer, 0, 0, null);
-            bufferedImage.getGraphics().dispose();
-
-            ImageIO.write(bufferedImage, "png", bufferFile);
-            LOG.info("Saved correlation buffer to disk: " + bufferFile.getAbsolutePath()
-                    + " (completion: " + completionPercentage + "%)");
-            return true;
-        } catch (Exception e) {
-            LOG.log(Level.WARNING, "Failed to save buffer to disk: " + e.getMessage(), e);
-            return false;
-        }
-    }
-
-    /**
-     * Loads a buffer from disk with validation.
-     */
-    public boolean loadBufferFromDisk() {
-        try {
-            File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
-            File bufferFile = new File(tempDir, structure.getName().replaceAll("[^a-zA-Z0-9.-]", "_") + ".png");
-
-            if (bufferFile.exists()) {
-                BufferedImage loadedImage = ImageIO.read(bufferFile);
-
-                // Basic validation - ensure the image is not empty
-                if (loadedImage != null && loadedImage.getWidth() > 0 && loadedImage.getHeight() > 0) {
-                    // Additional validation - check that image has meaningful content
-                    boolean hasContent = hasImageContent(loadedImage);
-
-                    if (hasContent) {
-                        // Image looks valid, update state
-                        synchronized (this) {
-                            this.buffer = loadedImage;
-                            this.bufferValid = true;
-                            this.status.set(RenderingStatus.COMPLETED);
-                            this.completionPercentage = 100; // Assume 100% for loaded buffers
-                            this.lastUpdateTimestamp = System.currentTimeMillis();
-                        }
-                        LOG.info("Loaded validated correlation buffer from disk: "
-                                + bufferFile.getAbsolutePath() + " - Status is now: " + status.get());
-                        return true;
-                    } else {
-                        LOG.warning("Loaded image failed content validation: " + bufferFile.getAbsolutePath());
-                        bufferFile.delete();
-                    }
-                } else {
-                    LOG.warning("Loaded image failed basic validation: " + bufferFile.getAbsolutePath());
-                    bufferFile.delete();
-                }
-            }
-        } catch (Exception e) {
-            LOG.log(Level.WARNING, "Failed to load buffer from disk: " + e.getMessage(), e);
-        }
-        return false;
     }
 
     /**

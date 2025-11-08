@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.logging.Logger;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -70,6 +71,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
      * window manager.
      */
     public final static String UNIQUE_NAME = "CorrelationTopComponent";
+
+    private static final Logger LOG = Logger.getLogger(CorrelationTopComponent.class.getName());
 
     /**
      * Flag indicating workspace is loading.
@@ -467,28 +470,48 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     // End of variables declaration//GEN-END:variables
 
     /**
-     * Resets all container panels and disables all GUI components.
+     * Resets all container panels and updates GUI components. Updates the
+     * "Computed for chain(s)" label to reflect current computation.
      */
-    private void refreshGUI() {
+    public void refreshGUI() {
         // window title with current structure is cleared
         setWindowTitle(null);
 
-        if (nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null) {
+        Structure selectedStructure = getSelectedStructure();
+        if (selectedStructure != null
+                && nmaController.getLatestCompletedNMAResultByStructure(selectedStructure) != null) {
+
             StringBuilder sb = new StringBuilder();
 
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
             if (nmaResult.isPresent()) {
                 List<String> computedForChainList = nmaResult.get().getNMAs().getComputedForChainList();
 
-                if (!computedForChainList.isEmpty()) {
+                if (computedForChainList != null && !computedForChainList.isEmpty()) {
+                    // Join chains with comma separator
                     computedForChainList.forEach(s -> sb.append(s).append(", "));
+                    // Remove trailing comma and space
                     sb.setLength(sb.length() - 2);
-                    computedForChainsjLabel.setText(sb.toString());
+
+                    // Update label on EDT
+                    final String chainText = sb.toString();
+                    if (SwingUtilities.isEventDispatchThread()) {
+                        computedForChainsjLabel.setText(chainText);
+                    } else {
+                        SwingUtilities.invokeLater(() -> computedForChainsjLabel.setText(chainText));
+                    }
+
+                    LOG.info("Updated chain label to: " + chainText);
+                } else {
+                    computedForChainsjLabel.setText("");
                 }
             }
+        } else {
+            computedForChainsjLabel.setText("");
         }
 
         revalidate();
+        repaint();
         setGUIEnabled(false);
     }
 

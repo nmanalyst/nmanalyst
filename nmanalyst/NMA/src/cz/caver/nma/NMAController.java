@@ -315,6 +315,7 @@ import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
 import java.lang.reflect.Field;
 import com.caversoft.structure.controller.StructureModificationListener;
+import cz.caver.nma.util.ChainKeyHelper;
 
 enum ComputationState {
     NOT_STARTED,
@@ -507,7 +508,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     final private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
     final private Map<Structure, Set<Integer>> activeSelectedChainCompSelListIndicesByStruct = new HashMap<>();
     private final Map<Structure, List<NMA>> activeNmaListSelMapByStruct = new HashMap<>();
-    private HashMap<Structure, Boolean> isCorrelationStickEnabledStructMap = new HashMap<>();
     private HashMap<Structure, Boolean> isFluctuationEnabledStructMap = new HashMap<>();
     private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
     private Map<Structure, Boolean> fluctuationActionBooleanStructMap = new HashMap<>();
@@ -873,7 +873,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
 
-    public Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new ConcurrentHashMap();
+    public final Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new ConcurrentHashMap();
     private ConcurrentHashMap<NMAsCorrelationChartResult, Map<Residue, Map<Residue, Double>>> corrMapByStruct = new ConcurrentHashMap<>();
     private HashMap<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = new HashMap<>();
     private HashMap<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = new HashMap<>();
@@ -1041,6 +1041,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<NMACacheKey, ConcurrentHashMap<NMA, Map<Residue, Double>>> cachedFluctuationData = new ConcurrentHashMap<>();
 
     private final Map<Structure, Boolean> isFromCacheByStruct = new ConcurrentHashMap<>();
+
+    /**
+     * CACHE POOL ARCHITECTURE Multiple correlation caches can coexist for
+     * different chain combinations. We switch between them rather than
+     * clearing.
+     */
+    // Track which correlation dataset is currently active/displayed per structure
+    private final Map<Structure, NMAsCorrelationChartResult> activeCorrelationChartResult
+            = new ConcurrentHashMap<>();
+
+    // Track correlation computation locks (prevent double-triggering)
+    private final Map<Structure, ReentrantLock> correlationComputationLocks = new ConcurrentHashMap<>();
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -2327,7 +2339,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param renderingManager The manager that controls rendering states and
      * tasks.
      */
-    public void requestCorrelationRender(Structure structure, CorrelationDataset dataset, CorrelationRenderingManager renderingManager) {
+    public void requestCorrelationRender(Structure structure, CorrelationDataset dataset,
+            CorrelationRenderingManager renderingManager) {
         if (structure == null || dataset == null || renderingManager == null) {
             LOG_NMA.error("requestCorrelationRender called with null arguments.");
             return;
@@ -2335,14 +2348,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         StructureRenderingState state = renderingManager.getState(structure);
 
-        // Atomically check if we can start a new render. The lock prevents a race
-        // condition where two threads might try to start a render simultaneously.
         state.getLock().lock();
         try {
             if (state.isRendering()) {
                 LOG_NMA.info("Render request for " + structure.getName() + " ignored; a render is already in progress.");
-                return; // A render is already active, do nothing.
+                return;
             }
+
+            // CRITICAL: Set chains before any rendering/caching operations
+            List<String> chains = getComputedChainsForStructure(structure);
+            state.setComputedChains(chains);
+
+            LOG_NMA.info("Render request for " + structure.getName()
+                    + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
 
             // --- If we proceed, we are committing to starting a render ---
             // 1. Prepare the rendering environment (buffer, graphics, etc.)
@@ -2363,11 +2381,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // 3. Atomically transition the state to RENDERING and register the task
             if (state.beginRendering(renderTask)) {
-                LOG_NMA.info("Successfully launched new rendering task for: " + structure.getName());
-                // Create a progress handle tied to this specific rendering task
+                LOG_NMA.info("Successfully launched new rendering task for: " + structure.getName()
+                        + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
                 renderingManager.getProgressManager().createProgressHandle(structure, () -> state.cancelRendering());
             } else {
-                // This case is a failsafe. It should rarely be hit due to the outer lock.
                 LOG_NMA.warn("Render task for " + structure.getName() + " was created but not launched due to a state conflict.");
             }
         } finally {
@@ -2382,6 +2399,49 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return nmatp.getGraphicsConfiguration();
         }
         return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+    }
+
+    /**
+     * Clears rendering cache (PNG file) for a specific structure and chain
+     * combination.
+     */
+    private void clearRenderingCacheForStructure(Structure structure, List<String> chains) {
+        if (structure == null) {
+            return;
+        }
+
+        try {
+            File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
+            String baseName = structure.getName().replaceAll("[^a-zA-Z0-9.-]", "_");
+            String chainSuffix = ChainKeyHelper.getSortedChainKeySuffix(chains);
+            File bufferFile = new File(tempDir, baseName + chainSuffix + ".png");
+
+            if (bufferFile.exists()) {
+                boolean deleted = bufferFile.delete();
+                LOG_NMA.info("Cleared rendering cache file: " + bufferFile.getName()
+                        + " (deleted: " + deleted + ")");
+            }
+
+            // Also clear the rendering state buffer in memory
+            CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
+                    .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+            if (ctc != null) {
+                CorrelationPanel panel = ctc.getCorrelationPanel1();
+                if (panel != null) {
+                    CorrelationPlot plot = panel.getPlotFromPanel();
+                    if (plot != null) {
+                        StructureRenderingState state = plot.getRenderingManager().getState(structure);
+                        if (state != null) {
+                            state.setBuffer(null);
+                            state.setStatus(StructureRenderingState.RenderingStatus.IDLE);
+                            LOG_NMA.info("Cleared in-memory rendering buffer for: " + structure.getName());
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.error("Error clearing rendering cache for structure: " + structure.getName(), e);
+        }
     }
 
     /*public Promise<Void> renderCorrelationChart(IMatrixDataset dataset, Image buffer, Graphics2D offscreen,
@@ -5213,6 +5273,62 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return 0d;
     }
 
+    /**
+     * Gets or creates a correlation chart result for the given NMAs, structure,
+     * and chains.
+     *
+     * CRITICAL: This method attempts to reuse existing chart result objects
+     * from the cache to maintain object identity for HashMap keys. Creates a
+     * new one only if no match exists.
+     *
+     * IMPORTANT CHANGE: Now checks chains in addition to nmas and structure to
+     * ensure different chain selections get different chart result objects.
+     *
+     * @param nmas The NMAs object
+     * @param structure The structure
+     * @param chains The chain identifiers used in the computation
+     * @return A correlation chart result object (reused from cache if possible)
+     */
+    private NMAsCorrelationChartResult getNMAsCorrelationChartResult(
+            NMAs nmas, Structure structure, List<String> chains) {
+
+        if (nmas == null || structure == null) {
+            LOG_NMA.warn("Cannot create correlation chart result with null nmas or structure");
+            return null;
+        }
+
+        NMAsCorrelationChartResult chartResult = null;
+
+        // Try to find existing chart result in cache
+        if (!precomputedCorrelationDatasetByStruct.isEmpty()) {
+            synchronized (precomputedCorrelationDatasetByStruct) {
+                for (NMAsCorrelationChartResult existingResult : precomputedCorrelationDatasetByStruct.keySet()) {
+                    // CRITICAL: Now also check chains for equality
+                    if (existingResult.getNmas().equals(nmas)
+                            && existingResult.getStructure().equals(structure)
+                            && ChainKeyHelper.chainsEqual(existingResult.getComputedChains(), chains)) {
+
+                        chartResult = existingResult;
+
+                        LOG_NMA.debug("Reusing existing correlation chart result: "
+                                + existingResult.toString());
+                        break;
+                    }
+                }
+            }
+        }
+
+        // Create new chart result if no match found
+        if (chartResult == null) {
+            chartResult = new NMAsCorrelationChartResult(nmas, structure, chains);
+
+            LOG_NMA.debug("Created new correlation chart result: " + chartResult.toString());
+        }
+
+        return chartResult;
+    }
+
+    @Deprecated
     public NMAsCorrelationChartResult getNMAsCorrelationChartResult(NMAs nmas, Structure struct) {
         NMAsCorrelationChartResult nMAsCorrelationChartResultTest = null;
         if (precomputedCorrelationDatasetByStruct.isEmpty()) {
@@ -5234,8 +5350,77 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return precomputedCorrelationDatasetByStruct;
     }
 
+    /**
+     * Gets the precomputed correlation dataset for a structure with specific
+     * chains.
+     *
+     * @param nmas The NMAs object
+     * @param structure The structure
+     * @return The precomputed dataset, or null if not found
+     */
     public CorrelationDataset getPrecomputedCorrelationDatasetByStruct(NMAs nmas, Structure structure) {
-        return precomputedCorrelationDatasetByStruct.get(getNMAsCorrelationChartResult(nmas, structure));
+        if (nmas == null || structure == null) {
+            return null;
+        }
+
+        // Get chains for this structure
+        List<String> chains = getComputedChainsForStructure(structure);
+
+        // Get the chart result (will reuse existing if available)
+        NMAsCorrelationChartResult chartResult = getNMAsCorrelationChartResult(nmas, structure, chains);
+
+        if (chartResult == null) {
+            return null;
+        }
+
+        // Look up the dataset
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            CorrelationDataset dataset = precomputedCorrelationDatasetByStruct.get(chartResult);
+
+            if (dataset != null) {
+                LOG_NMA.debug("Found precomputed dataset for structure: " + structure.getName()
+                        + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
+            } else {
+                LOG_NMA.debug("No precomputed dataset for structure: " + structure.getName()
+                        + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
+            }
+
+            return dataset;
+        }
+    }
+
+    /**
+     * Clears correlation cache entries for a specific structure. Useful when
+     * chain selection changes or when forcing recomputation.
+     *
+     * @param structure The structure to clear cache for
+     */
+    public void clearCorrelationCacheForStructure(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        LOG_NMA.info("Clearing correlation cache for structure: " + structure.getName());
+
+        // Get current chains
+        List<String> chains = getComputedChainsForStructure(structure);
+
+        // Clear file-based cache
+        CorrelationPathCache.clearCacheForStructureAndChains(structure, chains);
+
+        // Clear in-memory cache
+        NMAResult nmaResult = getLatestCompletedNMAResultByStructure(structure).orElse(null);
+        if (nmaResult != null) {
+            NMAsCorrelationChartResult chartResult
+                    = getNMAsCorrelationChartResult(nmaResult.getNMAs(), structure, chains);
+
+            if (chartResult != null) {
+                cleanupCorrelationData(chartResult);
+            }
+        }
+
+        LOG_NMA.info("Cleared correlation cache for structure: " + structure.getName()
+                + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
     }
 
     public NMACombinationDataset getCombinationPrecomputedDataset(TunnelChartResult tunnelChartResult) {
@@ -7973,8 +8158,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Computes correlations for a set of structures asynchronously, with
-     * support for per-structure cancellation and concurrent calculations.
+     * Computes correlations for a set of structures asynchronously.
+     * Automatically determines chains from latest NMA results.
      *
      * @param structures The structures to compute correlations for
      * @param onCompleteAll Callback to run when all computations are complete
@@ -7992,46 +8177,100 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + " structures: " + structures.stream().map(Structure::getName)
                         .collect(Collectors.joining(", ")));
 
+        // ============ NEW: Extract chains from NMA results ============
+        Map<Structure, List<String>> structuresWithChains = new HashMap<>();
+
+        for (Structure structure : structures) {
+            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+            if (!nmaResult.isPresent()) {
+                LOG_NMA.debug("Structure " + structure.getName()
+                        + " has no NMA result - skipping");
+                continue;
+            }
+
+            List<String> chains = nmaResult.get().getNMAs().getComputedForChainList();
+            if (chains == null || chains.isEmpty()) {
+                LOG_NMA.warn("Structure " + structure.getName()
+                        + " has no chain information - skipping");
+                continue;
+            }
+
+            structuresWithChains.put(structure, chains);
+        }
+
+        // Delegate to chain-aware version
+        return computeCorrelationsForChains(structuresWithChains, onCompleteAll);
+    }
+
+    /**
+     * Computes correlations for structures with SPECIFIC chain selections. This
+     * is the CHAIN-AWARE version that properly checks cache by chains.
+     *
+     * @param structuresWithChains Map of structure to the chains to compute for
+     * @param onCompleteAll Callback to run when all computations are complete
+     * @return A Promise that resolves with the computation results
+     */
+    public Promise<List<Pair<Structure, CorrelationDataset>>> computeCorrelationsForChains(
+            Map<Structure, List<String>> structuresWithChains, Runnable onCompleteAll) {
+
+        if (structuresWithChains == null || structuresWithChains.isEmpty()) {
+            LOG_NMA.debug("No structures provided for correlation computation");
+            return Promises.success(Collections.emptyList());
+        }
+
+        LOG_NMA.info("Initial request to compute correlations for " + structuresWithChains.size()
+                + " structures with specific chains");
+
         CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture = new CompletableFuture<>();
         List<Pair<Structure, CorrelationDataset>> results = Collections.synchronizedList(new ArrayList<>());
 
-        // Create an overall progress monitor for the batch - WITH PROPER WORK UNITS
-        final String batchMessage = "Computing correlations for " + structures.size() + " structures";
+        // Create an overall progress monitor for the batch
+        final String batchMessage = "Computing correlations for " + structuresWithChains.size() + " structures";
         final ProgressHandle batchProgress = ProgressHandleFactory.createHandle(
                 batchMessage,
                 new Cancellable() {
             @Override
             public boolean cancel() {
                 cancelCorrelationComputation();
-                return true; // Indicate cancellation was successful
+                return true;
             }
         }
         );
 
-        // Start with proper work units to prevent IllegalArgumentException
-        batchProgress.start(structures.size());
+        batchProgress.start(structuresWithChains.size());
         batchProgress.progress(batchMessage, 0);
 
-        // Filter to only allow structures that aren't already computing or already computed
+        // ============ CRITICAL FIX: Chain-aware filtering ============
         final List<Structure> allowedStructures = new ArrayList<>();
-        for (Structure structure : structures) {
-            // Skip if already computed
-            if (getCorrMapByStruct(structure) != null && !getCorrMapByStruct(structure).isEmpty()) {
-                LOG_NMA.info("Structure " + structure.getName() + " already has correlation data - skipping computation");
+
+        for (Map.Entry<Structure, List<String>> entry : structuresWithChains.entrySet()) {
+            Structure structure = entry.getKey();
+            List<String> chains = entry.getValue();
+            String chainKey = ChainKeyHelper.getSortedChainKey(chains);
+
+            // FIXED: Check if correlation data exists for THESE SPECIFIC chains
+            if (hasCorrelationCacheForChains(structure, chains)) {
+                LOG_NMA.info("Structure " + structure.getName()
+                        + " already has correlation data for chains " + chainKey
+                        + " - skipping computation");
                 continue;
             }
 
-            // Skip if already computing
+            // Skip if already computing (check lock)
             if (correlationManager.isComputationActive(structure)) {
-                LOG_NMA.info("Structure " + structure.getName() + " already has active computation - skipping duplicate request");
+                LOG_NMA.info("Structure " + structure.getName()
+                        + " already has active computation - skipping duplicate request");
                 continue;
             }
 
+            // Try to acquire computation lock
             if (correlationManager.tryStartComputation(structure)) {
                 allowedStructures.add(structure);
-                LOG_NMA.info("Structure " + structure.getName() + " approved for correlation computation");
+                LOG_NMA.info("Structure " + structure.getName()
+                        + " approved for correlation computation (chains: " + chainKey + ")");
             } else {
-                LOG_NMA.info("Structure " + structure.getName() + " rejected for correlation computation (debounced or locked)");
+                LOG_NMA.info("Structure " + structure.getName()
+                        + " rejected for correlation computation (debounced or locked)");
             }
         }
 
@@ -8355,9 +8594,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Process a correlation computation result for a structure
+     * Process a correlation computation result for a structure with specific
+     * chains. Adds to the cache pool and sets as active.
      */
-    public void processComputationResult(CorrelationDataset correlationDataset, Structure structure) {
+    public void processComputationResult(CorrelationDataset correlationDataset,
+            Structure structure,
+            List<String> chains) {
         if (correlationDataset == null || structure == null) {
             LOG_NMA.warn("Null correlation dataset or structure provided");
             return;
@@ -8369,8 +8611,48 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        setDatasetCorrelationNMAResultMap(correlationDataset, maybeNmaResult.get());
+        NMAResult nmaResult = maybeNmaResult.get();
+
+        // Use provided chains (explicit), fallback to computed chains if not provided
+        List<String> targetChains = (chains != null && !chains.isEmpty())
+                ? chains
+                : getComputedChainsForStructure(structure);
+
+        LOG_NMA.info("Processing computation result for structure: " + structure.getName()
+                + " with chains: " + ChainKeyHelper.getSortedChainKey(targetChains));
+
+        // ============ CRITICAL FIX: Set chains FIRST ============
+        // Update rendering state so it can find existing PNG files
+        WindowManager.getDefault().invokeWhenUIReady(() -> {
+            CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
+                    .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+
+            if (ctc != null) {
+                CorrelationPanel panel = ctc.getCorrelationPanel1();
+                if (panel != null) {
+                    CorrelationPlot plot = panel.getPlotFromPanel();
+                    if (plot != null) {
+                        StructureRenderingState state = plot.getRenderingManager().getState(structure);
+                        if (state != null) {
+                            state.setComputedChains(targetChains);
+                            LOG_NMA.info("Set rendering state chains to: "
+                                    + ChainKeyHelper.getSortedChainKey(targetChains));
+                        }
+                    }
+                }
+            }
+        });
+        // ========================================================
+
+        // Create chart result with chain information
+        NMAsCorrelationChartResult chartResult
+                = getNMAsCorrelationChartResult(nmaResult.getNMAs(), structure, targetChains);
+
+        setDatasetCorrelationNMAResultMap(correlationDataset, nmaResult);
         setCorrelationDataset(correlationDataset);
+
+        // CRITICAL: Set this as the active correlation cache
+        setActiveCorrelationChartResult(structure, chartResult);
 
         // Enable correlation rendering if we have data
         Map<CorrelationDataset, NMAResult> datasetMap = getDatasetCorrelationNMAResultMap();
@@ -8380,7 +8662,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     && d.getDataItems().get(0) != null
                     && d.getDataItems().get(0).getRowResidue()
                             .getElement().getStructure()
-                            .equals(maybeNmaResult.get().getStructure()));
+                            .equals(nmaResult.getStructure()));
             if (isStructureInMap) {
                 renderManager.activateStructureRenderingType(
                         structure,
@@ -8394,7 +8676,127 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         setCorrelationStickStateForStructure(structure, true);
 
         // Notify listeners that the computation is complete
-        notifyListeners(getNMAsCorrelationChartResult(maybeNmaResult.get().getNMAs(), structure), structure);
+        notifyListeners(chartResult, structure);
+
+        LOG_NMA.info("Completed processing result for structure: " + structure.getName()
+                + " with chains: " + ChainKeyHelper.getSortedChainKey(targetChains)
+                + " - added to cache pool and set as active");
+    }
+
+    /**
+     * Process a correlation computation result for a structure. Uses chains
+     * from getComputedChainsForStructure. DEPRECATED: Use version with explicit
+     * chains parameter for chain-aware operations.
+     */
+    @Deprecated
+    public void processComputationResult(CorrelationDataset correlationDataset, Structure structure) {
+        processComputationResult(correlationDataset, structure, null);
+    }
+
+    /**
+     * Cleans up ALL correlation caches for a structure when it's closed. This
+     * is the ONLY place where we actually delete cache entries. Called when a
+     * structure is removed from the application.
+     */
+    public void cleanupAllCorrelationCachesForStructure(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        LOG_NMA.info("Cleaning up ALL correlation caches for structure: " + structure.getName());
+
+        // Find all chart results for this structure
+        List<NMAsCorrelationChartResult> toRemove = new ArrayList<>();
+
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            for (NMAsCorrelationChartResult chartResult : precomputedCorrelationDatasetByStruct.keySet()) {
+                if (chartResult.getStructure().equals(structure)) {
+                    toRemove.add(chartResult);
+                }
+            }
+
+            // Remove all from memory
+            for (NMAsCorrelationChartResult chartResult : toRemove) {
+                cleanupCorrelationData(chartResult);
+                LOG_NMA.debug("Removed cache: " + chartResult.toString());
+            }
+        }
+
+        // Clear active reference
+        setActiveCorrelationChartResult(structure, null);
+
+        // Clear toggle state
+        correlationStickBooleanStructMap.remove(structure);
+
+        // Delete all PNG files for this structure
+        try {
+            File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
+            if (tempDir.exists()) {
+                String baseName = structure.getName().replaceAll("[^a-zA-Z0-9.-]", "_");
+                File[] files = tempDir.listFiles((dir, name) -> name.startsWith(baseName));
+
+                if (files != null) {
+                    for (File file : files) {
+                        boolean deleted = file.delete();
+                        LOG_NMA.debug("Deleted rendering cache: " + file.getName() + " (success: " + deleted + ")");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.error("Error deleting rendering cache files for: " + structure.getName(), e);
+        }
+
+        LOG_NMA.info("Completed cleanup of all caches for structure: " + structure.getName());
+    }
+
+    /**
+     * Attempts to acquire lock for correlation computation. Returns false if
+     * computation already in progress.
+     */
+    private boolean tryStartCorrelationComputation(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        ReentrantLock lock = correlationComputationLocks.computeIfAbsent(
+                structure, k -> new ReentrantLock()
+        );
+
+        boolean acquired = lock.tryLock();
+        if (acquired) {
+            LOG_NMA.debug("Acquired correlation computation lock for: " + structure.getName());
+        } else {
+            LOG_NMA.debug("Failed to acquire correlation computation lock for: "
+                    + structure.getName() + " (already in progress)");
+        }
+        return acquired;
+    }
+
+    /**
+     * Releases correlation computation lock.
+     */
+    private void endCorrelationComputation(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        ReentrantLock lock = correlationComputationLocks.get(structure);
+        if (lock != null && lock.isHeldByCurrentThread()) {
+            lock.unlock();
+            LOG_NMA.debug("Released correlation computation lock for: " + structure.getName());
+        }
+    }
+
+    /**
+     * Checks if correlation computation is currently in progress.
+     */
+    private boolean isCorrelationComputationInProgress(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        ReentrantLock lock = correlationComputationLocks.get(structure);
+        return lock != null && lock.isLocked();
     }
 
     public void shutdown() {
@@ -8402,6 +8804,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         computationExecutor.shutdownNow();
     }
 
+    /**
+     * Gets residues filtered by specific chains. Chain-aware version for
+     * correlation recomputation with new chains.
+     *
+     * @param structure The structure
+     * @param chains The specific chains to include (e.g., ["A", "B"])
+     * @return List of filtered residues from the specified chains only
+     */
+    public List<Residue> getChainListResidues(Structure structure, List<String> chains) {
+        if (chains == null || chains.isEmpty()) {
+            LOG_NMA.warn("No chains specified for getChainListResidues, using getTempComputedForChainListByStruct");
+            return getChainListResidues(structure); // Fallback to original method
+        }
+
+        // Filter chains by the REQUESTED chains parameter (not getTempComputedForChainListByStruct!)
+        List<Chain> chainList = structure.getChains().stream()
+                .filter(c -> chains.contains(c.getIdentifier())) // ← Use chains parameter
+                .collect(Collectors.toList());
+
+        // Apply all the original filtering logic
+        List<Residue> chainListResidues = chainList.stream()
+                .flatMap(c -> c.getResidues().stream())
+                .filter(r -> {
+                    return r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r);
+                })
+                .collect(Collectors.toList());
+
+        LOG_NMA.debug("Found " + chainListResidues.size() + " residues for requested chains: "
+                + ChainKeyHelper.getSortedChainKey(chains) + " in structure: " + structure.getName());
+
+        return chainListResidues;
+    }
+
+    /**
+     * Gets residues using chains from getTempComputedForChainListByStruct.
+     * Original method kept for backward compatibility.
+     */
     public List<Residue> getChainListResidues(Structure structure) {
         List<Chain> chainList = structure.getChains().stream()
                 .filter(c -> {
@@ -8422,7 +8861,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .collect(Collectors.toList());
 
         return chainListResidues;
-
     }
 
     /**
@@ -8500,28 +8938,40 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
 
-            List<Residue> chainListResidues = getChainListResidues(struct);
+            // CRITICAL FIX: Get residues filtered by requested chains
+            List<Residue> chainListResidues = getChainListResidues(struct, chains);
             if (chainListResidues.isEmpty()) {
-                LOG_NMA.debug("No residues found for correlation computation for structure: " + struct.getName());
+                LOG_NMA.debug("No residues found for correlation computation for structure: "
+                        + struct.getName() + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
                 reporter.updateProgress(100, "No residues found for correlation computation");
                 return mergedCorrelationDataset;
             }
 
             int natomsFromChains = chainListResidues.size();
-            reporter.updateProgress(20, "Analyzing " + natomsFromChains + " residues");
-            LOG_NMA.debug("Processing " + natomsFromChains + " residues for correlation computation");
+
+            LOG_NMA.info("DIAGNOSTIC: Expected " + natomsFromChains + " residues for chains: "
+                    + ChainKeyHelper.getSortedChainKey(chains));
+
+            reporter.updateProgress(20, "Analyzing " + natomsFromChains + " residues for chains: "
+                    + ChainKeyHelper.getSortedChainKey(chains));
+            LOG_NMA.debug("Processing " + natomsFromChains + " residues for correlation computation (chains: "
+                    + ChainKeyHelper.getSortedChainKey(chains) + ")");
 
             //---- Beginning of Mode Correlations computation ---- 
-            NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct);
+            NMAsCorrelationChartResult nmasCorrelationChartResult = getNMAsCorrelationChartResult(nmaRes.getNMAs(), struct, chains);
             if (nmasCorrelationChartResult == null) {
                 LOG_NMA.debug("No correlation chart result available for structure: " + struct.getName());
                 reporter.updateProgress(100, "No correlation chart result available");
                 return mergedCorrelationDataset;
             }
 
+            LOG_NMA.debug("Using correlation chart result: " + nmasCorrelationChartResult.toString());
+
             // Check if precomputed dataset exists
             if (precomputedCorrelationDatasetByStruct.containsKey(nmasCorrelationChartResult)) {
-                LOG_NMA.debug("Using precomputed correlation dataset for structure: " + struct.getName());
+                LOG_NMA.debug("Using precomputed correlation dataset for structure: " + struct.getName()
+                        + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
+
                 reporter.updateProgress(100, "Using precomputed correlation dataset");
 
                 synchronized (precomputedCorrelationDatasetByStruct) {
@@ -8537,6 +8987,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             reporter.updateProgress(30, "Computing correlation matrix");
             LOG_NMA.debug("Computing correlation matrix for structure: " + struct.getName());
             double[][] corr = _expected_inner_product(nmaRes);
+
+            // DIAGNOSTIC: Check actual matrix dimensions
+            LOG_NMA.info("DIAGNOSTIC: Correlation matrix dimensions: " + corr.length + "x"
+                    + (corr.length > 0 ? corr[0].length : 0));
+
+            if (corr.length != natomsFromChains) {
+                LOG_NMA.error("CRITICAL: Matrix dimension mismatch! Expected: " + natomsFromChains
+                        + ", Got: " + corr.length
+                        + ". This will cause ArrayIndexOutOfBoundsException!");
+                throw new IllegalStateException("Correlation matrix dimension mismatch: expected "
+                        + natomsFromChains + " but got " + corr.length);
+            }
 
             // Interruption check
             if (Thread.currentThread().isInterrupted()) {
@@ -8665,7 +9127,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, mergedCorrelationDataset);
                 }
 
-                setIsCorrelationStickEnabledStructMap(struct, true);
                 setCorrelationStickBooleanStructMap(struct, true);
             }
 
@@ -8806,12 +9267,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         nmasCorrelationChartResult.getOut().clear();
     }
 
+    /**
+     * Notifies all correlation listeners that computation is complete. This
+     * triggers GUI updates in CorrelationPlot and CorrelationTopComponent.
+     *
+     * @param nmasCorrelationChartResult The chart result
+     * @param struct The structure
+     */
     public void notifyListeners(NMAsCorrelationChartResult nmasCorrelationChartResult, Structure struct) {
-        getSpecificListeners(NMACorrelationListener.class
-        ).forEach(listener -> {
-            // Listener notification logic
-            listener.onCorrelationsComputed(struct);
-        });
+        if (struct == null) {
+            return;
+        }
+
+        LOG_NMA.info("Notifying listeners of correlation completion for structure: " + struct.getName());
+
+        // Notify each listener on EDT
+        for (NMACorrelationListener listener : getSpecificListeners(NMACorrelationListener.class)) {
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    listener.onCorrelationsComputed(struct);
+                } catch (Exception e) {
+                    LOG_NMA.error("Error notifying correlation listener", e);
+                }
+            });
+        }
+
+        LOG_NMA.info("Notified " + getSpecificListeners(NMACorrelationListener.class).size() + " correlation listeners");
     }
 
     /**
@@ -8851,20 +9332,40 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         double[][] covariances = _calculate_covariance_matrix(nmaRes);
 
         if (Thread.currentThread().isInterrupted()) {
-            // Ensure maps or any other resources are cleared or reset as needed here
             throw new InterruptedException("Thread was interrupted, computation cancelled.");
         }
 
-        // Prepare exp_ip matrix
+        // DIAGNOSTIC: Check dimensions
         int natoms = nmaRes.getNMAs().getNMAList().get(0).getModeArrayList().size();
+        LOG_NMA.info("DIAGNOSTIC _expected_inner_product: natoms from NMAResult = " + natoms);
+        LOG_NMA.info("DIAGNOSTIC _expected_inner_product: covariance matrix size = " + covariances.length
+                + "x" + (covariances.length > 0 ? covariances[0].length : 0));
+        LOG_NMA.info("DIAGNOSTIC _expected_inner_product: expected covariance size = " + (natoms * 3)
+                + "x" + (natoms * 3));
+
+        // CRITICAL: Verify covariance matrix matches expected dimensions
+        if (covariances.length != natoms * 3) {
+            String errorMsg = "Covariance matrix size mismatch! Expected " + (natoms * 3)
+                    + "x" + (natoms * 3) + " but got " + covariances.length + "x" + covariances[0].length
+                    + ". This indicates _calculate_covariance_matrix is using wrong chain data!";
+            LOG_NMA.error(errorMsg);
+            throw new IllegalStateException(errorMsg);
+        }
+
+        // Prepare exp_ip matrix
         double[][] exp_ip = new double[natoms][natoms];
         for (int i = 0; i < natoms; i++) {
             for (int j = 0; j < natoms; j++) {
                 exp_ip[i][j] = covariances[i * 3][j * 3]
-                        + covariances[i * 3 + 1][j * 3 + 1] + covariances[i * 3 + 2][j * 3 + 2];
+                        + covariances[i * 3 + 1][j * 3 + 1]
+                        + covariances[i * 3 + 2][j * 3 + 2];
                 exp_ip[j][i] = exp_ip[i][j];
             }
         }
+
+        LOG_NMA.info("DIAGNOSTIC _expected_inner_product: returning exp_ip of size " + exp_ip.length
+                + "x" + exp_ip[0].length);
+
         return exp_ip;
     }
 
@@ -9377,20 +9878,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Add callbacks to handle the result and cleanup
             task.thenAccept(nmaResultSet -> {
                 if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
-                    nmaResultSet.forEach(this::updateState);
                     NMAResult latestResult = nmaResultSet.iterator().next();
 
                     // Store in old map for backward compatibility
                     latestCompletedNMAResultMap.put(structure, latestResult);
 
-                    // ============ NEW: Store in cache with proper key ============
+                    LOG_NMA.debug("Stored NMAResult in latestCompletedNMAResultMap for " + structure.getName()
+                            + " with " + latestResult.getStructure().getResidues().size() + " residues");
+
+                    // Store in new cache with proper key
                     List<String> currentChains = getActiveChainCompSelectionByStruct(structure);
                     if (currentChains != null && !currentChains.isEmpty()) {
                         NMACacheKey cacheKey = new NMACacheKey(structure, currentChains);
                         cachedNMAResults.put(cacheKey, latestResult);
-                        //LOG_NMA.info("Cached normal modes for: " + cacheKey.toString());
+                        LOG_NMA.debug("Cached NMAResult for " + cacheKey.toString());
                     }
-                    // ============================================================
+
+                    // NOW fire events - correlation computation will see the new result
+                    nmaResultSet.forEach(this::updateState);
 
                     // Ensure callback happens on EDT
                     SwingUtilities.invokeLater(() -> {
@@ -11598,8 +12103,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        // ============ CRITICAL: Skip if in auto-computation workflow ============
-        // Check with NMATopComponent if this structure is in auto-computation
+        LOG_NMA.info("=== nmaResultAdded called for structure: " + structure.getName() + " ===");
+
+        // ============================================================================
+        // PART 1: FLUCTUATION HANDLING
+        // 
+        // PURPOSE: Safety net + cache restoration handler
+        // - For fresh computation: Button holds lock, this skips (lock prevents duplication)
+        // - For cache restoration: This may run if button hasn't acquired lock yet
+        // - Lock-based coordination ensures exactly one path executes
+        // ============================================================================
         NMATopComponent topComponent = null;
         for (TopComponent tc : TopComponent.getRegistry().getOpened()) {
             if (tc instanceof NMATopComponent) {
@@ -11608,147 +12121,170 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        if (topComponent != null && topComponent.isStructureInAutoComputation(structure)) {
-            LOG_NMA.info("Structure " + structure.getName()
-                    + " is in auto-computation workflow - skipping nmaResultAdded trigger");
-            return;
-        }
+        // Check if we should handle fluctuations
+        boolean shouldHandleFluctuations = true;
 
-        // ============ CRITICAL: Skip if auto-computation is handling this ============
-        // Check if fluctuation computation is already in progress (locked)
-        // This prevents nmaResultAdded from interfering with automatic computation
+        // Skip if already in progress (lock-based check)
         if (isFluctuationComputationInProgress(structure)) {
-            LOG_NMA.info("Fluctuation computation already in progress for " + structure.getName()
-                    + " - skipping nmaResultAdded trigger (auto-computation handling it)");
-            return;
-        }
-        // ===========================================================================
-
-        // Check if the fluctuation toggle is on for this structure
-        boolean isFluctuationToggleOn = getFluctuationBooleanStructMap().getOrDefault(structure, false);
-
-        // Check if fluctuations have been computed for this structure
-        boolean isFluctuationsComputed = fluctuationsComputationComplete.getOrDefault(structure, false);
-
-        // Check if the new NMA result is for the same chains
-        boolean isSameChains = false;
-        NMAResult nmaResult = e.getNMAResult();
-        if (nmaResult != null) {
-            Map<NMA, Map<Residue, Double>> fluctuationMap = getFluctMapRawByMode(structure);
-            if (fluctuationMap != null && !fluctuationMap.isEmpty()) {
-                Map<Residue, Double> fluctuationResiduesMap = fluctuationMap.values().iterator().next();
-
-                Set<String> fluctuationChainIdentifiers = fluctuationResiduesMap.keySet().stream()
-                        .map(r -> r.getChain().getIdentifier())
-                        .collect(Collectors.toSet());
-
-                Set<String> computedChainIdentifiers = new HashSet<>(nmaResult.getNMAs().getComputedForChainList());
-
-                isSameChains = fluctuationChainIdentifiers.equals(computedChainIdentifiers);
-            }
-        } else {
-            return;  // No NMAResult found
+            LOG_NMA.debug("Fluctuation computation already in progress for " + structure.getName()
+                    + " - lock prevents duplication");
+            shouldHandleFluctuations = false;
         }
 
-        // If fluctuations are already computed and chains are the same, no action is needed
-        if (isFluctuationsComputed && isSameChains) {
-            return;
+        // Skip if in auto-computation workflow (button will handle it)
+        if (shouldHandleFluctuations && topComponent != null
+                && topComponent.isStructureInAutoComputation(structure)) {
+            LOG_NMA.debug("Structure " + structure.getName()
+                    + " is in auto-computation workflow - button will handle fluctuations");
+            shouldHandleFluctuations = false;
         }
 
-        if (isFluctuationToggleOn) {
-            // ============ NEW: Check if computation is already in progress ============
-            if (!tryStartFluctuationComputation(structure)) {
-                LOG_NMA.info("Fluctuation computation already in progress for " + structure.getName()
-                        + " - skipping nmaResultAdded trigger");
-                return;
-            }
-            // =========================================================================
+        if (shouldHandleFluctuations) {
+            // Check if the fluctuation toggle is on for this structure
+            boolean isFluctuationToggleOn = getFluctuationBooleanStructMap()
+                    .getOrDefault(structure, false);
 
-            // Recompute fluctuations because the NMA result has changed or chains are different
-            structureController.lockStructureWrite(structure);
-            try {
-                // Usual fluctuations computation; isFromWorkspace is false
-                setIsFromWorkspaceVolatile(false);
+            if (isFluctuationToggleOn) {
+                // Check if fluctuations have been computed for this structure
+                boolean isFluctuationsComputed = fluctuationsComputationComplete
+                        .getOrDefault(structure, false);
 
-                computeFluctuations(nmaResult)
-                        .whenComplete((r, t) -> {
-                            try {
-                                if (t == null) {
-                                    // Moving the fluctuation firing at whenComplete
-                                    fireFluctuationsComputed(Collections.singletonList(structure));
+                // Check if the new NMA result is for the same chains
+                boolean isSameChains = false;
+                NMAResult nmaResult = e.getNMAResult();
 
-                                    // Either finished or failed; re-enable all GUI components
-                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                        // Apply the Normal Mode Coloring Strategy
-                                        ColoringStrategy nmaColoringStrategy = structureColorController
-                                                .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
-                                                        "NormalModeColoringStrategy");
-                                        try {
-                                            structureColorController.applyColoringStrategy(nmaColoringStrategy);
-                                            setIsColorStrategyFluctWanted(true);
-                                            colorChangeForStructuresAndRefresh();
-                                        } catch (Exception ex) {
-                                            // Log the exception
-                                            LOG_NMA.error("Error applying Normal Mode Coloring Strategy", ex);
-                                        }
+                if (nmaResult != null) {
+                    Map<NMA, Map<Residue, Double>> fluctuationMap = getFluctMapRawByMode(structure);
+                    if (fluctuationMap != null && !fluctuationMap.isEmpty()) {
+                        Map<Residue, Double> fluctuationResiduesMap
+                                = fluctuationMap.values().iterator().next();
 
-                                        List<Chain> structChains = structure.getChains().stream()
-                                                .filter(c -> {
-                                                    if (getTempComputedForChainListByStruct(structure) != null) {
-                                                        return getTempComputedForChainListByStruct(structure)
-                                                                .contains(c.getIdentifier());
-                                                    } else {
-                                                        return true;
-                                                    }
-                                                })
-                                                .collect(Collectors.toList());
-                                        // Active chains flucts IS fired
-                                        setActiveChainFluctuationsListByStruct(structure, structChains, true);
-                                    });
-                                } else {
-                                    LOG_NMA.error("Fluctuation computation failed in nmaResultAdded", t);
-                                }
-                            } finally {
-                                // ============ NEW: Release lock ============
-                                endFluctuationComputation(structure);
-                                LOG_NMA.info("Released fluctuation lock for: " + structure.getName());
-                                // ==========================================
-                            }
-                        });
-            } catch (Exception ex) {
-                LOG_NMA.error("Error starting fluctuation computation in nmaResultAdded", ex);
-                // ============ NEW: Release lock on error ============
-                endFluctuationComputation(structure);
-                // ===================================================
-            } finally {
-                structureController.unlockStructureWrite(structure);
-            }
-        } else {
-            // Fluctuation toggle is off; ensure coloring strategy is updated if necessary
-            if (getFluctMapRawByMode(structure) != null) {
-                Set<ColorProfile> profiles = structureColorController.getActiveColorProfiles();
-                boolean isFluctuationStrategyActive = profiles.stream().anyMatch(c
-                        -> c.getColoringStrategy() instanceof ResidueColoringStrategy
-                        && c.getColoringStrategy().getName().equals("NormalModeColoringStrategy")
-                );
-                if (isFluctuationStrategyActive) {
-                    ColoringStrategy defaultColoringStrategy = structureColorController
-                            .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE,
-                                    "Atom element (structure)");
-                    try {
-                        structureColorController.applyColoringStrategy(defaultColoringStrategy);
-                        setIsColorStrategyFluctWanted(false);
-                        colorChangeForStructuresAndRefresh();
-                    } catch (Exception ex) {
-                        LOG_NMA.error("Error applying default coloring strategy", ex);
-                        RenderingRefresher.requestRefresh();
-                    } finally {
-                        setIsColorStrategyFluctWanted(false);
+                        Set<String> fluctuationChainIdentifiers
+                                = fluctuationResiduesMap.keySet().stream()
+                                        .map(r -> r.getChain().getIdentifier())
+                                        .collect(Collectors.toSet());
+
+                        Set<String> computedChainIdentifiers
+                                = new HashSet<>(nmaResult.getNMAs().getComputedForChainList());
+
+                        isSameChains = fluctuationChainIdentifiers.equals(computedChainIdentifiers);
                     }
                 }
+
+                // If fluctuations need to be computed
+                if (nmaResult != null && !(isFluctuationsComputed && isSameChains)) {
+                    // Try to acquire fluctuation lock
+                    if (tryStartFluctuationComputation(structure)) {
+                        LOG_NMA.info("nmaResultAdded: Computing fluctuations for "
+                                + structure.getName() + " (acquired lock)");
+
+                        structureController.lockStructureWrite(structure);
+                        try {
+                            setIsFromWorkspaceVolatile(false);
+
+                            computeFluctuations(nmaResult)
+                                    .whenComplete((r, t) -> {
+                                        try {
+                                            if (t == null) {
+                                                fireFluctuationsComputed(
+                                                        Collections.singletonList(structure));
+
+                                                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                                    ColoringStrategy nmaColoringStrategy
+                                                            = structureColorController.getColoringStrategy(
+                                                                    structureColorController.RESIDUE_COLORING_TYPE,
+                                                                    "NormalModeColoringStrategy");
+                                                    try {
+                                                        structureColorController.applyColoringStrategy(
+                                                                nmaColoringStrategy);
+                                                        setIsColorStrategyFluctWanted(true);
+                                                        colorChangeForStructuresAndRefresh();
+                                                    } catch (Exception ex) {
+                                                        LOG_NMA.error("Error applying Normal Mode Coloring Strategy", ex);
+                                                    }
+
+                                                    List<Chain> structChains = structure.getChains().stream()
+                                                            .filter(c -> {
+                                                                if (getTempComputedForChainListByStruct(structure) != null) {
+                                                                    return getTempComputedForChainListByStruct(structure)
+                                                                            .contains(c.getIdentifier());
+                                                                } else {
+                                                                    return true;
+                                                                }
+                                                            })
+                                                            .collect(Collectors.toList());
+                                                    setActiveChainFluctuationsListByStruct(
+                                                            structure, structChains, true);
+                                                });
+                                            } else {
+                                                LOG_NMA.error("Fluctuation computation failed in nmaResultAdded", t);
+                                            }
+                                        } finally {
+                                            endFluctuationComputation(structure);
+                                            LOG_NMA.info("Released fluctuation lock for: "
+                                                    + structure.getName());
+                                        }
+                                    });
+                        } catch (Exception ex) {
+                            LOG_NMA.error("Error starting fluctuation computation in nmaResultAdded", ex);
+                            endFluctuationComputation(structure);
+                        } finally {
+                            structureController.unlockStructureWrite(structure);
+                        }
+                    } else {
+                        LOG_NMA.debug("Fluctuation computation lock already held for "
+                                + structure.getName() + " - skipping");
+                    }
+                }
+            } else {
+                // Fluctuation toggle is off; ensure coloring strategy is updated if necessary
+                if (getFluctMapRawByMode(structure) != null) {
+                    Set<ColorProfile> profiles = structureColorController.getActiveColorProfiles();
+                    boolean isFluctuationStrategyActive = profiles.stream().anyMatch(c
+                            -> c.getColoringStrategy() instanceof ResidueColoringStrategy
+                            && c.getColoringStrategy().getName().equals("NormalModeColoringStrategy")
+                    );
+                    if (isFluctuationStrategyActive) {
+                        ColoringStrategy defaultColoringStrategy = structureColorController
+                                .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE,
+                                        "Atom element (structure)");
+                        try {
+                            structureColorController.applyColoringStrategy(defaultColoringStrategy);
+                            setIsColorStrategyFluctWanted(false);
+                            colorChangeForStructuresAndRefresh();
+                        } catch (Exception ex) {
+                            LOG_NMA.error("Error applying default coloring strategy", ex);
+                            RenderingRefresher.requestRefresh();
+                        } finally {
+                            setIsColorStrategyFluctWanted(false);
+                        }
+                    }
+                }
+                setIsColorStrategyFluctWanted(false);
             }
-            setIsColorStrategyFluctWanted(false);
         }
+        // ============ END FLUCTUATION HANDLING ============
+
+        // ============================================================================
+        // PART 2: CORRELATION HANDLING
+        // 
+        // PURPOSE: Handle correlation cache switching and auto-recomputation
+        // - Correlations are NOT auto-computed by button (unlike fluctuations)
+        // - User explicitly toggles correlations on/off
+        // - When toggle is ON and NMA is recomputed with different chains:
+        //   * Switch to existing cache if available (instant)
+        //   * Trigger recomputation if cache missing (automatic)
+        // - This MUST run for BOTH fresh computation AND cache restoration
+        // - No lock conflicts with button because button doesn't handle correlations
+        // ============================================================================
+        LOG_NMA.info("=== About to call handleCorrelationOnNMARecomputation for: "
+                + structure.getName() + " ===");
+
+        handleCorrelationOnNMARecomputation(structure, e.getNMAResult());
+
+        LOG_NMA.info("=== Finished handleCorrelationOnNMARecomputation for: "
+                + structure.getName() + " ===");
+        // ============ END CORRELATION HANDLING ============
     }
 
     @Override
@@ -18450,6 +18986,246 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return null;
     }
 
+    /**
+     * Handles correlation cache switching and recomputation when NMA is
+     * recomputed. PRESERVES all existing caches - only switches between them or
+     * computes missing ones.
+     */
+    private void handleCorrelationOnNMARecomputation(Structure structure, NMAResult newNMAResult) {
+        if (structure == null || newNMAResult == null) {
+            return;
+        }
+
+        // ============ Get NMATopComponent reference ============
+        NMATopComponent topComponent = null;
+        for (TopComponent tc : TopComponent.getRegistry().getOpened()) {
+            if (tc instanceof NMATopComponent) {
+                topComponent = (NMATopComponent) tc;
+                break;
+            }
+        }
+        // =======================================================
+
+        // Check if correlation toggle is on
+        boolean isCorrelationToggleOn = isCorrelationToggleOn(structure);
+
+        // CRITICAL FIX: Only skip if toggle is OFF
+        if (!isCorrelationToggleOn) {
+            LOG_NMA.debug("Correlation toggle OFF for " + structure.getName()
+                    + " - skipping correlation handling");
+            return;
+        }
+
+        // ============ CRITICAL: Skip if correlation computation already in progress ============
+        if (isCorrelationComputationInProgress(structure)) {
+            LOG_NMA.info("Correlation computation already in progress for " + structure.getName()
+                    + " - skipping nmaResultAdded trigger");
+            return;
+        }
+        // ========================================================================================
+
+        // Get new chains from the NMA result
+        List<String> newChains = newNMAResult.getNMAs().getComputedForChainList();
+
+        LOG_NMA.info("Handling correlation for structure " + structure.getName()
+                + " with new chains: " + ChainKeyHelper.getSortedChainKey(newChains)
+                + " (toggle ON, auto-computation check passed)");
+
+        // Get currently displayed chains (if any)
+        List<String> displayedChains = getDisplayedCorrelationChains(structure);
+
+        boolean hasDisplayedCorrelation = (displayedChains != null);
+        boolean chainsChanged = hasDisplayedCorrelation
+                && !ChainKeyHelper.chainsEqual(displayedChains, newChains);
+
+        // Check if cache exists for new chains
+        boolean cacheExistsForNewChains = hasCorrelationCacheForChains(structure, newChains);
+
+        LOG_NMA.debug("Correlation state for " + structure.getName() + ": "
+                + "toggle=" + isCorrelationToggleOn
+                + ", hasDisplayed=" + hasDisplayedCorrelation
+                + ", chainsChanged=" + chainsChanged
+                + ", cacheExistsForNew=" + cacheExistsForNewChains
+                + (hasDisplayedCorrelation
+                        ? ", displayedChains=" + ChainKeyHelper.getSortedChainKey(displayedChains) : "")
+                + ", newChains=" + ChainKeyHelper.getSortedChainKey(newChains));
+
+        // ========== Scenario 1A: Toggle ON + Chains Changed + Cache EXISTS ==========
+        if (isCorrelationToggleOn && chainsChanged && cacheExistsForNewChains) {
+            LOG_NMA.info("Scenario 1A: Correlation toggle ON, chains changed from "
+                    + ChainKeyHelper.getSortedChainKey(displayedChains) + " to "
+                    + ChainKeyHelper.getSortedChainKey(newChains)
+                    + " - SWITCHING to existing cache (instant, no computation)");
+
+            // Switch to existing cache (instant)
+            if (switchToCorrelationCache(structure, newChains)) {
+                final NMATopComponent finalTopComponent = topComponent;
+                final String chainText = String.join(", ", newChains);
+
+                if (finalTopComponent != null) {
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        finalTopComponent.updateComparativeFeedback(
+                                "Correlations loaded for chains: " + chainText
+                        );
+                    });
+                }
+            }
+            return;
+        }
+
+        // ========== Scenario 1B: Toggle ON + Chains Changed + Cache MISSING ==========
+        if (isCorrelationToggleOn && chainsChanged && !cacheExistsForNewChains) {
+            LOG_NMA.info("Scenario 1B: Correlation toggle ON, chains changed from "
+                    + ChainKeyHelper.getSortedChainKey(displayedChains) + " to "
+                    + ChainKeyHelper.getSortedChainKey(newChains)
+                    + " - NO cache exists, triggering computation");
+
+            // FIXED: Use chain-aware computation
+            triggerAutomaticCorrelationRecomputationForChains(structure, newChains, topComponent);
+            return;
+        }
+
+        // ========== Scenario 2: Toggle ON + Chains Same ==========
+        if (isCorrelationToggleOn && hasDisplayedCorrelation && !chainsChanged) {
+            LOG_NMA.info("Scenario 2: Correlation toggle ON, chains unchanged - no action needed");
+            return;
+        }
+
+        // ========== Scenario 4: Toggle ON but no previous correlation ==========
+        if (isCorrelationToggleOn && !hasDisplayedCorrelation) {
+            if (cacheExistsForNewChains) {
+                LOG_NMA.info("Scenario 4A: Toggle ON, no displayed correlation, but cache exists for "
+                        + ChainKeyHelper.getSortedChainKey(newChains) + " - switching to it");
+
+                if (switchToCorrelationCache(structure, newChains)) {
+                    final NMATopComponent finalTopComponent = topComponent;
+                    final String chainText = String.join(", ", newChains);
+
+                    if (finalTopComponent != null) {
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            finalTopComponent.updateComparativeFeedback(
+                                    "Correlations loaded for chains: " + chainText
+                            );
+                        });
+                    }
+                }
+            } else {
+                LOG_NMA.info("Scenario 4B: Toggle ON, no correlation displayed or cached - "
+                        + "triggering computation for " + ChainKeyHelper.getSortedChainKey(newChains));
+
+                // FIXED: Use chain-aware computation
+                triggerAutomaticCorrelationRecomputationForChains(structure, newChains, topComponent);
+            }
+            return;
+        }
+    }
+
+    /**
+     * Triggers automatic correlation recomputation for specific chains. Updates
+     * display after completion.
+     */
+    private void triggerAutomaticCorrelationRecomputationForChains(
+            Structure structure,
+            List<String> chains,
+            NMATopComponent topComponent) {
+
+        if (structure == null || chains == null || chains.isEmpty()) {
+            LOG_NMA.warn("Cannot trigger correlation recomputation: invalid parameters");
+            return;
+        }
+
+        String chainKey = ChainKeyHelper.getSortedChainKey(chains);
+        LOG_NMA.info("Starting automatic correlation computation for " + structure.getName()
+                + " with chains: " + chainKey);
+
+        // Reset debounce state before automatic recomputation
+        correlationManager.resetDebounceForStructure(structure);
+        LOG_NMA.debug("Reset debounce state for automatic recomputation of: " + structure.getName());
+
+        // Create structure-to-chains map
+        Map<Structure, List<String>> structureChainMap = new HashMap<>();
+        structureChainMap.put(structure, chains);
+
+        // Use chain-aware computation
+        computeCorrelationsForChains(structureChainMap, () -> {
+            LOG_NMA.info("Automatic correlation computation completed for: " + structure.getName());
+
+            // Show feedback to user
+            if (topComponent != null) {
+                final String chainText = String.join(", ", chains);
+                WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    topComponent.updateComparativeFeedback(
+                            "Correlations computed for chains: " + chainText
+                    );
+                });
+            }
+        }).whenComplete((results, error) -> {
+            if (error != null) {
+                LOG_NMA.error("Error in automatic correlation computation for "
+                        + structure.getName(), error);
+            } else if (results != null && !results.isEmpty()) {
+                for (Pair<Structure, CorrelationDataset> result : results) {
+                    if (result != null && result.getKey() != null && result.getValue() != null) {
+                        Structure resultStructure = result.getKey();
+                        CorrelationDataset dataset = result.getValue();
+
+                        if (resultStructure.equals(structure)) {
+                            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                try {
+                                    LOG_NMA.info("Processing automatic correlation result for: "
+                                            + structure.getName() + " with chains: " + chainKey);
+
+                                    // Process the result (updates cache and activates rendering)
+                                    processComputationResult(dataset, structure, chains);
+
+                                    // ============ CRITICAL FIX: Trigger render for new correlation ============
+                                    // Get the correlation plot
+                                    CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
+                                            .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+
+                                    if (ctc != null && ctc.isOpened()) {
+                                        CorrelationPanel panel = ctc.getCorrelationPanel1();
+                                        if (panel != null) {
+                                            CorrelationPlot plot = panel.getPlotFromPanel();
+                                            if (plot != null) {
+                                                StructureRenderingState state = plot.getRenderingManager().getState(structure);
+                                                if (state != null) {
+                                                    // CRITICAL: Set chains before rendering
+                                                    state.setComputedChains(chains);
+                                                    LOG_NMA.info("Updated rendering state chains to: "
+                                                            + ChainKeyHelper.getSortedChainKey(chains));
+
+                                                    // Clear any old buffer and trigger new render
+                                                    state.setBuffer(null);
+                                                    state.setStatus(StructureRenderingState.RenderingStatus.IDLE);
+
+                                                    // Request the render (this will create the PNG)
+                                                    requestCorrelationRender(structure, dataset, plot.getRenderingManager());
+                                                    LOG_NMA.info("Requested correlation render for automatic recomputation");
+                                                }
+                                            }
+                                        }
+                                    }
+                                    // ========================================================================
+
+                                    // Refresh the display
+                                    RenderingRefresher.requestRefresh();
+
+                                    LOG_NMA.info("Display updated for automatic correlation: "
+                                            + structure.getName());
+                                } catch (Exception e) {
+                                    LOG_NMA.error("Error processing automatic correlation result for "
+                                            + structure.getName(), e);
+                                }
+                            });
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     public ModeTrajectory getFirstActiveModeTrajectoryByStruct(Structure struct) {
         if (activeModeTrajectoryStructSetMap.get(struct) != null) {
             return activeModeTrajectoryStructSetMap.get(struct).iterator().next();
@@ -20098,14 +20874,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.isNmVecNormalized = isNmVecNormalized;
     }
 
-    public HashMap<Structure, Boolean> getIsCorrelationStickEnabledStructMap() {
-        return isCorrelationStickEnabledStructMap;
-    }
-
-    public void setIsCorrelationStickEnabledStructMap(Structure struct, boolean bool) {
-        this.isCorrelationStickEnabledStructMap.put(struct, bool);
-    }
-
     public HashMap<Structure, Boolean> getIsFluctuationEnabledStructMap() {
         return isFluctuationEnabledStructMap;
     }
@@ -21280,6 +22048,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         LOG_NMA.info("Structure " + removedStructure.getName() + " removed - clearing all cached data");
         clearAllCachedDataForStructure(removedStructure);
+
+        cleanupAllCorrelationCachesForStructure(removedStructure);
     }
 
     public void removeFromStructureDataMapsByStruct(Structure struct) {
@@ -21306,7 +22076,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         datasetCorrelationNMAResultMap.values().removeIf(v -> v.getStructure().equals(struct));
 
         correlationStickBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
-        isCorrelationStickEnabledStructMap.keySet().removeIf(k -> k.equals(struct));
+
         fluctuationBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
         if (vectorFieldBooleanStructMap != null && !vectorFieldBooleanStructMap.isEmpty()
                 && !vectorFieldBooleanStructMap.containsKey(null)) {
@@ -29083,7 +29853,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             progressHandle.progress("Locating correlation file", ++currentStep);
 
             // First check cache for this structure
-            String cachedPath = CorrelationPathCache.getCachedPath(structure);
+            List<String> chains = getComputedChainsForStructure(structure);
+            String cachedPath = CorrelationPathCache.getCachedPath(structure, chains);
             if (cachedPath != null) {
                 File cachedFile = new File(cachedPath);
                 if (cachedFile.exists()) {
@@ -29136,7 +29907,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     loadCorrelationFileFromWs(correlationFile, structure);
 
                     // Cache the successful path for future use
-                    CorrelationPathCache.cachePath(structure, correlationFile.getAbsolutePath());
+                    CorrelationPathCache.cachePath(structure, correlationFile.getAbsolutePath(), chains);
                     LOG_NMA.info("Cached correlation file path for future sessions");
 
                     // PROGRESS FINISH
@@ -29171,7 +29942,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         loadCorrelationFileFromWs(bestCandidate, structure);
 
                         // Cache the successful path for future use
-                        CorrelationPathCache.cachePath(structure, bestCandidate.getAbsolutePath());
+                        CorrelationPathCache.cachePath(structure, bestCandidate.getAbsolutePath(), chains);
                         LOG_NMA.info("Cached correlation file path for future sessions");
 
                         // PROGRESS FINISH
@@ -29194,6 +29965,166 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Even if we fail, return success to continue loading process
             // The UI will still show missing correlations
             return Promises.success(null);
+        });
+    }
+
+    /**
+     * Gets the currently active/displayed correlation dataset for a structure.
+     * Returns null if no correlation is currently displayed.
+     */
+    public NMAsCorrelationChartResult getActiveCorrelationChartResult(Structure structure) {
+        return activeCorrelationChartResult.get(structure);
+    }
+
+    /**
+     * Sets which correlation dataset is currently active/displayed.
+     */
+    public void setActiveCorrelationChartResult(Structure structure,
+            NMAsCorrelationChartResult chartResult) {
+        if (structure != null) {
+            if (chartResult != null) {
+                activeCorrelationChartResult.put(structure, chartResult);
+                LOG_NMA.debug("Set active correlation for " + structure.getName()
+                        + " to: " + chartResult.toString());
+            } else {
+                activeCorrelationChartResult.remove(structure);
+                LOG_NMA.debug("Cleared active correlation for " + structure.getName());
+            }
+        }
+    }
+
+    /**
+     * Checks if a correlation cache exists for specific chains. Does NOT check
+     * if it's active, just if it exists in the pool.
+     */
+    public boolean hasCorrelationCacheForChains(Structure structure, List<String> chains) {
+        if (structure == null || chains == null) {
+            return false;
+        }
+
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            return false;
+        }
+
+        NMAsCorrelationChartResult chartResult
+                = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure, chains);
+
+        if (chartResult == null) {
+            return false;
+        }
+
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            return precomputedCorrelationDatasetByStruct.containsKey(chartResult);
+        }
+    }
+
+    /**
+     * Gets the chains for the currently displayed correlation (if any). Returns
+     * null if no correlation is currently displayed.
+     */
+    private List<String> getDisplayedCorrelationChains(Structure structure) {
+        NMAsCorrelationChartResult active = getActiveCorrelationChartResult(structure);
+        return active != null ? active.getComputedChains() : null;
+    }
+
+    /**
+     * Switches the active correlation cache to a different chain combination.
+     * Assumes the cache already exists - call hasCorrelationCacheForChains
+     * first.
+     *
+     * @return true if switch was successful, false if cache doesn't exist
+     */
+    public boolean switchToCorrelationCache(Structure structure, List<String> newChains) {
+        if (structure == null || newChains == null) {
+            return false;
+        }
+
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            return false;
+        }
+
+        NMAsCorrelationChartResult newChartResult
+                = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure, newChains);
+
+        if (newChartResult == null) {
+            return false;
+        }
+
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            if (!precomputedCorrelationDatasetByStruct.containsKey(newChartResult)) {
+                LOG_NMA.warn("Cannot switch to correlation cache for " + structure.getName()
+                        + " with chains " + ChainKeyHelper.getSortedChainKey(newChains)
+                        + " - cache does not exist");
+                return false;
+            }
+
+            // Switch active cache
+            setActiveCorrelationChartResult(structure, newChartResult);
+
+            // Update the dataset to the new cache
+            CorrelationDataset dataset = precomputedCorrelationDatasetByStruct.get(newChartResult);
+            setDataset(NMADataType.CORRELATION, dataset);
+
+            // Enable rendering with new dataset
+            setCorrelationStickStateForStructure(structure, true);
+            renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
+
+            LOG_NMA.info("Switched active correlation cache for " + structure.getName()
+                    + " to chains: " + ChainKeyHelper.getSortedChainKey(newChains));
+
+            // Trigger rendering refresh
+            triggerCorrelationPlotRefresh(structure, newChains);
+
+            return true;
+        }
+    }
+
+    /**
+     * Triggers the correlation plot to refresh with the newly active cache.
+     */
+    private void triggerCorrelationPlotRefresh(Structure structure, List<String> chains) {
+        if (structure == null) {
+            return;
+        }
+
+        WindowManager.getDefault().invokeWhenUIReady(() -> {
+            CorrelationTopComponent ctc = (CorrelationTopComponent) WindowManager.getDefault()
+                    .findTopComponent(CorrelationTopComponent.UNIQUE_NAME);
+
+            if (ctc != null && ctc.isOpened()) {
+                CorrelationPanel panel = ctc.getCorrelationPanel1();
+                if (panel != null) {
+                    CorrelationPlot plot = panel.getPlotFromPanel();
+                    if (plot != null) {
+                        // Update the rendering state to use correct chain-aware PNG
+                        StructureRenderingState state = plot.getRenderingManager().getState(structure);
+                        if (state != null) {
+                            state.setComputedChains(chains);
+
+                            // Try to load cached rendering from disk
+                            if (!state.loadBufferFromDisk()) {
+                                // No cached rendering, clear buffer to trigger re-render
+                                state.setBuffer(null);
+                                state.setStatus(StructureRenderingState.RenderingStatus.IDLE);
+                                LOG_NMA.debug("No cached rendering found for chains "
+                                        + ChainKeyHelper.getSortedChainKey(chains)
+                                        + " - will re-render");
+                            } else {
+                                LOG_NMA.info("Loaded cached rendering from disk for chains "
+                                        + ChainKeyHelper.getSortedChainKey(chains));
+                            }
+                        }
+
+                        // Trigger plot refresh
+                        plot.refreshPlot();
+                    }
+
+                    // Update the label
+                    ctc.refreshGUI();
+                }
+            }
         });
     }
 
@@ -32300,16 +33231,81 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    public void setCorrelationStickStateForStructure(Structure structure, boolean newState) {
-        Boolean currentState = getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+    // ============================================================================
+    // LEVEL 1: USER INTENT (High-level API - Records what user wants)
+    // ============================================================================
+    /**
+     * Records user's intent to enable/disable correlations. Does NOT trigger
+     * computation or rendering - just records preference. This preference
+     * PERSISTS across NMA recomputation and chain changes.
+     *
+     * @param structure The structure
+     * @param enabled True if user wants correlations, false otherwise
+     */
+    public void setCorrelationToggleState(Structure structure, boolean enabled) {
+        if (structure != null) {
+            correlationStickBooleanStructMap.put(structure, enabled);
+            LOG_NMA.info("User intent: correlations " + (enabled ? "ON" : "OFF")
+                    + " for " + structure.getName());
+
+            // Notify sync manager so buttons update
+            fireCorrelationSticksListeners(structure);
+        }
+    }
+
+    /**
+     * Checks if user wants correlations enabled for a structure. This is the
+     * ONLY method that should be used to check "does user want correlations?"
+     *
+     * @param structure The structure
+     * @return True if user has toggled correlations ON
+     */
+    public boolean isCorrelationToggleOn(Structure structure) {
+        boolean isOn = correlationStickBooleanStructMap.getOrDefault(structure, false);
+
+        LOG_NMA.debug("Correlation toggle check for " + structure.getName() + ": " + isOn);
+
+        // Diagnostic: Check for state corruption
+        if (!isOn && structure != null && hasCorrelationCacheForAnyChains(structure)) {
+            LOG_NMA.warn("Correlation toggle is OFF but cache exists for " + structure.getName()
+                    + " - toggle may have been incorrectly cleared!");
+            LOG_NMA.warn("Stack trace:", new Exception("Toggle check location"));
+        }
+
+        return isOn;
+    }
+
+    // ============================================================================
+    // LEVEL 2: RENDERING CONTROL (Low-level API - Actually shows/hides)
+    // ============================================================================
+    /**
+     * Controls whether correlation sticks are rendered in 3D view. Checks user
+     * intent first - won't enable if user toggle is OFF.
+     *
+     * @param structure The structure
+     * @param enabled True to show sticks, false to hide
+     */
+    public void setCorrelationStickStateForStructure(Structure structure, boolean enabled) {
+        if (structure == null) {
+            return;
+        }
+
+        // GUARD: Check user intent first
+        boolean userWantsCorrelations = correlationStickBooleanStructMap.getOrDefault(structure, false);
+
+        if (enabled && !userWantsCorrelations) {
+            LOG_NMA.warn("Cannot enable correlation rendering for " + structure.getName()
+                    + " - user toggle is OFF");
+            return;
+        }
 
         // Check if the structure has a correlation map
         boolean hasCorrMap = getCorrMapByStruct(structure) != null;
 
-        if (hasCorrMap && currentState != newState) {
-            setCorrelationStickBooleanStructMap(structure, newState);
+        if (hasCorrMap && userWantsCorrelations != enabled) {
+            setCorrelationStickBooleanStructMap(structure, enabled);
 
-            if (newState) {
+            if (enabled) {
                 activateCorrelationStrategy(structure, renderManager)
                         .whenComplete((r, t) -> {
                         });
@@ -32317,9 +33313,66 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
             }
 
+            LOG_NMA.debug("Correlation sticks rendering " + (enabled ? "ENABLED" : "DISABLED")
+                    + " for " + structure.getName());
+
             // Notify listeners
             fireCorrelationSticksListeners(structure);
         }
+    }
+
+    /**
+     * Helper to check if ANY correlation cache exists for this structure.
+     */
+    private boolean hasCorrelationCacheForAnyChains(Structure structure) {
+        if (precomputedCorrelationDatasetByStruct == null) {
+            return false;
+        }
+
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            for (NMAsCorrelationChartResult chartResult : precomputedCorrelationDatasetByStruct.keySet()) {
+                if (chartResult != null && chartResult.getStructure().equals(structure)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // ============================================================================
+    // CONVENIENCE: Multi-structure operations
+    // ============================================================================
+    /**
+     * Sets correlation toggle state for multiple structures at once.
+     *
+     * @param structures The structures
+     * @param enabled True to enable, false to disable
+     */
+    public void setCorrelationToggleStateForAll(Set<Structure> structures, boolean enabled) {
+        if (structures == null || structures.isEmpty()) {
+            return;
+        }
+
+        for (Structure structure : structures) {
+            setCorrelationToggleState(structure, enabled);
+        }
+
+        LOG_NMA.info("Set correlation toggle " + (enabled ? "ON" : "OFF")
+                + " for " + structures.size() + " structures");
+    }
+
+    /**
+     * Checks if ANY of the given structures have correlation toggle ON. Used
+     * for button state with multiple structures selected.
+     */
+    public boolean isAnyStructureCorrelationToggleOn(Set<Structure> structures) {
+        if (structures == null || structures.isEmpty()) {
+            return false;
+        }
+
+        return structures.stream()
+                .anyMatch(this::isCorrelationToggleOn);
     }
 
     public void loadCorrelationFileFromWs(File file, Structure structure) {
@@ -32384,7 +33437,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Important: Use the same method as direct computation
                             // This ensures all the same setup happens
-                            processComputationResult(r, targetStructure);
+                            // Get chains for this structure
+                            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(targetStructure);
+                            List<String> chains = nmaResult.isPresent()
+                                    ? nmaResult.get().getNMAs().getComputedForChainList()
+                                    : null;
+
+                            // Call with explicit chains ✓
+                            processComputationResult(r, targetStructure, chains);
 
                             // Log the successful processing
                             LOG_NMA.info("Processed workspace correlation data for structure: "
@@ -33136,6 +34196,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public List<String> getTempComputedForChainListByStruct(Structure structure) {
         return tempComputedForChainListByStruct.get(structure);
+    }
+
+    /**
+     * Helper method to safely retrieve the computed chain list for a structure.
+     * Returns an empty list if chains are not available, ensuring null-safety.
+     *
+     * @param structure The structure to get chains for
+     * @return A list of chain identifiers, never null
+     */
+    private List<String> getComputedChainsForStructure(Structure structure) {
+        if (structure == null) {
+            return Collections.emptyList();
+        }
+
+        List<String> chains = getTempComputedForChainListByStruct(structure);
+        if (chains == null) {
+            LOG_NMA.debug("No chains found for structure: " + structure.getName()
+                    + ", returning empty list");
+            return Collections.emptyList();
+        }
+
+        return chains;
     }
 
     public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {

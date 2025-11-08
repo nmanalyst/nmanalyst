@@ -609,20 +609,28 @@ public class CorrelationRenderingManager {
             return;
         }
 
-        // No need for external lock here, state modification is handled inside the state object
         if (success) {
-            state.endRendering(true); // Let the state object handle the transition
-            if (state.hasCompletedBuffer()) {
-                state.saveBufferToDisk();
-                long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
-                LOG.info(String.format("Completed rendering for structure %s in %.2f seconds.",
-                        structure.getName(), duration / 1000.0));
+            state.endRendering(true); // Sets state to COMPLETED
 
-                // FIX: Notify all registered listeners that the render is complete.
-                // This is the missing link to trigger the UI update.
-                LOG.info("Notifying " + listeners.size() + " listeners of render completion for " + structure.getName());
-                for (RenderCompletionListener listener : listeners) {
-                    listener.onRenderCompleted(structure);
+            // ============ CRITICAL FIX ============
+            // Use buffer from context (immutable) instead of state (can be cleared)
+            Image contextBuffer = renderContext.getBuffer();
+            if (contextBuffer != null && state.getStatus() == RenderingStatus.COMPLETED) {
+                // Restore the buffer to state before saving
+                state.setBuffer(contextBuffer);
+                // ======================================
+
+                if (state.hasCompletedBuffer()) {
+                    state.saveBufferToDisk();
+                    long duration = System.currentTimeMillis() - renderContext.getCreationTimestamp();
+                    LOG.info(String.format("Completed rendering for structure %s in %.2f seconds.",
+                            structure.getName(), duration / 1000.0));
+
+                    // Notify all registered listeners
+                    LOG.log(Level.INFO, "Notifying {0} listeners of render completion for {1}", new Object[]{listeners.size(), structure.getName()});
+                    for (RenderCompletionListener listener : listeners) {
+                        listener.onRenderCompleted(structure);
+                    }
                 }
             }
         } else {

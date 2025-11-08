@@ -18,6 +18,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.DatasetEventListener;
@@ -56,12 +57,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import javax.swing.SwingUtilities;
 import org.jfree.chart.axis.NumberAxis;
 import org.jfree.data.Range;
 import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 
-public class CorrelationPlot extends MatrixPlot implements DatasetEventListener, NMAListener, RenderCompletionListener {
+public class CorrelationPlot extends MatrixPlot implements DatasetEventListener, NMAListener, RenderCompletionListener, NMACorrelationListener {
 
     SelectionController sc = SelectionController.getDefault();
     static NMAController nmaController = NMAController.getDefault();
@@ -103,6 +105,16 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private static final Logger LOG = Logger.getLogger(CorrelationPlot.class.getName());
 
     private final CorrelationRenderingManager renderingManager = new CorrelationRenderingManager();
+
+    @Override
+    public void onCorrelationThresholdChanged() {
+        //(throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
+
+    @Override
+    public void onCorrelationSticksChanged(Structure structure) {
+        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    }
 
     private static final class ResidueKey {
 
@@ -177,6 +189,17 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // FIX: Register this plot as a listener to its own rendering manager.
         // This is where the connection is made.
         this.renderingManager.addListener(this);
+
+        LOG.info("CorrelationPlot initialized and registered as listener");
+    }
+
+    /**
+     * Public method to trigger plot refresh. Wraps the protected
+     * fireChangeEvent() method.
+     */
+    public void refreshPlot() {
+        LOG.info("Refreshing correlation plot");
+        fireChangeEvent();
     }
 
     @Override
@@ -2263,6 +2286,50 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     public List<Chain> getAllChainsFiltered() {
         return allChainsFiltered;
+    }
+
+    /**
+     * Called when correlation computation completes for a structure. Ensures
+     * the plot is repainted to show the new correlation data.
+     *
+     * CRITICAL: This method ensures the plot updates without requiring manual
+     * window resize.
+     */
+    @Override
+    public void onCorrelationsComputed(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        Structure activeStructure = nmaController.getSelectedStructure();
+
+        // Only update if this is for the currently active structure
+        if (!structure.equals(activeStructure)) {
+            LOG.info("Correlation completed for structure " + structure.getName()
+                    + " but it's not the active structure. No repaint needed.");
+            return;
+        }
+
+        LOG.info("Correlation computation completed for active structure: " + structure.getName()
+                + ". Triggering plot refresh.");
+
+        // Clear any cached buffers for this structure to force re-render
+        StructureRenderingState state = renderingManager.getState(structure);
+        if (state != null) {
+            state.setBuffer(null);
+            LOG.info("Cleared rendering buffer for structure: " + structure.getName());
+        }
+
+        // Fire change event on EDT to trigger JFreeChart repaint
+        if (SwingUtilities.isEventDispatchThread()) {
+            fireChangeEvent();
+            LOG.info("Fired chart change event on EDT");
+        } else {
+            SwingUtilities.invokeLater(() -> {
+                fireChangeEvent();
+                LOG.info("Fired chart change event via invokeLater");
+            });
+        }
     }
 
 //==============================================================================

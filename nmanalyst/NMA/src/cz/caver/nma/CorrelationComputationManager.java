@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
@@ -160,6 +161,21 @@ public class CorrelationComputationManager {
             } catch (Exception e) {
                 LOG.warning("Error notifying progress listener: " + e.getMessage());
             }
+        }
+    }
+
+    /**
+     * Resets debounce state for a structure. Used when automatic recomputation
+     * is triggered by legitimate chain changes.
+     */
+    public void resetDebounceForStructure(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        synchronized (lastComputationTime) {
+            lastComputationTime.remove(structure);
+            LOG.log(Level.INFO, "Reset debounce state for: {0}", structure.getName());
         }
     }
 

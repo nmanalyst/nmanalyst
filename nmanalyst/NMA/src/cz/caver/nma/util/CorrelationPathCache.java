@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,6 +22,10 @@ import org.openide.util.Lookup;
  * Cache for storing and retrieving correlation file paths. This helps optimize
  * repeated workspace loading by remembering which correlation files were
  * successfully used previously.
+ *
+ * IMPORTANT: Cache keys now include chain information to ensure correct cache
+ * behavior when computing correlations for different chain selections of the
+ * same structure.
  */
 public class CorrelationPathCache {
 
@@ -94,10 +99,25 @@ public class CorrelationPathCache {
     }
 
     /**
-     * Generates a cache key for a workspace file and structure name.
+     * Generates a chain-aware cache key for a workspace file, structure name,
+     * and chain list.
+     *
+     * CRITICAL CHANGE: Now includes chain information in the key to ensure that
+     * computations with different chain selections generate different cache
+     * keys.
+     *
+     * Cache Key Format: structureName_fileHash_chainA_chainB_chainC
+     *
+     * Examples: - Structure "1t3r" with chain A: "1t3r_a3f2b8c9_A" - Structure
+     * "1t3r" with chains A,B: "1t3r_a3f2b8c9_A_B"
+     *
+     * @param structureFile The structure file (for hash generation)
+     * @param structureName The name of the structure
+     * @param chains The chain identifiers used in the computation
+     * @return A unique cache key, or null if inputs are invalid
      */
-    public static String generateCacheKey(File StructureFile, String structureName) {
-        if (StructureFile == null || !StructureFile.exists() || structureName == null) {
+    public static String generateCacheKey(File structureFile, String structureName, List<String> chains) {
+        if (structureFile == null || !structureFile.exists() || structureName == null) {
             return null;
         }
 
@@ -105,7 +125,7 @@ public class CorrelationPathCache {
             // Generate a partial hash of the workspace file for better identification
             byte[] buffer = new byte[8192]; // Read first 8KB for hash
             MessageDigest digest = MessageDigest.getInstance("SHA-1");
-            try (FileInputStream fis = new FileInputStream(StructureFile)) {
+            try (FileInputStream fis = new FileInputStream(structureFile)) {
                 int bytesRead = fis.read(buffer);
                 if (bytesRead > 0) {
                     digest.update(buffer, 0, bytesRead);
@@ -118,22 +138,41 @@ public class CorrelationPathCache {
                 sb.append(String.format("%02x", b));
             }
 
-            return structureName + "_" + sb.toString();
+            // Build cache key with chain information
+            String baseKey = structureName + "_" + sb.toString();
+            String chainSuffix = ChainKeyHelper.getSortedChainKeySuffix(chains);
+
+            String finalKey = baseKey + chainSuffix;
+
+            // Log for debugging
+            LOG.debug("Generated cache key: " + finalKey
+                    + " (structure: " + structureName
+                    + ", chains: " + ChainKeyHelper.getSortedChainKey(chains) + ")");
+
+            return finalKey;
 
         } catch (NoSuchAlgorithmException | IOException e) {
             LOG.warn("Failed to generate cache key: " + e.getMessage());
-            // Fallback to a simpler key
-            return structureName + "_" + StructureFile.getName() + "_" + StructureFile.length();
+            // Fallback to a simpler key that still includes chains
+            String fallbackKey = structureName + "_" + structureFile.getName() + "_"
+                    + structureFile.length()
+                    + ChainKeyHelper.getSortedChainKeySuffix(chains);
+            LOG.debug("Using fallback cache key: " + fallbackKey);
+            return fallbackKey;
         }
     }
 
     /**
      * Gets a cached correlation file path.
      *
+     * CRITICAL CHANGE: Now requires chain information to generate the correct
+     * cache key.
+     *
      * @param structure The structure object
+     * @param chains The chain identifiers used in the computation
      * @return The cached correlation file path, or null if not in cache
      */
-    public static String getCachedPath(Structure structure) {
+    public static String getCachedPath(Structure structure, List<String> chains) {
         if (!initialized) {
             initialize();
         }
@@ -144,13 +183,14 @@ public class CorrelationPathCache {
 
         File structureFile = null;
         if (structureFileCache.get(structure.getName()) == null) {
-            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class).findOriginalPdbFile(structure.getName());
+            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class)
+                    .findOriginalPdbFile(structure.getName());
             structureFileCache.put(structure.getName(), structureFile);
         } else {
             structureFile = structureFileCache.get(structure.getName());
         }
 
-        String key = generateCacheKey(structureFile, structure.getName());
+        String key = generateCacheKey(structureFile, structure.getName(), chains);
         if (key == null) {
             return null;
         }
@@ -164,6 +204,12 @@ public class CorrelationPathCache {
                 pathCache.remove(key);
                 return null;
             }
+
+            LOG.info("Cache HIT for structure " + structure.getName()
+                    + " with chains " + ChainKeyHelper.getSortedChainKey(chains));
+        } else {
+            LOG.info("Cache MISS for structure " + structure.getName()
+                    + " with chains " + ChainKeyHelper.getSortedChainKey(chains));
         }
 
         return cachedPath;
@@ -172,27 +218,37 @@ public class CorrelationPathCache {
     /**
      * Stores a correlation file path in the cache.
      *
-     * @param structureName The structure name
+     * CRITICAL CHANGE: Now requires chain information to generate the correct
+     * cache key.
+     *
+     * @param structure The structure object
      * @param correlationFilePath The correlation file path to cache
+     * @param chains The chain identifiers used in the computation
      */
-    public static void cachePath(Structure structure, String correlationFilePath) {
+    public static void cachePath(Structure structure, String correlationFilePath, List<String> chains) {
         if (!initialized) {
             initialize();
         }
 
         File structureFile = null;
         if (structureFileCache.get(structure.getName()) == null) {
-            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class).findOriginalPdbFile(structure.getName());
+            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class)
+                    .findOriginalPdbFile(structure.getName());
             structureFileCache.put(structure.getName(), structureFile);
         } else {
             structureFile = structureFileCache.get(structure.getName());
         }
-        String key = generateCacheKey(structureFile, structure.getName());
+
+        String key = generateCacheKey(structureFile, structure.getName(), chains);
         if (key == null || correlationFilePath == null) {
             return;
         }
 
         pathCache.put(key, correlationFilePath);
+
+        LOG.info("Cached correlation path for structure " + structure.getName()
+                + " with chains " + ChainKeyHelper.getSortedChainKey(chains)
+                + ": " + correlationFilePath);
 
         // Periodically save the cache
         if (pathCache.size() % 5 == 0) {
@@ -213,6 +269,33 @@ public class CorrelationPathCache {
             } catch (IOException e) {
                 LOG.warn("Failed to delete cache file: " + e.getMessage());
             }
+        }
+    }
+
+    /**
+     * Clears cache entries for a specific structure and chain combination.
+     * Useful when you know the cached data is stale.
+     *
+     * @param structure The structure to clear cache for
+     * @param chains The specific chain combination to clear
+     */
+    public static synchronized void clearCacheForStructureAndChains(Structure structure, List<String> chains) {
+        if (structure == null) {
+            return;
+        }
+
+        File structureFile = structureFileCache.get(structure.getName());
+        if (structureFile == null) {
+            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class)
+                    .findOriginalPdbFile(structure.getName());
+        }
+
+        String key = generateCacheKey(structureFile, structure.getName(), chains);
+        if (key != null) {
+            pathCache.remove(key);
+            LOG.info("Cleared cache for structure " + structure.getName()
+                    + " with chains " + ChainKeyHelper.getSortedChainKey(chains));
+            saveCache();
         }
     }
 }

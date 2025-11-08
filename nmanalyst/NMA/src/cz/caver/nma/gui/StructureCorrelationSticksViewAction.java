@@ -10,6 +10,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
+import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
@@ -24,7 +25,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -138,42 +139,57 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
             return;
         }
 
-        // The user wants to toggle correlation on/off
         boolean toggleOn = !getBooleanState();
 
         log.info("Correlation toggle action: " + (toggleOn ? "ON" : "OFF")
                 + " for structures: " + selectedStructures.stream()
                         .map(Structure::getName).collect(Collectors.joining(", ")));
 
+        // STEP 1: Record user intent (HIGH-LEVEL API)
+        nmaController.setCorrelationToggleStateForAll(selectedStructures, toggleOn);
+
         if (toggleOn) {
-            // --- Toggle ON: compute correlation for structures that need it ---
-            // Partition selected structures into those with data vs. those needing computation
-            Map<Boolean, Set<Structure>> structuresByCorrState = selectedStructures.stream()
-                    .filter(structure -> nmaController.getLatestCompletedNMAResultByStructure(structure)
-                    .isPresent())
-                    .collect(Collectors.groupingBy(
-                            this::hasCorrelationData,
-                            Collectors.toSet()));
+            // STEP 2: Try to activate correlations
+            Set<Structure> structuresWithCache = new HashSet<>();
+            Set<Structure> structuresNeedingComputation = new HashSet<>();
 
-            Set<Structure> structuresWithCorrelation
-                    = structuresByCorrState.getOrDefault(true, Collections.emptySet());
-            Set<Structure> structuresNeedingComputation
-                    = structuresByCorrState.getOrDefault(false, Collections.emptySet());
+            for (Structure structure : selectedStructures) {
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                if (!nmaResult.isPresent()) {
+                    continue;
+                }
 
-            // 1) Immediately enable correlation for structures that already have data
-            if (!structuresWithCorrelation.isEmpty()) {
-                for (Structure structure : structuresWithCorrelation) {
+                List<String> currentChains = nmaResult.get().getNMAs().getComputedForChainList();
+
+                // Check cache
+                if (nmaController.hasCorrelationCacheForChains(structure, currentChains)) {
+                    structuresWithCache.add(structure);
+                } else {
+                    structuresNeedingComputation.add(structure);
+                }
+            }
+
+            // Switch to cached (instant) - UPDATED TO MATCH BUTTON
+            if (!structuresWithCache.isEmpty()) {
+                for (Structure structure : structuresWithCache) {
                     try {
-                        nmaController.setCorrelationStickStateForStructure(structure, true);
+                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                        if (nmaResult.isPresent()) {
+                            List<String> chains = nmaResult.get().getNMAs().getComputedForChainList();
+                            nmaController.switchToCorrelationCache(structure, chains);
+
+                            // LOW-LEVEL: Enable rendering
+                            nmaController.setCorrelationStickStateForStructure(structure, true);
+                        }
                     } catch (Exception ex) {
-                        log.error("Error applying cached correlation to structure: "
+                        log.error("Error switching to cached correlation for structure: "
                                 + structure.getName(), ex);
                     }
                 }
                 RenderingRefresher.requestRefresh();
             }
 
-            // 2) Filter out structures that already have computations in progress
+            // Filter out structures that already have computations in progress
             structuresNeedingComputation = structuresNeedingComputation.stream()
                     .filter(structure -> !nmaController.isCorrelationComputationActive(structure))
                     .collect(Collectors.toSet());
@@ -242,24 +258,30 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                 ).whenComplete((r, t) -> {
                     try {
                         if (t == null) {
-                            // Process valid results
-                            List<Pair<Structure, CorrelationDataset>> validResults = r.stream()
-                                    .filter(pair -> pair != null && pair.getKey() != null && pair.getValue() != null)
-                                    .collect(Collectors.toList());
+                            // ============ CRITICAL FIX ============
+                            for (Pair<Structure, CorrelationDataset> resultPair : r) {
+                                if (resultPair != null && resultPair.getKey() != null && resultPair.getValue() != null) {
+                                    final Structure structure = resultPair.getKey();
+                                    final CorrelationDataset dataset = resultPair.getValue();
 
-                            for (Pair<Structure, CorrelationDataset> resultPair : validResults) {
-                                final Structure structure = resultPair.getKey();
-                                final CorrelationDataset dataset = resultPair.getValue();
+                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                                        try {
+                                            // Get chains for this structure
+                                            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                                            List<String> chains = nmaResult.isPresent()
+                                                    ? nmaResult.get().getNMAs().getComputedForChainList()
+                                                    : null;
 
-                                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                    try {
-                                        nmaController.processComputationResult(dataset, structure);
-                                    } catch (Exception ex) {
-                                        log.error("Error processing correlation result for structure: "
-                                                + structure.getName(), ex);
-                                    }
-                                });
+                                            // Call with explicit chains ✓
+                                            nmaController.processComputationResult(dataset, structure, chains);
+                                        } catch (Exception ex) {
+                                            log.error("Error processing correlation result for structure: "
+                                                    + structure.getName(), ex);
+                                        }
+                                    });
+                                }
                             }
+                            // =====================================
                         } else {
                             // Handle error cases with more robust error reporting
                             Throwable rootCause = t;
@@ -354,6 +376,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                 for (Structure structure : selectedStructures) {
                     if (hasCorrelationData(structure)) {
                         nmaController.setCorrelationStickStateForStructure(structure, false);
+                        nmaController.setActiveCorrelationChartResult(structure, null);
                     }
                 }
 
@@ -686,7 +709,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void nmaBatchProcessingComplete() {
-                SwingUtilities.invokeLater(() -> {
+        SwingUtilities.invokeLater(() -> {
             if (verifyEnabled() != null) {
                 setEnabled(verifyEnabled());
             }

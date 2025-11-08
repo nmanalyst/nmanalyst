@@ -4569,35 +4569,50 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        if (jToggleCorrButton1.isSelected()) {
-            // Group structures by correlation state
-            Map<Boolean, Set<Structure>> structuresByCorrState = selectedStructures.stream()
-                    .filter(structure -> nmaController.getLatestCompletedNMAResultByStructure(structure)
-                    .isPresent())
-                    .collect(Collectors.groupingBy(
-                            this::hasCorrelationData,
-                            Collectors.toSet()));
+        // STEP 1: Record user intent (HIGH-LEVEL API)
+        boolean toggleState = jToggleCorrButton1.isSelected();
+        nmaController.setCorrelationToggleStateForAll(selectedStructures, toggleState);
 
-            Set<Structure> structuresWithCorrelation
-                    = structuresByCorrState.getOrDefault(true, Collections.emptySet());
-            Set<Structure> structuresNeedingComputation
-                    = structuresByCorrState.getOrDefault(false, Collections.emptySet());
+        if (toggleState) {
+            // STEP 2: Try to activate correlations
+            Set<Structure> structuresWithCache = new HashSet<>();
+            Set<Structure> structuresNeedingComputation = new HashSet<>();
 
-            // Enable correlation for structures that already have data
-            if (!structuresWithCorrelation.isEmpty()) {
-                for (Structure structure : structuresWithCorrelation) {
+            for (Structure structure : selectedStructures) {
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                if (!nmaResult.isPresent()) {
+                    continue;
+                }
+
+                List<String> currentChains = nmaResult.get().getNMAs().getComputedForChainList();
+
+                // Check cache
+                if (nmaController.hasCorrelationCacheForChains(structure, currentChains)) {
+                    structuresWithCache.add(structure);
+                } else {
+                    structuresNeedingComputation.add(structure);
+                }
+            }
+
+            // Switch to cached (instant)
+            if (!structuresWithCache.isEmpty()) {
+                for (Structure structure : structuresWithCache) {
                     try {
-                        nmaController.setCorrelationStickStateForStructure(structure, true);
+                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                        if (nmaResult.isPresent()) {
+                            List<String> chains = nmaResult.get().getNMAs().getComputedForChainList();
+                            nmaController.switchToCorrelationCache(structure, chains);
+
+                            // LOW-LEVEL: Enable rendering
+                            nmaController.setCorrelationStickStateForStructure(structure, true);
+                        }
                     } catch (Exception ex) {
-                        log.error("Error applying cached correlation to structure: "
+                        log.error("Error switching to cached correlation for structure: "
                                 + structure.getName(), ex);
                     }
                 }
                 RenderingRefresher.requestRefresh();
             }
-
-            // Update toggle button state for structures with existing correlations
-            updateCorrrelationToggleButtonState(selectedStructures);
 
             // Only proceed with computation if there are structures that need it
             if (!structuresNeedingComputation.isEmpty()) {
@@ -4652,7 +4667,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                                 WindowManager.getDefault().invokeWhenUIReady(() -> {
                                     try {
-                                        nmaController.processComputationResult(dataset, structure);
+                                        // Get chains for this structure
+                                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+                                        List<String> chains = nmaResult.isPresent()
+                                                ? nmaResult.get().getNMAs().getComputedForChainList()
+                                                : null;
+
+                                        // Call with explicit chains
+                                        nmaController.processComputationResult(dataset, structure, chains);
                                     } catch (Exception e) {
                                         log.error("Error processing result for structure: "
                                                 + structure.getName(), e);
@@ -4683,19 +4705,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     });
                 });
             }
+
+            updateCorrrelationToggleButtonState(selectedStructures);
         } else {
-            // Turn off correlations for all selected structures with correlation data
+            // STEP 2: Turn off rendering (LOW-LEVEL API)
             for (Structure structure : selectedStructures) {
-                if (hasCorrelationData(structure)) {
-                    nmaController.setCorrelationStickStateForStructure(structure, false);
-                }
+                nmaController.setCorrelationStickStateForStructure(structure, false);
+                nmaController.setActiveCorrelationChartResult(structure, null);
             }
             RenderingRefresher.requestRefresh();
             updateCorrrelationToggleButtonState(selectedStructures);
         }
-
-        // After updating correlations, update toggle state through sync manager
-        updateCorrrelationToggleButtonState(selectedStructures);
     }//GEN-LAST:event_jToggleCorrButton1ActionPerformed
 
     private void computeTrajectoryJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeTrajectoryJButtonActionPerformed
