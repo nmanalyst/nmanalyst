@@ -204,7 +204,9 @@ public final class SelectionTopComponent extends TopComponent implements Selecti
     public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
         // all panels for currently active selectios are activated
         for (GlobalSelection selection : selections) {
-            selectionPanels.get(selection).deselect();
+            if (selectionPanels.get(selection) != null) {
+                selectionPanels.get(selection).deselect();
+            }
         }
         selectionsPanel.revalidate();
         selectionsPanel.repaint();
@@ -407,8 +409,8 @@ public final class SelectionTopComponent extends TopComponent implements Selecti
     void readProperties(java.util.Properties p) {
         String version = p.getProperty("version");
     }
-    
-    private void refreshSelectionMode(){
+
+    private void refreshSelectionMode() {
         switch (pickManager.getPickMode()) {
             case NONE:
                 noneButton.setSelected(true);
@@ -437,5 +439,5 @@ public final class SelectionTopComponent extends TopComponent implements Selecti
     public void itemPicked(PickResult result) {
         // nothing
     }
-    
+
 }
