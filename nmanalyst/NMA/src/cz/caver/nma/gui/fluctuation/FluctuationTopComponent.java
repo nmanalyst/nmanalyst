@@ -318,6 +318,16 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     @Override
     protected void componentOpened() {
         super.componentOpened();
+
+        // Restore button states from controller (important for workspace loading)
+        if (comparativeToggleButton != null) {
+            comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
+        }
+        if (structuralAlignmentToggleButton != null) {
+            structuralAlignmentToggleButton.setSelected(nmaController.isAlignStructuresToggleButtonState());
+            nmaController.setIsStructuralAlignmentToggle(nmaController.isAlignStructuresToggleButtonState());
+        }
+
         // Get the list of structures
         List<Structure> structures = structureController.getStructures();
 
@@ -1971,7 +1981,40 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     @Override
     public void onWorkspaceSaveFinished() {
-        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+        loading = false;
+
+        // SKIP the problematic slider update if we're in comparative mode
+        // because we'll programmatically activate it properly right after
+        if (!nmaController.isComparativeModeFlucts()) {
+            // Only set max mode value for single-structure mode
+            // Comparative mode will be handled by programmatic activation
+            setMaxModeValueToSliderAndLabel(nmaController.getSelectedStructure());
+        }
+
+        // Skip the slider update loop if we're about to do programmatic activation
+        if (!nmaController.isComparativeModeFlucts() || !programmaticActivation) {
+            for (Structure structure : structureController.getStructures()) {
+                if (nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+                    int lowerValue = nmaController.getModeRangeSliderValue(structure).getKey();
+                    int upperValue = nmaController.getModeRangeSliderValue(structure).getValue();
+
+                    SwingUtilities.invokeLater(() -> {
+                        modeRangeSlider.setLowerValue(lowerValue);
+                        modeRangeSlider.setUpperValue(upperValue);
+                    });
+                }
+            }
+        }
+
+        // Set button states without triggering events - ONLY if component is opened
+        if (isOpened()) {
+            comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
+            structuralAlignmentToggleButton.setSelected(nmaController.isAlignStructuresToggleButtonState());
+            nmaController.setIsStructuralAlignmentToggle(nmaController.isAlignStructuresToggleButtonState());
+
+            SwingUtilities.invokeLater(() -> this.refresh());
+        }
+        // If not opened, the button states will be restored when componentOpened() is called
     }
 
     @Override
