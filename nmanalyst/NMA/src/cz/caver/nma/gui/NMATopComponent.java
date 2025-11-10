@@ -7001,6 +7001,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
+        // Early validation checks
         if (jToggleFluctuation == null || jToggleCorrButton1 == null
                 || correlationsSpinnerPos1 == null || jToggleVectors == null) {
             return;
@@ -7008,36 +7009,76 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
         if (selectedStructures == null || selectedStructures.isEmpty()) {
+            // Explicitly disable all components when no structures are selected
+            jToggleFluctuation.setEnabled(false);
+            jToggleVectors.setEnabled(false);
+            jButton1.setEnabled(false);
+            jToggleCorrButton1.setEnabled(false);
+            correlationsSpinnerPos1.setEnabled(false);
+            correlationsSpinnerNeg1.setEnabled(false);
             return;
         }
 
-        // Determine if NMAResult is present for any of the selected structures
-        boolean resultPresent = selectedStructures.stream()
-                .anyMatch(structure -> nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent());
+        // Cache the controller to avoid repeated lookups
+        NMAController controller = Lookup.getDefault().lookup(NMAController.class);
+        if (controller == null) {
+            jToggleFluctuation.setEnabled(false);
+            jToggleVectors.setEnabled(false);
+            jButton1.setEnabled(false);
+            jToggleCorrButton1.setEnabled(false);
+            correlationsSpinnerPos1.setEnabled(false);
+            correlationsSpinnerNeg1.setEnabled(false);
+            return;
+        }
 
-        jToggleFluctuation.setEnabled(resultPresent);
+        // Check if any selected structure has completed NMA results
+        boolean hasNMAResults = selectedStructures.stream()
+                .anyMatch(structure -> controller.getLatestCompletedNMAResultByStructure(structure).isPresent());
 
-        nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-            boolean vectorfieldCondition = resultPresent && selectedStructures.stream()
-                    .anyMatch(structure -> nmaController.getActiveModeByStruct(structure) != null && !testListSelModel.isEmpty());
-            jToggleVectors.setEnabled(vectorfieldCondition);
-        });
+        // ========== CRITICAL FIX: Check for SINGLE active mode (not combination) ==========
+        // For vectors, we need a single mode active AND no combination active
+        boolean hasSingleActiveMode = selectedStructures.stream()
+                .anyMatch(structure -> {
+                    NMA activeMode = controller.getActiveModeByStruct(structure);
+                    NMACombination activeCombination = controller.getActiveCombinationByStruct(structure);
+                    // Only true if there's an active mode AND no active combination
+                    return activeMode != null && activeCombination == null;
+                });
 
-        if (resultPresent) {
+        // Check if any selected structure has active chains
+        boolean hasActiveChains = selectedStructures.stream()
+                .anyMatch(structure -> {
+                    List<Chain> chains = controller.getActiveChainListByStruct(structure);
+                    return chains != null && !chains.isEmpty();
+                });
+
+        // Enable/disable GUI components based on computed conditions
+        jToggleFluctuation.setEnabled(hasNMAResults);
+
+        // ========== UPDATED: Only enable vectors for single mode (not combination) ==========
+        jToggleVectors.setEnabled(
+                hasNMAResults
+                && hasSingleActiveMode // Changed from hasActiveMode to hasSingleActiveMode
+                && !testListSelModel.isEmpty()
+                && hasActiveChains
+        );
+
+        if (hasNMAResults) {
             updateToggleButtonsState();
         }
 
-        // Enable or disable other GUI components
-        boolean activeTunnelPresent = selectedStructures.stream()
-                .anyMatch(structure -> nmaController.getActiveTunnelByStruct(structure) != null);
-        jButton1.setEnabled(resultPresent && activeTunnelPresent);
+        // Check for active tunnels
+        boolean hasActiveTunnel = selectedStructures.stream()
+                .anyMatch(structure -> controller.getActiveTunnelByStruct(structure) != null);
+        jButton1.setEnabled(hasNMAResults && hasActiveTunnel);
 
+        // Check for correlation maps
         boolean hasCorrMap = selectedStructures.stream()
-                .anyMatch(structure -> nmaController.getCorrMapByStruct(structure) != null);
-        jToggleCorrButton1.setEnabled(resultPresent /*&& hasCorrMap*/);
+                .anyMatch(structure -> controller.getCorrMapByStruct(structure) != null);
+        jToggleCorrButton1.setEnabled(hasNMAResults /* && hasCorrMap */);
 
-        correlationsSpinnerPos1.setEnabled(resultPresent);
-        correlationsSpinnerNeg1.setEnabled(resultPresent);
+        correlationsSpinnerPos1.setEnabled(hasNMAResults);
+        correlationsSpinnerNeg1.setEnabled(hasNMAResults);
     }
 
     private void setTrajectoryGUIEnabled(Structure selectedStructure) {
@@ -7474,23 +7515,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setMaxModeValueToSliderAndLabel(structure);
 
             // Check if the active mode is already in nmaListSelModel
-            // TODO Be careful here, event disabled for the single mode ADD
             NMA activeMode = nmaController.getActiveModeByStruct(structure);
             if (activeMode != null && !nmaListSelModel.contains(activeMode)) {
                 ADDModesToNmaListSelByStruct(structure,
-                        new ArrayList<>(Collections.singleton(activeMode)), /*false*/ true, true);
+                        new ArrayList<>(Collections.singleton(activeMode)), true, true);
             }
 
-            //==================================================================
-            // TODO change which forces single Mode content in nmaListSel
-            //==================================================================
-            updateNmaListSel(structure, /*false*/ true);
-
+            updateNmaListSel(structure, true);
             updateTestListSel(structure, false);
 
             // Finally, synchronize the slider with the active mode.
             syncSliderFromActiveSelection(structure);
-            // Additional UI update (e.g., vector field) as needed.
+
+            // ========== CRITICAL FIX: Update button enabled/disabled states ==========
+            setModeVisualizationGUIEnabled(true);
+
+            // Then update the vector field rendering state
             jToggleVectorsAction(structure, nmaController.getVectorFieldBooleanStructMap().getOrDefault(structure, false));
 
             discontinuousFeedbackLabel.setVisible(false);
@@ -7553,6 +7593,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     refreshGUI(struct);
                 });
+
+                // ========== NEW: Update button states when combination changes ==========
+                setModeVisualizationGUIEnabled(true);
+
+                // If a combination is now active, ensure vectors are disabled
+                if (combination != null) {
+                    jToggleVectorsAction(struct, false);
+                }
 
                 // Synchronize slider from active combination.
                 syncSliderFromActiveSelection(struct);
