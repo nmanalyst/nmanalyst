@@ -22,6 +22,7 @@ import java.awt.BorderLayout;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.logging.Logger;
@@ -113,12 +114,14 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     private void init() {
-        nmaController.registerListener(this);
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
         structureController.addStructureModificationListener(this);;
 
+        nmaController.registerListener(this);
+        
         selectionController.addSelectionListener(this);
+        selectionController.addSelectionActivityListener(this);
 
         nmaController.setCorrelationFilterDistanceSelectionSlider((int) this.distanceSelectionSlider.getValue());
 
@@ -215,7 +218,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         correlationPanel1 = new cz.caver.nma.gui.correlation.CorrelationPanel();
         jPanel1 = new javax.swing.JPanel();
-        jButton2 = new javax.swing.JButton();
+        distanceCutoffJButton = new javax.swing.JButton();
         distanceThreshold = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         distanceSelectionSlider = new javax.swing.JSlider();
@@ -237,10 +240,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             .addGap(0, 736, Short.MAX_VALUE)
         );
 
-        org.openide.awt.Mnemonics.setLocalizedText(jButton2, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.jButton2.text")); // NOI18N
-        jButton2.addActionListener(new java.awt.event.ActionListener() {
+        org.openide.awt.Mnemonics.setLocalizedText(distanceCutoffJButton, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.distanceCutoffJButton.text")); // NOI18N
+        distanceCutoffJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jButton2ActionPerformed(evt);
+                distanceCutoffJButtonActionPerformed(evt);
             }
         });
 
@@ -301,7 +304,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 .addContainerGap()
                 .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jButton2)
+                .addComponent(distanceCutoffJButton)
                 .addGap(10, 10, 10)
                 .addComponent(distanceThreshold)
                 .addGap(10, 10, 10)
@@ -323,7 +326,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jButton2)
+                    .addComponent(distanceCutoffJButton)
                     .addComponent(distanceSelectionSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(matrixSelectionFilterJButton)
                     .addComponent(resetJButton)
@@ -347,12 +350,19 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             .addGroup(layout.createSequentialGroup()
                 .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 58, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 736, Short.MAX_VALUE))
+                .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 336, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
     private void matrixSelectionFilterJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_matrixSelectionFilterJButtonActionPerformed
         Structure structure = nmaController.getSelectedStructure();
+
+        // Verify we still have exactly one active selection
+        if (!hasExactlyOneActiveSelection()) {
+            LOG.warning("Matrix filter button pressed but don't have exactly one active selection");
+            updateButtonStates();
+            return;
+        }
 
         Boolean currentMatrixSelectionFilterState = nmaController.isMatrixSelectionFilterJButtonState();
         if (!currentMatrixSelectionFilterState) {
@@ -361,14 +371,18 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         Promise<Void> filterPromise = nmaController.filterCorrelationChart(structure);
         if (filterPromise != null) {
-            filterPromise
-                    .whenComplete((r, t) -> {
-                        correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet().removeIf(k -> k.equals(structure));
-                        correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
+            filterPromise.whenComplete((r, t) -> {
+                correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet()
+                        .removeIf(k -> k.equals(structure));
+                correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
 
-                        // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
-                    });
+                // Update button states after filtering completes
+                // This will now enable the reset button since filtering is active
+                WindowManager.getDefault().invokeWhenUIReady(() -> updateButtonStates());
+            });
+        } else {
+            // ADD THIS: If promise is null, still update button states
+            SwingUtilities.invokeLater(() -> updateButtonStates());
         }
     }//GEN-LAST:event_matrixSelectionFilterJButtonActionPerformed
 
@@ -418,37 +432,51 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaResult.isPresent()) {
-            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
+            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
+                    nmaResult.get().getNMAs(), structure);
 
             SelectionController ssc = SelectionController.getDefault();
             if (ssc.getSelections().size() > 0) {
                 nmaController.resetFilteredCorrelationChart(structure, dataset);
             }
         }
+
+        // Update button states after reset
+        // This will now disable the reset button since filtering is no longer active
+        // and re-enable the matrix filter button if there's still an active selection
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }//GEN-LAST:event_resetJButtonActionPerformed
 
-    private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
+    private void distanceCutoffJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_distanceCutoffJButtonActionPerformed
         NMAController controller = NMAController.getDefault();
         SelectionController ssc = SelectionController.getDefault();
 
-        if (ssc.getActiveSelectionCount() != 1) {
+        // Verify we have exactly one active selection
+        if (!hasExactlyOneActiveSelection()) {
+            LOG.warning("Distance cutoff button pressed but don't have exactly one active selection");
+            updateButtonStates();
             return;
         }
 
         GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
         Structure struct = activeSelection.getResidues().iterator().next().getStructure();
+
+        // Deactivate the current selection before creating new one
         ssc.deactivateSelection(activeSelection);
 
-        //Vector3f centroid = calculateCentroid(activeSelection, struct.getCurrentAtomPositions());
         Set<Residue> resSet = new HashSet<>();
         for (Atom selectedAtom : activeSelection.getAtoms()) {
-            findAndAddAtomsWithinDistance(selectedAtom, struct, resSet, nmaController.getCorrelationFilterDistanceSelectionSlider());
+            findAndAddAtomsWithinDistance(selectedAtom, struct, resSet,
+                    nmaController.getCorrelationFilterDistanceSelectionSlider());
         }
 
         ssc.removeEmptySelections();
         GlobalSelection gs = createNewSelection(ssc, resSet, struct);
         ssc.addSelection("residues of " + struct.getName(), gs);
-    }//GEN-LAST:event_jButton2ActionPerformed
+
+        // Update button states after creating new selection
+        SwingUtilities.invokeLater(() -> updateButtonStates());
+    }//GEN-LAST:event_distanceCutoffJButtonActionPerformed
 
     private void distanceSelectionSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_distanceSelectionSliderStateChanged
         int dist = (int) this.distanceSelectionSlider.getValue();
@@ -459,15 +487,103 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel computedForChainsjLabel;
     private cz.caver.nma.gui.correlation.CorrelationPanel correlationPanel1;
+    private javax.swing.JButton distanceCutoffJButton;
     private javax.swing.JSlider distanceSelectionSlider;
     private javax.swing.JLabel distanceThreshold;
-    private javax.swing.JButton jButton2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JPanel jPanel1;
     private javax.swing.JPanel jPanel2;
     private javax.swing.JButton matrixSelectionFilterJButton;
     private javax.swing.JButton resetJButton;
     // End of variables declaration//GEN-END:variables
+
+    /**
+     * Helper method to check if correlation data is available for the selected
+     * structure
+     */
+    private boolean hasCorrelationData(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            return false;
+        }
+
+        Map<?, ?> corrMap = nmaController.getCorrMapByStruct(structure);
+        return corrMap != null && !corrMap.isEmpty();
+    }
+
+    /**
+     * Helper method to check if there is EXACTLY ONE active selection. Both
+     * buttons require exactly one active selection, not zero or multiple.
+     */
+    private boolean hasExactlyOneActiveSelection() {
+        return selectionController != null && selectionController.getActiveSelectionCount() == 1;
+    }
+
+    /**
+     * Helper method to check if filtering has been applied to the correlation
+     * matrix
+     */
+    private boolean isFilteringActive(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+        Map<Structure, Boolean> filterMap = nmaController.getIsCorrelationMatrixFilteredMapByStruct();
+        return filterMap != null && filterMap.containsKey(structure) && filterMap.get(structure);
+    }
+
+    /**
+     * Updates the enabled state of all buttons based on current application
+     * state. This is the single source of truth for button enabling logic.
+     */
+    private void updateButtonStates() {
+        Structure selectedStructure = getSelectedStructure();
+        boolean hasCorrelation = hasCorrelationData(selectedStructure);
+        boolean hasExactlyOneActive = hasExactlyOneActiveSelection();
+        boolean filteringActive = isFilteringActive(selectedStructure);
+
+        // ADD THIS: Debug logging to track button state changes
+        if (LOG.isLoggable(java.util.logging.Level.FINE)) {
+            LOG.fine(String.format("updateButtonStates: hasCorrelation=%b, hasExactlyOneActive=%b, filteringActive=%b, activeCount=%d",
+                    hasCorrelation, hasExactlyOneActive, filteringActive,
+                    selectionController != null ? selectionController.getActiveSelectionCount() : -1));
+        }
+
+        // Distance cutoff button: needs correlation data AND exactly one active selection
+        if (distanceCutoffJButton != null) {
+            distanceCutoffJButton.setEnabled(hasCorrelation && hasExactlyOneActive);
+        }
+
+        // Matrix filter button: needs correlation data AND exactly one active selection
+        // IMPORTANT: Should be disabled if no active selections
+        if (matrixSelectionFilterJButton != null) {
+            boolean shouldEnable = hasCorrelation && hasExactlyOneActive;
+            matrixSelectionFilterJButton.setEnabled(shouldEnable);
+
+            // ADD THIS: If we're disabling and it was selected, deselect it
+            if (!shouldEnable && matrixSelectionFilterJButton.isSelected()) {
+                matrixSelectionFilterJButton.setSelected(false);
+            }
+        }
+
+        // Reset button: needs correlation data AND filtering must be active
+        if (resetJButton != null) {
+            resetJButton.setEnabled(hasCorrelation && filteringActive);
+        }
+
+        // Distance threshold label: always enabled when correlation data exists
+        if (distanceThreshold != null) {
+            distanceThreshold.setEnabled(hasCorrelation);
+        }
+
+        // Distance slider: needs correlation data AND exactly one active selection
+        if (distanceSelectionSlider != null) {
+            distanceSelectionSlider.setEnabled(hasCorrelation && hasExactlyOneActive);
+        }
+    }
 
     /**
      * Resets all container panels and updates GUI components. Updates the
@@ -510,42 +626,34 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             computedForChainsjLabel.setText("");
         }
 
+        // Update button states based on current state
+        updateButtonStates();
+
         revalidate();
         repaint();
-        setGUIEnabled(false);
     }
 
     /**
-     * Sets the channel computation's window GUI enabled/disabled.
+     * Sets the channel computation's window GUI enabled/disabled. Now delegates
+     * to updateButtonStates() for consistent behavior.
      *
-     * @param enabled
+     * @param enabled - deprecated parameter, kept for backward compatibility
      */
     public void setGUIEnabled(boolean enabled) {
-        setSelectionGUIEnabled(enabled);
+        // Always update based on actual current state, not the parameter
+        updateButtonStates();
 
         if (correlationPanel1 != null) {
             correlationPanel1.repaint();
         }
     }
 
+    /**
+     * @deprecated Use updateButtonStates() directly instead
+     */
     private void setSelectionGUIEnabled(boolean enabled) {
-        if (matrixSelectionFilterJButton != null && jButton2 != null && resetJButton != null) {
-            matrixSelectionFilterJButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0
-                    || isSelectionBeingAdded);
-            jButton2.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0);
-            resetJButton.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
-                    && !Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()).isEmpty());
-            distanceThreshold.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null);
-            distanceSelectionSlider.setEnabled(Lookup.getDefault().lookup(NMAController.class).getLatestCompletedNMAResultByStructure(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(NMAController.class).getCorrMapByStruct(getSelectedStructure()) != null
-                    && Lookup.getDefault().lookup(SelectionController.class).getActiveSelectionCount() > 0);
-        }
+        // This method is now deprecated - just delegate to updateButtonStates
+        updateButtonStates();
     }
 
     /**
@@ -573,23 +681,34 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     @Override
-    public void onCorrelationThresholdChanged() {
-
+    public void onCorrelationsComputed(Structure structure) {
+        refreshGUI();
+        // Explicitly update after correlation computation
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
-    public void onCorrelationsComputed(Structure structure) {
-        refreshGUI();
+    public void onCorrelationThresholdChanged() {
+        // May need to update button states if threshold affects availability
+        SwingUtilities.invokeLater(() -> updateButtonStates());
+    }
+
+    @Override
+    public void onCorrelationSticksChanged(Structure structure) {
+        // Correlation sticks changed - might affect state
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
     public void structureAdded(StructureEvent e) {
         refresh();
+        updateButtonStates();
     }
 
     @Override
     public void structureRemoved(StructureEvent e) {
         refresh();
+        updateButtonStates();
     }
 
     @Override
@@ -601,67 +720,84 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             setWindowTitle(structure.getName());
         }
         refresh();
+        updateButtonStates();
     }
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
-        // isOpened() boolean if TopComponent is opened
         if (!isOpened()) {
             return;
         }
 
-        // JB: moved from controller
-        //setGUIEnabled(true, false);
         refresh();
-        //refreshComboBoxes(true);
+        // Explicitly update button states when structure becomes active
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-
-        // JB: moved from controller
-        //setGUIEnabled(false, true);
         refresh();
-    }
+        // Immediately update button states when structure is deactivated
+        // This should disable all buttons since no valid structure is selected
+        updateButtonStates();
 
-    @Override
-    public void onCorrelationSticksChanged(Structure structure) {
+        // Also clear any filtering state
+        SwingUtilities.invokeLater(() -> {
+            if (matrixSelectionFilterJButton != null && matrixSelectionFilterJButton.isSelected()) {
+                matrixSelectionFilterJButton.setSelected(false);
+                nmaController.setMatrixSelectionFilterJButtonState(false);
+            }
+        });
     }
 
     @Override
     public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
-        Structure structure = nmaController.getSelectedStructure();
-        //CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaController.getLatestCompletedNMAResultByStructure(structure).getNMAs(), structure);
+        // Use invokeLater to ensure selection state is fully updated before checking
+        SwingUtilities.invokeLater(() -> {
+            Structure structure = nmaController.getSelectedStructure();
 
-        SelectionController ssc = SelectionController.getDefault();
-        if (ssc.getSelections().size() > 0
-                && nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            nmaController.filterCorrelationChart(structure);
-        }
+            // Update button states first
+            updateButtonStates();
 
-        setGUIEnabled(true);
+            // If correlation matrix filtering is already active and we have exactly one selection, reapply it
+            if (structure != null && hasExactlyOneActiveSelection() && isFilteringActive(structure)) {
+                nmaController.filterCorrelationChart(structure);
+            }
+        });
     }
 
     @Override
     public void activeSelectionsRemoved(Collection<GlobalSelection> selections) {
-        setGUIEnabled(false);
+        // When selections are deactivated, immediately update button states
+        // This ensures buttons are disabled when no active selections remain
+
+        // Use invokeLater to ensure selection state is fully updated before checking
+        SwingUtilities.invokeLater(() -> {
+            updateButtonStates();
+
+            // Additional check: if no active selections and filtering is on, turn it off
+            Structure structure = nmaController.getSelectedStructure();
+            if (!hasExactlyOneActiveSelection() && isFilteringActive(structure)) {
+                nmaController.setMatrixSelectionFilterJButtonState(false);
+                // Filtering should be cleared when no selection is active
+            }
+        });
     }
 
     @Override
     public void selectionAdded(GlobalSelection selection) {
-        isSelectionBeingAdded = true;
-        setGUIEnabled(true);
-        isSelectionBeingAdded = false;
+        // Simply update button states - no need for the isSelectionBeingAdded flag
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
     public void selectionRemoved(GlobalSelection selection) {
-        setGUIEnabled(true);
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
     public void selectionPropertiesChanged(GlobalSelection selection) {
-        setGUIEnabled(true);
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
@@ -685,16 +821,21 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     @Override
-    public void onWorkspaceLoadStarted() {
-        //throw new UnsupportedOperationException("Not supported yet."); //To change body of generated methods, choose Tools | Templates.
+    public void onWorkspaceLoadFinished() {
+        loading = false;
+
+        // Restore slider value
+        distanceSelectionSlider.setValue(nmaController.getCorrelationFilterDistanceSelectionSlider());
+
+        // Restore matrix filter button state
+        matrixSelectionFilterJButton.setSelected(nmaController.isMatrixSelectionFilterJButtonState());
+
+        // Update button enabled states after workspace load
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override
-    public void onWorkspaceLoadFinished() {
-        // ============= Distance selection filter slider
-        distanceSelectionSlider.setValue(nmaController.getCorrelationFilterDistanceSelectionSlider());
-
-        // ============= Matrix filter button state
-        matrixSelectionFilterJButton.setSelected(nmaController.isMatrixSelectionFilterJButtonState());
+    public void onWorkspaceLoadStarted() {
+        loading = true;
     }
 }

@@ -34205,7 +34205,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param structure The structure to get chains for
      * @return A list of chain identifiers, never null
      */
-    private List<String> getComputedChainsForStructure(Structure structure) {
+    public List<String> getComputedChainsForStructure(Structure structure) {
         if (structure == null) {
             return Collections.emptyList();
         }

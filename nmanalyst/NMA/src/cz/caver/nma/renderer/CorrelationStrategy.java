@@ -361,7 +361,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
         }
 
         // Further filtering
-        List<String> computedChains = controller.getTempComputedForChainListByStruct(struct);
+        List<String> computedChains = controller.getComputedChainsForStructure(struct);
         residues = residues.stream()
                 .filter(r -> computedChains.contains(r.getChain().getIdentifier()) && !r.isSolvent())
                 .collect(Collectors.toList());
