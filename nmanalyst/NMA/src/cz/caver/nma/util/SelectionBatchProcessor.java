@@ -12,6 +12,8 @@ import cz.caver.nma.NMADataset;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.dataset.IDataset;
 import java.util.*;
 import java.util.logging.Logger;
 import java.util.logging.Level;
@@ -286,13 +288,13 @@ public class SelectionBatchProcessor {
      */
     private void repaintAllAffectedCharts() {
         // Repaint the SingleNMA chart
-        NMADataset nmaDataset = controller.getDataset(NMADataType.NMA);
+        IDataset<? extends IDataItem_OLD> nmaDataset = controller.getDataset(NMADataType.NMA);
         if (nmaDataset != null) {
             nmaDataset.repaintJFreeChart();
         }
 
         // Repaint correlation chart if present
-        NMADataset correlationDataset = controller.getDataset(NMADataType.CORRELATION);
+        IDataset<? extends IDataItem_OLD> correlationDataset = controller.getDataset(NMADataType.CORRELATION);
         if (correlationDataset != null) {
             correlationDataset.repaintJFreeChart();
         }

@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -26,6 +27,9 @@ import org.openide.util.Lookup;
  * IMPORTANT: Cache keys now include chain information to ensure correct cache
  * behavior when computing correlations for different chain selections of the
  * same structure.
+ *
+ * WORKSPACE LOADING: During workspace load, cache lookups are skipped and
+ * entries are deferred until all structures are loaded successfully.
  */
 public class CorrelationPathCache {
 
@@ -37,6 +41,29 @@ public class CorrelationPathCache {
     private static boolean initialized = false;
 
     private static final Map<String, File> structureFileCache = new ConcurrentHashMap<>();
+
+    // NEW: Deferred cache entries for workspace loading
+    private static final Map<String, DeferredCacheEntry> deferredCacheEntries = new ConcurrentHashMap<>();
+
+    /**
+     * NEW: Internal class to hold deferred cache entries during workspace
+     * loading.
+     */
+    private static class DeferredCacheEntry {
+
+        final Structure structure;
+        final String correlationFilePath;
+        final List<String> chains;
+        final File structureFile;
+
+        DeferredCacheEntry(Structure structure, String correlationFilePath,
+                List<String> chains, File structureFile) {
+            this.structure = structure;
+            this.correlationFilePath = correlationFilePath;
+            this.chains = new ArrayList<>(chains); // Defensive copy
+            this.structureFile = structureFile;
+        }
+    }
 
     // Get the cache file location
     private static File getCacheFile() {
@@ -165,36 +192,101 @@ public class CorrelationPathCache {
     /**
      * Gets a cached correlation file path.
      *
-     * CRITICAL CHANGE: Now requires chain information to generate the correct
-     * cache key.
+     * This is the BACKWARDS COMPATIBLE version that defaults to performing
+     * lookups.
      *
      * @param structure The structure object
      * @param chains The chain identifiers used in the computation
      * @return The cached correlation file path, or null if not in cache
      */
     public static String getCachedPath(Structure structure, List<String> chains) {
+        return getCachedPath(structure, chains, false);
+    }
+
+    /**
+     * Gets a cached correlation file path with optional lookup skip.
+     *
+     * @param structure The structure object
+     * @param chains The chain identifiers used in the computation
+     * @param skipLookup If true, always returns null (used during workspace
+     * load)
+     * @return The cached correlation file path, or null if not in cache or
+     * skipLookup is true
+     */
+    public static String getCachedPath(Structure structure, List<String> chains, boolean skipLookup) {
+        if (skipLookup) {
+            return null; // Skip cache lookup during workspace load
+        }
+
         if (!initialized) {
             initialize();
         }
 
         if (structure == null) {
+            LOG.warn("getCachedPath called with null structure");
             return null;
         }
 
+        if (chains == null || chains.isEmpty()) {
+            LOG.warn("getCachedPath called with null or empty chains for structure: " + structure.getName());
+            return null;
+        }
+
+        // Try to get or find the structure file
         File structureFile = null;
-        if (structureFileCache.get(structure.getName()) == null) {
-            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class)
-                    .findOriginalPdbFile(structure.getName());
-            structureFileCache.put(structure.getName(), structureFile);
-        } else {
-            structureFile = structureFileCache.get(structure.getName());
+        String structureName = structure.getName();
+
+        // Check cache first
+        if (structureFileCache.containsKey(structureName)) {
+            structureFile = structureFileCache.get(structureName);
+
+            // Handle cached null or non-existent file
+            if (structureFile == null || !structureFile.exists()) {
+                LOG.debug("Cached structure file is null or doesn't exist for: " + structureName);
+                structureFileCache.remove(structureName); // Remove stale entry
+                structureFile = null; // Force re-lookup
+            }
         }
 
-        String key = generateCacheKey(structureFile, structure.getName(), chains);
-        if (key == null) {
+        // If not cached or stale, try to find it
+        if (structureFile == null) {
+            try {
+                WorkspaceControllerImpl workspaceController = Lookup.getDefault().lookup(WorkspaceControllerImpl.class);
+                if (workspaceController != null) {
+                    structureFile = workspaceController.findOriginalPdbFile(structureName);
+                } else {
+                    LOG.warn("WorkspaceControllerImpl not available in Lookup");
+                }
+            } catch (Exception e) {
+                LOG.warn("Error finding structure file for " + structureName + ": " + e.getMessage());
+            }
+
+            // Only cache valid, existing files
+            if (structureFile != null && structureFile.exists()) {
+                structureFileCache.put(structureName, structureFile);
+                LOG.debug("Cached structure file for " + structureName + ": " + structureFile.getAbsolutePath());
+            } else {
+                LOG.info("Could not find structure file for: " + structureName
+                        + " - cache lookup will not be possible (will use file resolution during load)");
+                // Return null - this is a cache miss, caller will use alternative resolution
+                return null;
+            }
+        }
+
+        // At this point, structureFile should be valid
+        if (structureFile == null || !structureFile.exists()) {
+            LOG.debug("No valid structure file available for cache key generation: " + structureName);
             return null;
         }
 
+        // Generate cache key
+        String key = generateCacheKey(structureFile, structureName, chains);
+        if (key == null) {
+            LOG.warn("Failed to generate cache key for structure: " + structureName);
+            return null;
+        }
+
+        // Look up in cache
         String cachedPath = pathCache.get(key);
         if (cachedPath != null) {
             // Verify that the file still exists
@@ -205,21 +297,20 @@ public class CorrelationPathCache {
                 return null;
             }
 
-            LOG.info("Cache HIT for structure " + structure.getName()
+            LOG.info("Cache HIT for structure " + structureName
                     + " with chains " + ChainKeyHelper.getSortedChainKey(chains));
+            return cachedPath;
         } else {
-            LOG.info("Cache MISS for structure " + structure.getName()
+            LOG.info("Cache MISS for structure " + structureName
                     + " with chains " + ChainKeyHelper.getSortedChainKey(chains));
+            return null;
         }
-
-        return cachedPath;
     }
 
     /**
      * Stores a correlation file path in the cache.
      *
-     * CRITICAL CHANGE: Now requires chain information to generate the correct
-     * cache key.
+     * This is the EXISTING version that looks up the structure file.
      *
      * @param structure The structure object
      * @param correlationFilePath The correlation file path to cache
@@ -254,6 +345,184 @@ public class CorrelationPathCache {
         if (pathCache.size() % 5 == 0) {
             saveCache();
         }
+    }
+
+    /**
+     * NEW: Stores a correlation file path in the cache with a pre-resolved
+     * structure file.
+     *
+     * This version is used during workspace loading when the structure file is
+     * already known from LoaderController, avoiding expensive file searches.
+     *
+     * @param structure The structure object
+     * @param correlationFilePath The correlation file path to cache
+     * @param chains The chain identifiers used in the computation
+     * @param structureFile The pre-resolved structure file (from
+     * LoaderController)
+     */
+    public static void cachePath(Structure structure, String correlationFilePath,
+            List<String> chains, File structureFile) {
+        if (!initialized) {
+            initialize();
+        }
+
+        if (structure == null || correlationFilePath == null || structureFile == null) {
+            LOG.warn("Cannot cache path - missing required parameters");
+            return;
+        }
+
+        if (!structureFile.exists()) {
+            LOG.warn("Cannot cache path - structure file does not exist: " + structureFile.getAbsolutePath());
+            return;
+        }
+
+        String key = generateCacheKey(structureFile, structure.getName(), chains);
+        if (key == null) {
+            LOG.warn("Failed to generate cache key for structure: " + structure.getName());
+            return;
+        }
+
+        pathCache.put(key, correlationFilePath);
+
+        LOG.info("Cached correlation path for structure " + structure.getName()
+                + " with chains " + ChainKeyHelper.getSortedChainKey(chains)
+                + ": " + correlationFilePath);
+
+        // Periodically save the cache
+        if (pathCache.size() % 5 == 0) {
+            saveCache();
+        }
+    }
+
+    /**
+     * NEW: Defers a cache entry for later population during workspace loading.
+     *
+     * During workspace load, we skip immediate cache population and instead
+     * collect all successful correlation loads. After the workspace is fully
+     * loaded, we populate the cache in batch using the known-good file paths.
+     *
+     * @param structure The structure object
+     * @param correlationFilePath The correlation file path to cache later
+     * @param chains The chain identifiers used in the computation
+     * @param structureFile The structure file from LoaderController
+     */
+    public static void deferCacheEntry(Structure structure, String correlationFilePath,
+            List<String> chains, File structureFile) {
+        if (structure == null || correlationFilePath == null || chains == null) {
+            LOG.warn("Cannot defer cache entry - missing required parameters");
+            return;
+        }
+
+        String structureName = structure.getName();
+        String entryKey = structureName + "_" + ChainKeyHelper.getSortedChainKey(chains);
+
+        DeferredCacheEntry entry = new DeferredCacheEntry(
+                structure, correlationFilePath, chains, structureFile
+        );
+
+        deferredCacheEntries.put(entryKey, entry);
+
+        LOG.info("Deferred cache entry for structure: " + structureName
+                + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
+    }
+
+    /**
+     * NEW: Populates the cache with all deferred entries collected during
+     * workspace loading.
+     *
+     * This method should be called at the end of workspace loading, after all
+     * structures and correlations have been successfully loaded. It processes
+     * all deferred entries and populates the cache with valid paths.
+     *
+     * @return List of structure names that failed to be cached (for error
+     * reporting)
+     */
+    public static List<String> populateDeferredEntries() {
+        if (!initialized) {
+            initialize();
+        }
+
+        List<String> failedStructures = new ArrayList<>();
+        int successCount = 0;
+        int failCount = 0;
+
+        LOG.info("Populating correlation cache with " + deferredCacheEntries.size()
+                + " deferred entries...");
+
+        for (Map.Entry<String, DeferredCacheEntry> mapEntry : deferredCacheEntries.entrySet()) {
+            DeferredCacheEntry entry = mapEntry.getValue();
+            String structureName = entry.structure.getName();
+
+            try {
+                // Validate the structure file
+                if (entry.structureFile == null) {
+                    LOG.warn("Skipping cache population for " + structureName
+                            + " - structure file is null");
+                    failedStructures.add(structureName);
+                    failCount++;
+                    continue;
+                }
+
+                if (!entry.structureFile.exists()) {
+                    LOG.warn("Skipping cache population for " + structureName
+                            + " - structure file does not exist: "
+                            + entry.structureFile.getAbsolutePath());
+                    failedStructures.add(structureName);
+                    failCount++;
+                    continue;
+                }
+
+                // Validate the correlation file
+                File corrFile = new File(entry.correlationFilePath);
+                if (!corrFile.exists()) {
+                    LOG.warn("Skipping cache population for " + structureName
+                            + " - correlation file does not exist: "
+                            + entry.correlationFilePath);
+                    failedStructures.add(structureName);
+                    failCount++;
+                    continue;
+                }
+
+                // Generate the cache key
+                String key = generateCacheKey(entry.structureFile, structureName, entry.chains);
+                if (key == null) {
+                    LOG.warn("Failed to generate cache key for structure: " + structureName);
+                    failedStructures.add(structureName);
+                    failCount++;
+                    continue;
+                }
+
+                // Add to cache
+                pathCache.put(key, entry.correlationFilePath);
+                successCount++;
+
+                LOG.info("Cached deferred entry: " + structureName
+                        + " with chains " + ChainKeyHelper.getSortedChainKey(entry.chains)
+                        + " -> " + entry.correlationFilePath);
+
+            } catch (Exception e) {
+                LOG.error("Error populating cache for structure: " + structureName, e);
+                failedStructures.add(structureName);
+                failCount++;
+            }
+        }
+
+        LOG.info("Cache population completed: " + successCount + " succeeded, "
+                + failCount + " failed");
+
+        return failedStructures;
+    }
+
+    /**
+     * NEW: Clears all deferred cache entries.
+     *
+     * This should be called after populateDeferredEntries() to clean up memory,
+     * or when aborting a workspace load.
+     */
+    public static void clearDeferredEntries() {
+        int count = deferredCacheEntries.size();
+        deferredCacheEntries.clear();
+        LOG.debug("Cleared " + count + " deferred cache entries");
     }
 
     /**

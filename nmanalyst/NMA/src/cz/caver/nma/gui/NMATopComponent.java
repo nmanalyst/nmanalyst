@@ -757,16 +757,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         debounceExecutor = Executors.newSingleThreadScheduledExecutor();
 
         // Register the toggle button with the sync manager
-        CorrelationToggleSyncManager.getInstance().registerToggleButton(jToggleCorrButton1);
-
+        /*CorrelationToggleSyncManager.getInstance().registerToggleButton(jToggleCorrButton1);
+        
         // Add a listener to handle toggle state changes from other controls
         CorrelationToggleSyncManager.getInstance().addToggleListener((isSelected, affectedStructures) -> {
-            // Only update if the current state differs to avoid infinite loops
-            if (jToggleCorrButton1.isSelected() != isSelected) {
-                jToggleCorrButton1.setSelected(isSelected);
-            }
-        });
-
+        // Only update if the current state differs to avoid infinite loops
+        if (jToggleCorrButton1.isSelected() != isSelected) {
+        jToggleCorrButton1.setSelected(isSelected);
+        }
+        });*/
         //initialize the chain selection component
         initializeChainSelectionComponent();
     }
@@ -6680,16 +6679,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void onCorrelationsComputed(Structure structure) {
         setGUIEnabled(true, false, true);
 
-        SwingUtilities.invokeLater(() -> {
-            updateCorrelationStrategyButtonState();
-        });
+        /*        SwingUtilities.invokeLater(() -> {
+        updateCorrelationStrategyButtonState();
+        });*/
     }
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        SwingUtilities.invokeLater(() -> {
-            updateCorrelationStrategyButtonState();
-        });
+        /*        SwingUtilities.invokeLater(() -> {
+        updateCorrelationStrategyButtonState();
+        });*/
     }
 
     @Override
@@ -7002,7 +7001,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
         // Early validation checks
-        if (jToggleFluctuation == null || jToggleCorrButton1 == null
+        if (jToggleFluctuation == null /*|| jToggleCorrButton1 == null*/
                 || correlationsSpinnerPos1 == null || jToggleVectors == null) {
             return;
         }
@@ -7013,7 +7012,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jToggleFluctuation.setEnabled(false);
             jToggleVectors.setEnabled(false);
             jButton1.setEnabled(false);
-            jToggleCorrButton1.setEnabled(false);
+            //jToggleCorrButton1.setEnabled(false);
             correlationsSpinnerPos1.setEnabled(false);
             correlationsSpinnerNeg1.setEnabled(false);
             return;
@@ -7025,7 +7024,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jToggleFluctuation.setEnabled(false);
             jToggleVectors.setEnabled(false);
             jButton1.setEnabled(false);
-            jToggleCorrButton1.setEnabled(false);
+            //jToggleCorrButton1.setEnabled(false);
             correlationsSpinnerPos1.setEnabled(false);
             correlationsSpinnerNeg1.setEnabled(false);
             return;
@@ -7075,7 +7074,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Check for correlation maps
         boolean hasCorrMap = selectedStructures.stream()
                 .anyMatch(structure -> controller.getCorrMapByStruct(structure) != null);
-        jToggleCorrButton1.setEnabled(hasNMAResults /* && hasCorrMap */);
+        //jToggleCorrButton1.setEnabled(hasNMAResults /* && hasCorrMap */);
 
         correlationsSpinnerPos1.setEnabled(hasNMAResults);
         correlationsSpinnerNeg1.setEnabled(hasNMAResults);
@@ -7335,30 +7334,29 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         repaint();
     }
 
-    public void updateCorrelationStrategyButtonState() {
-        HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
-        if (selectedStructures == null || selectedStructures.isEmpty()) {
-            jToggleCorrButton1.setSelected(false);
-            return;
-        }
-
-        // Filter to structures that actually *have* correlation data
-        Set<Structure> computedStructures = selectedStructures.stream()
-                .filter(this::hasCorrelationData)
-                .collect(Collectors.toSet());
-
-        if (computedStructures.isEmpty()) {
-            // None has correlation data, so toggle is off
-            jToggleCorrButton1.setSelected(false);
-        } else {
-            // If ANY has correlation turned on, we show the toggle as selected
-            boolean anyOn = computedStructures.stream()
-                    .anyMatch(s -> nmaController.getCorrelationStickBooleanStructMap()
-                    .getOrDefault(s, false));
-            jToggleCorrButton1.setSelected(anyOn);
-        }
+    /*    public void updateCorrelationStrategyButtonState() {
+    HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+    if (selectedStructures == null || selectedStructures.isEmpty()) {
+    jToggleCorrButton1.setSelected(false);
+    return;
     }
-
+    
+    // Filter to structures that actually *have* correlation data
+    Set<Structure> computedStructures = selectedStructures.stream()
+    .filter(this::hasCorrelationData)
+    .collect(Collectors.toSet());
+    
+    if (computedStructures.isEmpty()) {
+    // None has correlation data, so toggle is off
+    jToggleCorrButton1.setSelected(false);
+    } else {
+    // If ANY has correlation turned on, we show the toggle as selected
+    boolean anyOn = computedStructures.stream()
+    .anyMatch(s -> nmaController.getCorrelationStickBooleanStructMap()
+    .getOrDefault(s, false));
+    jToggleCorrButton1.setSelected(anyOn);
+    }
+    }*/
     private void structureSelected(Structure structure) {
         // backup CAVER 3 starting site parameters
         // force site loading since controllers state may change during the load
@@ -7476,8 +7474,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
             }
 
-            updateCorrelationStrategyButtonState();
-
+            //updateCorrelationStrategyButtonState();
             refreshGUI(true);
             repaint();
         });
@@ -8346,9 +8343,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setPreciseDoubleValue(correlationsSpinnerPos1, spinnerValuePos * 100);
 
             // ============ CorelationStrategyButton state
-            Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
-            jToggleCorrButton1.setSelected(currentState);
-
+            //Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
+            //jToggleCorrButton1.setSelected(currentState);
             // ============ Fluctuation JToggleButton state
             Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false);
             if (currentStateFluctuations) {
@@ -8532,7 +8528,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (getSelectedStructure() == null
                 && structureController.getActiveStructureCount() == 0) {
             jToggleFluctuation.setSelected(false);
-            jToggleCorrButton1.setSelected(false);
+            //jToggleCorrButton1.setSelected(false);
         }
     }
 

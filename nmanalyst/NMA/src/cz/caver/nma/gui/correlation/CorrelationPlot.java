@@ -693,7 +693,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
                 if (nmaResult.isPresent()) {
                     CorrelationDataset datasetToRender = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                            nmaResult.get().getNMAs(), structure);
+                            nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
                     if (datasetToRender != null && !datasetToRender.isEmpty()) {
                         nmaController.requestCorrelationRender(structure, datasetToRender, renderingManager);
                         drawRenderingInProgress(g2d, area, structure);
@@ -2419,7 +2419,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(itemStructure);
                     if (nmaResult.isPresent()) {
                         correctDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                                nmaResult.get().getNMAs(), itemStructure);
+                                nmaResult.get().getNMAs(), itemStructure, nmaController.getComputedChainsForStructure(itemStructure));
                     }
                 }
             }

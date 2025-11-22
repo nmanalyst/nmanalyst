@@ -651,7 +651,7 @@ public class Loading implements AutoCloseable {
 
                     CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
                         try {
-                            log.debug("Initializing mode " + modeIndex + " on thread: " + Thread.currentThread().getName());
+                            //log.debug("Initializing mode " + modeIndex + " on thread: " + Thread.currentThread().getName());
                             mode.initModeArray(aminoAcidsLen);
                             mode.initModeAtomMap(aaLetters);
 

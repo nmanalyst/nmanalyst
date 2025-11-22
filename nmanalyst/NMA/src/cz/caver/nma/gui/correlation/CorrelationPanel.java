@@ -181,7 +181,10 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
         Structure structure = nmaController.getSelectedStructure();
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (nmaResult.isPresent()) {
-            CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure);
+            CorrelationDataset corrDataset = nmaController.getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), 
+                    structure,
+                    nmaController.getComputedChainsForStructure(structure)
+                    );
             if (corrDataset != null) {
                 return new PropertyFilterPanel(corrDataset);
             }
@@ -648,7 +651,7 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
 
             // Set the appropriate dataset for the structure
             CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                    nmaResult.get().getNMAs(), structure);
+                    nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
 
             if (dataset != null) {
                 nmaController.setDataset(NMADataType.CORRELATION, dataset);

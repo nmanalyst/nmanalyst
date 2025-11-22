@@ -433,7 +433,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaResult.isPresent()) {
             CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                    nmaResult.get().getNMAs(), structure);
+                    nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
 
             SelectionController ssc = SelectionController.getDefault();
             if (ssc.getSelections().size() > 0) {

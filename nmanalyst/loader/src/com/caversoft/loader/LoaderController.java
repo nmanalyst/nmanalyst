@@ -2716,7 +2716,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                 String lowerName = name.toLowerCase();
 
                 // Match .pdb files (case-insensitive)
-                boolean isPDB = lowerName.endsWith(".pdb");
+                boolean isPDB = lowerName.endsWith(".pdb") || lowerName.endsWith(".ent");
 
                 // Also check if it's a regular file (not directory)
                 File file = new File(dir, name);
@@ -3053,6 +3053,61 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         } catch (IOException e) {
             log.error("Failed to copy PDB file " + pdbFile + " to import directory: " + e.getMessage());
         }
+    }
+
+    /**
+     * NEW: Gets the registered PDB file for a given structure name.
+     *
+     * This is the authoritative source during workspace loading. The
+     * extraDataSourceRegistry is populated during loadExtraData() and contains
+     * the actual PDB files extracted from the workspace.
+     *
+     * This method is used by NMAController during workspace loading to obtain
+     * the structure file for correlation cache key generation without
+     * triggering expensive file searches.
+     *
+     * @param structureName The structure name to lookup
+     * @return The registered File, or null if not found
+     */
+    public File getRegisteredSourceForStructure(String structureName) {
+        if (structureName == null || structureName.trim().isEmpty()) {
+            return null;
+        }
+
+        // Try exact match first
+        File file = extraDataSourceRegistry.get(structureName);
+        if (file != null && file.exists()) {
+            log.debug("Found registered source for '" + structureName + "' (exact match): "
+                    + file.getAbsolutePath());
+            return file;
+        }
+
+        // Try uppercase variation (common in registry)
+        file = extraDataSourceRegistry.get(structureName.toUpperCase());
+        if (file != null && file.exists()) {
+            log.debug("Found registered source for '" + structureName + "' (uppercase): "
+                    + file.getAbsolutePath());
+            return file;
+        }
+
+        // Try lowercase variation
+        file = extraDataSourceRegistry.get(structureName.toLowerCase());
+        if (file != null && file.exists()) {
+            log.debug("Found registered source for '" + structureName + "' (lowercase): "
+                    + file.getAbsolutePath());
+            return file;
+        }
+
+        // Try filename-based lookup (registered by filename without extension)
+        file = fileNameSourceRegistry.get(structureName);
+        if (file != null && file.exists()) {
+            log.debug("Found registered source for '" + structureName + "' (filename registry): "
+                    + file.getAbsolutePath());
+            return file;
+        }
+
+        log.debug("No registered source found for structure: " + structureName);
+        return null;
     }
 
     private void moveDirectory(File dirFrom, File dirTo) throws Exception {
