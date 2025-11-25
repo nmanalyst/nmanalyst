@@ -91,7 +91,7 @@ public abstract class AbstractVisPlot<T extends IDataset> extends Plot {
      * to keep ratio
      */
     public AbstractVisPlot(T dataset, boolean keepRatio) {
-        setNoDataMessage("There are no data items to display, please compute some data first.");
+        setNoDataMessage("There are no data items to display, please either compute some data first or select the correct structure context.");
         setDataset(dataset);
         this.keepRatio = keepRatio;
     }

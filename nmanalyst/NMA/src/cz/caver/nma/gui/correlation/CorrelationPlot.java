@@ -406,6 +406,16 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // Get the filtered residues list for axis labels
         List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
 
+        if (filteredResiduesFiltered == null || filteredResiduesFiltered.isEmpty()) {
+            LOG.warning("No filtered residues available for " + structure.getName()
+                    + " - cannot draw filtered view");
+            drawNoDataMessage(g2d, "No valid residues available for filtering. "
+                    + "Please check your selection and computed chains.");
+            return;
+        }
+
+        LOG.info("Drawing filtered view with " + filteredResiduesFiltered.size() + " residues");
+
         // Define legend dimensions (EXACTLY matching drawBufferAndLegend)
         int LEGEND_HEIGHT = 200;
         int LEGEND_WIDTH = 100;
@@ -1901,15 +1911,202 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         g2d.drawLine(maxX, minY, maxX, maxY);
     }
 
+    /**
+     * Gets the filtered residues list with comprehensive chain-aware
+     * validation.
+     *
+     * This method implements Layer 2 (Recovery) of the defensive architecture:
+     * - Validates cache against current chains - Rebuilds from selection on
+     * cache miss or staleness - Applies final filtering for amino acids and
+     * chain membership
+     *
+     * @param structure The structure to get filtered residues for
+     * @return List of valid filtered residues for display
+     */
     public List<Residue> getFilteredResiduesFiltered(Structure structure) {
-        LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+        if (structure == null) {
+            LOG.warning("Cannot get filtered residues - structure is null");
+            return Collections.emptyList();
+        }
 
-        List<Residue> filteredResiduesFiltered = filteredResidues.stream().filter(r
-                -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isSolvent()
-                && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
-        ).collect(Collectors.toList());
+        LinkedHashSet<Residue> filteredResidues
+                = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+
+        // Get currently computed chains for validation
+        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+
+        if (computedChains == null || computedChains.isEmpty()) {
+            LOG.severe("No computed chains found for " + structure.getName()
+                    + " - cannot validate filter cache");
+            return Collections.emptyList();
+        }
+
+        // ========== LAYER 2: CACHE VALIDATION & RECOVERY ==========
+        if (filteredResidues != null) {
+            // Cache exists - validate it matches current chains
+            boolean cacheValid = true;
+            int invalidCount = 0;
+            List<String> invalidChains = new ArrayList<>();
+
+            for (Residue r : filteredResidues) {
+                if (r == null) {
+                    continue;
+                }
+
+                String residueChain = r.getChain().getIdentifier();
+                if (!computedChains.contains(residueChain)) {
+                    cacheValid = false;
+                    invalidCount++;
+                    if (!invalidChains.contains(residueChain)) {
+                        invalidChains.add(residueChain);
+                    }
+                }
+            }
+
+            if (!cacheValid) {
+                LOG.warning("Cached filter residues are stale (" + invalidCount
+                        + " residues from chains: " + invalidChains + "). "
+                        + "Current computed chains: " + computedChains + " - rebuilding from selection");
+                filteredResidues = null;  // Force rebuild
+            } else {
+                LOG.info("Filter cache validated for " + structure.getName()
+                        + " with chains: " + computedChains
+                        + " (" + filteredResidues.size() + " residues)");
+            }
+        }
+
+        // ========== Cache Miss or Validation Failed - Rebuild ==========
+        if (filteredResidues == null) {
+            LOG.info("Filter state cache is null for " + structure.getName()
+                    + " (likely after recomputation) - rebuilding from current selection");
+
+            filteredResidues = rebuildFilteredResiduesFromSelection(structure);
+
+            if (filteredResidues == null || filteredResidues.isEmpty()) {
+                LOG.warning("No valid residues available for filtering " + structure.getName());
+                return Collections.emptyList();  // Graceful degradation
+            }
+        }
+
+        // ========== Apply Final Filtering ==========
+        // Filter to: amino acids, non-solvent, in computed chains
+        List<Residue> filteredResiduesFiltered = filteredResidues.stream()
+                .filter(r -> r != null
+                && r.isBase20AminoAcid()
+                && !r.isSolvent()
+                && computedChains.contains(r.getChain().getIdentifier()))
+                .collect(Collectors.toList());
+
+        LOG.info("Returning " + filteredResiduesFiltered.size() + " filtered residues for display "
+                + "(chains: " + computedChains + ")");
 
         return filteredResiduesFiltered;
+    }
+
+    /**
+     * Rebuilds the filter residue cache from current active selections with
+     * chain-aware filtering.
+     *
+     * This is called when: 1. Cache is null (cleared after NMA recomputation)
+     * 2. Cache is stale (residues from wrong chains)
+     *
+     * CRITICAL: Only includes residues from currently computed chains.
+     *
+     * @param structure The structure to rebuild filter state for
+     * @return Set of valid residues from current selection, or null if no
+     * selection
+     */
+    private LinkedHashSet<Residue> rebuildFilteredResiduesFromSelection(Structure structure) {
+        if (structure == null) {
+            LOG.warning("Cannot rebuild filter state - structure is null");
+            return null;
+        }
+
+        SelectionController sc = SelectionController.getDefault();
+
+        if (sc.getActiveSelectionCount() == 0) {
+            LOG.warning("No active selection to rebuild filter state for " + structure.getName());
+            return null;
+        }
+
+        // ========== CRITICAL: Get currently computed chains ==========
+        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+
+        if (computedChains == null || computedChains.isEmpty()) {
+            LOG.severe("No computed chains found for " + structure.getName()
+                    + " - cannot rebuild filter state");
+            return null;
+        }
+
+        LOG.info("Rebuilding filter state for " + structure.getName()
+                + " with computed chains: " + computedChains);
+
+        // Collect residues from all active selections
+        LinkedHashSet<Residue> candidateResidues = new LinkedHashSet<>();
+
+        for (GlobalSelection selection : sc.getActiveSelections()) {
+            // Use existing structure-aware method to get residues
+            Set<Residue> structureResidues = getStructureResidues(selection, structure);
+            candidateResidues.addAll(structureResidues);
+        }
+
+        LOG.info("Found " + candidateResidues.size() + " candidate residues from active selections");
+
+        // ========== CRITICAL: Chain-Aware Filtering ==========
+        // Only keep residues that belong to currently computed chains
+        LinkedHashSet<Residue> validResidues = new LinkedHashSet<>();
+        int skippedCount = 0;
+        Map<String, Integer> chainCounts = new HashMap<>();
+
+        for (Residue r : candidateResidues) {
+            if (r == null) {
+                continue;
+            }
+
+            String residueChain = r.getChain().getIdentifier();
+
+            // Check if residue's chain is in computed chains
+            if (computedChains.contains(residueChain)) {
+                validResidues.add(r);
+                chainCounts.put(residueChain, chainCounts.getOrDefault(residueChain, 0) + 1);
+            } else {
+                skippedCount++;
+            }
+        }
+
+        // Detailed logging about chain filtering results
+        if (skippedCount > 0) {
+            LOG.warning("Filtered out " + skippedCount + " residues from chains not in correlation data. "
+                    + "Valid residues: " + validResidues.size()
+                    + " (from chains: " + chainCounts.keySet() + ")");
+        }
+
+        // Log per-chain breakdown
+        for (Map.Entry<String, Integer> entry : chainCounts.entrySet()) {
+            LOG.info("Chain " + entry.getKey() + ": " + entry.getValue() + " residues");
+        }
+
+        // ========== Handle Edge Cases ==========
+        if (validResidues.isEmpty() && !candidateResidues.isEmpty()) {
+            // Selection exists but no residues match computed chains
+            LOG.warning("Selection contains " + candidateResidues.size()
+                    + " residues, but none match computed chains: " + computedChains);
+
+            // This will cause filter to fail gracefully with user feedback
+            return new LinkedHashSet<>();  // Empty but not null
+        }
+
+        if (!validResidues.isEmpty()) {
+            // Update cache for future use
+            nmaController.setFilteredResiduesCorrMatrixByStructMap(structure, validResidues);
+
+            LOG.info("Successfully rebuilt filter state with " + validResidues.size()
+                    + " residues from chains: " + computedChains);
+        } else {
+            LOG.info("No valid residues found in selection for computed chains: " + computedChains);
+        }
+
+        return validResidues;
     }
 
     public void drawFilteredSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2) {

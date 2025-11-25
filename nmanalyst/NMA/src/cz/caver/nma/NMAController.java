@@ -5441,8 +5441,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * registry (doesn't require NMAs equality) 2. Slow path: O(n) exhaustive
      * search in map (requires NMAs equality)
      *
-     * This enables instant lookups during structure switching while preserving
-     * staleness detection when NMAs are recomputed.
+     * ENHANCED: When staleness is detected (NMAs recomputed), attempts to
+     * transfer the existing correlation dataset to the new chart result since
+     * NMA computation is deterministic (same structure+chains → same
+     * correlations).
      *
      * @param nmas The NMAs object
      * @param structure The structure
@@ -5458,6 +5460,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         NMAsCorrelationChartResult chartResult = null;
+
+        // ========== NEW: Track stale chart result for potential dataset transfer ==========
+        NMAsCorrelationChartResult staleChartResult = null;
 
         // ============ FAST PATH: Registry lookup (O(1)) ============
         String registryKey = generateChartResultKey(structure, chains);
@@ -5476,6 +5481,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.info("Registry entry STALE for " + registryKey
                             + " - NMAs changed (old ID: " + registeredResult.getNmas().getId()
                             + ", new ID: " + nmas.getId() + ")");
+
+                    // ========== NEW: Capture stale chart result for dataset transfer ==========
+                    staleChartResult = registeredResult;
 
                     // Remove stale entry from registry
                     activeCorrelationChartResults.remove(registryKey);
@@ -5525,6 +5533,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (registryKey != null) {
                 activeCorrelationChartResults.put(registryKey, chartResult);
                 LOG_NMA.debug("Registered new chart result: " + registryKey);
+            }
+
+            // ========== NEW: Attempt dataset transfer from stale chart result ==========
+            if (staleChartResult != null) {
+                LOG_NMA.info("Attempting to transfer correlation dataset from stale chart result "
+                        + "(ID " + staleChartResult.getInternalId() + ") to new chart result "
+                        + "(ID " + chartResult.getInternalId() + ")");
+
+                boolean transferred = transferCorrelationDatasetOnNMARecomputation(
+                        staleChartResult, chartResult, structure, chains);
+
+                if (transferred) {
+                    LOG_NMA.info("Correlation data preserved across NMA recomputation - no recomputation needed");
+                } else {
+                    LOG_NMA.info("No correlation data transferred - correlation will need to be computed");
+                }
             }
         }
 
@@ -5758,34 +5782,201 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return isCorrelationResetMapByStruct;
     }
 
+    /**
+     * Filters the correlation chart based on active selections with
+     * comprehensive validation. Now includes three-layer validation: 1. Dataset
+     * exists and has items 2. Active selection exists 3. Correlation data
+     * computed for current chains
+     *
+     * @param structure The structure to filter
+     * @param dataset The correlation dataset
+     * @return Set of affected data items
+     */
     public HashSet<IDataItem_OLD> filterCorrelationChartComp(Structure structure, CorrelationDataset dataset) {
-        getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
 
-        SelectionController ssc = SelectionController.getDefault();
-        HashSet<IDataItem_OLD> items = new HashSet<>();
+        // ========== LAYER 3: VALIDATION (Before Filter Activation) ==========
+        // Validate 1: Dataset exists and has items
+        if (dataset == null || dataset.isEmpty()) {
+            LOG_NMA.warn("Cannot activate filter - correlation dataset is empty for " + structure.getName());
 
-        if (ssc.getActiveSelectionCount() > 0) {
-            dataset.disableBroadcast();
+            // Show non-blocking feedback via TopComponent
+            showFilterActivationFeedback(structure,
+                    "No correlation data available. Please compute correlations first.",
+                    false);
 
-            LinkedHashSet<Residue> residues = new LinkedHashSet<>();
-            for (GlobalSelection selection : ssc.getActiveSelections()) {
-                residues.addAll(selection.getResidues());
-            }
-
-            setFilteredResiduesCorrMatrixByStructMap(structure, residues);
-
-            for (CorrelationDataItem item : dataset.getDataItems()) {
-                items.add(item);
-                if (residues.contains(item.getRowResidue().getResidue()) && residues.contains(item.getColumnResidue().getResidue())) {
-                    item.setVisibility(true);
-                } else {
-                    item.setVisibility(false);
-                }
-            }
-
+            // Keep filter OFF
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            return new HashSet<>();
         }
 
+        // Validate 2: Active selection exists
+        SelectionController ssc = SelectionController.getDefault();
+        if (ssc.getActiveSelectionCount() == 0) {
+            LOG_NMA.warn("Cannot activate filter - no active selection for " + structure.getName());
+
+            showFilterActivationFeedback(structure,
+                    "Please select residues before activating the filter.",
+                    false);
+
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            return new HashSet<>();
+        }
+
+        // Validate 3: Correlation data computed for current chains
+        List<String> currentChains = getTempComputedForChainListByStruct(structure);
+        if (currentChains == null || currentChains.isEmpty()) {
+            LOG_NMA.error("Cannot activate filter - no computed chains found for " + structure.getName());
+
+            showFilterActivationFeedback(structure,
+                    "Correlation data not available. Please compute normal modes first.",
+                    false);
+
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            return new HashSet<>();
+        }
+
+        // Validate 4: Check if correlation exists for current chain configuration
+        if (!hasCorrelationCacheForChains(structure, currentChains)) {
+            LOG_NMA.warn("Cannot activate filter - correlation not computed for chains: "
+                    + ChainKeyHelper.getSortedChainKey(currentChains));
+
+            showFilterActivationFeedback(structure,
+                    "Correlation data not available for current chain selection ("
+                    + String.join(", ", currentChains) + ").",
+                    false);
+
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            return new HashSet<>();
+        }
+
+        // ========== Validation Passed - Proceed with Filtering ==========
+        LOG_NMA.info("Filter validation passed for " + structure.getName()
+                + " with chains: " + ChainKeyHelper.getSortedChainKey(currentChains));
+
+        // Mark filter as active
+        getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
+
+        HashSet<IDataItem_OLD> items = new HashSet<>();
+
+        dataset.disableBroadcast();
+
+        // Collect residues from all active selections
+        LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
+        for (GlobalSelection selection : ssc.getActiveSelections()) {
+            allResidues.addAll(selection.getResidues());
+        }
+
+        // ========== CRITICAL: Chain-Aware Filtering ==========
+        LinkedHashSet<Residue> validResidues = new LinkedHashSet<>();
+        int skippedCount = 0;
+
+        for (Residue r : allResidues) {
+            if (r == null) {
+                continue;
+            }
+
+            String residueChain = r.getChain().getIdentifier();
+
+            // Only include residues from currently computed chains
+            if (currentChains.contains(residueChain)) {
+                validResidues.add(r);
+            } else {
+                skippedCount++;
+            }
+        }
+
+        if (skippedCount > 0) {
+            LOG_NMA.info("Filtered out " + skippedCount + " residues from chains not in correlation data. "
+                    + "Valid residues: " + validResidues.size()
+                    + " (computed chains: " + ChainKeyHelper.getSortedChainKey(currentChains) + ")");
+        }
+
+        // Check if we have any valid residues after chain filtering
+        if (validResidues.isEmpty()) {
+            LOG_NMA.warn("No residues in selection match computed chains: "
+                    + ChainKeyHelper.getSortedChainKey(currentChains));
+
+            showFilterActivationFeedback(structure,
+                    "Current selection has no residues from computed chains ("
+                    + String.join(", ", currentChains) + "). Please update your selection.",
+                    false);
+
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            dataset.restoreBroadcast();
+            return new HashSet<>();
+        }
+
+        // Store the chain-filtered residues in cache
+        setFilteredResiduesCorrMatrixByStructMap(structure, validResidues);
+
+        LOG_NMA.info("Successfully filtered " + validResidues.size() + " residues for structure: "
+                + structure.getName() + " (chains: " + ChainKeyHelper.getSortedChainKey(currentChains) + ")");
+
+        // Apply visibility filtering to dataset items
+        int visibleCount = 0;
+        int hiddenCount = 0;
+
+        for (CorrelationDataItem item : dataset.getDataItems()) {
+            items.add(item);
+
+            Residue rowResidue = item.getRowResidue().getResidue();
+            Residue colResidue = item.getColumnResidue().getResidue();
+
+            if (validResidues.contains(rowResidue) && validResidues.contains(colResidue)) {
+                item.setVisibility(true);
+                visibleCount++;
+            } else {
+                item.setVisibility(false);
+                hiddenCount++;
+            }
+        }
+
+        LOG_NMA.info("Successfully filtered " + visibleCount + " correlation items (hidden: " + hiddenCount + ")");
+
+        // Show success feedback
+        showFilterActivationFeedback(structure,
+                "Filter activated: " + validResidues.size() + " residues from chains "
+                + String.join(", ", currentChains),
+                true);
+
+        dataset.restoreBroadcast();
+
         return items;
+    }
+
+    /**
+     * Shows non-blocking feedback about filter activation attempts. Uses the
+     * NMATopComponent's comparative feedback mechanism.
+     *
+     * @param structure The structure being filtered
+     * @param message The feedback message to display
+     * @param success Whether the operation was successful
+     */
+    private void showFilterActivationFeedback(Structure structure, String message, boolean success) {
+        // Find NMATopComponent to display feedback
+        NMATopComponent topComponent = null;
+        for (TopComponent tc : TopComponent.getRegistry().getOpened()) {
+            if (tc instanceof NMATopComponent) {
+                topComponent = (NMATopComponent) tc;
+                break;
+            }
+        }
+
+        if (topComponent != null) {
+            final NMATopComponent finalTopComponent = topComponent;
+            final String finalMessage = message;
+
+            WindowManager.getDefault().invokeWhenUIReady(() -> {
+                finalTopComponent.updateComparativeFeedback(finalMessage);
+            });
+        } else {
+            // Fallback: just log if TopComponent not found
+            if (success) {
+                LOG_NMA.info("Filter feedback: " + message);
+            } else {
+                LOG_NMA.warn("Filter feedback: " + message);
+            }
+        }
     }
 
     public Promise<Void> filterCorrelationChart(Structure structure) {
@@ -23019,6 +23210,297 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         return isCurrent;
+    }
+
+    /**
+     * Transfers a correlation dataset from an old (stale) chart result to a new
+     * chart result.
+     *
+     * This is called when NMAs are recomputed for the same structure+chains.
+     * Since NMA computation is deterministic, the correlation data remains
+     * valid and can be reused.
+     *
+     * CRITICAL: This method performs extensive validation before transfer to
+     * ensure data integrity. No transfer occurs if validation fails.
+     *
+     * @param oldChartResult The previous chart result that has the cached
+     * dataset
+     * @param newChartResult The newly created chart result for the recomputed
+     * NMAs
+     * @param structure The structure
+     * @param chains The chain identifiers
+     * @return true if transfer was successful, false if no transfer occurred
+     */
+    private boolean transferCorrelationDatasetOnNMARecomputation(
+            NMAsCorrelationChartResult oldChartResult,
+            NMAsCorrelationChartResult newChartResult,
+            Structure structure,
+            List<String> chains) {
+
+        if (oldChartResult == null || newChartResult == null) {
+            LOG_NMA.debug("No transfer needed: old or new chart result is null");
+            return false;
+        }
+
+        if (oldChartResult.equals(newChartResult)) {
+            LOG_NMA.debug("No transfer needed: chart results are identical");
+            return false;
+        }
+
+        synchronized (precomputedCorrelationDatasetByStruct) {
+            // Check if old chart result has an associated dataset
+            CorrelationDataset existingDataset = precomputedCorrelationDatasetByStruct.get(oldChartResult);
+
+            if (existingDataset == null) {
+                LOG_NMA.debug("No dataset to transfer from old chart result (ID "
+                        + oldChartResult.getInternalId() + ")");
+                return false;
+            }
+
+            // ========== CRITICAL: Validate before transfer ==========
+            LOG_NMA.info("Attempting dataset transfer validation for " + structure.getName()
+                    + " chains: " + ChainKeyHelper.getSortedChainKey(chains));
+            LOG_NMA.info("  Old chart result: ID " + oldChartResult.getInternalId()
+                    + ", NMAs ID " + oldChartResult.getNmas().getId());
+            LOG_NMA.info("  New chart result: ID " + newChartResult.getInternalId()
+                    + ", NMAs ID " + newChartResult.getNmas().getId());
+            LOG_NMA.info("  Dataset size: " + existingDataset.size() + " items");
+
+            if (!validateDatasetForTransfer(existingDataset, structure, chains,
+                    oldChartResult, newChartResult)) {
+                LOG_NMA.error("Dataset transfer ABORTED: Validation failed. "
+                        + "Dataset will remain associated with old chart result only.");
+                return false;
+            }
+
+            // ========== Validation passed - perform transfer ==========
+            // Associate dataset with new chart result
+            precomputedCorrelationDatasetByStruct.put(newChartResult, existingDataset);
+
+            // Update the ownership map to point to the latest NMAResult
+            Optional<NMAResult> latestNMAResult = getLatestCompletedNMAResultByStructure(structure);
+            if (latestNMAResult.isPresent()) {
+                NMAResult oldOwner = datasetCorrelationNMAResultMap.get(existingDataset);
+                datasetCorrelationNMAResultMap.put(existingDataset, latestNMAResult.get());
+
+                LOG_NMA.info("Updated dataset ownership: NMAResult ID "
+                        + (oldOwner != null ? oldOwner.getId() : "null")
+                        + " -> " + latestNMAResult.get().getId());
+            }
+
+            LOG_NMA.info("✅ Dataset transfer SUCCESSFUL for " + structure.getName()
+                    + " chains: " + ChainKeyHelper.getSortedChainKey(chains));
+            LOG_NMA.info("   Dataset (" + existingDataset.size() + " items) now accessible under new chart result");
+            LOG_NMA.info("   Old chart result (ID " + oldChartResult.getInternalId() + ") preserved for cache consistency");
+
+            return true;
+        }
+    }
+
+    /**
+     * Validates that a correlation dataset can be safely transferred to a new
+     * chart result.
+     *
+     * This is called when NMAs are recomputed for the same structure+chains,
+     * and we want to preserve the existing correlation data (since NMA
+     * computation is deterministic).
+     *
+     * VALIDATION CHECKS: 1. Dataset is not null and not empty 2. Structure
+     * matches (dataset residues belong to target structure) 3. Chains match
+     * (dataset residues are from the requested chains) 4. Residue count is
+     * consistent with chain configuration
+     *
+     * @param dataset The dataset to validate
+     * @param targetStructure The structure the dataset should belong to
+     * @param targetChains The chains the dataset should cover
+     * @param oldChartResult The original chart result (for diagnostic logging)
+     * @param newChartResult The new chart result we want to transfer to
+     * @return true if transfer is safe, false otherwise
+     */
+    private boolean validateDatasetForTransfer(
+            CorrelationDataset dataset,
+            Structure targetStructure,
+            List<String> targetChains,
+            NMAsCorrelationChartResult oldChartResult,
+            NMAsCorrelationChartResult newChartResult) {
+
+        if (dataset == null) {
+            LOG_NMA.warn("Transfer validation failed: dataset is null");
+            return false;
+        }
+
+        if (dataset.isEmpty()) {
+            LOG_NMA.warn("Transfer validation failed: dataset is empty");
+            return false;
+        }
+
+        if (targetStructure == null || targetChains == null || targetChains.isEmpty()) {
+            LOG_NMA.warn("Transfer validation failed: target structure or chains is null/empty");
+            return false;
+        }
+
+        // ========== VALIDATION 1: Verify old chart result's structure+chains match target ==========
+        if (oldChartResult != null) {
+            // Check structure identity
+            if (!targetStructure.equals(oldChartResult.getStructure())) {
+                LOG_NMA.error("Transfer validation FAILED: Structure mismatch! "
+                        + "Target: " + targetStructure.getName()
+                        + ", Old chart result: " + oldChartResult.getStructure().getName());
+                return false;
+            }
+
+            // Check chains match
+            List<String> oldChains = oldChartResult.getComputedChains();
+            if (oldChains == null || !ChainKeyHelper.chainsEqual(oldChains, targetChains)) {
+                LOG_NMA.error("Transfer validation FAILED: Chain mismatch! "
+                        + "Target: " + ChainKeyHelper.getSortedChainKey(targetChains)
+                        + ", Old chart result: " + (oldChains != null
+                                ? ChainKeyHelper.getSortedChainKey(oldChains) : "null"));
+                return false;
+            }
+        }
+
+        // ========== VALIDATION 2: Sample residue verification ==========
+        // Check that sample residues from the dataset actually belong to the target structure+chains
+        try {
+            List<CorrelationDataItem> items = dataset.getDataItems();
+            if (items != null && !items.isEmpty()) {
+                // Sample a few items from different positions for thorough validation
+                int[] sampleIndices = {0, items.size() / 4, items.size() / 2, items.size() - 1};
+
+                for (int idx : sampleIndices) {
+                    if (idx >= 0 && idx < items.size()) {
+                        CorrelationDataItem item = items.get(idx);
+
+                        if (item == null) {
+                            continue;
+                        }
+
+                        // Get residues from the correlation item
+                        Residue rowResidue = item.getRowResidue() != null
+                                ? item.getRowResidue().getResidue() : null;
+                        Residue colResidue = item.getColumnResidue() != null
+                                ? item.getColumnResidue().getResidue() : null;
+
+                        // Validate row residue
+                        if (rowResidue != null) {
+                            if (!rowResidue.getStructure().equals(targetStructure)) {
+                                LOG_NMA.error("Transfer validation FAILED: Row residue structure mismatch at index " + idx
+                                        + ". Expected: " + targetStructure.getName()
+                                        + ", Found: " + rowResidue.getStructure().getName());
+                                return false;
+                            }
+
+                            String rowChain = rowResidue.getChain().getIdentifier();
+                            if (!targetChains.contains(rowChain)) {
+                                LOG_NMA.error("Transfer validation FAILED: Row residue chain '" + rowChain
+                                        + "' not in target chains " + targetChains + " at index " + idx);
+                                return false;
+                            }
+                        }
+
+                        // Validate column residue
+                        if (colResidue != null) {
+                            if (!colResidue.getStructure().equals(targetStructure)) {
+                                LOG_NMA.error("Transfer validation FAILED: Column residue structure mismatch at index " + idx
+                                        + ". Expected: " + targetStructure.getName()
+                                        + ", Found: " + colResidue.getStructure().getName());
+                                return false;
+                            }
+
+                            String colChain = colResidue.getChain().getIdentifier();
+                            if (!targetChains.contains(colChain)) {
+                                LOG_NMA.error("Transfer validation FAILED: Column residue chain '" + colChain
+                                        + "' not in target chains " + targetChains + " at index " + idx);
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            LOG_NMA.error("Transfer validation FAILED: Exception during residue validation: " + e.getMessage());
+            return false;
+        }
+
+        // ========== VALIDATION 3: Dataset size sanity check ==========
+        // For N residues, correlation matrix should have N*N items
+        int expectedResidueCount = 0;
+        for (String chainId : targetChains) {
+            Chain chain = targetStructure.getChain(chainId);
+            if (chain != null) {
+                expectedResidueCount += chain.getAminoAcidResidues().size();
+            }
+        }
+
+        int expectedDatasetSize = expectedResidueCount * expectedResidueCount;
+        int actualDatasetSize = dataset.size();
+
+        // Allow some tolerance for edge cases (solvent filtering, etc.)
+        //double tolerance = 0.1; // 10% tolerance
+        //int minExpected = (int) (expectedDatasetSize * (1 - tolerance));
+        //int maxExpected = (int) (expectedDatasetSize * (1 + tolerance));
+        //if (actualDatasetSize < minExpected || actualDatasetSize > maxExpected) {
+        if (expectedDatasetSize != actualDatasetSize) {
+            LOG_NMA.error("Transfer validation WARNING: Dataset size mismatch. "
+                    + "Expected " + expectedDatasetSize + ", got " + actualDatasetSize
+                    + " for " + expectedResidueCount + " residues. "
+                    + "Proceeding with caution.");
+            return false;
+        } else {
+            LOG_NMA.info("Transfer validation: Dataset size OK (" + actualDatasetSize
+                    + " items for " + expectedResidueCount + " residues)");
+        }
+
+        LOG_NMA.info("Transfer validation PASSED for " + targetStructure.getName()
+                + " chains: " + ChainKeyHelper.getSortedChainKey(targetChains)
+                + " (dataset size: " + actualDatasetSize + ")");
+
+        return true;
+    }
+
+    /**
+     * Clears ONLY the filter UI state cache for a structure before NMA
+     * recomputation. This is symmetric with
+     * clearFluctuationComputationalDataForStructure().
+     *
+     * IMPORTANT: This does NOT clear correlation data cache or rendering
+     * buffers. Those are preserved to maintain multi-version cache capability.
+     *
+     * @param structure The structure whose filter state should be cleared
+     */
+    public void clearFilterStateForStructure(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        LOG_NMA.info("Clearing filter UI state for structure: " + structure.getName());
+
+        // Get current state before clearing (for logging)
+        Boolean wasFiltered = isCorrelationFilteredMapByStruct.get(structure);
+        LinkedHashSet<Residue> previousResidues = filteredResiduesCorrMatrixByStructMap.get(structure);
+
+        // Clear the filter activation flag
+        isCorrelationFilteredMapByStruct.remove(structure);
+
+        // Clear the filtered residues selection
+        filteredResiduesCorrMatrixByStructMap.remove(structure);
+
+        // Diagnostic logging
+        if (wasFiltered != null && wasFiltered) {
+            LOG_NMA.info("Cleared filter activation flag (was: " + wasFiltered + ")");
+        }
+
+        if (previousResidues != null && !previousResidues.isEmpty()) {
+            LOG_NMA.info("Cleared filtered residues selection (" + previousResidues.size() + " residues)");
+        }
+
+        LOG_NMA.info("Filter state cleared - correlation data cache PRESERVED");
+
+        // CRITICAL: We do NOT clear:
+        // - precomputedCorrelationDatasetByStruct (multi-version cache)
+        // - datasetCorrelationNMAResultMap (NMAResult ownership)
+        // - Rendering buffers (StructureRenderingState)
     }
 
     /**

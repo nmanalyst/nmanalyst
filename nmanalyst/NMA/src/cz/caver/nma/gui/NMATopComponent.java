@@ -4059,6 +4059,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.clearFluctuationComputationalDataForStructure(allowedStructure);
                 log.info("Cleared fluctuation map before computation for: " + allowedStructure.getName());
 
+                // ============ NEW: Clear filter state (symmetric with fluctuation) ============
+                nmaController.clearFilterStateForStructure(allowedStructure);
+                log.info("Cleared filter state before computation for: " + allowedStructure.getName());
+
                 // ========== DIAGNOSTIC LOGGING ==========
                 Map<NMA, Map<Residue, Double>> existingFluctMap = nmaController.getFluctMapRawByMode(allowedStructure);
                 if (existingFluctMap != null && !existingFluctMap.isEmpty()) {
