@@ -55,6 +55,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
@@ -1283,21 +1284,54 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
-     * Fixed drawSelection method with perfect highlight bar alignment
+     * Fixed drawSelection method with perfect highlight bar alignment and
+     * comprehensive null safety for all potential NPE sources.
      */
     private void drawSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2,
             Color color1, Color color2, double spaceX, double spaceY) {
+
+        // ========== DEFENSIVE: Validate structure ==========
         Structure structure = nmaController.getSelectedStructure();
+        if (structure == null) {
+            LOG.fine("drawSelection: No structure selected");
+            return;
+        }
 
         if (dataArea == null) {
             LOG.warning("DataArea is null in drawSelection!");
             return;
         }
 
-        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
-            List<Chain> testChainList = new ArrayList<>(structure.getChains(
-                    new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+        // ========== DEFENSIVE: Use getOrDefault to avoid NPE from autoboxing null ==========
+        Boolean filterValue = nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure);
+        boolean isFiltered = (filterValue != null) ? filterValue : false;
 
+        if (!isFiltered) {
+            // ========== DEFENSIVE: Check if chain list is available ==========
+            List<String> chainIds = nmaController.getTempComputedForChainListByStruct(structure);
+            if (chainIds == null || chainIds.isEmpty()) {
+                LOG.fine("drawSelection: No computed chain list available for " + structure.getName()
+                        + " - skipping selection drawing");
+                return;
+            }
+
+            // ========== DEFENSIVE: Safely create chain list ==========
+            List<Chain> testChainList;
+            try {
+                testChainList = new ArrayList<>(structure.getChains(new HashSet<>(chainIds)));
+            } catch (Exception e) {
+                LOG.warning("drawSelection: Failed to get chains for " + structure.getName()
+                        + ": " + e.getMessage());
+                return;
+            }
+
+            if (testChainList.isEmpty()) {
+                LOG.fine("drawSelection: Chain list is empty for " + structure.getName()
+                        + " - skipping selection drawing");
+                return;
+            }
+
+            // ========== DEFENSIVE: Resolve residues with null checks ==========
             Residue residueSequence1Start = resolveUniqueResidue(structure, testChainList, sequence1.start);
             Residue residueSequence2Start = resolveUniqueResidue(structure, testChainList, sequence2.start);
             Residue residueSequence1End = resolveUniqueResidue(structure, testChainList, sequence1.end);
@@ -1305,15 +1339,23 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             if ((residueSequence1Start == null && residueSequence1End == null)
                     || (residueSequence2Start == null && residueSequence2End == null)) {
+                LOG.fine("drawSelection: Could not resolve residues for selection on " + structure.getName());
                 return;
             }
 
-            // Get all residues
+            // ========== Get all residues with defensive null check ==========
             List<Residue> allResidues = new ArrayList<>();
             for (Chain chain : testChainList) {
-                allResidues.addAll(chain.getResidues().stream()
-                        .filter(r -> r.isAminoAcid() && !r.isSolvent())
-                        .collect(Collectors.toList()));
+                if (chain != null) {
+                    allResidues.addAll(chain.getResidues().stream()
+                            .filter(r -> r != null && r.isAminoAcid() && !r.isSolvent())
+                            .collect(Collectors.toList()));
+                }
+            }
+
+            if (allResidues.isEmpty()) {
+                LOG.fine("drawSelection: No residues found in chains for " + structure.getName());
+                return;
             }
 
             // Find indices
@@ -1335,16 +1377,16 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
 
             if (index1Start == -1 || index1End == -1 || index2Start == -1 || index2End == -1) {
-                LOG.warning("Could not find residue indices for selection");
+                LOG.log(Level.WARNING, "Could not find residue indices for selection on {0}", structure.getName());
                 return;
             }
 
-            // FIXED: Calculate positions with proper alignment
-            // The selection should span from the START of the first residue to the END of the last residue
+            // ========== All validation passed - proceed with drawing ==========
+            // Calculate positions with proper alignment
             double x1 = dataArea.getX() + (index1Start * spaceX);
-            double x2 = dataArea.getX() + ((index1End + 1) * spaceX);  // End of last residue
+            double x2 = dataArea.getX() + ((index1End + 1) * spaceX);
             double y1 = dataArea.getMaxY() - (index2Start * spaceY);
-            double y2 = dataArea.getMaxY() - ((index2End + 1) * spaceY);  // End of last residue
+            double y2 = dataArea.getMaxY() - ((index2End + 1) * spaceY);
 
             double minX = Math.min(x1, x2);
             double maxX = Math.max(x1, x2);
@@ -1357,15 +1399,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine((int) minX, (int) minY, (int) maxX, (int) minY);
             g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY);
 
-            // FIXED: X-axis highlight bar - properly centered on axis line
-            g2d.setStroke(new BasicStroke(4.0f));  // Thicker for visibility
+            // X-axis highlight bar
+            g2d.setStroke(new BasicStroke(4.0f));
             g2d.setColor(color1.toColor());
             int xAxisY = (int) lastXAxisY;
 
-            // Draw the highlight bar exactly on the axis
             g2d.drawLine((int) minX, xAxisY, (int) maxX, xAxisY);
-
-            // Draw end caps for clarity
             g2d.drawLine((int) minX, xAxisY - 3, (int) minX, xAxisY + 3);
             g2d.drawLine((int) maxX, xAxisY - 3, (int) maxX, xAxisY + 3);
 
@@ -1375,20 +1414,18 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine((int) minX, (int) minY, (int) minX, (int) maxY);
             g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY);
 
-            // FIXED: Y-axis highlight bar - properly centered on axis line
-            g2d.setStroke(new BasicStroke(4.0f));  // Thicker for visibility
+            // Y-axis highlight bar
+            g2d.setStroke(new BasicStroke(4.0f));
             g2d.setColor(color2.toColor());
             int yAxisX = (int) lastYAxisX;
 
-            // Draw the highlight bar exactly on the axis
             g2d.drawLine(yAxisX, (int) minY, yAxisX, (int) maxY);
-
-            // Draw end caps for clarity
             g2d.drawLine(yAxisX - 3, (int) minY, yAxisX + 3, (int) minY);
             g2d.drawLine(yAxisX - 3, (int) maxY, yAxisX + 3, (int) maxY);
 
             g2d.setStroke(new BasicStroke(1.0f));
         }
+        // Note: filtered mode selection drawing is handled by drawFilteredSelection()
     }
 
     /**
@@ -1779,14 +1816,34 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     // Update the drawSelection method to handle colored edges properly
     private void drawSelectionWithColors(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2,
             Color color1, Color color2, double spaceX, double spaceY) {
+
         Structure structure = nmaController.getSelectedStructure();
-        if (dataArea == null || structure == null) {
+        if (structure == null || dataArea == null) {
+            LOG.fine("drawSelectionWithColors: structure or dataArea is null");
             return;
         }
 
-        List<Chain> testChainList = new ArrayList<>(structure.getChains(
-                new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+        // ========== DEFENSIVE: Check if chain list is available ==========
+        List<String> chainIds = nmaController.getTempComputedForChainListByStruct(structure);
+        if (chainIds == null || chainIds.isEmpty()) {
+            LOG.fine("drawSelectionWithColors: No computed chain list available for " + structure.getName());
+            return;
+        }
 
+        List<Chain> testChainList;
+        try {
+            testChainList = new ArrayList<>(structure.getChains(new HashSet<>(chainIds)));
+        } catch (Exception e) {
+            LOG.warning("drawSelectionWithColors: Failed to get chains: " + e.getMessage());
+            return;
+        }
+
+        if (testChainList.isEmpty()) {
+            LOG.fine("drawSelectionWithColors: Chain list is empty for " + structure.getName());
+            return;
+        }
+
+        // ========== Rest of method with defensive residue resolution ==========
         Residue residueSequence1Start = resolveUniqueResidue(structure, testChainList, sequence1.start);
         Residue residueSequence2Start = resolveUniqueResidue(structure, testChainList, sequence2.start);
         Residue residueSequence1End = resolveUniqueResidue(structure, testChainList, sequence1.end);
@@ -1794,6 +1851,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         if ((residueSequence1Start == null && residueSequence1End == null)
                 || (residueSequence2Start == null && residueSequence2End == null)) {
+            LOG.fine("drawSelectionWithColors: Could not resolve residues");
             return;
         }
 
@@ -2419,6 +2477,49 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     public static Residue resolveUniqueResidue(Structure structure, List<Chain> compForChainList, int i) {
+        // ========== DEFENSIVE: Validate inputs ==========
+        if (structure == null || compForChainList == null || compForChainList.isEmpty()) {
+            LOG.fine("resolveUniqueResidue: Invalid inputs - structure=" + structure
+                    + ", chainListSize=" + (compForChainList != null ? compForChainList.size() : "null"));
+            return null;
+        }
+
+        Chain firstChain = compForChainList.get(0);
+        if (firstChain == null || firstChain.getStructure() == null) {
+            LOG.fine("resolveUniqueResidue: First chain or its structure is null");
+            return null;
+        }
+
+        // ========== DEFENSIVE: Check if sequence ID map is available ==========
+        Structure chainStructure = firstChain.getStructure();
+        Map<Chain, List<Integer>> seqIdMap = nmaController.getSequenceIdComputedForChainMapByStruct(chainStructure);
+
+        if (seqIdMap == null || seqIdMap.isEmpty()) {
+            // Log warning - this indicates a bug in the calling code or cache management
+            LOG.warning("resolveUniqueResidue: Sequence ID map not available for " + chainStructure.getName()
+                    + " - this may indicate a cache synchronization issue. Attempting on-demand rebuild.");
+
+            // ========== ON-DEMAND REBUILD ==========
+            // If the map is missing, try to rebuild it from the current chain configuration
+            List<String> currentChains = nmaController.getTempComputedForChainListByStruct(chainStructure);
+            if (currentChains != null && !currentChains.isEmpty()) {
+                LOG.info("Attempting on-demand rebuild of sequenceIdComputedForChainMap for " + chainStructure.getName());
+                nmaController.setTempComputedForChainListByStruct(chainStructure, currentChains);
+
+                // Retry getting the map
+                seqIdMap = nmaController.getSequenceIdComputedForChainMapByStruct(chainStructure);
+                if (seqIdMap != null && !seqIdMap.isEmpty()) {
+                    LOG.info("On-demand rebuild successful for " + chainStructure.getName());
+                } else {
+                    LOG.warning("On-demand rebuild failed for " + chainStructure.getName());
+                    return null;
+                }
+            } else {
+                LOG.warning("Cannot rebuild - no chain configuration available for " + chainStructure.getName());
+                return null;
+            }
+        }
+
         String chIndex = null;
         Residue r = null;
 

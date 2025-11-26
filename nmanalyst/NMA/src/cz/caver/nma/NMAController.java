@@ -5668,8 +5668,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // This validation is our last line of defense before returning data.
                 // ========================================================================
                 try {
+                    // Check if this structure has an active filter
+                    Boolean isFiltered = getIsCorrelationMatrixFilteredMapByStruct().get(structure);
+                    boolean datasetIsFiltered = (isFiltered != null && isFiltered);
+
+                    if (datasetIsFiltered) {
+                        LOG_NMA.info("Dataset is in filtered state for " + structure.getName()
+                                + " - using relaxed validation");
+                    }
+
                     CorrelationDatasetValidator.validateDatasetMatchesChains(
-                            dataset, requestedChains, structure);
+                            dataset, requestedChains, structure, datasetIsFiltered);
                     LOG_NMA.info("Cache validation passed for " + structure.getName());
                 } catch (IllegalStateException e) {
                     LOG_NMA.error("Cache validation FAILED! Returning null to force recomputation. Error: "
@@ -23504,7 +23513,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Clear the fluctuation map for a specific structure
+     * Clear the fluctuation map for a specific structure.
+     *
+     * MODIFIED: No longer clears sequenceIdComputedForChainMapByStruct because
+     * that's shared infrastructure data needed by both fluctuation AND
+     * correlation visualization. It's rebuilt by
+     * setTempComputedForChainListByStruct() which is called during NMA
+     * computation, so clearing it here creates a window where the data is
+     * unavailable.
      *
      * @param structure The structure to clear fluctuations for
      */
@@ -23513,10 +23529,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        LOG_NMA.info("Clearing all fluctuation-related cache for structure: " + structure.getName());
+        LOG_NMA.info("Clearing fluctuation-specific cache for structure: " + structure.getName());
 
-        // ============ CRITICAL: Remove ALL entries related to this structure ============
-        // 1. Clear the main fluctuation map (raw per-mode data)
+        // 1. Clear the main fluctuation map (raw per-mode data) - THIS IS FLUCTUATION-SPECIFIC
         Map<NMA, Map<Residue, Double>> fluctMap = fluctMapRawByMode.get(structure);
         if (fluctMap != null) {
             int sizeBefore = fluctMap.size();
@@ -23526,19 +23541,45 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("No fluctMapRawByMode entries to clear");
         }
 
-        // 2. Clear sequence ID mapping
-        if (sequenceIdComputedForChainMapByStruct != null) {
-            sequenceIdComputedForChainMapByStruct.remove(structure);
-            LOG_NMA.info("Cleared sequenceIdComputedForChainMapByStruct");
-        }
+        // 2. DO NOT clear sequenceIdComputedForChainMapByStruct - it's shared infrastructure
+        //    that's needed by correlation visualization, not fluctuation-specific data.
+        //    It will be rebuilt by setTempComputedForChainListByStruct() during NMA computation.
+        LOG_NMA.info("Preserved sequenceIdComputedForChainMapByStruct (shared infrastructure)");
 
-        // 3. Clear active chain fluctuations list
+        // 3. Clear active chain fluctuations list - THIS IS FLUCTUATION-SPECIFIC
         if (activeChainFluctuationsListByStruct != null) {
             activeChainFluctuationsListByStruct.remove(structure);
             LOG_NMA.info("Cleared activeChainFluctuationsListByStruct");
         }
 
-        LOG_NMA.debug("Completed clearing all fluctuation-related cache for structure: " + structure.getName());
+        LOG_NMA.debug("Completed clearing fluctuation-specific cache for structure: " + structure.getName());
+    }
+
+    /**
+     * Clear chain-related infrastructure data for a structure. Call this ONLY
+     * when the chain configuration is actually changing.
+     *
+     * @param structure The structure to clear chain data for
+     */
+    public synchronized void clearChainInfrastructureForStructure(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        LOG_NMA.info("Clearing chain infrastructure for structure: " + structure.getName()
+                + " (chains are changing)");
+
+        // Clear sequence ID mapping - only needed when chains change
+        if (sequenceIdComputedForChainMapByStruct != null) {
+            sequenceIdComputedForChainMapByStruct.remove(structure);
+            LOG_NMA.info("Cleared sequenceIdComputedForChainMapByStruct");
+        }
+
+        // Clear temp computed chain list
+        if (tempComputedForChainListByStruct != null) {
+            tempComputedForChainListByStruct.remove(structure);
+            LOG_NMA.info("Cleared tempComputedForChainListByStruct");
+        }
     }
 
     /**

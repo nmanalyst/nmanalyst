@@ -2912,22 +2912,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
-     * Compare two chain lists (order-independent).
-     */
-    private boolean chainsMatch(List<String> chains1, List<String> chains2) {
-        if (chains1 == null || chains2 == null) {
-            return false;
-        }
-        if (chains1.size() != chains2.size()) {
-            return false;
-        }
-
-        Set<String> set1 = new HashSet<>(chains1);
-        Set<String> set2 = new HashSet<>(chains2);
-        return set1.equals(set2);
-    }
-
-    /**
      * Extract ALL chains from fluctuation map - more thorough version
      */
     private Set<String> extractAllChainsFromFluctuationMap(Map<NMA, Map<Residue, Double>> fluctMap) {
@@ -4057,11 +4041,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // ============ CRITICAL: Clear old state before new computation ============
                 // This prevents stale data from being used in cache validation
                 nmaController.clearFluctuationComputationalDataForStructure(allowedStructure);
-                log.info("Cleared fluctuation map before computation for: " + allowedStructure.getName());
 
-                // ============ NEW: Clear filter state (symmetric with fluctuation) ============
-                nmaController.clearFilterStateForStructure(allowedStructure);
-                log.info("Cleared filter state before computation for: " + allowedStructure.getName());
+                // Only clear chain infrastructure if chains are actually changing
+                List<String> previousChains = nmaController.getTempComputedForChainListByStruct(allowedStructure);
+                List<String> newChains = nmaController.getActiveChainCompSelectionByStruct(allowedStructure);
+
+                boolean chainsChanged = !chainsMatch(previousChains, newChains);
+                if (chainsChanged) {
+                    log.info("Chains changed for " + allowedStructure.getName()
+                            + " (previous: " + previousChains + ", new: " + newChains
+                            + ") - clearing chain infrastructure and filter state");
+                    nmaController.clearChainInfrastructureForStructure(allowedStructure);
+                    nmaController.clearFilterStateForStructure(allowedStructure);
+                } else {
+                    log.info("Same chains for " + allowedStructure.getName()
+                            + " - preserving chain infrastructure and filter state");
+                }
+                log.info("Cleared fluctuation map before computation for: " + allowedStructure.getName());
 
                 // ========== DIAGNOSTIC LOGGING ==========
                 Map<NMA, Map<Residue, Double>> existingFluctMap = nmaController.getFluctMapRawByMode(allowedStructure);
@@ -4848,6 +4844,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
     private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
+
+    /**
+     * Check if two chain lists contain the same chains (order-independent)
+     */
+    private boolean chainsMatch(List<String> chains1, List<String> chains2) {
+        if (chains1 == null && chains2 == null) {
+            return true;
+        }
+        if (chains1 == null || chains2 == null) {
+            return false;
+        }
+        if (chains1.size() != chains2.size()) {
+            return false;
+        }
+        return new HashSet<>(chains1).equals(new HashSet<>(chains2));
+    }
 
     // Actual trajectory computation implementation
     private void performTrajectoryComputation(Structure struct) {

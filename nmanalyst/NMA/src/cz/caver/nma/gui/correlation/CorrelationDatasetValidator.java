@@ -25,32 +25,20 @@ public class CorrelationDatasetValidator {
     /**
      * Validates that a correlation dataset matches the expected chains.
      *
-     * This method performs two critical checks: 1. The dataset is not null and
-     * has data 2. The dataset's residue count matches the sum of residues in
-     * expected chains
-     *
-     * WHY THIS IS CRITICAL: During chain switching (e.g., A → A,B → A), stale
-     * cached datasets can be retrieved if chain information is not explicitly
-     * tracked. This validation detects such bugs before they cause wrong
-     * visualizations.
-     *
-     * EXAMPLE FAILURE SCENARIO: - User requests chain A (99 residues, 9801
-     * correlation items) - Cache lookup incorrectly returns A+B dataset (198
-     * residues, 39204 items) - This validation throws exception, preventing
-     * wrong visualization
-     *
      * @param dataset The correlation dataset to validate
      * @param expectedChains The chains that should be represented in the
      * dataset
      * @param structure The structure for chain lookup
-     * @throws IllegalStateException if validation fails (dataset doesn't match
-     * chains)
+     * @param isFiltered If true, skip residue count validation (filtered
+     * datasets have fewer keys)
+     * @throws IllegalStateException if validation fails
      * @throws IllegalArgumentException if parameters are invalid
      */
     public static void validateDatasetMatchesChains(
             CorrelationDataset dataset,
             List<String> expectedChains,
-            Structure structure) {
+            Structure structure,
+            boolean isFiltered) {
 
         // ========================================================================
         // STEP 1: Validate input parameters
@@ -70,7 +58,32 @@ public class CorrelationDatasetValidator {
         }
 
         // ========================================================================
-        // STEP 2: Calculate expected residue count from chains
+        // STEP 2: If dataset is filtered, only validate basic integrity
+        // ========================================================================
+        if (isFiltered) {
+            LOG.fine("Dataset is in filtered state for " + structure.getName()
+                    + " - skipping residue count validation");
+
+            // Just verify dataset has some data
+            if (dataset.size() == 0) {
+                throw new IllegalStateException("Filtered dataset is empty for structure: "
+                        + structure.getName());
+            }
+
+            // Verify dataset items exist (even if keys are filtered)
+            if (dataset.getDataItems() == null || dataset.getDataItems().isEmpty()) {
+                throw new IllegalStateException("Filtered dataset has no items for structure: "
+                        + structure.getName());
+            }
+
+            LOG.fine("Filtered dataset validation passed for " + structure.getName()
+                    + ": " + dataset.size() + " items, "
+                    + dataset.getRowKeys().size() + " visible keys");
+            return;
+        }
+
+        // ========================================================================
+        // STEP 3: Calculate expected residue count from chains (unfiltered path)
         // ========================================================================
         int expectedResidues = calculateExpectedResidueCount(structure, expectedChains);
 
@@ -81,7 +94,7 @@ public class CorrelationDatasetValidator {
         }
 
         // ========================================================================
-        // STEP 3: Get actual residue count from dataset
+        // STEP 4: Get actual residue count from dataset
         // ========================================================================
         int actualResidues = dataset.getRowKeys().size();
 
@@ -91,10 +104,9 @@ public class CorrelationDatasetValidator {
         }
 
         // ========================================================================
-        // STEP 4: Validate match between expected and actual
+        // STEP 5: Validate match between expected and actual
         // ========================================================================
         if (expectedResidues != actualResidues) {
-            // CRITICAL MISMATCH DETECTED!
             String errorMessage = buildValidationErrorMessage(
                     structure, expectedChains, expectedResidues, actualResidues, dataset);
 
@@ -102,12 +114,21 @@ public class CorrelationDatasetValidator {
             throw new IllegalStateException(errorMessage);
         }
 
-        // ========================================================================
-        // SUCCESS: Dataset matches expected chains
-        // ========================================================================
         LOG.fine("Dataset validation passed for " + structure.getName()
                 + ": " + actualResidues + " residues match expected chains: "
                 + ChainKeyHelper.getSortedChainKey(expectedChains));
+    }
+
+    /**
+     * Original method - delegates to new method with isFiltered=false for
+     * backward compatibility.
+     */
+    public static void validateDatasetMatchesChains(
+            CorrelationDataset dataset,
+            List<String> expectedChains,
+            Structure structure) {
+
+        validateDatasetMatchesChains(dataset, expectedChains, structure, false);
     }
 
     /**
