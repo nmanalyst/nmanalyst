@@ -316,6 +316,7 @@ import java.awt.GraphicsEnvironment;
 import java.lang.reflect.Field;
 import com.caversoft.structure.controller.StructureModificationListener;
 import cz.caver.nma.gui.correlation.CorrelationDatasetValidator;
+import cz.caver.nma.gui.fluctuation.FluctuationPanel;
 import cz.caver.nma.util.ChainKeyHelper;
 import org.openide.DialogDisplayer;
 
@@ -500,7 +501,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private HashMap<Structure, Boolean> isStructAlternateMap = new HashMap<>();
     private HashMap<Structure, List<com.caversoft.color.Color>> voronoiColorMap = new HashMap<>();
     private Map<Structure, Map<Atom, Vector3f>> posInitMapByStruct = new ConcurrentHashMap<>();
-    private Map<Structure, List<String>> tempComputedForChainListByStruct = new HashMap<>();
+    private final ConcurrentHashMap<Structure, List<String>> tempComputedForChainListByStruct
+            = new ConcurrentHashMap<>();
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
     private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
@@ -517,7 +519,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private Map<Structure, Boolean> vectorFieldBooleanStructMap = new HashMap<>();
     private final HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = new HashMap<>();
     private final HashMap<Structure, Set<Integer>> testListSelIndexMapByStruct = new HashMap<>();
-    private Map<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct = new HashMap<>();
+    private final ConcurrentHashMap<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct
+            = new ConcurrentHashMap<>();
     private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
     private Map<Structure, Boolean> isCorrelationResetMapByStruct = new HashMap<>();
     private Map<Structure, LinkedHashSet<Residue>> filteredResiduesCorrMatrixByStructMap = new HashMap<>();
@@ -11438,41 +11441,72 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Set the chains for which the modes have initially been computed
             List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
-                    .stream().map(x -> x.getKey().getChain().getIdentifier())
+                    .stream()
+                    .map(x -> x.getKey().getChain().getIdentifier())
+                    .distinct() // Remove duplicates immediately
                     .collect(Collectors.toList());
-            setTempComputedForChainListByStruct(nmaResult.getStructure(), chainList);
-            Set<String> set = new HashSet<>(getTempComputedForChainListByStruct(nmaResult.getStructure()));
-            getTempComputedForChainListByStruct(nmaResult.getStructure()).clear();
-            getTempComputedForChainListByStruct(nmaResult.getStructure()).addAll(set);
 
+            LOG_NMA.info("Computed initial chain list for structure " + selectedStructure.getName()
+                    + ": " + chainList);
+
+            // Store the chain list using thread-safe setter
+            setTempComputedForChainListByStruct(nmaResult.getStructure(), chainList);
+
+            // Retrieve and verify - the getter returns a defensive copy, so we can safely use it
             List<String> computedForChains = getTempComputedForChainListByStruct(nmaResult.getStructure());
 
+            // CRITICAL: Defensive null check to prevent NPE during concurrent computation
+            if (computedForChains == null) {
+                LOG_NMA.error("CRITICAL: getTempComputedForChainListByStruct returned null for structure: "
+                        + nmaResult.getStructure().getName());
+                LOG_NMA.error("This indicates a thread-safety issue. Using computed chainList as fallback.");
+
+                // Fallback: use the chainList we just computed
+                computedForChains = new ArrayList<>(new HashSet<>(chainList)); // Deduplicate
+
+                // Try to store it again
+                setTempComputedForChainListByStruct(nmaResult.getStructure(), computedForChains);
+            }
+
+            LOG_NMA.info("Final computed chain list for structure " + selectedStructure.getName()
+                    + ": " + computedForChains);
+
+            // Signal state change
             getAsyncStateHandler().signalStateChange();
 
-            // Update the state
+            // Update the GUI state with computed chains
             GUIState updatedState = getGuiStateByStruct(nmaResult.getStructure())
                     .withComputedForChains(computedForChains);
             setGuiStateByStruct(updatedState, nmaResult.getStructure());
 
+            // Store in NMAResult
             nmaResult.getNMAs().setComputedForChainList(computedForChains);
-            getComputedForChainFileListMap().put(new File(nmaResult.getStructure().getName()), chainList);
 
-            // Update the state
+            // Store in file map
+            getComputedForChainFileListMap().put(
+                    new File(nmaResult.getStructure().getName()),
+                    new ArrayList<>(computedForChains) // Defensive copy
+            );
+
+            // Update the GUI state with all available modes (modes > 5)
             GUIState updatedStateAllAvailableModeList = getGuiStateByStruct(nmaResult.getStructure())
-                    .withAllAvailableModeList(modeList
-                            .stream()
-                            .filter(NMA.class::isInstance)
-                            .filter(p -> p.getNumber() > 5)
-                            .map(NMA.class::cast)
-                            .collect(Collectors.toList())
+                    .withAllAvailableModeList(
+                            modeList.stream()
+                                    .filter(NMA.class::isInstance)
+                                    .filter(p -> p.getNumber() > 5)
+                                    .map(NMA.class::cast)
+                                    .collect(Collectors.toList())
                     );
             setGuiStateByStruct(updatedStateAllAvailableModeList, nmaResult.getStructure());
 
+            // Signal state is stable
             getAsyncStateHandler().signalStateStable();
 
+            // Store the mode list
             setNmaListByStruct(nmaResult.getStructure(), modeList);
+
             LOG_NMA.info("Successfully completed normal mode computation for structure: "
-                    + selectedStructure.getName());
+                    + selectedStructure.getName() + " with chains: " + computedForChains);
 
             return nmaResult;
         } finally {
@@ -19746,6 +19780,70 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Returns the structure that is currently being displayed in the
+     * FluctuationPanel. This method handles both single and multiple active
+     * structure scenarios.
+     *
+     * In non-comparative mode: Returns the single structure being visualized In
+     * comparative mode: Returns null (multiple structures displayed)
+     *
+     * @return The structure currently being displayed, or null if none or
+     * multiple
+     */
+    public Structure getCurrentlyDisplayedFluctuationStructure() {
+        // In comparative mode, no single structure is displayed
+        if (isComparativeModeFlucts) {
+            return null;
+        }
+
+        // Check for FluctuationTopComponent
+        FluctuationTopComponent topComponent = null;
+        for (TopComponent tc : WindowManager.getDefault().getRegistry().getOpened()) {
+            if (tc instanceof FluctuationTopComponent) {
+                topComponent = (FluctuationTopComponent) tc;
+                break;
+            }
+        }
+
+        // If component isn't open, nothing is displayed
+        if (topComponent == null || !topComponent.isOpened()) {
+            return null;
+        }
+
+        // Get the panel
+        FluctuationPanel panel = topComponent.getFluctuationPanel();
+        if (panel == null) {
+            return null;
+        }
+
+        // CRITICAL: Get the structure directly from the panel
+        Structure displayedStructure = panel.getCurrentlyDisplayedStructure();
+
+        if (displayedStructure != null) {
+            // Verify it has fluctuation data ready
+            Boolean isComplete = getFluctuationsComputationCompleteByStruct(displayedStructure);
+            if (isComplete != null && isComplete) {
+                Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(displayedStructure);
+                if (fluctMap != null && !fluctMap.isEmpty()) {
+                    return displayedStructure;
+                }
+            }
+        }
+
+        // Fallback: Use the same logic as FluctuationPanel.getActiveStructure()
+        StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
+        if (structureController != null) {
+            if (structureController.getActiveStructureCount() == 1) {
+                return getSelectedStructure();
+            } else if (structureController.getActiveStructureCount() > 1) {
+                return getPreviousStructure();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Handles correlation cache switching and recomputation when NMA is
      * recomputed. PRESERVES all existing caches - only switches between them or
      * computes missing ones.
@@ -26501,6 +26599,52 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Schedule the task for async execution
         RequestProcessor.getDefault().post(recomputeTask);
+    }
+
+    /**
+     * Check if fluctuations are available for the given structure and NMAs
+     *
+     * @param structure The structure to check
+     * @param nmas The NMAs to check
+     * @return true if all fluctuations are available, false otherwise
+     */
+    /**
+     * Check if fluctuations are available and complete for all active NMAs
+     */
+    public boolean areFluctuationsAvailable(Structure structure, List<NMA> nmas) {
+        if (structure == null || nmas == null || nmas.isEmpty()) {
+            return false;
+        }
+
+        // Check completion flag
+        Boolean isComplete = getFluctuationsComputationCompleteByStruct(structure);
+        if (isComplete == null || !isComplete) {
+            return false;
+        }
+
+        // Check if currently computing
+        if (isFluctuationComputationInProgress(structure)) {
+            return false;
+        }
+
+        // Check the actual data
+        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
+        if (fluctMap == null || fluctMap.isEmpty()) {
+            return false;
+        }
+
+        // Verify all NMAs have data
+        for (NMA nma : nmas) {
+            if (!fluctMap.containsKey(nma)) {
+                return false;
+            }
+            Map<Residue, Double> residueMap = fluctMap.get(nma);
+            if (residueMap == null || residueMap.isEmpty()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private long calculateTimeout(Structure structure) {
@@ -35572,8 +35716,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return true;
     }
 
+    /**
+     * Gets the chain list for which normal modes have been computed for a
+     * structure. Thread-safe implementation.
+     *
+     * @param structure The structure
+     * @return The list of chain identifiers, or null if not set
+     */
     public List<String> getTempComputedForChainListByStruct(Structure structure) {
-        return tempComputedForChainListByStruct.get(structure);
+        if (structure == null) {
+            LOG_NMA.warn("Cannot get temp computed chain list for null structure");
+            return null;
+        }
+
+        List<String> result = tempComputedForChainListByStruct.get(structure);
+
+        if (result == null) {
+            LOG_NMA.debug("No temp computed chain list found for structure: " + structure.getName());
+            return null;
+        }
+
+        // Return a defensive copy to prevent external modifications
+        return new ArrayList<>(result);
     }
 
     /**
@@ -35598,22 +35762,84 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return chains;
     }
 
+    /**
+     * Sets the chain list for which normal modes have been computed for a
+     * structure. Thread-safe implementation for concurrent dual computation.
+     *
+     * @param structure The structure
+     * @param tempComputedForChainList The list of chain identifiers
+     */
     public void setTempComputedForChainListByStruct(Structure structure, List<String> tempComputedForChainList) {
-        List<Chain> listChain = new ArrayList<>(structure.getChains(new HashSet(tempComputedForChainList)));
-        Map<Chain, List<Integer>> sequenceIdComputedForChainMap = null;
-        if (getSequenceIdComputedForChainMapByStruct(structure) != null) {
-            sequenceIdComputedForChainMap = getSequenceIdComputedForChainMapByStruct(structure);
-        } else {
-            sequenceIdComputedForChainMap = new HashMap<>();
-        }
-        for (Chain ch : listChain) {
-            List<Residue> resList = ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent()).collect(Collectors.toList());
-            sequenceIdComputedForChainMap.put(ch, Arrays.asList(resList.get(0).getId() + 1, resList.get(resList.size() - 1).getId() + 1));
+        if (structure == null) {
+            LOG_NMA.warn("Cannot set temp computed chain list for null structure");
+            return;
         }
 
-        putSequenceIdComputedForChainMapByStruct(structure, sequenceIdComputedForChainMap);
+        if (tempComputedForChainList == null || tempComputedForChainList.isEmpty()) {
+            LOG_NMA.warn("Cannot set null or empty chain list for structure: " + structure.getName());
+            return;
+        }
 
-        this.tempComputedForChainListByStruct.put(structure, tempComputedForChainList);
+        // Synchronize on structure to prevent concurrent modifications for the same structure
+        synchronized (structure) {
+            try {
+                LOG_NMA.debug("Setting temp computed chain list for " + structure.getName()
+                        + ": " + tempComputedForChainList);
+
+                // Get the chains for this structure
+                List<Chain> listChain = new ArrayList<>(
+                        structure.getChains(new HashSet<>(tempComputedForChainList))
+                );
+
+                if (listChain.isEmpty()) {
+                    LOG_NMA.warn("No chains found for identifiers: " + tempComputedForChainList
+                            + " in structure: " + structure.getName());
+                    return;
+                }
+
+                // Get or create the sequence ID map
+                Map<Chain, List<Integer>> sequenceIdComputedForChainMap
+                        = getSequenceIdComputedForChainMapByStruct(structure);
+
+                if (sequenceIdComputedForChainMap == null) {
+                    sequenceIdComputedForChainMap = new HashMap<>();
+                } else {
+                    // Make a copy to avoid modifying shared state directly
+                    sequenceIdComputedForChainMap = new HashMap<>(sequenceIdComputedForChainMap);
+                }
+
+                // Build the sequence ID map for each chain
+                for (Chain ch : listChain) {
+                    List<Residue> resList = ch.getResidues().stream()
+                            .filter(res -> res.isAminoAcid() && !res.isSolvent())
+                            .collect(Collectors.toList());
+
+                    if (!resList.isEmpty()) {
+                        int firstId = resList.get(0).getId() + 1;
+                        int lastId = resList.get(resList.size() - 1).getId() + 1;
+                        sequenceIdComputedForChainMap.put(ch, Arrays.asList(firstId, lastId));
+
+                        LOG_NMA.debug("Chain " + ch.getIdentifier() + " sequence range: ["
+                                + firstId + ", " + lastId + "]");
+                    }
+                }
+
+                // Store both maps atomically
+                putSequenceIdComputedForChainMapByStruct(structure, sequenceIdComputedForChainMap);
+
+                // Store a defensive copy to prevent external modifications
+                this.tempComputedForChainListByStruct.put(structure,
+                        new ArrayList<>(tempComputedForChainList));
+
+                LOG_NMA.info("Successfully stored chain list for structure " + structure.getName()
+                        + ": " + tempComputedForChainList);
+
+            } catch (Exception e) {
+                LOG_NMA.error("Error setting temp computed chain list for structure: "
+                        + structure.getName(), e);
+                throw e;
+            }
+        }
     }
 
     public boolean isAlignmentButtonActivable() {
@@ -35679,8 +35905,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return sequenceIdComputedForChainMapByStruct.get(structure);
     }
 
-    public void putSequenceIdComputedForChainMapByStruct(Structure structure, Map<Chain, List<Integer>> inputMap) {
-        sequenceIdComputedForChainMapByStruct.put(structure, inputMap);
+    private void putSequenceIdComputedForChainMapByStruct(Structure structure,
+            Map<Chain, List<Integer>> map) {
+        if (structure == null) {
+            LOG_NMA.warn("Cannot put sequence ID map for null structure");
+            return;
+        }
+
+        if (map == null) {
+            LOG_NMA.warn("Putting null sequence ID map for structure: " + structure.getName());
+            sequenceIdComputedForChainMapByStruct.put(structure, new HashMap<>());
+        } else {
+            // Store a defensive copy
+            sequenceIdComputedForChainMapByStruct.put(structure, new HashMap<>(map));
+        }
     }
 
     public Map<Tunnel, Boolean> getTunnelsComputedByModeTrajMap() {

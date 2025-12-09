@@ -156,8 +156,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     /**
      * Return residues of this selection that truly belong to the given
-     * structure, without cross-structure collapsing. Filters to amino-acid,
-     * non-solvent residues.
+     * structure AND are within the currently computed chains.
+     *
+     * CRITICAL: This filters out residues from chains that are not currently
+     * displayed on the heatmap. Without this filter, residues from chain B
+     * would be incorrectly mapped to chain A coordinates when viewing a
+     * single-chain heatmap.
      */
     private Set<Residue> getStructureResidues(GlobalSelection sel, Structure structure) {
         if (sel == null || structure == null) {
@@ -170,12 +174,30 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return Collections.emptySet();
         }
 
+        // ========== FIX: Get currently displayed chains ==========
+        List<String> displayedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        if (displayedChains == null || displayedChains.isEmpty()) {
+            LOG.fine("getStructureResidues: No displayed chains for " + structure.getName());
+            return Collections.emptySet();
+        }
+
+        Set<String> displayedChainSet = new HashSet<>(displayedChains);
+
         LinkedHashSet<Residue> out = new LinkedHashSet<>();
         for (Residue r : raw) {
             if (r != null && r.isAminoAcid() && !r.isSolvent()) {
-                out.add(r);
+                // ========== FIX: Only include residues from displayed chains ==========
+                String residueChain = r.getChain().getIdentifier();
+                if (displayedChainSet.contains(residueChain)) {
+                    out.add(r);
+                } else {
+                    LOG.info("getStructureResidues: Excluding residue " + r.getSequenceNumber()
+                            + " from chain " + residueChain
+                            + " (not in displayed chains: " + displayedChains + ")");
+                }
             }
         }
+
         return out;
     }
 
@@ -693,13 +715,18 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private void drawBufferedView(Graphics2D g2d, Rectangle2D area, Structure structure) {
         StructureRenderingState state = renderingManager.getState(structure);
 
+        boolean bufferReady = false;  // Track whether buffer is ready for selection overlay
+
         if (state.hasCompletedBuffer()) {
             drawBufferAndLegend(g2d, area, structure);
+            bufferReady = true;
         } else if (state.isRendering()) {
             drawRenderingInProgress(g2d, area, structure);
+            // bufferReady remains false - don't draw selections on loading screen
         } else {
             if (state.loadBufferFromDisk()) {
                 drawBufferAndLegend(g2d, area, structure);
+                bufferReady = true;
             } else {
                 Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
                 if (nmaResult.isPresent()) {
@@ -708,6 +735,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     if (datasetToRender != null && !datasetToRender.isEmpty()) {
                         nmaController.requestCorrelationRender(structure, datasetToRender, renderingManager);
                         drawRenderingInProgress(g2d, area, structure);
+                        // bufferReady remains false
                     } else {
                         drawNoDataMessage(g2d, area);
                     }
@@ -717,12 +745,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
         }
 
-        // Draw persistent selections
-        try {
-            drawSelections(g2d, area, structure);
-        } catch (Exception e) {
-            LOG.warning("Error drawing selections on buffered view: " + e.getMessage());
-            e.printStackTrace();
+        // ========== FIX: Only draw selections when buffer is ready ==========
+        if (bufferReady) {
+            try {
+                drawSelections(g2d, area, structure);
+            } catch (Exception e) {
+                LOG.warning("Error drawing selections on buffered view: " + e.getMessage());
+                e.printStackTrace();
+            }
         }
     }
 
@@ -1230,11 +1260,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         LOG.info("=== VERTICAL AXIS COMPLETE ===");
     }
 
-    // CorrelationPlot.java
     /**
      * Map an arbitrary residue set (possibly from multiple structures) to the
      * residues of the target structure, using correlation sequence indices.
      * Works in both unfiltered and filtered modes.
+     *
+     * ENHANCED: Filters residues to only include those from currently displayed
+     * chains.
      */
     private Set<Residue> mapResiduesToStructure(Set<Residue> input,
             Structure target,
@@ -1246,9 +1278,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // Build chain list used by correlation for the target
         List<String> chainIds = nmaController.getTempComputedForChainListByStruct(target);
-        if (chainIds == null) {
-            chainIds = Collections.emptyList();
+        if (chainIds == null || chainIds.isEmpty()) {
+            return out;
         }
+
+        Set<String> displayedChainSet = new HashSet<>(chainIds);
+
         List<Chain> compChains = new ArrayList<>();
         for (String id : chainIds) {
             Chain ch = target.getChain(id);
@@ -1260,11 +1295,16 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return out;
         }
 
+        // ========== FIX: Pre-filter input to only include displayed chains ==========
+        Set<Residue> filteredInput = input.stream()
+                .filter(r -> r != null && r.isAminoAcid() && !r.isSolvent())
+                .filter(r -> displayedChainSet.contains(r.getChain().getIdentifier()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+
         // Convert each residue to its correlation sequence index,
         // dedupe on the integer index, then map to the target's residue
-        Set<Integer> seqs = input.stream()
-                .filter(r -> r != null && r.isAminoAcid() && !r.isSolvent())
-                .map(this::resolveResidueSequence) // correlation-wide index
+        Set<Integer> seqs = filteredInput.stream()
+                .map(this::resolveResidueSequence)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
 
         for (Integer seq : seqs) {

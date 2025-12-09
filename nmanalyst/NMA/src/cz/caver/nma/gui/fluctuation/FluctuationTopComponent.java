@@ -2436,7 +2436,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         allStructModeSelPanel.setMaximumSize(new Dimension(panelWidth + 50, 35));
     }
 
-// Improved combo box dynamic adjustment
     private void adjustComboBoxDynamicallyImproved(int totalWidth, int availableForSlider) {
         if (multiSelectComboBox1 == null) {
             return;
@@ -2703,6 +2702,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     public JPanel getAllStructModeSelPanel() {
         return allStructModeSelPanel;
+    }
+
+    public FluctuationPanel getFluctuationPanel() {
+        return fluctuationPanel1;
     }
 
     @Override
