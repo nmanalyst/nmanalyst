@@ -2187,24 +2187,30 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         // Get residues from the displayed structure
-        List<Residue> residuesFromDisplayedStructureOnly = selection.getResidues().stream()
-                .filter(r -> r.getStructure().equals(structure))
+        // CRITICAL FIX: Get residues DIRECTLY from the structure's StructureSelection
+        // This avoids TreeSet collision that can occur in getResidues()
+        StructureSelection structureSelection = selection.getStructureSelections().get(structure);
+        if (structureSelection == null) {
+            LOG_FLUCTS.debug("No StructureSelection for " + structure.getName());
+            return result;
+        }
+        List<Residue> residuesFromActiveStructureOnly = structureSelection.getResidues().stream()
                 .filter(r -> r.isAminoAcid() && !r.isSolvent())
                 .filter(r -> displayedChainSet.contains(r.getChain().getIdentifier()))
                 .collect(Collectors.toList());
 
-        if (residuesFromDisplayedStructureOnly.isEmpty()) {
+        if (residuesFromActiveStructureOnly.isEmpty()) {
             LOG_FLUCTS.debug("No residues from displayed structure " + structure.getName() + " in selection");
             return result;
         }
 
-        LOG_FLUCTS.info("Found " + residuesFromDisplayedStructureOnly.size()
+        LOG_FLUCTS.info("Found " + residuesFromActiveStructureOnly.size()
                 + " residues from " + structure.getName() + " in selection");
 
         // ============ KEY FIX: Build list of (x, y) pairs, then sort by x before adding to series ============
         List<double[]> dataPoints = new ArrayList<>();
 
-        for (Residue residue : residuesFromDisplayedStructureOnly) {
+        for (Residue residue : residuesFromActiveStructureOnly) {
             try {
                 double fluctuation = 0.0;
                 try {
@@ -2281,10 +2287,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     .map(Chain::getIdentifier)
                     .collect(Collectors.toSet());
 
-            // Get chains from selection filtered by THIS structure's displayed chains
-            Map<String, Chain> chainMap = selection.getResidues().stream()
+            // Get chains DIRECTLY from the structure's StructureSelection
+            StructureSelection structSelForStruct = selection.getStructureSelections().get(struct);
+            if (structSelForStruct == null || structSelForStruct.getResidues().isEmpty()) {
+                continue;
+            }
+
+            Map<String, Chain> chainMap = structSelForStruct.getResidues().stream()
                     .map(r -> r.getChain())
-                    .filter(chain -> chain.getStructure().equals(struct))
                     .filter(chain -> displayedChainSetForStruct.contains(chain.getIdentifier()))
                     .collect(Collectors.toMap(
                             chain -> chain.getStructure().getId() + "-" + chain.getId(),
@@ -2293,7 +2303,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             List<Chain> uniqueChainList = new ArrayList<>(chainMap.values());
 
-            if (!selection.getResidues().isEmpty()
+            if (!uniqueChainList.isEmpty()
                     && controller.getActiveChainFluctuationsListByStruct(struct) != null
                     && uniqueChainList.stream().anyMatch(
                             controller.getActiveChainFluctuationsListByStruct(struct)::contains)) {
@@ -2577,9 +2587,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         continue; // No structure displayed, skip this selection
                     }
 
-                    // CRITICAL: Only process this selection if it contains residues from the displayed structure
-                    Set<Residue> selectedResFromDisplayedStructure = selection1.getResidues().stream()
-                            .filter(r -> r.getStructure().equals(displayedStructure)) // MUST match displayed structure
+                    // CRITICAL: Get residues DIRECTLY from the displayed structure's StructureSelection
+                    StructureSelection displayedStructureSel = selection1.getStructureSelections().get(displayedStructure);
+                    if (displayedStructureSel == null) {
+                        LOG_FLUCTS.debug("No StructureSelection for displayed structure " + displayedStructure.getName());
+                        continue;
+                    }
+                    Set<Residue> selectedResFromDisplayedStructure = displayedStructureSel.getResidues().stream()
                             .filter(r -> r.isAminoAcid() && !r.isSolvent())
                             .collect(Collectors.toSet());
 
@@ -2735,11 +2749,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                     }
                                     Set<String> displayedChainSetForStruct = new HashSet<>(displayedChainsForStruct);
 
-                                    Set<Residue> structureResidues = selection1.getResidues().stream().filter(r
-                                            -> r.getChain().getStructure().equals(struct)
-                                            && r.isAminoAcid() && !r.isSolvent()
-                                            && displayedChainSetForStruct.contains(r.getChain().getIdentifier())
-                                    ).collect(Collectors.toSet());
+                                    StructureSelection structSel = selection1.getStructureSelections().get(struct);
+                                    Set<Residue> structureResidues;
+                                    if (structSel != null) {
+                                        structureResidues = structSel.getResidues().stream()
+                                                .filter(r -> r.isAminoAcid() && !r.isSolvent())
+                                                .filter(r -> displayedChainSetForStruct.contains(r.getChain().getIdentifier()))
+                                                .collect(Collectors.toSet());
+                                    } else {
+                                        structureResidues = Collections.emptySet();
+                                    }
 
                                     if (!structureResidues.isEmpty()) {
                                         sequences1 = getSequencesFiltered(structureResidues, struct);
