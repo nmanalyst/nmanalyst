@@ -23767,16 +23767,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private Set<NMA> determineModesToUse(Structure struct, Map<NMA, Map<Residue, Double>> rawFluctMap) {
         // Check for active single mode
         NMA activeMode = getActiveModeByStruct(struct);
-        if (activeMode != null && rawFluctMap.containsKey(activeMode)) {
-            return Collections.singleton(activeMode);
+        if (activeMode != null) {
+            // Find matching NMA in rawFluctMap by mode NUMBER (not object identity)
+            for (NMA nma : rawFluctMap.keySet()) {
+                if (nma.getNumber() == activeMode.getNumber()) {
+                    return Collections.singleton(nma);
+                }
+            }
+            // Log warning if mode not found in map
+            LOG.warning("Active mode " + activeMode.getNumber() + " not found in rawFluctMap for " + struct.getName());
         }
 
         // Check for active combination
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
         if (activeCombination != null) {
-            Set<NMA> combinationModes = activeCombination.getNmaSet().stream()
-                    .filter(rawFluctMap::containsKey)
-                    .collect(Collectors.toSet());
+            Set<NMA> combinationModes = new HashSet<>();
+            for (NMA combNma : activeCombination.getNmaSet()) {
+                // Find matching NMA by mode number
+                for (NMA mapNma : rawFluctMap.keySet()) {
+                    if (mapNma.getNumber() == combNma.getNumber()) {
+                        combinationModes.add(mapNma);
+                        break;
+                    }
+                }
+            }
             if (!combinationModes.isEmpty()) {
                 return combinationModes;
             }

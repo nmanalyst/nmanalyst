@@ -194,6 +194,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private Timer recomputeDebounceTimer = null;
     private final Object timerLock = new Object();
+    private volatile boolean pendingActiveModeChange = false;
 
 //==============================================================================
 // Constructors
@@ -588,15 +589,20 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     public void recomputeDataset(Boolean isActiveModeChanged) {
         synchronized (timerLock) {
-            // Cancel any pending recompute
+            // Track if ANY call during debounce window requested mode change recomputation
+            if (isActiveModeChanged) {
+                pendingActiveModeChange = true;
+            }
+
             if (recomputeDebounceTimer != null && recomputeDebounceTimer.isRunning()) {
                 recomputeDebounceTimer.stop();
             }
 
-            // Create a new timer that will fire after the debounce period
             recomputeDebounceTimer = new Timer((int) RECOMPUTE_DEBOUNCE_MS, e -> {
-                // This runs on EDT after the debounce delay
-                recomputeDatasetWithLock(isActiveModeChanged);
+                // Use the accumulated flag, then reset it
+                boolean shouldForceRecompute = pendingActiveModeChange;
+                pendingActiveModeChange = false;
+                recomputeDatasetWithLock(shouldForceRecompute);
             });
             recomputeDebounceTimer.setRepeats(false);
             recomputeDebounceTimer.start();
@@ -648,7 +654,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         // ============ NEW: Verify fluctuations are actually available ============
         if (structure != null) {
-            List<NMA> activeNMAs = nmaController.getActiveNmaListSelMapByStruct(structure);
+            TreeSet<NMA> activeNMAs = nmaController.getActiveModes(structure);
             if (activeNMAs != null && !activeNMAs.isEmpty()) {
                 Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
 
@@ -4264,7 +4270,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
-        recomputeDataset(true);
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                recomputeDataset(true);
+            }
+        });
     }
 
     @Override
