@@ -315,6 +315,9 @@ import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
 import java.lang.reflect.Field;
 import com.caversoft.structure.controller.StructureModificationListener;
+import cz.caver.nma.computation.CancellationToken;
+import cz.caver.nma.computation.ComputationHandle;
+import cz.caver.nma.computation.ComputationRegistry;
 import cz.caver.nma.gui.correlation.CorrelationDatasetValidator;
 import cz.caver.nma.gui.fluctuation.FluctuationPanel;
 import cz.caver.nma.util.ChainKeyHelper;
@@ -1067,6 +1070,353 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     // Track correlation computation locks (prevent double-triggering)
     private final Map<Structure, ReentrantLock> correlationComputationLocks = new ConcurrentHashMap<>();
+
+    // ==================== EXECUTOR MANAGEMENT ====================
+    /**
+     * The current heavy processing executor for workspace loading. Tracked as
+     * an instance field so it can be cancelled when a new workspace loads.
+     */
+    private volatile ExecutorService currentHeavyProcessingExecutor = null;
+
+    /**
+     * Lock for executor management to prevent race conditions during workspace
+     * transitions.
+     */
+    private final Object executorLock = new Object();
+
+    // ==================== COMPUTATION REGISTRY ====================
+    /**
+     * Central registry for tracking and managing asynchronous computations.
+     * Provides workspace-aware cancellation and lifecycle management.
+     *
+     * @since 1.0
+     */
+    private final ComputationRegistry computationRegistry = new ComputationRegistry();
+
+    /**
+     * Feature flag for eager cancellation during workspace transitions. Set to
+     * false to revert to late-validation-only behavior.
+     */
+    private static final boolean EAGER_CANCELLATION_ENABLED = true;
+
+    // ==================== WORKSPACE LIFECYCLE MANAGEMENT ====================
+    /**
+     * Tracks workspace generations. Incremented in load(), used for validation
+     * in async callbacks that may complete after a new workspace starts
+     * loading.
+     */
+    private final AtomicLong workspaceGeneration = new AtomicLong(0);
+
+    /**
+     * The generation that is currently being loaded (set in load(), cleared in
+     * processAfterLoad completion). If a computation's captured generation
+     * doesn't match currentLoadingGeneration AND doesn't match the generation
+     * when currentLoadingGeneration is null (stable state), it's stale.
+     */
+    private final AtomicLong currentLoadingGeneration = new AtomicLong(-1); // -1 = not loading
+
+    /**
+     * Registry of active async computations for monitoring and validation.
+     */
+    private final ConcurrentHashMap<String, ActiveComputationContext> activeComputations = new ConcurrentHashMap<>();
+
+    /**
+     * Immutable context snapshot captured at computation start. Used for
+     * late-binding validation when computation completes.
+     */
+    public static final class ComputationContextSnapshot {
+
+        private final long workspaceGeneration;
+        private final Structure structure;
+        private final String structureName;  // For logging after structure may be GC'd
+        private final List<String> chainIds;
+        private final long creationTimestamp;
+        private final String computationId;
+
+        public ComputationContextSnapshot(
+                long workspaceGeneration,
+                Structure structure,
+                List<String> chainIds,
+                String computationId) {
+            this.workspaceGeneration = workspaceGeneration;
+            this.structure = structure;
+            this.structureName = structure != null ? structure.getName() : "null";
+            this.chainIds = chainIds != null ? new ArrayList<>(chainIds) : Collections.emptyList();
+            this.creationTimestamp = System.currentTimeMillis();
+            this.computationId = computationId;
+        }
+
+        public ComputationContextSnapshot(
+                long workspaceGeneration,
+                Structure structure,
+                List<String> chainIds,
+                String computationId,
+                long creationTimestamp
+        ) {
+            this.workspaceGeneration = workspaceGeneration;
+            this.structure = structure;
+            this.structureName = structure != null ? structure.getName() : "null";
+            this.chainIds = chainIds != null ? new ArrayList<>(chainIds) : Collections.emptyList();
+            this.creationTimestamp = creationTimestamp;
+            this.computationId = computationId;
+        }
+
+        public long getWorkspaceGeneration() {
+            return workspaceGeneration;
+        }
+
+        public Structure getStructure() {
+            return structure;
+        }
+
+        public String getStructureName() {
+            return structureName;
+        }
+
+        public List<String> getChainIds() {
+            return chainIds;
+        }
+
+        public long getCreationTimestamp() {
+            return creationTimestamp;
+        }
+
+        public String getComputationId() {
+            return computationId;
+        }
+
+        @Override
+        public String toString() {
+            return String.format("ComputationContext[gen=%d, struct=%s, chains=%s, id=%s]",
+                    workspaceGeneration, structureName, chainIds, computationId);
+        }
+    }
+
+    /**
+     * Tracks metadata for active computations.
+     */
+    private static final class ActiveComputationContext {
+
+        final ComputationContextSnapshot snapshot;
+        final AtomicReference<Promise<?>> promise;
+        final String computationType;  // "NMA", "SNMV", "Fluctuation", etc.
+        final AtomicBoolean markedForDiscarding;
+
+        ActiveComputationContext(ComputationContextSnapshot snapshot, String computationType) {
+            this.snapshot = snapshot;
+            this.promise = new AtomicReference<>(null);
+            this.computationType = computationType;
+            this.markedForDiscarding = new AtomicBoolean(false);
+        }
+    }
+
+    // ==================== WORKSPACE LIFECYCLE API ====================
+    /**
+     * Creates a context snapshot for a new computation. Call this at the START
+     * of any async computation to capture the current state.
+     *
+     * @param structure The structure being computed on
+     * @param chainIds The chain IDs involved (may be null)
+     * @param computationType A descriptive type for logging ("SNMV",
+     * "Correlation", etc.)
+     * @return A snapshot that can be used for later validation
+     */
+    public ComputationContextSnapshot captureComputationContext(
+            Structure structure,
+            List<String> chainIds,
+            String computationType) {
+
+        // ============ NEW: Check if workspace is transitioning ============
+        if (currentLoadingGeneration.get() > 0) {
+            LOG_NMA.warn("Attempting to capture computation context while workspace is loading. "
+                    + "Computation may be immediately invalidated.");
+        }
+
+        String computationId = computationType + "-" + System.nanoTime() + "-"
+                + (structure != null ? structure.getName() : "null");
+
+        ComputationContextSnapshot snapshot = new ComputationContextSnapshot(
+                workspaceGeneration.get(),
+                structure,
+                chainIds,
+                computationId
+        );
+
+        // Register in active computations
+        activeComputations.put(computationId, new ActiveComputationContext(snapshot, computationType));
+
+        LOG_NMA.debug("Captured computation context: " + snapshot);
+
+        return snapshot;
+    }
+
+    /**
+     * Associates a Promise with a registered computation context. Allows for
+     * potential cancellation if needed in the future.
+     */
+    public void registerComputationPromise(ComputationContextSnapshot snapshot, Promise<?> promise) {
+        ActiveComputationContext ctx = activeComputations.get(snapshot.getComputationId());
+        if (ctx != null) {
+            ctx.promise.set(promise);
+        }
+    }
+
+    /**
+     * Validates whether a computation's context is still valid. Integrates with
+     * ComputationRegistry for structure validation.
+     */
+    public ContextValidationResult validateComputationContext(ComputationContextSnapshot snapshot) {
+        if (snapshot == null) {
+            return ContextValidationResult.invalid("Null context snapshot");
+        }
+
+        long capturedGeneration = snapshot.getWorkspaceGeneration();
+        long currentGeneration = workspaceGeneration.get();
+        long loadingGeneration = currentLoadingGeneration.get();
+
+        // Check 1: Generation mismatch (a new workspace has started or completed loading)
+        if (capturedGeneration != currentGeneration) {
+            return ContextValidationResult.invalid(
+                    "Workspace generation mismatch: computation from gen " + capturedGeneration
+                    + ", current is gen " + currentGeneration);
+        }
+
+        // Check 2: A new workspace is currently loading (even if same generation hasn't incremented yet)
+        if (loadingGeneration > capturedGeneration) {
+            return ContextValidationResult.invalid(
+                    "New workspace loading (gen " + loadingGeneration
+                    + ") supersedes computation from gen " + capturedGeneration);
+        }
+
+        // Check 3: Computation was explicitly marked for discarding
+        ActiveComputationContext ctx = activeComputations.get(snapshot.getComputationId());
+        if (ctx != null && ctx.markedForDiscarding.get()) {
+            return ContextValidationResult.invalid(
+                    "Computation explicitly marked for discarding during workspace transition");
+        }
+
+        // ============ MODIFIED: Delegate to ComputationRegistry for structure validation ============
+        Structure structure = snapshot.getStructure();
+        if (structure != null) {
+            // Only validate if registry has structures registered (loading is complete enough)
+            if (computationRegistry.getStructureCount() > 0
+                    && !computationRegistry.isStructureValid(structure)) {
+                return ContextValidationResult.invalid(
+                        "Structure " + snapshot.getStructureName()
+                        + " not registered in current workspace generation");
+            }
+        }
+
+        // Check 5: Integration with existing loading context flags
+        // If we're in global loading mode and the computation wasn't started during this load,
+        // it's from a previous workspace
+        if (isGlobalLoadingFromWorkspace() && !isComputationFromCurrentLoad(snapshot)) {
+            return ContextValidationResult.invalid(
+                    "Workspace is loading and computation is from previous session");
+        }
+
+        return ContextValidationResult.valid();
+    }
+
+    /**
+     * Checks if a computation was initiated during the current loading session.
+     */
+    private boolean isComputationFromCurrentLoad(ComputationContextSnapshot snapshot) {
+        long loadingGen = currentLoadingGeneration.get();
+        return loadingGen > 0 && snapshot.getWorkspaceGeneration() == loadingGen;
+    }
+
+    /**
+     * Checks if a structure is valid in the current workspace. Delegates to
+     * ComputationRegistry for the actual check.
+     *
+     * @param structure The structure to validate
+     * @return true if the structure appears valid for the current workspace
+     */
+    public boolean isStructureInCurrentWorkspace(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        // ============ MODIFIED: Delegate to ComputationRegistry ============
+        // If registry has structures, use strict check
+        if (computationRegistry.getStructureCount() > 0) {
+            return computationRegistry.isStructureValid(structure);
+        }
+
+        // Fallback during early loading: check structureController
+        return structureController != null
+                && structureController.getStructures().contains(structure);
+    }
+
+    /**
+     * Marks a computation as complete and removes it from tracking. Call this
+     * in the finally block of computation completion handlers.
+     */
+    public void unregisterComputation(ComputationContextSnapshot snapshot) {
+        if (snapshot != null) {
+            activeComputations.remove(snapshot.getComputationId());
+            LOG_NMA.debug("Unregistered computation: " + snapshot.getComputationId());
+        }
+    }
+
+    /**
+     * Result of context validation with reason for logging.
+     */
+    public static final class ContextValidationResult {
+
+        private final boolean valid;
+        private final String reason;
+
+        private ContextValidationResult(boolean valid, String reason) {
+            this.valid = valid;
+            this.reason = reason;
+        }
+
+        public static ContextValidationResult valid() {
+            return new ContextValidationResult(true, "Context is valid");
+        }
+
+        public static ContextValidationResult invalid(String reason) {
+            return new ContextValidationResult(false, reason);
+        }
+
+        public boolean isValid() {
+            return valid;
+        }
+
+        public String getReason() {
+            return reason;
+        }
+
+        @Override
+        public String toString() {
+            return valid ? "VALID" : "INVALID: " + reason;
+        }
+    }
+
+    /**
+     * More strict version that only returns true if the structure is explicitly
+     * registered in the current generation via ComputationRegistry.
+     *
+     * @param structure The structure to check
+     * @return true only if explicitly registered in current generation
+     */
+    public boolean isStructureExplicitlyRegisteredInCurrentWorkspace(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+
+        // ============ MODIFIED: Delegate to ComputationRegistry ============
+        return computationRegistry.isStructureValid(structure);
+    }
+
+    /**
+     * Gets the current workspace generation for diagnostic purposes.
+     */
+    public long getCurrentWorkspaceGeneration() {
+        return workspaceGeneration.get();
+    }
 
     /**
      * Constructs a new controller with one asynchronous request allowed to run
@@ -2299,6 +2649,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void initializeLoadingSupport() {
         this.loadingContextManager = LoadingContextManager.getInstance();
         this.batchProcessor = new SelectionBatchProcessor(this);
+
+        // ============ NEW: Connect SuggestionManager to ComputationRegistry ============
+        suggestionManager.setComputationRegistry(computationRegistry);
+
+        LOG_NMA.info("SuggestionManager connected to ComputationRegistry");
     }
 
     /**
@@ -4450,21 +4805,40 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Structure structure = nmaRes.getStructure();
 
+        // ============ NEW: Create ComputationHandle via SuggestionManager ============
+        final ComputationHandle handle = suggestionManager.startComputation(
+                structure, SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION);
+
+        if (handle == null) {
+            // Computation rejected (workspace loading or registry not available)
+            return Promises.failure(new IllegalStateException(
+                    "Cannot start enhancement suggestion - workspace is loading or system not ready"));
+        }
+
+        final CancellationToken token = handle.getToken();
+
         // Create cancellable computation
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
+
+            // Track graceful exit
+            private volatile boolean exitedDueToCancellation = false;
+
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 try {
+                    // ============ MODIFIED: Check token instead of Thread.interrupted() ============
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("Enhancement suggestion cancelled before start: " + token.getCancellationReason());
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
                     // Check if structure still exists
                     if (!isStructureValid(structure)) {
                         throw new IllegalStateException("Structure has been removed: " + structure.getName());
-                    }
-
-                    // Check if computation was cancelled
-                    if (Thread.currentThread().isInterrupted()) {
-                        throw new InterruptedException("Computation cancelled");
                     }
 
                     suggestionManager.notifyProgress(structure,
@@ -4480,8 +4854,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         nma_s.loadMassesDataFromFile();
                     }
 
-                    // Check cancellation
-                    checkCancellation();
+                    if (checkCancellation()) {
+                        return;
+                    }
 
                     suggestionManager.notifyProgress(structure,
                             SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
@@ -4499,7 +4874,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Optional<ModeExploration> modeTraj = getLatestModeExploration(structure, false);
 
                     if (modeTraj != null && modeTraj.isPresent()) {
-                        checkCancellation();
+                        if (checkCancellation()) {
+                            return;
+                        }
 
                         suggestionManager.notifyProgress(structure,
                                 SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
@@ -4509,7 +4886,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 computeSuggestOverlapMode(getActiveModeByStruct(structure),
                                         extractModeList, coeffArrayInit, modeTraj.get()));
 
-                        checkCancellation();
+                        if (checkCancellation()) {
+                            return;
+                        }
 
                         suggestionManager.notifyProgress(structure,
                                 SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
@@ -4520,7 +4899,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         // Final structure validity check
                         if (!isStructureValid(structure)) {
-                            throw new IllegalStateException("Structure was removed during computation");
+                            LOG_NMA.info("Structure was removed during computation - discarding results");
+                            exitedDueToCancellation = true;
+                            computationFuture.complete(null);
+                            return;
+                        }
+
+                        // ============ MODIFIED: Final cancellation check ============
+                        if (token.isCancelled()) {
+                            LOG_NMA.info("Enhancement suggestion cancelled before applying results");
+                            exitedDueToCancellation = true;
+                            computationFuture.complete(null);
+                            return;
                         }
 
                         suggestionManager.notifyProgress(structure,
@@ -4537,19 +4927,42 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     computationFuture.complete(null);
 
                 } catch (Exception e) {
-                    computationFuture.completeExceptionally(e);
-                    throw new RuntimeException(e);
+                    // ============ MODIFIED: Check if exception is due to cancellation ============
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("Exception during cancelled enhancement suggestion (ignored): " + e.getMessage());
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                    } else {
+                        computationFuture.completeExceptionally(e);
+                        throw new RuntimeException(e);
+                    }
+                } finally {
+                    // ============ NEW: Complete the computation handle ============
+                    suggestionManager.completeComputation(handle);
+
+                    if (exitedDueToCancellation) {
+                        LOG_NMA.info("Enhancement suggestion gracefully terminated for: " + structure.getName());
+                    }
                 }
             }
 
-            private void checkCancellation() throws InterruptedException {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new InterruptedException("Computation cancelled");
+            /**
+             * Checks if computation should be cancelled.
+             *
+             * @return true if cancelled (caller should return immediately)
+             */
+            private boolean checkCancellation() {
+                if (token.isCancelled()) {
+                    LOG_NMA.info("Enhancement suggestion cancelled: " + token.getCancellationReason());
+                    exitedDueToCancellation = true;
+                    computationFuture.complete(null);
+                    return true;
                 }
+                return false;
             }
 
-            private void processModeEnhancements(Structure structure) throws InterruptedException {
-                // Extract the color list and combination logic from original method
+            private void processModeEnhancements(Structure structure) {
+                // ============ MODIFIED: Add cancellation checks ============
                 List<Color> colorList = Arrays.asList(
                         new Color(0xff7f00), new Color(0xfdbf6f), new Color(0xcab2d6),
                         new Color(0x6a3d9a), new Color(0xffff99), new Color(0xb15928),
@@ -4565,7 +4978,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
-                // Check if we have enough modes to create combinations
                 int availableModes = tempSortedMapSingleMode.size();
                 if (availableModes < 2) {
                     LOG_NMA.warn("Not enough modes (" + availableModes + ") to create combinations for structure: "
@@ -4576,30 +4988,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
                 Random rand = new Random();
 
-                // Create 2-mode combination if we have at least 2 modes
-                if (availableModes >= 2) {
-                    checkCancellation();
+                // Create combinations with cancellation checks
+                if (availableModes >= 2 && !token.isCancelled()) {
                     createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
                             colorList, rand, 2);
                 }
 
-                // Create 3-mode combination if we have at least 3 modes
-                if (availableModes >= 3) {
-                    checkCancellation();
+                if (availableModes >= 3 && !token.isCancelled()) {
                     createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
                             colorList, rand, 3);
                 }
 
-                // Create 4-mode combination if we have at least 4 modes
-                if (availableModes >= 4) {
-                    checkCancellation();
+                if (availableModes >= 4 && !token.isCancelled()) {
                     createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
                             colorList, rand, 4);
                 }
 
-                // Only update the map if we created at least one combination
-                if (!tempNmaCombinationMap.isEmpty()) {
+                // Only update the map if we created at least one combination and not cancelled
+                if (!tempNmaCombinationMap.isEmpty() && !token.isCancelled()) {
                     nmaCombinationMapByStruct.put(structure, tempNmaCombinationMap);
+                } else if (token.isCancelled()) {
+                    LOG_NMA.info("Mode combination creation cancelled");
                 } else {
                     LOG_NMA.warn("No valid combinations could be created for structure: " + structure.getName());
                 }
@@ -4610,16 +5019,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     HashMap<NMACombination, Double> combinationMap,
                     List<Color> colorList, Random rand, int modeCount) {
 
-                // First, collect all NMAs for this combination
+                // Check cancellation before starting
+                if (token.isCancelled()) {
+                    return;
+                }
+
                 LinkedHashSet<NMA> nmaSetForCombination = new LinkedHashSet<>();
                 List<Float> phases = new ArrayList<>();
                 double totalValue = 0;
 
-                // Start from the end of the sorted map (highest values)
                 int totalEntries = sortedMap.size();
                 int startIdx = Math.max(0, totalEntries - modeCount);
 
-                // Collect the required number of modes
                 for (int i = 0; i < modeCount && (startIdx + i) < totalEntries; i++) {
                     Entry<NMA, Double> entry = (Entry<NMA, Double>) sortedMap.entrySet().toArray()[startIdx + i];
 
@@ -4628,35 +5039,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     totalValue += entry.getValue();
                 }
 
-                // Only create the combination if we have at least 2 NMAs
-                if (nmaSetForCombination.size() >= 2) {
-                    // Create the combination with the complete set
+                if (nmaSetForCombination.size() >= 2 && !token.isCancelled()) {
                     NMACombination nmaComb = new NMACombination(
                             generateNMACombinationId(),
                             structure,
-                            nmaSetForCombination, // Pass the complete set
+                            nmaSetForCombination,
                             colorList.get((modeCount - 1) % colorList.size())
                     );
 
-                    // Set the phases after creation
                     nmaComb.setPhases(phases);
-
-                    // Add to combination map
                     combinationMap.put(nmaComb, totalValue);
-                } else {
-                    // Log warning if we couldn't create a valid combination
+                } else if (!token.isCancelled()) {
                     LOG_NMA.warn("Could not create " + modeCount + "-mode combination: "
                             + "only " + nmaSetForCombination.size() + " modes available");
                 }
             }
         };
 
-        // Register computation
-        suggestionManager.registerComputation(structure, computationFuture);
-
-        // Execute and return promise
-        return computeAsyncTask("Computing enhancement suggestions", runnable)
+        // ============ MODIFIED: Set promise on handle ============
+        Promise<Void> resultPromise = computeAsyncTask("Computing enhancement suggestions", runnable)
                 .thenApply(r -> null);
+
+        handle.setPromise(resultPromise);
+
+        return resultPromise;
     }
 
     public LinkedHashMap<NMA, Double> getReturnSortedMapByStruct(Structure struct) {
@@ -4669,21 +5075,40 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public Promise<Void> suggestCompositionChartTunnelSecure(@NonNull NMAResult nmaRes, Tunnel tunnel) {
         Structure structure = nmaRes.getStructure();
 
+        // ============ NEW: Create ComputationHandle via SuggestionManager ============
+        final ComputationHandle handle = suggestionManager.startComputation(
+                structure, SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION);
+
+        if (handle == null) {
+            // Computation rejected (workspace loading or registry not available)
+            return Promises.failure(new IllegalStateException(
+                    "Cannot start composition suggestion - workspace is loading or system not ready"));
+        }
+
+        final CancellationToken token = handle.getToken();
+
         // Create cancellable computation
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
+
+            // Track graceful exit
+            private volatile boolean exitedDueToCancellation = false;
+
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 try {
+                    // ============ MODIFIED: Check token instead of Thread.interrupted() ============
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("Composition suggestion cancelled before start: " + token.getCancellationReason());
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
                     // Check if structure still exists
                     if (!isStructureValid(structure)) {
                         throw new IllegalStateException("Structure has been removed: " + structure.getName());
-                    }
-
-                    // Check if computation was cancelled
-                    if (Thread.currentThread().isInterrupted()) {
-                        throw new InterruptedException("Computation cancelled");
                     }
 
                     suggestionManager.notifyProgress(structure,
@@ -4699,143 +5124,181 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         nma_s.loadMassesDataFromFile();
                     }
 
-                    // Check cancellation
-                    checkCancellation();
+                    // ============ MODIFIED: Check token ============
+                    if (checkCancellation()) {
+                        return;
+                    }
 
                     // Tunnel selection
                     if (tunnel != null) {
                         Optional<ModeExploration> modeTrajOpt = getLatestModeExploration(structure, false);
-                        modeTrajOpt.ifPresent(modeTraj -> {
-                            try {
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        30, "Processing tunnel data");
+                        if (modeTrajOpt.isPresent()) {
+                            ModeExploration modeTraj = modeTrajOpt.get();
 
-                                float amplitude = modeTraj.getAmplitude();
-                                List<Float> coeffArrayInit = new ArrayList<>();
-                                coeffArrayInit.add(amplitude);
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    30, "Processing tunnel data");
 
-                                // Check cancellation before heavy computation
-                                checkCancellation();
+                            float amplitude = modeTraj.getAmplitude();
+                            List<Float> coeffArrayInit = new ArrayList<>();
+                            coeffArrayInit.add(amplitude);
 
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        40, "Selecting tunnel atoms");
-
-                                Map<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(
-                                        getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
-
-                                List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(
-                                        getTempComputedForChainListByStruct(structure),
-                                        new ArrayList<>(tunnelAllAtomMap.keySet()));
-
-                                // Check cancellation
-                                checkCancellation();
-
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        50, "Analyzing sphere atoms");
-
-                                // Sphere atom detection
-                                List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
-                                sphereAtomMap = new HashMap<>();
-                                Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
-
-                                int sphereCount = tunnel.getTunnelSnapshotById(
-                                        getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres().size();
-                                int sphereIndex = 0;
-
-                                for (Vector4f sphere : tunnel.getTunnelSnapshotById(
-                                        getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-
-                                    // Check cancellation in loop
-                                    checkCancellation();
-
-                                    Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
-                                    ArrayList<Atom> atomList = new ArrayList<>();
-                                    HashSet<Residue> resSet = new HashSet<>();
-
-                                    for (Atom atom : tunnelAllAtomList) {
-                                        double dist = Math.abs(VecmathUtils.distance(realCenter,
-                                                atom.getPosition(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()))));
-                                        double epsilon = (dist >= sphere.getW()) ? 3 : 1e-30 * dist;
-
-                                        if (Math.abs(dist - sphere.getW()) <= epsilon) {
-                                            atomList.add(atom);
-                                            resSet.add(atom.getResidue());
-                                        }
-                                    }
-
-                                    sphereAtomMap.put(sphere, atomList);
-                                    sphereResidueMapByStructTemp.put(sphere, resSet);
-
-                                    // Update progress
-                                    int progress = 50 + (sphereIndex * 20 / sphereCount);
-                                    suggestionManager.notifyProgress(structure,
-                                            SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                            progress, "Processing sphere " + (sphereIndex + 1) + " of " + sphereCount);
-                                    sphereIndex++;
-                                }
-
-                                sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
-
-                                // Check cancellation before final computation
-                                checkCancellation();
-
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        70, "Computing mode overlaps");
-
-                                List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
-                                        .skip(6).limit(94).collect(Collectors.toList());
-
-                                // Final computation
-                                returnSortedMapByStruct.put(structure,
-                                        computeSuggestOverlapTunnel(extractModeList, calphaInitTunnelList,
-                                                coeffArrayInit, modeTraj, tunnel));
-
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        90, "Finalizing results");
-
-                                // Final structure validity check
-                                if (!isStructureValid(structure)) {
-                                    throw new IllegalStateException("Structure was removed during computation");
-                                }
-
-                                NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
-
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        100, "Computation complete");
-
-                            } catch (Exception e) {
-                                throw new RuntimeException("Error in composition suggestion", e);
+                            if (checkCancellation()) {
+                                return;
                             }
-                        });
+
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    40, "Selecting tunnel atoms");
+
+                            Map<Atom, Vector3f> tunnelAllAtomMap = tunnelInitialSelection(
+                                    getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()), tunnel);
+
+                            List<Atom> calphaInitTunnelList = getStructureCAlphaAtomsByChainString(
+                                    getTempComputedForChainListByStruct(structure),
+                                    new ArrayList<>(tunnelAllAtomMap.keySet()));
+
+                            if (checkCancellation()) {
+                                return;
+                            }
+
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    50, "Analyzing sphere atoms");
+
+                            // Sphere atom detection
+                            List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
+                            sphereAtomMap = new HashMap<>();
+                            Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
+
+                            List<Vector4f> spheres = tunnel.getTunnelSnapshotById(
+                                    getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres();
+                            int sphereCount = spheres.size();
+                            int sphereIndex = 0;
+
+                            for (Vector4f sphere : spheres) {
+                                // ============ MODIFIED: Check token in loop ============
+                                if (checkCancellation()) {
+                                    return;
+                                }
+
+                                Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
+                                ArrayList<Atom> atomList = new ArrayList<>();
+                                HashSet<Residue> resSet = new HashSet<>();
+
+                                for (Atom atom : tunnelAllAtomList) {
+                                    double dist = Math.abs(VecmathUtils.distance(realCenter,
+                                            atom.getPosition(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()))));
+                                    double epsilon = (dist >= sphere.getW()) ? 3 : 1e-30 * dist;
+
+                                    if (Math.abs(dist - sphere.getW()) <= epsilon) {
+                                        atomList.add(atom);
+                                        resSet.add(atom.getResidue());
+                                    }
+                                }
+
+                                sphereAtomMap.put(sphere, atomList);
+                                sphereResidueMapByStructTemp.put(sphere, resSet);
+
+                                // Update progress
+                                int progress = 50 + (sphereIndex * 20 / Math.max(1, sphereCount));
+                                suggestionManager.notifyProgress(structure,
+                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                        progress, "Processing sphere " + (sphereIndex + 1) + " of " + sphereCount);
+                                sphereIndex++;
+                            }
+
+                            sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
+
+                            if (checkCancellation()) {
+                                return;
+                            }
+
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    70, "Computing mode overlaps");
+
+                            List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
+                                    .skip(6).limit(94).collect(Collectors.toList());
+
+                            // Final computation
+                            returnSortedMapByStruct.put(structure,
+                                    computeSuggestOverlapTunnel(extractModeList, calphaInitTunnelList,
+                                            coeffArrayInit, modeTraj, tunnel));
+
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    90, "Finalizing results");
+
+                            // Final structure validity check
+                            if (!isStructureValid(structure)) {
+                                LOG_NMA.info("Structure was removed during computation - discarding results");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
+                            // ============ MODIFIED: Final cancellation check before applying results ============
+                            if (token.isCancelled()) {
+                                LOG_NMA.info("Composition suggestion cancelled before applying results");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
+                            NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
+
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    100, "Computation complete");
+                        }
                     }
 
                     computationFuture.complete(null);
 
                 } catch (Exception e) {
-                    computationFuture.completeExceptionally(e);
-                    throw new RuntimeException(e);
+                    // ============ MODIFIED: Check if exception is due to cancellation ============
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("Exception during cancelled composition suggestion (ignored): " + e.getMessage());
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                    } else {
+                        computationFuture.completeExceptionally(e);
+                        throw new RuntimeException(e);
+                    }
+                } finally {
+                    // ============ NEW: Complete the computation handle ============
+                    suggestionManager.completeComputation(handle);
+
+                    if (exitedDueToCancellation) {
+                        LOG_NMA.info("Composition suggestion gracefully terminated for: " + structure.getName());
+                    }
                 }
             }
 
-            private void checkCancellation() throws InterruptedException {
-                if (Thread.currentThread().isInterrupted()) {
-                    throw new InterruptedException("Computation cancelled");
+            /**
+             * Checks if computation should be cancelled.
+             *
+             * @return true if cancelled (caller should return immediately)
+             */
+            private boolean checkCancellation() {
+                if (token.isCancelled()) {
+                    LOG_NMA.info("Composition suggestion cancelled: " + token.getCancellationReason());
+                    exitedDueToCancellation = true;
+                    computationFuture.complete(null);
+                    return true;
                 }
+                return false;
             }
         };
 
-        // Register computation
-        suggestionManager.registerComputation(structure, computationFuture);
-
-        // Execute and return promise
-        return computeAsyncTask("Computing composition suggestions", runnable)
+        // ============ MODIFIED: Set promise on handle ============
+        Promise<Void> resultPromise = computeAsyncTask("Computing composition suggestions", runnable)
                 .thenApply(r -> null);
+
+        handle.setPromise(resultPromise);
+
+        return resultPromise;
     }
 
     public Promise<Void> computeCompositionChart_Auto(Structure struct) throws IllegalArgumentException {
@@ -6134,20 +6597,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Stores pending parameters for future computation
      */
-    private void storePendingParameters(TunnelChartResult key,
-            NMAResult nmaRes, Tunnel tunnel,
-            Integer normalModeRange,
-            Float amplitude,
-            Boolean isWholeVectorSet, Boolean isMassWeighted,
-            Boolean isRawModes, Boolean isOnlyCalphas,
-            Boolean isNmNormalized) {
-        ComputationStateSNMV state = getOrCreateComputationStateSNMV(key);
+    private void storePendingParameters(TunnelChartResult computationKey, NMAResult nmaRes,
+            Tunnel tunnel, int modeRange, double amplitude,
+            Boolean isWholeVectorSet, Boolean isMassWeighted, Boolean isRawModes,
+            Boolean isOnlyCalphas, Boolean isNmNormalized) {
 
-        // Create parameter object - this could be a dedicated immutable class
+        ComputationStateSNMV state = getOrCreateComputationStateSNMV(computationKey);
+
         Map<String, Object> params = new HashMap<>();
         params.put("nmaRes", nmaRes);
         params.put("tunnel", tunnel);
-        params.put("normalModeRange", normalModeRange);
+        params.put("modeRange", modeRange);
         params.put("amplitude", amplitude);
         params.put("isWholeVectorSet", isWholeVectorSet);
         params.put("isMassWeighted", isMassWeighted);
@@ -6155,8 +6615,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         params.put("isOnlyCalphas", isOnlyCalphas);
         params.put("isNmNormalized", isNmNormalized);
 
-        // Store parameters atomically
+        // ============ NEW: Store the workspace generation with parameters ============
+        params.put("workspaceGeneration", computationRegistry.getCurrentGeneration());
+
         state.pendingParameters = params;
+
+        LOG_NMA.debug("Stored pending parameters for key: " + computationKey
+                + " (workspace gen: " + computationRegistry.getCurrentGeneration() + ")");
     }
 
     /**
@@ -6172,7 +6637,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Computes local spheres chart for a given NMA result and tunnel with
-     * enhanced structure protection and memory management.
+     * enhanced structure protection, memory management, and workspace-aware
+     * cancellation.
      *
      * @param nmaRes The NMA result containing mode data
      * @param tunnel The tunnel to analyze
@@ -6198,14 +6664,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return Promises.failure(new IllegalArgumentException("Structure is null in the provided NMA result"));
         }
 
+        // ============ NEW: Reject if workspace is actively loading ============
+        if (computationRegistry.isLoadingWorkspace()) {
+            LOG_NMA.info("Rejecting SNMV computation request - workspace is loading");
+            return Promises.failure(new IllegalStateException(
+                    "Cannot start computation while workspace is loading. Please wait for loading to complete."));
+        }
+
+        // ============ NEW: Start computation with registry ============
+        final ComputationHandle handle = computationRegistry.startComputation("SNMV", structure);
+
+        // ============ NEW: Register cleanup callbacks ============
+        handle.onCancel(() -> {
+            LOG_NMA.info("SNMV cleanup triggered for: " + handle.getId());
+            resetSingleNMAPlotState();
+            enableStructurePanel(structure);
+        });
+
         // Verify tunnel is valid
         if (!isTunnelValid(tunnel)) {
+            computationRegistry.unregister(handle);
             return Promises.failure(new IllegalArgumentException(
                     "Invalid tunnel object provided. Please select a proper tunnel."));
         }
 
         // Verify tunnel-structure compatibility
         if (!areTunnelAndStructureCompatible(tunnel, structure)) {
+            computationRegistry.unregister(handle);
             return Promises.failure(new IllegalArgumentException(
                     "The selected tunnel is not compatible with the current structure."));
         }
@@ -6221,20 +6706,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         try {
             finalModeExpl.set(getOrCreateModeExploration(structure, false));
             if (finalModeExpl.get() == null) {
+                computationRegistry.unregister(handle);
                 return Promises.failure(new IllegalArgumentException(
                         "Failed to create ModeExploration for structure: " + structure.getName()));
             }
         } catch (Exception ex) {
             LOG_NMA.error("Error creating ModeExploration: " + ex.getMessage(), ex);
+            computationRegistry.unregister(handle);
             return Promises.failure(new IllegalArgumentException(
                     "Failed to create ModeExploration: " + ex.getMessage(), ex));
         }
 
         // Verify the tunnels are properly linked
-        if (finalModeExpl.get().getTunnel() == null || finalModeExpl.get().getTunnel().getInternalId() != tunnel.getInternalId()) {
+        if (finalModeExpl.get().getTunnel() == null
+                || finalModeExpl.get().getTunnel().getInternalId() != tunnel.getInternalId()) {
             LOG_NMA.warn("ModeExploration tunnel mismatch - recreating with correct tunnel");
 
-            // Recreate with the correct tunnel
             finalModeExpl.set(new ModeExploration.Builder(structure, tunnel)
                     .amplitude(finalModeExpl.get().getAmplitude())
                     .modeRange(finalModeExpl.get().getModeRange())
@@ -6245,7 +6732,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     .chains(finalModeExpl.get().getChains())
                     .build());
 
-            // Update the map
             if (finalModeExpl.get().isIsCombined()) {
                 combinedModeExplorationByStruct.put(structure, finalModeExpl.get());
             } else {
@@ -6256,53 +6742,46 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // --- Create computation key ---
         final TunnelChartResult computationKey = getTunnelChartResult(finalModeExpl.get());
         if (computationKey == null) {
+            computationRegistry.unregister(handle);
             return Promises.failure(new IllegalArgumentException("Failed to create computation key"));
         }
 
         // --- Enhanced lifecycle management with queueing ---
         ComputationStateSNMV state = getOrCreateComputationStateSNMV(computationKey);
 
-        // Try to acquire the state lock for this specific computation key
         if (!state.stateLock.tryLock()) {
-            // Another thread is actively modifying this key's state
-            // Store parameters for later processing and return immediately
             LOG_NMA.info("Cannot acquire lock for computation key: " + computationKey
                     + " - storing parameters for later processing");
             storePendingParameters(computationKey, nmaRes, tunnel, finalModeExpl.get().getModeRange(),
                     finalModeExpl.get().getAmplitude(),
                     isWholeVectorSet,
                     isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
-
-            return Promises.success(null); // Acknowledge the request without starting now
+            computationRegistry.unregister(handle);
+            return Promises.success(null);
         }
 
         Promise<Void> resultPromise = null;
 
         try {
-            // Check current state with lock held
             LifecycleState currentState = state.state.get();
             Promise<Void> existingPromise = state.activePromise.get();
 
-            // Handle based on current state
             switch (currentState) {
                 case IDLE:
-                    // Check for debounce period to avoid rapid restart after recent cancellation
-                    if (state.hasRecentStateChange(150)) { // 150ms debounce period
+                    if (state.hasRecentStateChange(150)) {
                         LOG_NMA.info("Debouncing computation request for key: " + computationKey);
                         storePendingParameters(computationKey, nmaRes, tunnel,
                                 finalModeExpl.get().getModeRange(),
                                 finalModeExpl.get().getAmplitude(),
                                 isWholeVectorSet,
                                 isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
+                        computationRegistry.unregister(handle);
                         return Promises.success(null);
                     }
-
-                    // No recent state change, proceed with attempting to start computation
                     break;
 
                 case RUNNING:
                 case CANCELING:
-                    // Store parameters and cancel existing task
                     LOG_NMA.info("Canceling existing computation for key: " + computationKey);
                     storePendingParameters(computationKey, nmaRes, tunnel,
                             finalModeExpl.get().getModeRange(),
@@ -6311,57 +6790,67 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
 
                     if (existingPromise != null) {
-                        // Cancel existing promise - do NOT wait for it to complete
                         existingPromise.cancel(true);
-
-                        // Update state to CANCELING
                         if (currentState == LifecycleState.RUNNING) {
                             state.updateState(LifecycleState.CANCELING);
                         }
                     }
-
-                    // Return without starting new task - whenComplete handler will check for pending parameters
+                    computationRegistry.unregister(handle);
                     return Promises.success(null);
 
                 case COMPLETED:
-                    // First check for cached result
                     Optional<NMADataset> cachedDataset = chartCacheManager.getDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                         LOG_NMA.info("Using cached dataset for computation key: " + computationKey);
 
-                        // Process the cached dataset as previously implemented
                         final NMADataset dataset = cachedDataset.get();
-
-                        // Update state before preparing dataset
                         state.updateState(LifecycleState.RUNNING);
 
-                        // Use the same async preparation as before
+                        // ============ NEW: Capture handle and create context snapshot for async chain ============
+                        final ComputationHandle capturedHandle = handle;
+                        final ComputationContextSnapshot contextSnapshot = handle.toContextSnapshot(
+                                getActiveChainCompSelectionByStruct(structure));
+
                         CompletableFuture<NMADataset> prepFuture = CompletableFuture.supplyAsync(() -> {
                             try {
+                                // ============ NEW: Check cancellation before preparing ============
+                                capturedHandle.throwIfCancelled();
                                 prepareDatasetForDisplay(dataset);
                                 return dataset;
+                            } catch (CancellationException ce) {
+                                LOG_NMA.info("Cache preparation cancelled: " + ce.getMessage());
+                                throw ce;
                             } catch (Exception ex) {
                                 LOG_NMA.error("Error preparing cached dataset: " + ex.getMessage(), ex);
                                 throw new CompletionException(ex);
                             }
                         });
 
-                        // Create a Promise that will handle the dataset preparation and display
                         resultPromise = Promises.from(prepFuture.thenAccept(preparedDataset -> {
+                            if (preparedDataset == null) {
+                                return;
+                            }
+
                             SwingUtilities.invokeLater(() -> {
+                                // ============ NEW: Final validation before display (belt & suspenders) ============
+                                if (capturedHandle.isCancelled()) {
+                                    LOG_NMA.info("Skipping cached dataset display - handle cancelled");
+                                    return;
+                                }
+
                                 synchronized (NMAController.this) {
-                                    displayPreparedDataset(preparedDataset, NMADataType.NMA);
+                                    // Use the context snapshot for late validation safety net
+                                    displayPreparedDataset(preparedDataset, NMADataType.NMA, contextSnapshot);
                                 }
                             });
                         }));
 
-                        // Set active promise and handle completion
                         state.activePromise.set(resultPromise);
-                        setupPromiseCompletionHandler(resultPromise, computationKey);
+                        handle.setPromise(resultPromise);
+                        setupPromiseCompletionHandler(resultPromise, computationKey, handle);
 
                         return resultPromise;
                     }
-                    // No cache hit, continue to computation attempt
                     break;
 
                 case FAILED:
@@ -6369,7 +6858,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     break;
             }
 
-            // At this point, we're either IDLE, FAILED, or cache miss on COMPLETED
             // Try to acquire computation semaphore
             if (!sphereChartComputationLimiter.tryAcquire()) {
                 LOG_NMA.info("Too many sphere chart computations are already running. Please wait.");
@@ -6378,25 +6866,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         finalModeExpl.get().getAmplitude(),
                         isWholeVectorSet,
                         isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
+                computationRegistry.unregister(handle);
                 return Promises.failure(new IllegalStateException(
                         "Too many sphere chart computations are already running. Please wait."));
             }
 
-            // Update state to RUNNING
             state.updateState(LifecycleState.RUNNING);
 
-            // Create the computation task
+            // ============ MODIFIED: Pass handle to computation task ============
             ListenableRunnable computationTask = createComputationTask(
                     nmaRes, tunnel, finalModeExpl.get(), isLargeComputation, isWholeVectorSet, isMassWeighted,
-                    isRawModes, isOnlyCalphas, isNmNormalized, computationKey
+                    isRawModes, isOnlyCalphas, isNmNormalized, computationKey, handle
             );
 
-            // Execute the computation
             resultPromise = snmvControler.runComputation(computationTask);
 
-            // Store the active promise and setup completion handling
             state.activePromise.set(resultPromise);
-            setupPromiseCompletionHandler(resultPromise, computationKey);
+            handle.setPromise(resultPromise);
+            setupPromiseCompletionHandler(resultPromise, computationKey, handle);
 
             return resultPromise;
         } finally {
@@ -6436,8 +6923,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Sets the dataset and updates the UI
      */
-    private void displayPreparedDataset(NMADataset dataset, NMADataType dataType) {
+    private void displayPreparedDataset(NMADataset dataset, NMADataType dataType,
+            ComputationContextSnapshot contextSnapshot) {
         if (dataset == null) {
+            return;
+        }
+
+        // ============ NEW: Validate before display ============
+        ContextValidationResult validation = validateComputationContext(contextSnapshot);
+        if (!validation.isValid()) {
+            LOG_NMA.info("Skipping dataset display: " + validation.getReason());
             return;
         }
 
@@ -6461,17 +6956,37 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Setup completion handler for computation promise
+     * Setup completion handler for computation promise with workspace
+     * validation.
      */
-    private void setupPromiseCompletionHandler(Promise<Void> promise, TunnelChartResult key) {
+    private void setupPromiseCompletionHandler(
+            Promise<Void> promise,
+            TunnelChartResult key,
+            ComputationHandle handle) {
+
         promise.whenComplete((result, error) -> {
             ComputationStateSNMV state = getOrCreateComputationStateSNMV(key);
 
-            // Try to acquire lock to update state safely
             boolean lockAcquired = state.stateLock.tryLock();
             try {
                 // Always clean up resources
                 sphereChartComputationLimiter.release();
+
+                // ============ NEW: Check if computation was cancelled ============
+                if (handle.isCancelled()) {
+                    LOG_NMA.info("SNMV computation was cancelled for key: " + key
+                            + " - reason: " + handle.getToken().getCancellationReason());
+
+                    state.updateState(LifecycleState.IDLE);
+                    state.activePromise.set(null);
+
+                    if (lockAcquired) {
+                        state.pendingParameters = null;
+                    }
+
+                    resetSingleNMAPlotState();
+                    return;
+                }
 
                 // Update state based on outcome
                 if (error == null) {
@@ -6485,65 +7000,97 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     state.updateState(LifecycleState.FAILED);
                 }
 
-                // Remove the active promise reference
                 state.activePromise.set(null);
 
-                // If lock acquired, check for pending parameters
+                // Check for pending parameters
                 if (lockAcquired && state.pendingParameters != null) {
-                    LOG_NMA.info("Found pending parameters for key: " + key + " - initiating new computation");
-                    Map<String, Object> params = retrieveAndClearPendingParameters(key);
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> params = (Map<String, Object>) state.pendingParameters;
 
-                    // Schedule the new computation with a short delay to allow resource cleanup
-                    Timer timer = new Timer();
-                    timer.schedule(new TimerTask() {
-                        @Override
-                        public void run() {
-                            try {
-                                // Extract parameters from map
-                                NMAResult nmaRes = (NMAResult) params.get("nmaRes");
-                                Tunnel tunnel = (Tunnel) params.get("tunnel");
-                                Boolean isWholeVectorSet = (Boolean) params.get("isWholeVectorSet");
-                                Boolean isMassWeighted = (Boolean) params.get("isMassWeighted");
-                                Boolean isRawModes = (Boolean) params.get("isRawModes");
-                                Boolean isOnlyCalphas = (Boolean) params.get("isOnlyCalphas");
-                                Boolean isNmNormalized = (Boolean) params.get("isNmNormalized");
+                    // ============ NEW: Validate pending parameters are from current generation ============
+                    Long paramGeneration = (Long) params.get("workspaceGeneration");
+                    long currentGen = computationRegistry.getCurrentGeneration();
 
-                                // Start new computation
-                                computeLocalSpheresChart(nmaRes, tunnel, isWholeVectorSet,
-                                        isMassWeighted, isRawModes,
-                                        isOnlyCalphas, isNmNormalized);
-                            } catch (Exception ex) {
-                                LOG_NMA.error("Error processing pending computation: " + ex.getMessage(), ex);
-                            }
+                    if (paramGeneration == null || paramGeneration != currentGen) {
+                        LOG_NMA.info("Discarding pending parameters for key: " + key
+                                + " - from workspace generation " + paramGeneration
+                                + ", current is " + currentGen);
+                        state.pendingParameters = null;
+                    } else {
+                        NMAResult pendingNmaRes = (NMAResult) params.get("nmaRes");
+
+                        if (pendingNmaRes != null
+                                && computationRegistry.isStructureValid(pendingNmaRes.getStructure())) {
+                            LOG_NMA.info("Found valid pending parameters for key: " + key
+                                    + " - initiating new computation");
+                            Map<String, Object> retrievedParams = retrieveAndClearPendingParameters(key);
+
+                            Timer timer = new Timer();
+                            timer.schedule(new TimerTask() {
+                                @Override
+                                public void run() {
+                                    try {
+                                        NMAResult nmaRes = (NMAResult) retrievedParams.get("nmaRes");
+                                        Tunnel tunnel = (Tunnel) retrievedParams.get("tunnel");
+                                        Boolean isWholeVectorSet = (Boolean) retrievedParams.get("isWholeVectorSet");
+                                        Boolean isMassWeighted = (Boolean) retrievedParams.get("isMassWeighted");
+                                        Boolean isRawModes = (Boolean) retrievedParams.get("isRawModes");
+                                        Boolean isOnlyCalphas = (Boolean) retrievedParams.get("isOnlyCalphas");
+                                        Boolean isNmNormalized = (Boolean) retrievedParams.get("isNmNormalized");
+
+                                        computeLocalSpheresChart(nmaRes, tunnel, isWholeVectorSet,
+                                                isMassWeighted, isRawModes,
+                                                isOnlyCalphas, isNmNormalized);
+                                    } catch (Exception ex) {
+                                        LOG_NMA.error("Error processing pending computation: " + ex.getMessage(), ex);
+                                    }
+                                }
+                            }, 100);
+                        } else {
+                            LOG_NMA.info("Discarding pending parameters for key: " + key
+                                    + " - structure no longer in current workspace");
+                            state.pendingParameters = null;
                         }
-                    }, 100); // 100ms delay to allow resource cleanup
+                    }
                 }
 
-                // Re-enable structure panel as a safety measure
-                enableStructurePanel(getSelectedStructure());
+                // Re-enable structure panel only if structure is still valid
+                Structure selectedStructure = getSelectedStructure();
+                if (selectedStructure != null && computationRegistry.isStructureValid(selectedStructure)) {
+                    enableStructurePanel(selectedStructure);
+                }
+
             } finally {
                 if (lockAcquired) {
                     state.stateLock.unlock();
                 }
+
+                // ============ NEW: Always unregister the computation ============
+                computationRegistry.unregister(handle);
             }
         });
     }
 
     /**
-     * Creates a computation task with improved cancellation handling
+     * Creates a computation task with improved cancellation handling.
      */
     private ListenableRunnable createComputationTask(NMAResult nmaRes, Tunnel tunnel, ModeExploration modeExpl,
             boolean isLargeComputation, boolean useWholeVectorSet, boolean useMassWeighted, boolean useRawModes,
-            boolean useOnlyCalphas, boolean useNmNormalized, TunnelChartResult computationKey) {
+            boolean useOnlyCalphas, boolean useNmNormalized, TunnelChartResult computationKey,
+            ComputationHandle handle) {
 
         return new ListenableRunnable(1) {
             private MemoryMonitor memoryMonitor;
             private ExecutorService executor;
             private boolean structurePanelDisabled = false;
 
+            private final CancellationToken token = handle.getToken();
+
+            // ============ NEW: Track if we exited due to cancellation ============
+            private volatile boolean exitedDueToCancellation = false;
+
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                // Initialize task-specific resources
                 memoryMonitor = new MemoryMonitor(0.75f);
                 memoryMonitor.start();
 
@@ -6551,18 +7098,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 Structure structure = modeExpl.getStructure();
                 if (structure == null) {
-                    LOG_NMA.error(
-                            "No structure available in the provided modeExpl.");
+                    LOG_NMA.error("No structure available in the provided modeExpl.");
                     throw new IllegalArgumentException("No structure available in the provided modeExpl.");
+                }
+
+                // ============ MODIFIED: Check cancellation without throwing ============
+                if (token.isCancelled()) {
+                    LOG_NMA.info("SNMV computation cancelled before start: " + token.getCancellationReason());
+                    exitedDueToCancellation = true;
+                    cleanupResources();
+                    return;  // Graceful exit, no exception
                 }
 
                 NMAs nmas = nmaRes.getNMAs();
                 if (nmas == null || nmas.getNMAList() == null || nmas.getNMAList().isEmpty()) {
-                    LOG_NMA.error(
-                            "No normal modes available in the provided NMA result.");
+                    LOG_NMA.error("No normal modes available in the provided NMA result.");
                     throw new IllegalArgumentException("No normal modes available in the provided NMA result");
                 }
-                // Populate tunnel data maps with enhanced error handling
+
                 LOG_NMA.info("Populating tunnel data maps for structure: " + structure.getName()
                         + " and tunnel: " + tunnel.getName());
                 Map<Atom, Vector3f> tempTunnelAtomMap = populateTunnelDataMapsSafely(
@@ -6575,22 +7128,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 try {
-                    // *** Check for interruption immediately ***
-                    if (Thread.currentThread().isInterrupted()) {
-                        throw new InterruptedException("Task interrupted before starting");
+                    // ============ MODIFIED: Check cancellation without throwing ============
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("SNMV computation cancelled during setup: " + token.getCancellationReason());
+                        exitedDueToCancellation = true;
+                        return;  // Will trigger finally block
                     }
 
-                    // Disable structure panel to prevent removal during computation
                     structurePanelDisabled = disableStructurePanel(modeExpl.getStructure());
 
                     AtomPositions ap = structure.getAtomPositions();
-
-                    // Check atom positions
                     if (ap == null || ap.getSnapshotCount() == 0) {
                         throw new IncompleteDataException("Structure has no atom positions");
                     }
 
-                    // Get initial structure positions safely
                     final List<Vector3f> initialStructurePositions;
                     int initialSnapshotId = getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure());
 
@@ -6602,11 +7153,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         initialStructurePositions = new ArrayList<>(0);
                     }
 
-                    // Check for cached result (in case it became available after task creation)
+                    // Check for cached result
                     Optional<NMADataset> cachedDataset = chartCacheManager.getDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
-                        // Use cached dataset and skip computation
-
                         LOG_NMA.info("Found cached dataset during computation with "
                                 + cachedDataset.get().getDataItems().size() + " items");
 
@@ -6616,12 +7165,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
                         }
                     } else {
-                        // *** Check for interruption before heavy processing ***
-                        if (Thread.currentThread().isInterrupted()) {
-                            throw new InterruptedException("Task interrupted before computation");
+                        // ============ NEW: Check cancellation before heavy processing ============
+                        if (token.isCancelled()) {
+                            LOG_NMA.info("SNMV computation cancelled during setup: " + token.getCancellationReason());
+                            exitedDueToCancellation = true;
+                            return;  // Will trigger finally block
                         }
 
-                        // Proceed with computation
                         int modeCount = Math.min(
                                 nmas.getNMAList().size() - 6,
                                 modeExpl.getModeRange() - 6
@@ -6629,15 +7179,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         if (modeCount <= 0) {
                             LOG_NMA.warn("No modes available for computation after skipping rigid body modes");
-
-                            // Create empty dataset to avoid null pointer exceptions
                             NMADataset emptyDataset = new NMADataset();
                             chartCacheManager.putDataset(computationKey, emptyDataset);
                             setDataset(NMADataType.NMA, emptyDataset);
                             return;
                         }
 
-                        // Get tunnel spheres
                         int initialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
                         TunnelSnapshot tunnelSnapshot = tunnel.getTunnelSnapshotById(initialTunnelSnapshotId);
 
@@ -6652,12 +7199,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         int sphereCount = spheres.size();
-
-                        // Calculate batch size based on memory constraints
-                        // Estimate memory per mode per sphere for accurate batching
                         long estimatedBytesPerMode = 10 * 1024 * sphereCount;
-
-                        // Calculate initial batch size
                         int batchSize = memoryMonitor.calculateOptimalBatchSize(
                                 modeCount, estimatedBytesPerMode,
                                 Math.max(1, Runtime.getRuntime().availableProcessors() * 2));
@@ -6665,14 +7207,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         LOG_NMA.info("Processing " + modeCount + " modes in batches of " + batchSize
                                 + " (spheres: " + sphereCount + ")");
 
-                        // Initialize the synchronized list for data items
                         List<NMADataItem> dataItems = Collections.synchronizedList(new ArrayList<>());
 
-                        if (Thread.currentThread().isInterrupted()) {
-                            throw new InterruptedException("Task interrupted during mode processing");
+                        // ============ NEW: Check cancellation ============
+                        if (token.isCancelled()) {
+                            LOG_NMA.info("SNMV computation cancelled during setup: " + token.getCancellationReason());
+                            exitedDueToCancellation = true;
+                            return;  // Will trigger finally block
                         }
 
-                        // Get Cα atoms for tunnel with safer methods
                         final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(
                                 modeExpl.getStructure(), new ArrayList<>(tempTunnelAtomMap.keySet()));
 
@@ -6684,45 +7227,39 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         final AtomicDouble d = new AtomicDouble();
                         final AtomicLong dur = new AtomicLong();
 
-                        // Get modes to process, skipping the first 6 (rigid body modes)
                         List<NMA> modeList = nmas.getNMAList().stream()
                                 .skip(6)
                                 .limit(Math.max(0, modeExpl.getModeRange() - 6))
                                 .collect(Collectors.toList());
 
-                        // Validate that we have modes to process
                         if (modeList.isEmpty()) {
-                            LOG_NMA.warn("No modes available to process for structure: " + modeExpl.getStructure().getName());
-
-                            // Create an empty dataset to avoid NPE
+                            LOG_NMA.warn("No modes available to process for structure: "
+                                    + modeExpl.getStructure().getName());
                             NMADataset sphereDataset = new NMADataset();
                             chartCacheManager.putDataset(computationKey, sphereDataset);
                             setDataset(NMADataType.NMA, sphereDataset);
                             return;
                         }
 
-                        // Add timing measurement
                         long processingStartTime = System.currentTimeMillis();
-
-                        // Track progress for updating UI
-                        int processedItems = 0;
                         final AtomicInteger processedModeCount = new AtomicInteger(0);
-                        final int updateFrequency = isLargeComputation ? 5 : 10; // Update UI more frequently for large computations
+                        final int updateFrequency = isLargeComputation ? 5 : 10;
 
-                        // Process in batches with adaptive sizing
+                        // Process in batches
                         for (int batchStart = 0; batchStart < modeList.size(); batchStart += batchSize) {
-                            // Check for interruption
-                            if (Thread.currentThread().isInterrupted()) {
-                                throw new InterruptedException("Task interrupted during mode processing");
+                            // ============ MODIFIED: Check cancellation without throwing ============
+                            if (token.isCancelled()) {
+                                LOG_NMA.info("SNMV computation cancelled at batch " + (batchStart / batchSize)
+                                        + ": " + token.getCancellationReason());
+                                exitedDueToCancellation = true;
+                                break;  // Exit loop gracefully
                             }
 
-                            // Check memory status and adapt batch size if needed
                             if (memoryMonitor.isMemoryLow()) {
                                 LOG_NMA.warn("Low memory detected during computation - adjusting batch size");
                                 System.gc();
-                                Thread.sleep(500); // Give GC time to work
+                                Thread.sleep(500);
 
-                                // Recalculate batch size based on current memory conditions
                                 int remainingModes = modeList.size() - batchStart;
                                 batchSize = Math.max(1, memoryMonitor.calculateOptimalBatchSize(
                                         remainingModes, estimatedBytesPerMode,
@@ -6734,62 +7271,64 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int batchEnd = Math.min(batchStart + batchSize, modeList.size());
                             List<NMA> modeBatch = modeList.subList(batchStart, batchEnd);
 
-                            // Update progress with more detailed information
-                            processedItems = batchStart;
-                            progress(processedItems);
+                            progress(batchStart);
                             LOG.info("Processing modes " + (batchStart + 1) + " to " + batchEnd
                                     + " of " + modeList.size() + " ("
                                     + String.format("%.1f", (100.0 * batchStart / modeList.size())) + "%)");
 
-                            // Create optimized thread pool based on available resources
                             int availableMemoryMB = (int) (memoryMonitor.getAvailableMemory() / (1024 * 1024));
                             int threadCount = Math.max(1, Math.min(
                                     Runtime.getRuntime().availableProcessors() / 2,
-                                    availableMemoryMB / 100)); // Estimate 100MB per thread
+                                    availableMemoryMB / 100));
 
-                            // Log thread pool creation details
                             LOG.info("Creating thread pool with " + threadCount + " threads "
                                     + "(available processors: " + Runtime.getRuntime().availableProcessors()
                                     + ", available memory: " + availableMemoryMB + "MB)");
 
                             executor = createAdaptiveThreadPool(memoryMonitor, threadCount);
-
-                            // Track completion for this batch
                             CountDownLatch batchCompletionLatch = new CountDownLatch(modeBatch.size());
-
-                            // Add timing for each batch
                             long batchStartTime = System.currentTimeMillis();
 
-                            // Check for interruption
-                            if (Thread.currentThread().isInterrupted()) {
-                                throw new InterruptedException("Task interrupted during mode processing");
+                            // ============ NEW: Check cancellation ============
+                            if (token.isCancelled()) {
+                                LOG_NMA.info("SNMV computation cancelled at batch " + (batchStart / batchSize)
+                                        + ": " + token.getCancellationReason());
+                                exitedDueToCancellation = true;
+                                break;  // Exit loop gracefully
                             }
 
                             try {
-                                // Submit each mode for processing with retry capability
                                 List<Future<List<NMADataItem>>> futures = new ArrayList<>();
 
                                 for (NMA nma : modeBatch) {
-                                    // Check for interruption
-                                    if (Thread.currentThread().isInterrupted()) {
-                                        throw new InterruptedException("Task interrupted during mode processing");
+                                    // ============ MODIFIED: Check cancellation without throwing ============
+                                    if (token.isCancelled()) {
+                                        exitedDueToCancellation = true;
+                                        break;
                                     }
-                                    // Skip null modes
+
                                     if (nma == null) {
                                         batchCompletionLatch.countDown();
                                         continue;
                                     }
 
+                                    // ============ MODIFIED: Pass token to nested task ============
                                     futures.add(submitWithRetry(executor, () -> {
                                         try {
+                                            // ============ NEW: Check token in worker thread ============
+                                            if (token.isCancelled()) {
+                                                return Collections.emptyList();
+                                            }
+
                                             List<NMADataItem> modeResults = processModeForLocalSpheresChart(
                                                     nma, tunnel, tempTunnelAtomMap, modeExpl,
-                                                    posInitTunnelCalphasList, modeExpl.getAmplitude(), initialStructurePositions,
+                                                    posInitTunnelCalphasList, modeExpl.getAmplitude(),
+                                                    initialStructurePositions,
                                                     i, d, dur, useWholeVectorSet, useMassWeighted,
-                                                    useRawModes, useOnlyCalphas, useNmNormalized
+                                                    useRawModes, useOnlyCalphas, useNmNormalized,
+                                                    token // ============ NEW: Pass token ============
                                             );
 
-                                            // Validate each item before returning
                                             return modeResults.stream()
                                                     .filter(item -> item != null && item.getMode() != null
                                                     && item.getSphereR() != null)
@@ -6797,121 +7336,142 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                         } finally {
                                             batchCompletionLatch.countDown();
                                         }
-                                    }, 2)); // Allow 1 retry
+                                    }, 2));
                                 }
 
-                                // Collect results with better error handling
+                                // Collect results
                                 for (Future<List<NMADataItem>> future : futures) {
-                                    // Check for interruption
-                                    if (Thread.currentThread().isInterrupted()) {
-                                        throw new InterruptedException("Task interrupted during mode processing");
+                                    // ============ NEW: Check cancellation ============
+                                    if (token.isCancelled()) {
+                                        exitedDueToCancellation = true;
+                                        break;
                                     }
+
                                     try {
                                         List<NMADataItem> modeResults = future.get();
                                         if (modeResults != null) {
                                             dataItems.addAll(modeResults);
 
-                                            // If we've processed enough new modes, update the UI progressively
                                             if (isLargeComputation
                                                     && processedModeCount.incrementAndGet() % updateFrequency == 0) {
                                                 updateProgressiveResults(dataItems, NMADataType.NMA, computationKey);
                                             }
                                         }
                                     } catch (ExecutionException e) {
+                                        // ============ MODIFIED: Check if cause is cancellation ============
+                                        Throwable cause = e.getCause();
+                                        if (cause instanceof CancellationException
+                                                || cause instanceof InterruptedException) {
+                                            LOG_NMA.info("Task cancelled during execution: " + cause.getMessage());
+                                            exitedDueToCancellation = true;
+                                            break;
+                                        }
                                         LOG_NMA.error("Error processing mode: "
-                                                + (e.getCause() != null ? e.getCause().getMessage() : e.getMessage()),
-                                                e.getCause() != null ? e.getCause() : e);
-                                        // Continue with other futures
+                                                + (cause != null ? cause.getMessage() : e.getMessage()),
+                                                cause != null ? cause : e);
                                     } catch (InterruptedException e) {
+                                        exitedDueToCancellation = true;
                                         Thread.currentThread().interrupt();
-                                        throw e; // Re-throw to signal cancellation
+                                        break;
+                                    } catch (java.util.concurrent.CancellationException e) {
+                                        LOG_NMA.info("Future was cancelled: " + e.getMessage());
+                                        exitedDueToCancellation = true;
+                                        break;
                                     }
                                 }
 
-                                // Wait for all tasks to complete (even failed ones) with timeout
                                 boolean completed = batchCompletionLatch.await(2, TimeUnit.MINUTES);
                                 if (!completed) {
-                                    LOG_NMA.warn("Batch processing timeout occurred - some tasks did not complete");
+                                    LOG_NMA.warn("Batch processing timeout occurred");
                                 }
 
-                                // Log batch completion
                                 long batchDuration = System.currentTimeMillis() - batchStartTime;
                                 LOG_NMA.info("Batch " + (batchStart / batchSize + 1) + " completed in "
                                         + batchDuration + "ms with " + modeBatch.size() + " modes");
 
-                                // Update progressive results more frequently for large computations
                                 if (isLargeComputation
                                         && (batchStart % (Math.max(2, batchSize)) == 0 || batchEnd == modeList.size())) {
                                     updateProgressiveResults(dataItems, NMADataType.NMA, computationKey);
                                 }
                             } finally {
-                                // Clean shutdown of executor
-                                executor.shutdown();
-                                try {
-                                    if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                                // Always shutdown the batch executor
+                                if (executor != null) {
+                                    executor.shutdown();
+                                    try {
+                                        if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                                            executor.shutdownNow();
+                                        }
+                                    } catch (InterruptedException e) {
                                         executor.shutdownNow();
+                                        Thread.currentThread().interrupt();
                                     }
-                                } catch (InterruptedException e) {
-                                    executor.shutdownNow();
-                                    Thread.currentThread().interrupt();
                                 }
+                            }
+
+                            // Exit batch loop if cancelled
+                            if (exitedDueToCancellation) {
+                                break;
                             }
                         }
 
-                        // Update progress to completion
-                        progress(modeList.size());
-
-                        // Check if thread was interrupted during computation
-                        if (Thread.currentThread().isInterrupted()) {
-                            throw new InterruptedException("Computation was cancelled");
+                        // ============ MODIFIED: Only display results if not cancelled ============
+                        if (!exitedDueToCancellation && !token.isCancelled()) {
+                            createAndDisplayDataset(collectedDataItems, NMADataType.NMA, computationKey);
+                        } else {
+                            LOG_NMA.info("SNMV computation completed with cancellation - discarding "
+                                    + collectedDataItems.size() + " collected items");
                         }
-
-                        // Overall timing information
-                        long totalProcessingTime = System.currentTimeMillis() - processingStartTime;
-                        LOG_NMA.info("Mode processing completed in " + totalProcessingTime + "ms for "
-                                + modeList.size() + " modes, collected " + dataItems.size() + " data items");
-
-                        // Timing log
-                        LOG.info("COMP SPHERES TOOK "
-                                + (dur.doubleValue() / Math.max(1, modeExpl.getModeRange() - 6)) + " NANOS");
-
-                        // Validate the dataItems before creating the dataset
-                        LOG.info("Collected " + dataItems.size() + " data items for sphere chart");
-
-                        // Store collected data items for final processing after the try block
-                        collectedDataItems = dataItems;
                     }
 
-                    // After computation is complete, ensure we properly cache and display results
-                    if (!Thread.currentThread().isInterrupted()) {
-                        createAndDisplayDataset(collectedDataItems, NMADataType.NMA, computationKey);
-                    }
-
+                    // ============ MODIFIED: Handle exceptions more gracefully ============
                 } catch (InterruptedException ie) {
-                    // Preserve interrupt status
-                    Thread.currentThread().interrupt();
-                    LOG_NMA.info("Sphere chart computation was cancelled for structure: " + modeExpl.getStructure().getName());
-                    throw ie;
+                    // Check if this is due to our cancellation or external interruption
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("SNMV computation interrupted due to workspace transition: "
+                                + token.getCancellationReason());
+                        exitedDueToCancellation = true;
+                        // DON'T rethrow - exit gracefully
+                    } else {
+                        // External interruption - preserve interrupt status and rethrow
+                        Thread.currentThread().interrupt();
+                        LOG_NMA.info("SNMV computation interrupted externally for structure: "
+                                + modeExpl.getStructure().getName());
+                        throw ie;
+                    }
+                } catch (CancellationException ce) {
+                    // Expected cancellation - don't treat as error
+                    LOG_NMA.info("SNMV computation cancelled: " + ce.getMessage());
+                    exitedDueToCancellation = true;
+                    // DON'T rethrow - exit gracefully
                 } catch (Exception ex) {
-                    LOG_NMA.error("Error computing sphere chart for structure " + modeExpl.getStructure().getName()
-                            + ": " + ex.getMessage(), ex);
-                    throw ex;
+                    // Only treat as error if not cancellation-related
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("Exception during cancelled computation (ignored): " + ex.getMessage());
+                        exitedDueToCancellation = true;
+                    } else {
+                        LOG_NMA.error("Error computing sphere chart for structure "
+                                + modeExpl.getStructure().getName() + ": " + ex.getMessage(), ex);
+                        throw ex;
+                    }
                 } finally {
-                    // Clean up resources
                     cleanupResources();
 
-                    // Add status notification for the user
-                    SwingUtilities.invokeLater(() -> {
-                        LOG_NMA.info("Chart display processing completed for structure: " + modeExpl.getStructure().getName());
-                    });
+                    // ============ MODIFIED: Conditional logging based on cancellation ============
+                    if (exitedDueToCancellation) {
+                        SwingUtilities.invokeLater(() -> {
+                            LOG_NMA.info("SNMV computation gracefully terminated for structure: "
+                                    + modeExpl.getStructure().getName());
+                        });
+                    } else {
+                        SwingUtilities.invokeLater(() -> {
+                            LOG_NMA.info("Chart display processing completed for structure: "
+                                    + modeExpl.getStructure().getName());
+                        });
+                    }
                 }
             }
 
-            /**
-             * Clean up task resources reliably
-             */
             private void cleanupResources() {
-                // Stop memory monitoring
                 if (memoryMonitor != null) {
                     try {
                         memoryMonitor.stop();
@@ -6921,30 +7481,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     memoryMonitor = null;
                 }
 
-                // Shutdown executor service if initialized
                 if (executor != null && !executor.isShutdown()) {
                     try {
                         List<Runnable> pendingTasks = executor.shutdownNow();
                         LOG_NMA.debug("Shutting down executor with " + pendingTasks.size() + " pending tasks");
-                        executor.awaitTermination(2, TimeUnit.SECONDS);
+                        // ============ MODIFIED: Shorter wait time ============
+                        if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                            LOG_NMA.debug("Batch executor forced shutdown");
+                        }
                     } catch (Exception ex) {
                         LOG_NMA.warn("Error shutting down executor: " + ex.getMessage());
                     }
                     executor = null;
                 }
 
-                // Always re-enable the structure panel if we disabled it
                 if (structurePanelDisabled) {
                     enableStructurePanel(modeExpl.getStructure());
                     structurePanelDisabled = false;
                 }
 
-                // Manage the on-going rendering with information to the end user
-                setSingleNMAPlotNoDataMessage("The Single Normal Mode chart is rendering in the background...");
-                clearDataset(NMADataType.NMA);
-
-                // === NEW: Disable cursors during rendering ===
-                disableSingleNMACursors();
+                // ============ MODIFIED: Only set message if not cancelled ============
+                if (!exitedDueToCancellation && !token.isCancelled()) {
+                    setSingleNMAPlotNoDataMessage("The Single Normal Mode chart is rendering in the background...");
+                    clearDataset(NMADataType.NMA);
+                    disableSingleNMACursors();
+                }
+                // If cancelled, the resetSingleNMAPlotState() in the cleanup callback handles UI
             }
         };
     }
@@ -7740,14 +8302,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             AtomicInteger i, AtomicDouble d, AtomicLong dur,
             boolean useWholeVectorSet, boolean useMassWeighted,
             boolean useRawModes, boolean useOnlyCalphas,
-            boolean useNmNormalized) throws IOException, IncompleteDataException {
+            boolean useNmNormalized,
+            CancellationToken token) throws IOException, IncompleteDataException {  // ============ NEW PARAMETER ============
 
         List<NMADataItem> results = new ArrayList<>();
         i.getAndAdd(1);
 
         try {
-            // Check for thread interruption
-            if (Thread.currentThread().isInterrupted()) {
+            // ============ NEW: Check cancellation at start ============
+            if (token != null && token.isCancelled()) {
+                LOG_NMA.debug("Skipping mode " + nma.getNumber() + " - cancelled");
+                return results;
+            }
+
+            // ============ NEW: Validate structure is still accessible ============
+            Structure structure = modeExpl.getStructure();
+            if (structure == null || !computationRegistry.isStructureValid(structure)) {
+                LOG_NMA.debug("Skipping mode " + nma.getNumber() + " - structure no longer valid");
                 return results;
             }
 
@@ -7756,7 +8327,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             List<NMA> modeArrayInit = new ArrayList<>();
             modeArrayInit.add(nma);
 
-            // Compute snapshot safely
             final HashMap<Atom, Vector3f> snapMap = modeExpl.localCompSnapshotRebuildSC(
                     posInitTunnelCalphasList, modeArrayInit, coeffArrayInit);
 
@@ -7765,7 +8335,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return results;
             }
 
-            // Reconstruct spheres with timing
+            // ============ NEW: Check cancellation after expensive operation ============
+            if (token != null && token.isCancelled()) {
+                return results;
+            }
+
             long startTime = System.nanoTime();
             ArrayList<Vector4f> sphereVecList = compSphereVecLocal(
                     tunnel, tempTunnelAtomMap, snapMap, false);
@@ -7826,7 +8400,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
-            // Process tunnel spheres with proper error checking
             int initialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel());
             List<Vector4f> tunnelSpheres = null;
 
@@ -7839,23 +8412,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return results;
             }
 
-            // Process each sphere
             for (int sphereIdx = 0; sphereIdx < tunnelSpheres.size(); sphereIdx++) {
+                // ============ NEW: Periodic cancellation check in sphere loop ============
+                if (sphereIdx % 10 == 0 && token != null && token.isCancelled()) {
+                    return results;
+                }
+
                 Vector4f sphere = tunnelSpheres.get(sphereIdx);
                 if (sphere == null) {
                     continue;
                 }
 
                 try {
-                    // Get the neutral sphere radius
                     d.addAndGet(sphere.getW());
 
-                    // Create data item
                     NMADataItem result = new NMADataItem(0., new HashMap<>(),
                             amplitude, sphere, new HashMap<>(), new HashMap<>());
                     result.setMode(nma);
 
-                    // Get radius from the computed sphere
                     Vector4f computedSphere = sphereIdx < sphereVecList.size()
                             ? sphereVecList.get(sphereIdx) : null;
 
@@ -7869,7 +8443,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         result.setSphereR(inSphereRadius);
                         result.setSphereD(inSphereRadiusChange);
 
-                        // Calculate overlap
                         double overlap = calculateSphereOverlap(
                                 sphere, nma, snapMap, nmaVibrationalMap, initialStructurePositions,
                                 useWholeVectorSet, useMassWeighted, useRawModes, useOnlyCalphas, useNmNormalized
@@ -7879,19 +8452,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 = new SimpleEntry<>(sphere, overlap);
                         result.setSphereO(inSphereOverlap);
 
-                        // Calculate fluctuations
                         double fluctSum = calculateSphereFluctuations(sphere, nma, modeExpl);
                         SimpleEntry<Vector4f, Double> inSphereFluct
                                 = new SimpleEntry<>(sphere, fluctSum);
                         result.setSphereF(inSphereFluct);
 
-                        // Add to results
                         results.add(result);
                     }
                 } catch (Exception ex) {
                     LOG_NMA.warn("Error processing sphere " + sphereIdx
                             + " for mode " + nma.getNumber() + ": " + ex.getMessage());
-                    // Continue with other spheres
                 }
             }
         } catch (Exception ex) {
@@ -28140,6 +28710,75 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Resets the SingleNMAPlot to a clean state. Called during workspace
+     * transitions to clear stale messages.
+     */
+    private void resetSingleNMAPlotState() {
+        SingleNMATopComponent component = (SingleNMATopComponent) WindowManager.getDefault()
+                .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+
+        if (component == null) {
+            LOG_NMA.debug("SingleNMATopComponent not found during reset");
+            return;
+        }
+
+        SingleNMAPanel panel = component.getSingleNMAPanel2();
+        if (panel == null) {
+            LOG_NMA.debug("SingleNMAPanel not found during reset");
+            return;
+        }
+
+        SwingUtilities.invokeLater(() -> {
+            JFreeChart chart = panel.getChart();
+            if (chart != null && chart.getPlot() instanceof SingleNMAPlot) {
+                SingleNMAPlot plot = (SingleNMAPlot) chart.getPlot();
+                // Reset to default message
+                plot.setNoDataMessage("No chart data available");
+                LOG_NMA.debug("Reset SingleNMAPlot no-data message");
+            }
+
+            // Re-enable cursors if they were disabled
+            enableSingleNMACursors();
+        });
+    }
+
+    /**
+     * Clears all pending SNMV parameters since they reference old workspace
+     * structures.
+     */
+    private void clearAllPendingSNMVParameters() {
+        int cleared = 0;
+        for (ComputationStateSNMV state : computationStatesSNMV.values()) {
+            if (state.stateLock.tryLock()) {
+                try {
+                    if (state.pendingParameters != null) {
+                        state.pendingParameters = null;
+                        cleared++;
+                    }
+                } finally {
+                    state.stateLock.unlock();
+                }
+            }
+        }
+        if (cleared > 0) {
+            LOG_NMA.info("Cleared " + cleared + " pending SNMV parameter sets from previous workspace");
+        }
+    }
+
+    /**
+     * Returns the computation registry for this controller.
+     *
+     * <p>
+     * Use this to start computations, check cancellation status, or query
+     * workspace generation information.</p>
+     *
+     * @return The computation registry
+     */
+    public ComputationRegistry getComputationRegistry() {
+        return computationRegistry;
+    }
+
+    /**
      * Clears the workspace alignment loading state. Should be called after
      * alignment loading is complete or fails.
      */
@@ -28158,14 +28797,54 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void load(Object data, LoadContext context) throws Exception {
         synchronized (loadLock) { // Ensure thread safety setting pending data
             LOG_NMA.info("NMAController.load: Storing data for post-load processing.");
+
+            // ============ NEW: Begin workspace transition and cancel stale computations ============
+            long newGeneration = computationRegistry.beginWorkspaceTransition();
+            LOG_NMA.info("NMAController.load: Starting workspace generation " + newGeneration);
+
+            if (EAGER_CANCELLATION_ENABLED) {
+                int cancelledCount = computationRegistry.cancelAllBefore(newGeneration);
+                if (cancelledCount > 0) {
+                    LOG_NMA.info("NMAController.load: Cancelled " + cancelledCount
+                            + " computations from previous workspace");
+                }
+            }
+
+            // ============ NEW: Also cancel any running heavy processing executor from previous load ============
+            synchronized (executorLock) {
+                if (currentHeavyProcessingExecutor != null && !currentHeavyProcessingExecutor.isTerminated()) {
+                    LOG_NMA.info("NMAController.load: Cancelling previous workspace's processing executor");
+                    shutdownExecutorAsync(currentHeavyProcessingExecutor, "load-transition");
+                    // Don't null it here - let createFreshHeavyProcessingExecutor handle that
+                }
+
+                // ============ NEW: Also cancel suggestion computations ============
+                int cancelledSuggestions = suggestionManager.cancelAllBefore(newGeneration);
+                if (cancelledSuggestions > 0) {
+                    LOG_NMA.info("NMAController.load: Cancelled " + cancelledSuggestions
+                            + " suggestion computations from previous workspace");
+                }
+            }
+
+            // ============ NEW: Reset UI state from previous workspace ============
+            resetSingleNMAPlotState();
+
+            // ============ NEW: Clear pending parameters for all SNMV computations ============
+            clearAllPendingSNMVParameters();
+
             // ONLY store the data and context. DO NOT start processing yet.
             if (data instanceof StorableNMAResultsAndActiveModes) {
                 this.pendingStorableData = (StorableNMAResultsAndActiveModes) data;
                 this.pendingLoadContext = context;
             } else {
-                LOG_NMA.error("NMAController.load: Received unexpected data type: " + (data != null ? data.getClass().getName() : "null"));
-                this.pendingStorableData = null; // Ensure invalid data doesn't persist
+                LOG_NMA.error("NMAController.load: Received unexpected data type: "
+                        + (data != null ? data.getClass().getName() : "null"));
+                this.pendingStorableData = null;
                 this.pendingLoadContext = null;
+
+                // Reset loading state on error
+                computationRegistry.completeWorkspaceTransition();
+
                 throw new IllegalArgumentException("Invalid data type received in NMAController.load");
             }
 
@@ -28174,7 +28853,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             resetVolatileFlags();
             clearStateForWorkspaceLoad();
 
-            // Experimental dialog can still be shown immediately if desired
+            // Existing experimental dialog code...
             if (pendingStorableData != null && pendingStorableData.isWorkspaceExperimental) {
                 // Option 1: Use NetBeans NotifyDescriptor for non-blocking notification
                 /*SwingUtilities.invokeLater(() -> {
@@ -28235,6 +28914,184 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return Math.max(0, Math.min(base + offset, max));
     }
 
+    /**
+     * Creates a new heavy processing executor with appropriate configuration.
+     */
+    private ExecutorService createHeavyProcessingExecutor() {
+        int corePoolSize = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
+        int maxPoolSize = Runtime.getRuntime().availableProcessors() * 2;
+
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                corePoolSize,
+                maxPoolSize,
+                60L, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(100),
+                new ThreadFactory() {
+            private final AtomicInteger counter = new AtomicInteger(0);
+
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "NMA-HeavyProcessing-" + counter.incrementAndGet());
+                t.setDaemon(true);  // Daemon threads won't prevent JVM shutdown
+                return t;
+            }
+        },
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+
+        // Allow core threads to time out if idle
+        executor.allowCoreThreadTimeOut(true);
+
+        return executor;
+    }
+
+    /**
+     * Creates a new heavy processing executor for workspace loading. Any
+     * existing executor will be shut down first.
+     *
+     * @return A fresh ExecutorService configured for heavy NMA processing
+     */
+    private ExecutorService createFreshHeavyProcessingExecutor() {
+        synchronized (executorLock) {
+            // Shut down any existing executor first
+            if (currentHeavyProcessingExecutor != null && !currentHeavyProcessingExecutor.isTerminated()) {
+                LOG_NMA.info("Shutting down previous heavy processing executor before creating new one");
+                shutdownExecutorAsync(currentHeavyProcessingExecutor, "previous-workspace");
+            }
+
+            // Create new executor
+            ExecutorService newExecutor = Executors.newFixedThreadPool(
+                    Math.max(4, Runtime.getRuntime().availableProcessors() * 2),
+                    new ThreadFactory() {
+                private final AtomicInteger threadNumber = new AtomicInteger(1);
+                private final long creationTime = System.currentTimeMillis();
+
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r);
+                    t.setName("NMA-HeavyProcessing-" + creationTime + "-" + threadNumber.getAndIncrement());
+                    t.setPriority(Thread.MIN_PRIORITY);
+                    t.setDaemon(true);
+                    return t;
+                }
+            }
+            );
+
+            currentHeavyProcessingExecutor = newExecutor;
+            LOG_NMA.debug("Created fresh heavy processing executor");
+
+            return newExecutor;
+        }
+    }
+
+    /**
+     * Shuts down an executor asynchronously without blocking the caller. Uses
+     * progressive escalation: orderly shutdown → wait → force shutdown.
+     *
+     * @param executor The executor to shut down
+     * @param identifier A name for logging purposes
+     */
+    private void shutdownExecutorAsync(ExecutorService executor, String identifier) {
+        if (executor == null || executor.isTerminated()) {
+            return;
+        }
+
+        CompletableFuture.runAsync(() -> {
+            LOG_NMA.debug("Async shutdown starting for executor: " + identifier);
+
+            try {
+                // Phase 1: Orderly shutdown
+                executor.shutdown();
+
+                // Phase 2: Wait briefly
+                if (executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOG_NMA.debug("Executor " + identifier + " terminated cleanly");
+                    return;
+                }
+
+                // Phase 3: Force shutdown
+                LOG_NMA.debug("Forcing shutdown of executor: " + identifier);
+                List<Runnable> pendingTasks = executor.shutdownNow();
+
+                if (!pendingTasks.isEmpty()) {
+                    LOG_NMA.debug("Cancelled " + pendingTasks.size() + " pending tasks from executor " + identifier);
+                }
+
+                // Phase 4: Final wait
+                if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                    LOG_NMA.debug("Executor " + identifier + " has lingering threads - they are daemon threads and will not block shutdown");
+                }
+
+            } catch (InterruptedException e) {
+                executor.shutdownNow();
+                Thread.currentThread().interrupt();
+                LOG_NMA.debug("Interrupted while shutting down executor: " + identifier);
+            }
+        });
+    }
+
+    /**
+     * Gracefully shuts down the current heavy processing executor. This method
+     * blocks until shutdown is complete or timeout is reached.
+     *
+     * @param executor The executor to shut down
+     * @param timeoutSeconds Maximum time to wait for termination
+     */
+    private void shutdownExecutorGracefully(ExecutorService executor, int timeoutSeconds) {
+        if (executor == null || executor.isTerminated()) {
+            LOG_NMA.debug("Heavy processing executor already terminated or null");
+            return;
+        }
+
+        LOG_NMA.info("Initiating graceful shutdown of heavy processing executor");
+
+        try {
+            // Phase 1: Orderly shutdown - no new tasks accepted
+            executor.shutdown();
+
+            // Phase 2: Wait for currently executing tasks
+            if (executor.awaitTermination(timeoutSeconds / 3, TimeUnit.SECONDS)) {
+                LOG_NMA.info("Heavy processing executor terminated cleanly");
+                return;
+            }
+
+            // Phase 3: Log state for debugging
+            if (executor instanceof ThreadPoolExecutor) {
+                ThreadPoolExecutor tpe = (ThreadPoolExecutor) executor;
+                LOG_NMA.debug("Executor state after first wait - Active: " + tpe.getActiveCount()
+                        + ", Completed: " + tpe.getCompletedTaskCount()
+                        + ", Queue: " + tpe.getQueue().size());
+            }
+
+            // Phase 4: Wait a bit longer
+            if (executor.awaitTermination(timeoutSeconds / 3, TimeUnit.SECONDS)) {
+                LOG_NMA.info("Heavy processing executor terminated after extended wait");
+                return;
+            }
+
+            // Phase 5: Force shutdown
+            LOG_NMA.info("Forcing shutdown of heavy processing executor");
+            List<Runnable> pendingTasks = executor.shutdownNow();
+
+            if (!pendingTasks.isEmpty()) {
+                LOG_NMA.info("Cancelled " + pendingTasks.size() + " pending tasks from executor");
+            }
+
+            // Phase 6: Final wait
+            if (executor.awaitTermination(timeoutSeconds / 3, TimeUnit.SECONDS)) {
+                LOG_NMA.info("Heavy processing executor terminated after force shutdown");
+            } else {
+                // Downgraded from WARN to INFO - daemon threads will be cleaned up naturally
+                LOG_NMA.info("Heavy processing executor has lingering daemon threads - they will not block application shutdown");
+            }
+
+        } catch (InterruptedException e) {
+            LOG_NMA.warn("Interrupted while waiting for executor shutdown");
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
     @Override
     public void processAfterLoad() {
         StorableNMAResultsAndActiveModes storableDataToProcess;
@@ -28259,22 +29116,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // SET LOADING CONTEXT AT THE START
         setWorkspaceLoadingContext(true);
 
-        // Create a dedicated thread pool for heavy processing with lower priority
-        final ExecutorService heavyProcessingExecutor = Executors.newFixedThreadPool(
-                Math.max(4, Runtime.getRuntime().availableProcessors() * 2),
-                new ThreadFactory() {
-            private final AtomicInteger threadNumber = new AtomicInteger(1);
-
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread t = new Thread(r);
-                t.setName("NMA-HeavyProcessing-" + threadNumber.getAndIncrement());
-                t.setPriority(Thread.MIN_PRIORITY); // Lower priority to keep UI responsive
-                t.setDaemon(true);
-                return t;
-            }
-        }
-        );
+        // ============ MODIFIED: Create fresh executor, shutting down any previous one ============
+        final ExecutorService heavyProcessingExecutor = createFreshHeavyProcessingExecutor();
 
         // Create progress handle with system handle to reduce UI impact
         final ProgressHandle progress = ProgressHandleFactory.createSystemHandle(
@@ -28564,6 +29407,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // MODIFIED: Chain the NMA processing to structure completion signal
                 Promise<Object> structurePromise = Promises.from(structureLoadingSignal)
                         .thenComposeAsync(fullyLoadedStructure -> {
+                            // ============ NEW: Register structure in current workspace ============
+                            computationRegistry.registerStructure(fullyLoadedStructure);
+                            LOG_NMA.debug("Registered structure " + fullyLoadedStructure.getName()
+                                    + " in workspace generation " + computationRegistry.getCurrentGeneration());
+
                             // Now we're guaranteed the structure is fully loaded
                             LOG_NMA.info("Structure " + fullyLoadedStructure.getName()
                                     + " confirmed fully loaded. Starting permit acquisition and NMA processing.");
@@ -28572,7 +29420,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             return CompletableTask.supplyAsync(() -> {
                                 try {
                                     processingSemaphore.acquire();
-                                    LOG_NMA.debug("Acquired processing permit for structure: " + fullyLoadedStructure.getName()
+                                    LOG_NMA.debug("Acquired processing permit for structure: "
+                                            + fullyLoadedStructure.getName()
                                             + " (available permits: " + processingSemaphore.availablePermits() + ")");
                                     return fullyLoadedStructure;
                                 } catch (InterruptedException e) {
@@ -28814,21 +29663,40 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         });
                     })
                     .whenComplete((result, ex) -> {
+                        // Complete workspace transition
+                        computationRegistry.completeWorkspaceTransition();
+                        LOG_NMA.info("Workspace transition completed. Registry state: "
+                                + computationRegistry.getActiveComputationCount() + " active computations");
+
                         // Ensure loading context is cleared even on error
                         if (isInWorkspaceLoadingContext) {
                             setWorkspaceLoadingContext(false);
                         }
 
-                        // Cleanup executor
-                        heavyProcessingExecutor.shutdown();
-                        try {
-                            if (!heavyProcessingExecutor.awaitTermination(30, TimeUnit.SECONDS)) {
-                                heavyProcessingExecutor.shutdownNow();
-                                LOG_NMA.warn("Heavy processing executor did not terminate cleanly");
+                        // Mark loading as complete
+                        long completedGeneration = currentLoadingGeneration.getAndSet(-1);
+                        LOG_NMA.info("Workspace loading complete for generation " + completedGeneration);
+
+                        // Clean up stale computation entries
+                        activeComputations.entrySet().removeIf(entry -> {
+                            ActiveComputationContext ctx = entry.getValue();
+                            if (ctx.markedForDiscarding.get()
+                                    || ctx.snapshot.getWorkspaceGeneration() < completedGeneration) {
+                                LOG_NMA.debug("Cleaned up stale computation: " + entry.getKey());
+                                return true;
                             }
-                        } catch (InterruptedException e) {
-                            heavyProcessingExecutor.shutdownNow();
-                            Thread.currentThread().interrupt();
+                            return false;
+                        });
+
+                        // ============ MODIFIED: Graceful executor shutdown with reasonable timeout ============
+                        // Use 15 seconds total (5+5+5 in three phases) instead of 30
+                        shutdownExecutorGracefully(heavyProcessingExecutor, 15);
+
+                        // ============ NEW: Clear the reference if this is still the current executor ============
+                        synchronized (executorLock) {
+                            if (currentHeavyProcessingExecutor == heavyProcessingExecutor) {
+                                currentHeavyProcessingExecutor = null;
+                            }
                         }
 
                         // Clear coloring decision maps

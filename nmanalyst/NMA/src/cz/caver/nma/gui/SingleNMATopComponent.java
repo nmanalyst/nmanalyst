@@ -49,7 +49,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletionException;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -176,25 +175,33 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     private void handleSuggestionError(Throwable throwable, Structure structure, String type) {
-        Throwable rootCause = throwable;
-        while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-            rootCause = rootCause.getCause();
+        // ============ NEW: Check if this was a cancellation ============
+        if (throwable instanceof java.util.concurrent.CancellationException
+                || (throwable.getCause() != null
+                && throwable.getCause() instanceof java.util.concurrent.CancellationException)) {
+            // Graceful cancellation - just log, no dialog
+            LOG_NMA.info(type + " suggestion was cancelled for " + structure.getName());
+            StatusDisplayer.getDefault().setStatusText(
+                    type.substring(0, 1).toUpperCase() + type.substring(1)
+                    + " suggestion cancelled for " + structure.getName());
+            return;
         }
 
-        if (rootCause instanceof InterruptedException || rootCause instanceof CancellationException) {
+        // Check for workspace transition message
+        String message = throwable.getMessage();
+        if (message != null && message.contains("workspace")) {
+            LOG_NMA.info(type + " suggestion interrupted by workspace transition for " + structure.getName());
             StatusDisplayer.getDefault().setStatusText(
-                    "Suggestion " + type + " cancelled for " + structure.getName());
-        } else if (rootCause instanceof IllegalStateException
-                && rootCause.getMessage().contains("Structure has been removed")) {
-            JOptionPane.showMessageDialog(this,
-                    "The structure has been removed during computation",
-                    "Structure Removed", JOptionPane.WARNING_MESSAGE);
-        } else {
-            LOG_NMA.error("Error computing " + type + " suggestions for " + structure.getName(), rootCause);
-            JOptionPane.showMessageDialog(this,
-                    "Error computing suggestions: " + rootCause.getMessage(),
-                    "Computation Error", JOptionPane.ERROR_MESSAGE);
+                    type.substring(0, 1).toUpperCase() + type.substring(1)
+                    + " suggestion interrupted by workspace change");
+            return;
         }
+
+        // Actual error - show dialog
+        LOG_NMA.error("Error in " + type + " suggestion for " + structure.getName(), throwable);
+        JOptionPane.showMessageDialog(this,
+                "Error computing " + type + " suggestions: " + throwable.getMessage(),
+                "Computation Error", JOptionPane.ERROR_MESSAGE);
     }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents

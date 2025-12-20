@@ -38,6 +38,8 @@ import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import java.lang.ref.WeakReference;
+import org.jfree.chart.JFreeChart;
+import org.openide.windows.WindowManager;
 
 /**
  * Enhanced SingleNMAPlot with spatial index integration for efficient sphere

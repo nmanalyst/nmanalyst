@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
@@ -567,14 +568,52 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
     }
 
     public boolean isModeVibrationalMapCompForChain() {
-        boolean bool = false;
-        if (getVibrationalAtomMap() != null && !getVibrationalAtomMap().isEmpty()) {
-            List<Chain> activeChainList = nmaController.getActiveChainListByStruct(this.getStructure());
-            List<String> activeChainIdentifier = activeChainList.stream().map(c -> c.getIdentifier()).collect(Collectors.toList());
-            bool = getVibrationalAtomMap().keySet().stream()
-                    .allMatch(p -> activeChainIdentifier.contains(p.getChain().getIdentifier()));
+        // Early return if no vibrational data
+        if (getVibrationalAtomMap() == null || getVibrationalAtomMap().isEmpty()) {
+            return false;
         }
-        return bool;
+
+        // ============ NEW: Defensive null checks for workspace transition safety ============
+        Structure structure = this.getStructure();
+        if (structure == null) {
+            log.debug("isModeVibrationalMapCompForChain: Structure is null - likely workspace transition");
+            return false;
+        }
+
+        List<Chain> activeChainList = nmaController.getActiveChainListByStruct(structure);
+        if (activeChainList == null || activeChainList.isEmpty()) {
+            log.debug("isModeVibrationalMapCompForChain: No active chain list for structure "
+                    + structure.getName() + " - likely workspace transition");
+            return false;
+        }
+
+        List<String> activeChainIdentifier = activeChainList.stream()
+                .filter(Objects::nonNull) // Filter out any null chains
+                .map(Chain::getIdentifier)
+                .filter(Objects::nonNull) // Filter out null identifiers
+                .collect(Collectors.toList());
+
+        if (activeChainIdentifier.isEmpty()) {
+            return false;
+        }
+
+        // Check all atoms in vibrational map have chains in the active list
+        // Also guard against atoms with null chains
+        return getVibrationalAtomMap().keySet().stream()
+                .allMatch(atom -> {
+                    if (atom == null) {
+                        return false;
+                    }
+                    Chain chain = atom.getChain();
+                    if (chain == null) {
+                        return false;
+                    }
+                    String identifier = chain.getIdentifier();
+                    if (identifier == null) {
+                        return false;
+                    }
+                    return activeChainIdentifier.contains(identifier);
+                });
     }
 
     public double getTemperature() {

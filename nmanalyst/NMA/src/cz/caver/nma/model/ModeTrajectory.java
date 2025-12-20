@@ -791,15 +791,41 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public Map<Atom, Vector3f> computeSnapshot(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList)
             throws IOException, IncompleteDataException {
 
+        // ============ NEW: Early validation ============
+        if (this.structure == null) {
+            log.warn("computeSnapshot: Structure is null - aborting");
+            return new HashMap<>();
+        }
+
+        if (this.chains == null || this.chains.isEmpty()) {
+            log.warn("computeSnapshot: No chains defined - aborting");
+            return new HashMap<>();
+        }
+
         // Filter atoms to those relevant to the chains
         List<Atom> relevantAtoms = nmaController.getStructureCAlphaAtomsByChain(
                 this.structure, this.chains, atomList);
 
-        // Ensure modes are in vibrational format
+        // ============ NEW: Check if we got valid atoms ============
+        if (relevantAtoms == null) {
+            log.warn("computeSnapshot: getStructureCAlphaAtomsByChain returned null");
+            relevantAtoms = new ArrayList<>();
+        }
+
+        // Ensure modes are in vibrational format - with null safety
         for (NMA nma : nmaList) {
-            if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)
-                    || !nma.isModeVibrationalMapCompForChain()) {
-                nma.rawModeToVibrational();
+            if (nma == null) {
+                continue;
+            }
+
+            try {
+                if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)
+                        || !nma.isModeVibrationalMapCompForChain()) {
+                    nma.rawModeToVibrational();
+                }
+            } catch (Exception ex) {
+                log.warn("Error converting mode " + nma.getNumber() + " to vibrational: " + ex.getMessage());
+                // Continue with other modes
             }
         }
 
@@ -983,6 +1009,23 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException, IncompleteDataException {
+
+        // ============ NEW: Early validation ============
+        if (this.structure == null) {
+            log.warn("localCompSnapshotRebuildSC: Structure is null - aborting");
+            return new HashMap<>();
+        }
+
+        if (selCalphaTunnelList == null || selCalphaTunnelList.isEmpty()) {
+            log.warn("localCompSnapshotRebuildSC: Empty atom list - aborting");
+            return new HashMap<>();
+        }
+
+        if (this.chains == null || this.chains.isEmpty()) {
+            log.warn("localCompSnapshotRebuildSC: No chains defined - aborting");
+            return new HashMap<>();
+        }
+
         Atom[] refs;
         int id = 0;
         Residue res;
@@ -990,12 +1033,33 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Vector3f[] ref2 = new Vector3f[20];
         HashMap<Atom, Vector3f> resultVecMap = new HashMap<>();
 
-        // Change 02022020: Get first after removing them all
+        // ============ NEW: Null-safe chain list access ============
         List<Atom> cAlphaAtomList = this.structure.getCAlphaAtoms();
+        if (cAlphaAtomList == null || cAlphaAtomList.isEmpty()) {
+            log.warn("localCompSnapshotRebuildSC: No C-alpha atoms in structure");
+            return new HashMap<>();
+        }
+
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
         int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+
         for (Atom atom : selCalphaTunnelList) {
+            // ============ NEW: Null check for atom ============
+            if (atom == null) {
+                continue;
+            }
+
             res = atom.getResidue();
+            if (res == null) {
+                continue;
+            }
+
+            // ============ NEW: Null check for chain ============
+            Chain atomChain = atom.getChain();
+            if (atomChain == null) {
+                continue;
+            }
+
             if (!res.isSolvent() && res.isAminoAcid()
                     && this.chains.contains(atom.getChain())
                     && res.getId() != resPrev.getId()

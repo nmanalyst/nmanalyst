@@ -2946,9 +2946,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 .filter(r -> displayedChainSet.contains(r.getChain().getIdentifier()))
                 .collect(Collectors.groupingBy(r -> r.getChain().getIdentifier()));
 
-        LOG_FLUCTS.info("getSequencesFiltered for " + structure.getName()
-                + ": found residues in " + residuesByChain.size() + " chains");
-
         Set<ResidueSequence> sequences = new HashSet<>();
 
         // Process each chain's residues separately to handle gaps correctly
@@ -3004,7 +3001,6 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             }
         }
 
-        LOG_FLUCTS.info("getSequencesFiltered: created " + sequences.size() + " sequences total");
         return sequences;
     }
 
