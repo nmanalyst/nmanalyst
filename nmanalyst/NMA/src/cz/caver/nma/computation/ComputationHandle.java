@@ -327,7 +327,7 @@ public final class ComputationHandle {
      * @param action The action to run on cancellation
      * @return This handle for method chaining
      */
-    public ComputationHandle onCancel(Runnable action) {
+    public ComputationHandle onComplete(Runnable action) {
         return onCleanup(action);
     }
 

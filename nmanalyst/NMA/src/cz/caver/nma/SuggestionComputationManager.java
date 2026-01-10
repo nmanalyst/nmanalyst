@@ -196,7 +196,7 @@ public class SuggestionComputationManager {
         ComputationHandle handle = computationRegistry.startComputation(computationType, structure);
 
         // Register cleanup callback
-        handle.onCancel(() -> {
+        handle.onComplete(() -> {
             LOG.info(type + " computation cleanup triggered for: " + structure.getName());
             String key = getComputationKey(structure, type);
             activeHandles.remove(key);
