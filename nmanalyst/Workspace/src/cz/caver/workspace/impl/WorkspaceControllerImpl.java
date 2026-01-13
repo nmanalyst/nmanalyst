@@ -75,6 +75,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.logging.Level;
@@ -136,9 +137,9 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     /**
      * Listeners.
      */
-    private List<WorkspaceListener> workspaceListeners = new ArrayList<>();
-    private List<WorkspaceStateListener> stateListeners = new ArrayList<>();
-    private List<WorkspaceDataListener> dataListeners = new ArrayList<>();
+    private List<WorkspaceListener> workspaceListeners = new CopyOnWriteArrayList<>();
+    private List<WorkspaceStateListener> stateListeners = new CopyOnWriteArrayList<>();
+    private List<WorkspaceDataListener> dataListeners = new CopyOnWriteArrayList<>();
     /**
      * Logger.
      */
