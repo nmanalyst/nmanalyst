@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,12 +78,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private static final StructureFilterManager filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
     private static final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-    private static final NMACombination tunnelsComputedForModeComp = Lookup.getDefault().lookup(NMAController.class)
-            .getActiveCombinationByStruct(nmaController.getSelectedStructure());
-    private static final NMA tunnelsComputedForMode = Lookup.getDefault().lookup(NMAController.class)
-            .getActiveModeByStruct(nmaController.getSelectedStructure());
-    private Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
-    private HashMap<Integer, Integer> structureAtomsPosMap = new HashMap<>();
+    private final Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
     protected static Boolean isTrajAlreadyComputed = false;
 
     protected ModeTrajectory(Builder<?> builder) {
@@ -446,6 +442,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
 
+        // ============ Context validation at entry point ============
+        if (!isContextValidForNMAList(nmaList)) {
+            throw new IllegalStateException(
+                    "ModeTrajectory context is stale. The workspace has changed since this trajectory was created.");
+        }
+
         // Generate coefficient ranges for trajectory
         // Negative values: from -amplitude to 0 in increments of amplitude/(trajRangeNegPos/2)
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude,
@@ -722,20 +724,31 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     /**
-     *
      * @param atom Tunnel atom
-     * @param nmaList List of selected modes (can be only atomRefs single Mode)
-     *
+     * @param nmaList List of selected modes
      * @return List of Mode Vector per selected atom
      */
     public List<Vector3f> getAtomModeVecList(Atom atom, List<NMA> nmaList) {
         List<Vector3f> nmaVecList = new ArrayList<>();
-        nmaList.forEach(nma -> {
-            float x = nma.getVibrationalAtomX(atom);
-            float y = nma.getVibrationalAtomY(atom);
-            float z = nma.getVibrationalAtomZ(atom);
-            nmaVecList.add(new Vector3f(x, y, z));
-        });
+
+        // Minimal null guard - context already validated upstream
+        if (atom == null || nmaList == null) {
+            return nmaVecList;
+        }
+
+        try {
+            nmaList.forEach(nma -> {
+                float x = nma.getVibrationalAtomX(atom);
+                float y = nma.getVibrationalAtomY(atom);
+                float z = nma.getVibrationalAtomZ(atom);
+                nmaVecList.add(new Vector3f(x, y, z));
+            });
+        } catch (NullPointerException e) {
+            // Safety net for stale context that slipped through
+            log.error("Stale context detected in getAtomModeVecList - atom/NMA mismatch");
+            throw new IllegalStateException("Context mismatch: atom does not belong to NMA structure", e);
+        }
+
         return nmaVecList;
     }
 
@@ -870,9 +883,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList) {
 
         Map<Atom, Vector3f> resultMap = new HashMap<>();
+
+        // Minimal null guard
+        if (atomList == null || atomList.isEmpty() || nmaList == null || nmaList.isEmpty()) {
+            return resultMap;
+        }
+
         int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
 
-        // Get original position map once
         Map<Structure, Map<Atom, Vector3f>> posMap = nmaController.getInitialPositionMapByStruct(
                 this.structure, initialSnapId);
 
@@ -881,39 +899,24 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             originalPositions = posMap.get(this.structure);
         }
 
-        // Process each atom
+        // Process each atom - context already validated at compTrajectoryUnified entry
         for (Atom atom : atomList) {
-            // Get mode vectors for this atom
-            List<Vector3f> modeVectors = getAtomModeVecList(atom, nmaList);
+            if (atom == null) {
+                continue;
+            }
 
-            // Compute displacement vector
+            List<Vector3f> modeVectors = getAtomModeVecList(atom, nmaList);
             Vector3f displacement = compLinearCombVec(modeVectors, coeffList);
 
-            // Get position - carefully check if original position exists
-            Vector3f originalPos = null;
-            if (originalPositions != null) {
-                originalPos = originalPositions.get(atom);
-            }
+            Vector3f originalPos = (originalPositions != null) ? originalPositions.get(atom) : null;
+            Vector3f basePos = (originalPos != null) ? originalPos : atom.getPosition(initialSnapId);
 
-            // If we have original position, use it; otherwise fall back to current position
-            if (originalPos != null) {
-                // Apply displacement to original position
-                Vector3f newPos = new Vector3f(
-                        (originalPos.x * 0.1f + displacement.x) / 0.1f,
-                        (originalPos.y * 0.1f + displacement.y) / 0.1f,
-                        (originalPos.z * 0.1f + displacement.z) / 0.1f
-                );
-                resultMap.put(atom, newPos);
-            } else {
-                // Fallback to current position
-                Vector3f currentPos = atom.getPosition(initialSnapId);
-                Vector3f newPos = new Vector3f(
-                        (currentPos.x * 0.1f + displacement.x) / 0.1f,
-                        (currentPos.y * 0.1f + displacement.y) / 0.1f,
-                        (currentPos.z * 0.1f + displacement.z) / 0.1f
-                );
-                resultMap.put(atom, newPos);
-            }
+            Vector3f newPos = new Vector3f(
+                    (basePos.x * 0.1f + displacement.x) / 0.1f,
+                    (basePos.y * 0.1f + displacement.y) / 0.1f,
+                    (basePos.z * 0.1f + displacement.z) / 0.1f
+            );
+            resultMap.put(atom, newPos);
         }
 
         return resultMap;
@@ -2449,5 +2452,70 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     public Map<Integer, Map<Atom, Vector3f>> getCurrSnapMapBySnapId() {
         return this.currSnapMapBySnapId;
+    }
+
+    /**
+     * Validates that this ModeTrajectory's context is compatible with the given
+     * NMA objects. This is a fast validation that samples only the first NMA
+     * object.
+     *
+     * @param nmaList The NMA objects to validate against
+     * @return true if context is valid, false if stale/incompatible
+     */
+    public boolean isContextValidForNMAList(Collection<NMA> nmaList) {
+        // Basic null checks
+        if (this.structure == null || this.chains == null || this.chains.isEmpty()) {
+            log.warn("Context validation failed: trajectory has null structure or empty chains");
+            return false;
+        }
+
+        if (nmaList == null || nmaList.isEmpty()) {
+            log.warn("Context validation failed: NMA list is null or empty");
+            return false;
+        }
+
+        // Sample only the first NMA - all NMAs in a set come from the same computation
+        NMA sampleNMA = nmaList.iterator().next();
+        if (sampleNMA == null) {
+            log.warn("Context validation failed: first NMA is null");
+            return false;
+        }
+
+        Structure nmaStructure = sampleNMA.getStructure();
+        if (nmaStructure == null) {
+            log.warn("Context validation failed: NMA has null structure");
+            return false;
+        }
+
+        // Identity check - different object means different structure
+        if (nmaStructure != this.structure) {
+            log.warn("Context validation failed: structure mismatch. "
+                    + "Trajectory structure: " + this.structure.getName()
+                    + ", NMA structure: " + nmaStructure.getName());
+            return false;
+        }
+
+        // Get chain list directly from NMAs - O(1) access
+        List<String> nmaChainIds = sampleNMA.getNmas().getComputedForChainList();
+        if (nmaChainIds == null || nmaChainIds.isEmpty()) {
+            log.warn("Context validation failed: NMA has no computed chain information");
+            return false;
+        }
+
+        // Extract trajectory chain identifiers
+        Set<String> trajectoryChainIds = this.chains.stream()
+                .map(Chain::getIdentifier)
+                .collect(Collectors.toSet());
+
+        // Exact match required
+        Set<String> nmaChainIdSet = new HashSet<>(nmaChainIds);
+        if (!trajectoryChainIds.equals(nmaChainIdSet)) {
+            log.warn("Context validation failed: chain set mismatch. "
+                    + "Trajectory chains: " + trajectoryChainIds
+                    + ", NMA computed for chains: " + nmaChainIdSet);
+            return false;
+        }
+
+        return true;
     }
 }
