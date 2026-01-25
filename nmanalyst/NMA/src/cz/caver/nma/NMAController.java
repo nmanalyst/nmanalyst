@@ -772,11 +772,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private static class ComputationStateSNMV {
+    private static class ComputationStateNormalModeView {
 
         final AtomicReference<LifecycleState> state = new AtomicReference<>(LifecycleState.IDLE);
         final AtomicLong lastStateChangeTime = new AtomicLong(0);
-        final AtomicReference<Promise<Void>> activePromise = new AtomicReference<>(null);
+        final AtomicReference<Promise<?>> activePromise = new AtomicReference<>(null);
         volatile Object pendingParameters = null;
         final ReentrantLock stateLock = new ReentrantLock();
 
@@ -790,7 +790,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private final Map<TunnelChartResult, ComputationStateSNMV> computationStatesSNMV = new ConcurrentHashMap<>();
+    private final Map<TunnelChartResult, ComputationStateNormalModeView> computationStateNormalModeViews = new ConcurrentHashMap<>();
 
     // Map to store the promise of the currently active sphere chart computation for a given context
     private final Map<TunnelChartResult, Promise<Void>> activeSphereChartComputations = new ConcurrentHashMap<>();
@@ -5587,6 +5587,85 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .thenApply(r -> null);
     }
 
+    /**
+     * Store pending CNMV parameters (similar to SNMV).
+     */
+    private void storePendingCNMVParameters(TunnelChartResult computationKey,
+            NMAResult nmaRes, Tunnel tunnel) {
+
+        ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(computationKey);
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("nmaRes", nmaRes);
+        params.put("tunnel", tunnel);
+        params.put("workspaceGeneration", computationRegistry.getCurrentGeneration());
+
+        state.pendingParameters = params;
+
+        LOG_NMA.debug("Stored pending CNMV parameters for key: " + computationKey);
+    }
+
+    /**
+     * Setup completion handler for CNMV (similar to SNMV).
+     */
+    private void setupCNMVCompletionHandler(Promise<?> promise, TunnelChartResult key,
+            ComputationHandle handle) {
+
+        promise.whenComplete((result, error) -> {
+            // Check generation
+            long currentGen = computationRegistry.getCurrentGeneration();
+            long handleGen = handle.getWorkspaceGeneration();
+
+            if (currentGen != handleGen) {
+                LOG_NMA.info("CNMV completion: Workspace generation changed - minimal cleanup");
+                computationRegistry.unregister(handle);
+                return;
+            }
+
+            ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(key);
+
+            // Check for pending parameters
+            @SuppressWarnings("unchecked")
+            Map<String, Object> pendingParams = (Map<String, Object>) state.pendingParameters;
+
+            if (pendingParams != null) {
+                state.pendingParameters = null;
+
+                // Validate pending parameters generation
+                Long pendingGen = (Long) pendingParams.get("workspaceGeneration");
+                if (pendingGen != null && pendingGen == currentGen) {
+                    LOG_NMA.info("CNMV: Processing pending parameters");
+
+                    NMAResult nmaRes = (NMAResult) pendingParams.get("nmaRes");
+                    Tunnel tunnel = (Tunnel) pendingParams.get("tunnel");
+
+                    // Re-trigger computation
+                    computeCompositionChart_2(nmaRes, tunnel);
+                } else {
+                    LOG_NMA.info("CNMV: Discarding stale pending parameters");
+                }
+            }
+
+            computationRegistry.unregister(handle);
+        });
+    }
+
+    /**
+     * Helper to force redraw CNMV panel.
+     */
+    private void forceRedrawCombineNMAPanel() {
+        WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+        if (wm != null) {
+            TopComponent tc = wm.findTopComponent("CombineNMATopComponent");
+            if (tc instanceof CombineNMATopComponent) {
+                CombineNMATopComponent combTc = (CombineNMATopComponent) tc;
+                if (combTc.getCombineNMAPanel1() != null) {
+                    combTc.getCombineNMAPanel1().forceChartRedraw();
+                }
+            }
+        }
+    }
+
     public Promise<Void> selectActiveTunnelLiningResidues(Tunnel tunnel) throws IllegalArgumentException {
         Structure struct = tunnel.getStructure();
         // Get the ModeExploration from the TopComponent settings
@@ -5656,166 +5735,340 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      *
      * @throws IllegalArgumentException
      */
-    public Promise<Object> computeCompositionChart_2(@NonNull NMAResult nmaRes, Tunnel tunnel) throws IllegalArgumentException {
-        //return getOptionalTopCompModeExploration(nmaRes.getStructure(), true)
-        //        .map(modeExpl -> computeAsyncTask("Computing Normal Mode combination.", new ListenableRunnable(1) {
+    /**
+     * Computes combination chart with unified workspace-aware infrastructure.
+     */
+    public Promise<Object> computeCompositionChart_2(@NonNull NMAResult nmaRes, Tunnel tunnel)
+            throws IllegalArgumentException {
 
-        // Get the ModeExploration from the TopComponent settings
-        ModeExploration modeExpl = getOrCreateModeExploration(nmaRes.getStructure(), true);
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
+        if (nmaRes == null || tunnel == null) {
+            return Promises.failure(new IllegalArgumentException("NMA result and tunnel cannot be null"));
+        }
+
+        final Structure structure = nmaRes.getStructure();
+        if (structure == null) {
+            return Promises.failure(new IllegalArgumentException("Structure is null"));
+        }
+
+        // ============ Reject if workspace is loading ============
+        if (computationRegistry.isLoadingWorkspace()) {
+            LOG_NMA.info("Rejecting CNMV computation request - workspace is loading");
+            return Promises.failure(new IllegalStateException(
+                    "Cannot start computation while workspace is loading."));
+        }
+
+        // ============ Start computation with registry ============
+        final ComputationHandle handle = computationRegistry.startComputation("CNMV", structure);
+
+        // ============ Register cleanup callbacks ============
+        handle.onComplete(() -> {
+            LOG_NMA.info("CNMV cleanup triggered for: " + handle.getId());
+            if (handle.isCancelled()) {
+                resetCombineNMAPlotState();
+            }
+        });
+
+        // ============ Get ModeExploration (with isCombined=true) ============
+        ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
+        if (modeExpl == null) {
+            computationRegistry.unregister(handle);
+            return Promises.failure(new IllegalArgumentException(
+                    "Failed to create ModeExploration for structure: " + structure.getName()));
+        }
+
+        // ============ Create computation key (isCombined=true) ============
+        final TunnelChartResult computationKey = getTunnelChartResult(modeExpl);
+        if (computationKey == null) {
+            computationRegistry.unregister(handle);
+            return Promises.failure(new IllegalArgumentException("Failed to create computation key"));
+        }
+
+        // ============ Use unified state management ============
+        ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(computationKey);
+
+        // ============ Check current state and handle accordingly ============
+        if (!state.stateLock.tryLock()) {
+            LOG_NMA.info("CNMV computation already in progress for key: " + computationKey);
+            computationRegistry.unregister(handle);
+            return Promises.success(null);
+        }
+
+        try {
+            LifecycleState currentState = state.state.get();
+
+            switch (currentState) {
+                case RUNNING:
+                case CANCELING:
+                    // Queue this request
+                    LOG_NMA.info("CNMV computation busy, queueing request for: " + computationKey);
+                    storePendingCNMVParameters(computationKey, nmaRes, tunnel);
+                    computationRegistry.unregister(handle);
+                    return Promises.success(null);
+
+                case COMPLETED:
+                    // Check cache
+                    Optional<NMACombinationDataset> cachedDataset = chartCacheManager.getCNMVDataset(computationKey);
+                    if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
+                        LOG_NMA.info("Using cached CNMV dataset for: " + computationKey);
+
+                        final NMACombinationDataset dataset = cachedDataset.get();
+                        setDataset(NMADataType.COMBINE, dataset);
+
+                        SwingUtilities.invokeLater(() -> {
+                            dataset.repaintJFreeChart();
+                            forceRedrawCombineNMAPanel();
+                        });
+
+                        computationRegistry.unregister(handle);
+                        return Promises.success(null);
+                    }
+                    // Fall through to fresh computation
+                    break;
+
+                case IDLE:
+                case FAILED:
+                default:
+                    // Proceed with computation
+                    break;
+            }
+
+            // ============ Transition to RUNNING ============
+            state.updateState(LifecycleState.RUNNING);
+
+        } finally {
+            state.stateLock.unlock();
+        }
+
+        // ============ Capture generation for validation ============
+        final long capturedGeneration = computationRegistry.getCurrentGeneration();
+        final ModeExploration finalModeExpl = modeExpl;
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
-                NMACombinationDataset mergedCombineSphereDataset = new NMACombinationDataset();
-                Structure struct = nmaRes.getStructure();
-
-                // Stop computation for more than 6 modes
-                if (getActiveCombinationByStruct(struct) != null) {
-                    int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
-                    if (modeSize > 6 || modeSize < 2) {
-                        LOG_NMA.error("Loading Normal Modes failed");
-                        Dialogs.showMessageDialog("<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of 6 normal modes are supported<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
+                try {
+                    // ============ Check generation at start ============
+                    if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
+                        LOG_NMA.info("CNMV: Aborting - workspace generation changed at start");
                         return;
                     }
-                } else {
-                    return;
-                }
 
-                // Check mass weighting
-                NMAs nma_s = nmaRes.getNMAs();
-                if (nma_s.getResidueMassHashMap().isEmpty()) {
-                    nma_s.loadMassesDataFromFile();
-                }
+                    // ============ Check handle cancellation ============
+                    if (handle.isCancelled()) {
+                        LOG_NMA.info("CNMV: Aborting - computation was cancelled at start");
+                        return;
+                    }
 
-                // Tunnel selection
-                selectionController.removeEmptySelections();
-                GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
+                    NMACombinationDataset mergedCombineSphereDataset = new NMACombinationDataset();
+                    Structure struct = nmaRes.getStructure();
 
-                // find residues
-                LiningResidues liningResidues = new LiningResidues();
-                Set<Residue> residues;
-                try {
-                    residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel()));
-                } catch (NullPointerException npe) {
-                    callLiningResiduesError(struct);
-                    return;
-                }
-                Set<Chain> residuesChainsId = residues.stream().map(Residue::getChain).collect(Collectors.toSet());
-                if (residues.isEmpty() || Collections.disjoint(residuesChainsId, modeExpl.getChains())) {
-                    callLiningResiduesError(struct);
-                    return;
-                }
-                residues.forEach(ge::select);
-                List<Residue> remain = new ArrayList<>(residues);
+                    // Stop computation for more than 6 modes
+                    if (getActiveCombinationByStruct(struct) != null) {
+                        int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
+                        if (modeSize > 6 || modeSize < 2) {
+                            LOG_NMA.error("Loading Normal Modes failed");
+                            Dialogs.showMessageDialog("<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of 6 normal modes are supported<br />Please, try again.</body></html>",
+                                    "NMA Computation",
+                                    NotifyDescriptor.ERROR_MESSAGE);
+                            return;
+                        }
+                    } else {
+                        return;
+                    }
 
-                // Compute mode displacements of Calphas for the mode combination
-                float amplitude = (float) modeExpl.getAmplitude();
-                Float[] coeffArrayInit = new Float[]{amplitude, -amplitude};
-                AtomPositions ap = struct.getAtomPositions();
-                final List<Vector3f> positions;
-                if (getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure()) < ap.getSnapshotCount()) {
-                    positions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
-                } else {
-                    positions = new ArrayList<>(0);
-                }
+                    // ============ Check generation before heavy work ============
+                    if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
+                        LOG_NMA.info("CNMV: Aborting before heavy computation");
+                        return;
+                    }
 
-                // Get 2 lists: allAtoms and calphaAtoms
-                HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
-                for (Residue res : remain) {
-                    if (res.isAminoAcid()) {
-                        List<Atom> allResAtoms = getIsStructAlternateMap().get(struct) != null && getIsStructAlternateMap().get(struct)
-                                ? new ArrayList<>(res.getAllAtoms()) : new ArrayList<>(res.getAtoms());
-                        for (Atom at : allResAtoms) {
-                            if (getAtomIsAlternateLocationMatching(at)) {
-                                // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                      
-                                tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
+                    // Check mass weighting
+                    NMAs nma_s = nmaRes.getNMAs();
+                    if (nma_s.getResidueMassHashMap().isEmpty()) {
+                        nma_s.loadMassesDataFromFile();
+                    }
+
+                    // Tunnel selection
+                    selectionController.removeEmptySelections();
+                    GlobalSelection ge = new GlobalSelection(selectionController.generateSelectionId(), "residues of " + tunnel.getName());
+
+                    // find residues
+                    LiningResidues liningResidues = new LiningResidues();
+                    Set<Residue> residues;
+                    try {
+                        residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(finalModeExpl.getTunnel()));
+                    } catch (NullPointerException npe) {
+                        callLiningResiduesError(struct);
+                        return;
+                    }
+                    Set<Chain> residuesChainsId = residues.stream().map(Residue::getChain).collect(Collectors.toSet());
+                    if (residues.isEmpty() || Collections.disjoint(residuesChainsId, finalModeExpl.getChains())) {
+                        callLiningResiduesError(struct);
+                        return;
+                    }
+                    residues.forEach(ge::select);
+                    List<Residue> remain = new ArrayList<>(residues);
+
+                    // Compute mode displacements of Calphas for the mode combination
+                    float amplitude = (float) finalModeExpl.getAmplitude();
+                    Float[] coeffArrayInit = new Float[]{amplitude, -amplitude};
+                    AtomPositions ap = struct.getAtomPositions();
+                    final List<Vector3f> positions;
+                    if (getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure()) < ap.getSnapshotCount()) {
+                        positions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure())));
+                    } else {
+                        positions = new ArrayList<>(0);
+                    }
+
+                    // Get 2 lists: allAtoms and calphaAtoms
+                    HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
+                    for (Residue res : remain) {
+                        if (res.isAminoAcid()) {
+                            List<Atom> allResAtoms = getIsStructAlternateMap().get(struct) != null && getIsStructAlternateMap().get(struct)
+                                    ? new ArrayList<>(res.getAllAtoms()) : new ArrayList<>(res.getAtoms());
+                            for (Atom at : allResAtoms) {
+                                if (getAtomIsAlternateLocationMatching(at)) {
+                                    tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure())));
+                                }
                             }
                         }
                     }
-                }
 
-                final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
+                    final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
 
-                HashMap<NMA, List<Float>> input = new HashMap<>();
-                for (NMA nm : getActiveCombinationByStruct(struct).getNmaSet()) {
-                    input.put(nm, Arrays.asList(coeffArrayInit));
-                }
-                List<HashMap<NMA, Float>> out = Combinations(input);
-                TunnelChartResult tunnelChartResult = getTunnelChartResult(modeExpl);
-
-                // Compute snapshot per combination
-                if (!combinationPrecomputedDatasets.containsKey(tunnelChartResult)) {
-                    List<NMADataItem> dataItems = new ArrayList<>();
-                    List<NMACombination> nmaCombinationList = new ArrayList<>();
-                    for (HashMap<NMA, Float> combMap : out) {
-                        //TODO Be careful with Map to List ordering!!
-                        List<NMA> combMapNMAList = new ArrayList<>(combMap.keySet());
-                        List<Float> combMapFloatList = new ArrayList<>(combMap.values());
-
-                        Map<Atom, Vector3f> testSnapMap = computeCombination(combMapNMAList, posInitTunnelCalphasList, combMapFloatList, modeExpl);
-                        // Create the reconstructed spheres
-                        ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, testSnapMap, false);
-                        // Create the modeCombination
-                        NMACombination modeComb = new NMACombination(
-                                generateNMACombinationId(),
-                                struct,
-                                new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()),
-                                Color.CYAN);
-                        modeComb.setPhases(combMapFloatList);
-                        nmaCombinationList.add(modeComb);
-
-                        for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel())).getSpheres()) {
-                            NMADataItem result = createNMADataItem(struct, modeExpl, sphere, sphereVecList, testSnapMap, positions, modeComb, amplitude);
-                            dataItems.add(result);
-                        }
+                    HashMap<NMA, List<Float>> input = new HashMap<>();
+                    for (NMA nm : getActiveCombinationByStruct(struct).getNmaSet()) {
+                        input.put(nm, Arrays.asList(coeffArrayInit));
                     }
-                    NMACombinationDataset sphereDataset = new NMACombinationDataset();
-                    sphereDataset.addDataItems(dataItems);
+                    List<HashMap<NMA, Float>> out = Combinations(input);
+                    TunnelChartResult tunnelChartResult = getTunnelChartResult(finalModeExpl);
 
-                    // Add these lines to explicitly initialize properties after creation
-                    LOG_NMA.info("Initializing combination dataset properties");
-                    sphereDataset.forcePropertyValueUpdate();  // Force property value initialization
-                    sphereDataset.updateDatasetProperties();   // Update dataset property map
-                    sphereDataset.rebuildLookupTables();       // Rebuild lookup tables
-
-                    combinationPrecomputedDatasets.put(tunnelChartResult, sphereDataset);
-                    setNMACombinationListByStruct(struct, nmaCombinationList);
-                } else {
-                    // dataset is already computed
-                    progress(nmaRes.getStructure().getKeyframeCount());
-                }
-                mergedCombineSphereDataset.addDataItems(combinationPrecomputedDatasets.get(tunnelChartResult).getDataItems());
-                setDataset(NMADataType.COMBINE, mergedCombineSphereDataset);
-
-                // Request forceful redraw on EDT thread
-                SwingUtilities.invokeLater(() -> {
-                    // Force repaint
-                    mergedCombineSphereDataset.repaintJFreeChart();
-
-                    // Find CombineNMATopComponent and force redraw
-                    WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
-                    TopComponent tc = wm.findTopComponent("CombineNMATopComponent");
-                    if (tc instanceof CombineNMATopComponent) {
-                        CombineNMATopComponent combTc = (CombineNMATopComponent) tc;
-                        if (combTc.getCombineNMAPanel1() != null) {
-                            LOG_NMA.info("Forcing chart redraw for combination chart");
-                            combTc.getCombineNMAPanel1().forceChartRedraw();
-                        }
+                    // ============ Check generation before cache lookup ============
+                    if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
+                        LOG_NMA.info("CNMV: Aborting before cache lookup");
+                        return;
                     }
-                });
+
+                    // Compute snapshot per combination - check cache using unified ChartCacheManager
+                    Optional<NMACombinationDataset> existingDataset = chartCacheManager.getCNMVDataset(tunnelChartResult);
+
+                    NMACombinationDataset sphereDataset;
+                    if (!existingDataset.isPresent() || existingDataset.get().isEmpty()) {
+                        List<NMADataItem> dataItems = new ArrayList<>();
+                        List<NMACombination> nmaCombinationList = new ArrayList<>();
+
+                        for (HashMap<NMA, Float> combMap : out) {
+                            // ============ Check generation periodically during loop ============
+                            if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
+                                LOG_NMA.info("CNMV: Aborting during computation loop");
+                                return;
+                            }
+
+                            List<NMA> combMapNMAList = new ArrayList<>(combMap.keySet());
+                            List<Float> combMapFloatList = new ArrayList<>(combMap.values());
+
+                            Map<Atom, Vector3f> testSnapMap = computeCombination(combMapNMAList, posInitTunnelCalphasList, combMapFloatList, finalModeExpl);
+                            ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, testSnapMap, false);
+
+                            NMACombination modeComb = new NMACombination(
+                                    generateNMACombinationId(),
+                                    struct,
+                                    new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()),
+                                    Color.CYAN);
+                            modeComb.setPhases(combMapFloatList);
+                            nmaCombinationList.add(modeComb);
+
+                            for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(finalModeExpl.getTunnel())).getSpheres()) {
+                                NMADataItem result = createNMADataItem(struct, finalModeExpl, sphere, sphereVecList, testSnapMap, positions, modeComb, amplitude);
+                                dataItems.add(result);
+                            }
+                        }
+
+                        // ============ Final generation check before caching ============
+                        if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
+                            LOG_NMA.info("CNMV: Discarding computed results - generation changed or cancelled");
+                            return;
+                        }
+
+                        // ============ Validate structure is still valid before caching ============
+                        if (computationRegistry.getStructureCount() > 0
+                                && !computationRegistry.isStructureValid(struct)) {
+                            LOG_NMA.info("CNMV: Discarding - structure no longer valid");
+                            return;
+                        }
+
+                        sphereDataset = new NMACombinationDataset();
+                        sphereDataset.addDataItems(dataItems);
+
+                        LOG_NMA.info("Initializing combination dataset properties");
+                        sphereDataset.forcePropertyValueUpdate();
+                        sphereDataset.updateDatasetProperties();
+                        sphereDataset.rebuildLookupTables();
+
+                        // ============ Cache using unified ChartCacheManager ============
+                        chartCacheManager.putCNMVDataset(tunnelChartResult, sphereDataset);
+                        setNMACombinationListByStruct(struct, nmaCombinationList);
+                    } else {
+                        // dataset is already computed and valid
+                        sphereDataset = existingDataset.get();
+                        progress(nmaRes.getStructure().getKeyframeCount());
+                    }
+
+                    // ============ Final validation before display ============
+                    if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
+                        LOG_NMA.info("CNMV: Skipping display - generation changed or cancelled");
+                        return;
+                    }
+
+                    // ============ CRITICAL: All display operations on EDT with validation ============
+                    final NMACombinationDataset finalDataset = sphereDataset;
+                    final Structure finalStructure = struct;
+
+                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                        // === Validation checkpoint on EDT ===
+                        if (handle.isCancelled()) {
+                            LOG_NMA.info("CNMV: Skipping EDT display - computation was cancelled");
+                            return;
+                        }
+
+                        if (capturedGeneration != computationRegistry.getCurrentGeneration()) {
+                            LOG_NMA.info("CNMV: Skipping EDT display - workspace generation changed (captured: "
+                                    + capturedGeneration + ", current: " + computationRegistry.getCurrentGeneration() + ")");
+                            return;
+                        }
+
+                        if (!computationRegistry.isStructureValid(finalStructure)) {
+                            LOG_NMA.info("CNMV: Skipping EDT display - structure " + finalStructure.getName()
+                                    + " no longer valid in workspace");
+                            return;
+                        }
+
+                        // Now safe to display
+                        setDataset(NMADataType.COMBINE, finalDataset);
+                        forceRedrawCombineNMAPanel();
+                        LOG_NMA.info("CNMV: Successfully displayed dataset for " + finalStructure.getName()
+                                + " at generation " + capturedGeneration);
+                    });
+
+                } catch (Exception e) {
+                    LOG_NMA.error("Error in CNMV computation: " + e.getMessage(), e);
+                    state.updateState(LifecycleState.FAILED);
+                    throw e;
+                } finally {
+                    // Update state on completion
+                    if (state.state.get() == LifecycleState.RUNNING) {
+                        state.updateState(LifecycleState.COMPLETED);
+                    }
+                }
             }
-            /*}).thenApply(r -> null))
-            .orElseGet(() -> {
-            LOG_NMA.error("Failed to get ModeExploration for structure: " + nmaRes.getStructure().getName());
-            return Promises.success(null);
-            });*/
         };
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Computing Normal Mode combination.", runnable)
-                .thenApply(r -> null);
+
+        // Execute and setup completion handler
+        Promise<?> promise = computeAsyncTask("Computing Normal Mode combination.", runnable);
+        state.activePromise.set(promise);
+        setupCNMVCompletionHandler(promise, computationKey, handle);
+
+        return promise.thenApply(r -> null);
     }
 
     private NMADataItem createNMADataItem(Structure struct, ModeExploration modeExpl, Vector4f sphere, ArrayList<Vector4f> sphereVecList,
@@ -6741,8 +6994,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Gets or creates the complete state object for a computation key
      */
-    private ComputationStateSNMV getOrCreateComputationStateSNMV(TunnelChartResult key) {
-        return computationStatesSNMV.computeIfAbsent(key, k -> new ComputationStateSNMV());
+    private ComputationStateNormalModeView getOrCreateComputationStateNormalModeView(TunnelChartResult key) {
+        return computationStateNormalModeViews.computeIfAbsent(key, k -> new ComputationStateNormalModeView());
     }
 
     /**
@@ -6753,7 +7006,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Boolean isWholeVectorSet, Boolean isMassWeighted, Boolean isRawModes,
             Boolean isOnlyCalphas, Boolean isNmNormalized) {
 
-        ComputationStateSNMV state = getOrCreateComputationStateSNMV(computationKey);
+        ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(computationKey);
 
         Map<String, Object> params = new HashMap<>();
         params.put("nmaRes", nmaRes);
@@ -6780,7 +7033,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     @SuppressWarnings("unchecked")
     private Map<String, Object> retrieveAndClearPendingParameters(TunnelChartResult key) {
-        ComputationStateSNMV state = getOrCreateComputationStateSNMV(key);
+        ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(key);
         Map<String, Object> params = (Map<String, Object>) state.pendingParameters;
         state.pendingParameters = null;
         return params;
@@ -6941,7 +7194,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // --- Enhanced lifecycle management with queueing ---
-        ComputationStateSNMV state = getOrCreateComputationStateSNMV(computationKey);
+        ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(computationKey);
 
         if (!state.stateLock.tryLock()) {
             LOG_NMA.info("Cannot acquire lock for computation key: " + computationKey
@@ -6958,7 +7211,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         try {
             LifecycleState currentState = state.state.get();
-            Promise<Void> existingPromise = state.activePromise.get();
+            Promise<?> existingPromise = state.activePromise.get();
 
             switch (currentState) {
                 case IDLE:
@@ -6993,7 +7246,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return Promises.success(null);
 
                 case COMPLETED:
-                    Optional<NMADataset> cachedDataset = chartCacheManager.getDataset(computationKey);
+                    Optional<NMADataset> cachedDataset = chartCacheManager.getSNMVDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                         LOG_NMA.info("Using cached dataset for computation key: " + computationKey);
 
@@ -7095,7 +7348,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             state.updateState(LifecycleState.RUNNING);
 
             // ============ MODIFIED: Pass handle to computation task ============
-            ListenableRunnable computationTask = createComputationTask(
+            ListenableRunnable computationTask = createSNMVComputationTask(
                     nmaRes, tunnel, finalModeExpl.get(), isLargeComputation, isWholeVectorSet, isMassWeighted,
                     isRawModes, isOnlyCalphas, isNmNormalized, computationKey, handle
             );
@@ -7204,7 +7457,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Don't process pending parameters or update UI
                 return;
             }
-            ComputationStateSNMV state = getOrCreateComputationStateSNMV(key);
+            ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(key);
 
             boolean lockAcquired = state.stateLock.tryLock();
             try {
@@ -7313,7 +7566,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Creates a computation task with improved cancellation handling.
      */
-    private ListenableRunnable createComputationTask(NMAResult nmaRes, Tunnel tunnel, ModeExploration modeExpl,
+    private ListenableRunnable createSNMVComputationTask(NMAResult nmaRes, Tunnel tunnel, ModeExploration modeExpl,
             boolean isLargeComputation, boolean useWholeVectorSet, boolean useMassWeighted, boolean useRawModes,
             boolean useOnlyCalphas, boolean useNmNormalized, TunnelChartResult computationKey,
             ComputationHandle handle) {
@@ -7393,7 +7646,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
 
                     // Check for cached result
-                    Optional<NMADataset> cachedDataset = chartCacheManager.getDataset(computationKey);
+                    Optional<NMADataset> cachedDataset = chartCacheManager.getSNMVDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                         LOG_NMA.info("Found cached dataset during computation with "
                                 + cachedDataset.get().getDataItems().size() + " items");
@@ -7419,7 +7672,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (modeCount <= 0) {
                             LOG_NMA.warn("No modes available for computation after skipping rigid body modes");
                             NMADataset emptyDataset = new NMADataset();
-                            chartCacheManager.putDataset(computationKey, emptyDataset);
+                            chartCacheManager.putSNMVDataset(computationKey, emptyDataset);
                             setDataset(NMADataType.NMA, emptyDataset);
                             return;
                         }
@@ -7474,7 +7727,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             LOG_NMA.warn("No modes available to process for structure: "
                                     + modeExpl.getStructure().getName());
                             NMADataset sphereDataset = new NMADataset();
-                            chartCacheManager.putDataset(computationKey, sphereDataset);
+                            chartCacheManager.putSNMVDataset(computationKey, sphereDataset);
                             setDataset(NMADataType.NMA, sphereDataset);
                             return;
                         }
@@ -7669,7 +7922,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             clearDataset(NMADataType.NMA);
 
                             // Now trigger the async display
-                            createAndDisplayDataset(collectedDataItems, NMADataType.NMA, computationKey, handle);
+                            createAndDisplaySNMVDataset(collectedDataItems, NMADataType.NMA, computationKey, handle);
                         } else {
                             LOG_NMA.info("SNMV computation completed with cancellation - discarding "
                                     + collectedDataItems.size() + " collected items");
@@ -8337,7 +8590,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         private final MemoryMonitor memoryMonitor;
         private final long maxCacheSize;
 
-        // ============ NEW: Track the generation when each entry was cached ============
+        // ============ SNMV cache ============
+        private final ConcurrentHashMap<TunnelChartResult, NMADataset> snmvDatasets = new ConcurrentHashMap<>();
+
+        // ============ CNMV cache ============
+        private final ConcurrentHashMap<TunnelChartResult, NMACombinationDataset> cnmvDatasets = new ConcurrentHashMap<>();
+
+        // ============ Shared generation tracking ============
         private final ConcurrentHashMap<TunnelChartResult, Long> cacheGenerations = new ConcurrentHashMap<>();
 
         public ChartCacheManager(MemoryMonitor memoryMonitor) {
@@ -8345,90 +8604,162 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             this.maxCacheSize = Runtime.getRuntime().maxMemory() / 4;
         }
 
+        // -------------------------------------------------------------------------
+        // SNMV Methods (NMADataset)
+        // -------------------------------------------------------------------------
         /**
-         * Get a dataset from cache only if it's from the current workspace
-         * generation.
+         * Get SNMV dataset with generation and structure validation.
          */
-        public Optional<NMADataset> getDataset(TunnelChartResult key) {
-            if (getTunnelPrecomputedDatasets() == null || !getTunnelPrecomputedDatasets().containsKey(key)) {
+        public Optional<NMADataset> getSNMVDataset(TunnelChartResult key) {
+            if (snmvDatasets == null || !snmvDatasets.containsKey(key)) {
                 return Optional.empty();
             }
 
-            // ============ NEW: Check if cached entry is from current generation ============
-            Long cachedGeneration = cacheGenerations.get(key);
-            long currentGeneration = computationRegistry.getCurrentGeneration();
-
-            if (cachedGeneration == null || cachedGeneration != currentGeneration) {
-                LOG_NMA.debug("ChartCacheManager: Cache entry for " + key + " has stale generation "
-                        + "(cached: " + cachedGeneration + ", current: " + currentGeneration + ") - removing");
-                removeTunnChartResFromTunnelPrecomputedDatasets(key);
-                cacheGenerations.remove(key);
+            // Validate generation
+            if (!isGenerationValid(key)) {
+                LOG_NMA.info("ChartCacheManager: SNMV cache hit but generation mismatch - invalidating");
+                removeSNMVDataset(key);
                 return Optional.empty();
             }
 
-            // ============ NEW: Also validate structure is still in current workspace ============
-            Structure structure = key.getStructure();
-            if (structure != null && computationRegistry.getStructureCount() > 0
-                    && !computationRegistry.isStructureValid(structure)) {
-                LOG_NMA.debug("ChartCacheManager: Cache entry for " + key + " has invalid structure - removing");
-                removeTunnChartResFromTunnelPrecomputedDatasets(key);
-                cacheGenerations.remove(key);
+            // Validate structure
+            if (!isStructureValid(key)) {
+                LOG_NMA.info("ChartCacheManager: SNMV cache hit but structure no longer valid - invalidating");
+                removeSNMVDataset(key);
                 return Optional.empty();
             }
 
-            return Optional.ofNullable(getTunnelPrecomputedDatasetByTunnChartRes(key));
+            return Optional.ofNullable(snmvDatasets.get(key));
         }
 
         /**
-         * Store a dataset with memory awareness and generation tracking.
-         *
-         * @param key The cache key
-         * @param dataset The dataset to cache
-         * @param generation The workspace generation this dataset belongs to
+         * Put SNMV dataset with generation tracking.
          */
-        public void putDataset(TunnelChartResult key, NMADataset dataset) {
-            // ============ NEW: Validate generation before caching ============
+        public void putSNMVDataset(TunnelChartResult key, NMADataset dataset) {
             long currentGeneration = computationRegistry.getCurrentGeneration();
 
-            // ============ NEW: Validate structure is still valid ============
-            Structure structure = key.getStructure();
-            if (structure != null && computationRegistry.getStructureCount() > 0
-                    && !computationRegistry.isStructureValid(structure)) {
-                LOG_NMA.info("ChartCacheManager: Refusing to cache dataset for " + key
-                        + " - structure " + structure.getName() + " no longer valid");
+            // Validate structure before caching
+            if (!isStructureValid(key)) {
+                LOG_NMA.info("ChartCacheManager: Refusing to cache SNMV dataset - structure no longer valid");
                 return;
             }
 
-            // Ensure tunnelPrecomputedDatasets is initialized
-            if (getTunnelPrecomputedDatasets() == null) {
-                setTunnelPrecomputedDatasets(new ConcurrentHashMap<>());
-            }
-
-            // Check memory status before caching
+            // Check memory
             if (memoryMonitor.isMemoryLow()) {
-                pruneCache();
+                pruneCaches();
             }
 
-            // Store dataset
-            setTunnelPrecomputedDatasetByTunnChartRes(key, dataset);
-
-            // ============ NEW: Track the generation ============
+            snmvDatasets.put(key, dataset);
             cacheGenerations.put(key, currentGeneration);
 
-            LOG_NMA.info("ChartCacheManager: Cached dataset for " + key + " at generation "
-                    + currentGeneration + ", cache size: " + getTunnelPrecomputedDatasets().size());
+            LOG_NMA.info("ChartCacheManager: Cached SNMV dataset for " + key
+                    + " at generation " + currentGeneration);
         }
 
         /**
-         * Remove all entries from generations older than the specified
-         * generation. Call this during workspace transitions.
+         * Remove SNMV dataset.
          */
-        public void invalidateEntriesBeforeGeneration(long generation) {
-            if (getTunnelPrecomputedDatasets() == null || getTunnelPrecomputedDatasets().isEmpty()) {
-                LOG_NMA.debug("ChartCacheManager: No entries to invalidate");
+        public void removeSNMVDataset(TunnelChartResult key) {
+            snmvDatasets.remove(key);
+            cacheGenerations.remove(key);
+        }
+
+        // -------------------------------------------------------------------------
+        // CNMV Methods (NMACombinationDataset)
+        // -------------------------------------------------------------------------
+        /**
+         * Get CNMV dataset with generation and structure validation.
+         */
+        public Optional<NMACombinationDataset> getCNMVDataset(TunnelChartResult key) {
+            if (cnmvDatasets == null || !cnmvDatasets.containsKey(key)) {
+                return Optional.empty();
+            }
+
+            // Validate generation
+            if (!isGenerationValid(key)) {
+                LOG_NMA.info("ChartCacheManager: CNMV cache hit but generation mismatch - invalidating");
+                removeCNMVDataset(key);
+                return Optional.empty();
+            }
+
+            // Validate structure
+            if (!isStructureValid(key)) {
+                LOG_NMA.info("ChartCacheManager: CNMV cache hit but structure no longer valid - invalidating");
+                removeCNMVDataset(key);
+                return Optional.empty();
+            }
+
+            return Optional.ofNullable(cnmvDatasets.get(key));
+        }
+
+        /**
+         * Put CNMV dataset with generation tracking.
+         */
+        public void putCNMVDataset(TunnelChartResult key, NMACombinationDataset dataset) {
+            long currentGeneration = computationRegistry.getCurrentGeneration();
+
+            // Validate structure before caching
+            if (!isStructureValid(key)) {
+                LOG_NMA.info("ChartCacheManager: Refusing to cache CNMV dataset - structure no longer valid");
                 return;
             }
 
+            // Check memory
+            if (memoryMonitor.isMemoryLow()) {
+                pruneCaches();
+            }
+
+            cnmvDatasets.put(key, dataset);
+            cacheGenerations.put(key, currentGeneration);
+
+            LOG_NMA.info("ChartCacheManager: Cached CNMV dataset for " + key
+                    + " at generation " + currentGeneration);
+        }
+
+        /**
+         * Remove CNMV dataset.
+         */
+        public void removeCNMVDataset(TunnelChartResult key) {
+            cnmvDatasets.remove(key);
+            cacheGenerations.remove(key);
+        }
+
+        // -------------------------------------------------------------------------
+        // Shared Validation Methods
+        // -------------------------------------------------------------------------
+        /**
+         * Check if cached entry's generation is still valid.
+         */
+        private boolean isGenerationValid(TunnelChartResult key) {
+            Long cachedGeneration = cacheGenerations.get(key);
+            if (cachedGeneration == null) {
+                return true;  // No generation tracked, allow access
+            }
+            return cachedGeneration == computationRegistry.getCurrentGeneration();
+        }
+
+        /**
+         * Check if cached entry's structure is still valid.
+         */
+        private boolean isStructureValid(TunnelChartResult key) {
+            Structure structure = key.getStructure();
+            if (structure == null) {
+                return false;
+            }
+            if (computationRegistry.getStructureCount() == 0) {
+                return true;  // No structures registered yet, allow
+            }
+            return computationRegistry.isStructureValid(structure);
+        }
+
+        // -------------------------------------------------------------------------
+        // Invalidation Methods
+        // -------------------------------------------------------------------------
+        /**
+         * Invalidate all entries from generations before the specified
+         * generation. Called during workspace transitions.
+         */
+        public void invalidateEntriesBeforeGeneration(long generation) {
             List<TunnelChartResult> toRemove = new ArrayList<>();
 
             for (Map.Entry<TunnelChartResult, Long> entry : cacheGenerations.entrySet()) {
@@ -8437,68 +8768,127 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
+            int snmvRemoved = 0;
+            int cnmvRemoved = 0;
+
             for (TunnelChartResult key : toRemove) {
-                removeTunnChartResFromTunnelPrecomputedDatasets(key);
+                if (snmvDatasets.remove(key) != null) {
+                    snmvRemoved++;
+                }
+                if (cnmvDatasets.remove(key) != null) {
+                    cnmvRemoved++;
+                }
+                cacheGenerations.remove(key);
+            }
+
+            if (snmvRemoved > 0 || cnmvRemoved > 0) {
+                LOG_NMA.info("ChartCacheManager: Invalidated " + snmvRemoved + " SNMV and "
+                        + cnmvRemoved + " CNMV cache entries from generation < " + generation);
+                System.gc();
+            }
+        }
+
+        /**
+         * Invalidate all entries for a specific structure.
+         */
+        public void invalidateEntriesForStructure(Structure structure) {
+            if (structure == null) {
+                return;
+            }
+
+            List<TunnelChartResult> toRemove = new ArrayList<>();
+
+            // Check SNMV entries
+            for (TunnelChartResult key : snmvDatasets.keySet()) {
+                if (structure.equals(key.getStructure())) {
+                    toRemove.add(key);
+                }
+            }
+
+            // Check CNMV entries
+            for (TunnelChartResult key : cnmvDatasets.keySet()) {
+                if (structure.equals(key.getStructure()) && !toRemove.contains(key)) {
+                    toRemove.add(key);
+                }
+            }
+
+            for (TunnelChartResult key : toRemove) {
+                snmvDatasets.remove(key);
+                cnmvDatasets.remove(key);
                 cacheGenerations.remove(key);
             }
 
             if (!toRemove.isEmpty()) {
                 LOG_NMA.info("ChartCacheManager: Invalidated " + toRemove.size()
-                        + " cache entries from generation < " + generation);
-                System.gc();
+                        + " cache entries for structure " + structure.getName());
             }
         }
 
-        public void invalidateEntriesForStructure(Structure structure) {
-            if (structure == null || getTunnelPrecomputedDatasets() == null
-                    || getTunnelPrecomputedDatasets().isEmpty()) {
+        /**
+         * Clear all caches.
+         */
+        public void clearAllCaches() {
+            int snmvSize = snmvDatasets.size();
+            int cnmvSize = cnmvDatasets.size();
+
+            snmvDatasets.clear();
+            cnmvDatasets.clear();
+            cacheGenerations.clear();
+
+            LOG_NMA.info("ChartCacheManager: Cleared all caches (SNMV: " + snmvSize
+                    + ", CNMV: " + cnmvSize + ")");
+            System.gc();
+        }
+
+        /**
+         * Prune caches when memory is low.
+         */
+        private void pruneCaches() {
+            int totalSize = snmvDatasets.size() + cnmvDatasets.size();
+            if (totalSize <= 2) {
                 return;
             }
 
-            List<TunnelChartResult> toRemove = getTunnelPrecomputedDatasets().keySet().stream()
-                    .filter(key -> structure.equals(key.getStructure()))
-                    .collect(Collectors.toList());
+            int removeCount = totalSize / 2;
+            LOG_NMA.info("ChartCacheManager: Pruning " + removeCount + " entries due to low memory");
 
-            if (!toRemove.isEmpty()) {
-                LOG_NMA.info("ChartCacheManager: Invalidating " + toRemove.size()
-                        + " cache entries for structure " + structure.getName());
-                for (TunnelChartResult key : toRemove) {
-                    removeTunnChartResFromTunnelPrecomputedDatasets(key);
-                    cacheGenerations.remove(key);
-                }
+            // Prefer removing older entries (lower generations)
+            List<Map.Entry<TunnelChartResult, Long>> sortedEntries = new ArrayList<>(cacheGenerations.entrySet());
+            sortedEntries.sort(Comparator.comparingLong(Map.Entry::getValue));
+
+            for (int i = 0; i < removeCount && i < sortedEntries.size(); i++) {
+                TunnelChartResult key = sortedEntries.get(i).getKey();
+                snmvDatasets.remove(key);
+                cnmvDatasets.remove(key);
+                cacheGenerations.remove(key);
             }
-        }
 
-        /**
-         * Remove least recently used entries when cache gets too large
-         */
-        private void pruneCache() {
-            if (getTunnelPrecomputedDatasets().size() > 1) {
-                List<TunnelChartResult> keys = new ArrayList<>(getTunnelPrecomputedDatasets().keySet());
-                int removeCount = getTunnelPrecomputedDatasets().size() / 2;
-
-                LOG_NMA.info("ChartCacheManager: Pruning " + removeCount + " entries from chart cache");
-
-                for (int i = 0; i < removeCount && i < keys.size(); i++) {
-                    TunnelChartResult key = keys.get(i);
-                    removeTunnChartResFromTunnelPrecomputedDatasets(key);
-                    cacheGenerations.remove(key);  // ============ NEW: Clean up generation tracking ============
-                }
-
-                System.gc();
-            }
-        }
-
-        /**
-         * Clear the entire cache
-         */
-        public void clearCache() {
-            if (getTunnelPrecomputedDatasets() != null) {
-                clearTunnelPrecomputedDatasets();
-            }
-            cacheGenerations.clear();
-            LOG_NMA.info("ChartCacheManager: Cleared entire cache");
             System.gc();
+        }
+
+        // -------------------------------------------------------------------------
+        // Debug/Info Methods
+        // -------------------------------------------------------------------------
+        /**
+         * Get cache statistics for logging.
+         */
+        public String getCacheStats() {
+            return String.format("ChartCacheManager[SNMV=%d, CNMV=%d, generations=%d]",
+                    snmvDatasets.size(), cnmvDatasets.size(), cacheGenerations.size());
+        }
+
+        /**
+         * Check if SNMV dataset exists for key.
+         */
+        public boolean hasSNMVDataset(TunnelChartResult key) {
+            return snmvDatasets.containsKey(key);
+        }
+
+        /**
+         * Check if CNMV dataset exists for key.
+         */
+        public boolean hasCNMVDataset(TunnelChartResult key) {
+            return cnmvDatasets.containsKey(key);
         }
     }
 
@@ -9249,7 +9639,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param handle The computation handle for context validation (NEW
      * PARAMETER)
      */
-    private void createAndDisplayDataset(List<NMADataItem> dataItems, NMADataType dataType,
+    private void createAndDisplaySNMVDataset(List<NMADataItem> dataItems, NMADataType dataType,
             TunnelChartResult cacheKey, ComputationHandle handle) {
 
         // ============ NEW: Early validation - check if computation is still valid ============
@@ -9275,7 +9665,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (handle == null || !handle.isCancelled()) {
                 if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
                     NMADataset emptyDataset = new NMADataset();
-                    chartCacheManager.putDataset(cacheKey, emptyDataset);
+                    chartCacheManager.putSNMVDataset(cacheKey, emptyDataset);
 
                     SwingUtilities.invokeLater(() -> {
                         if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
@@ -9360,7 +9750,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.error("createAndDisplayDataset: Error preparing dataset: " + error.getMessage(), error);
                 if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
                     NMADataset fallbackDataset = new NMADataset();
-                    chartCacheManager.putDataset(cacheKey, fallbackDataset);
+                    chartCacheManager.putSNMVDataset(cacheKey, fallbackDataset);
                     SwingUtilities.invokeLater(() -> {
                         if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
                             setDataset(dataType, fallbackDataset);
@@ -9376,7 +9766,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Cache the dataset
-            chartCacheManager.putDataset(cacheKey, dataset);
+            chartCacheManager.putSNMVDataset(cacheKey, dataset);
 
             // Set the dataset on EDT
             SwingUtilities.invokeLater(() -> {
@@ -22306,34 +22696,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     @Override
     public void setDataset(IDataType type, IDataset<? extends IDataItem_OLD> dataset) {
-        // ============ NEW: Validate dataset belongs to current workspace ============
-        if (dataset instanceof NMADataset && !((NMADataset) dataset).isEmpty()) {
-            IDataItem_OLD firstItem = dataset.getDataItems().get(0);
-            if (firstItem instanceof NMADataItem) {
-                NMA mode = ((NMADataItem) firstItem).getMode();
-                if (mode != null && mode.getStructure() != null) {
-                    Structure datasetStructure = mode.getStructure();
+        // ============ Validate dataset belongs to current workspace ============
+        if (dataset != null && !dataset.getDataItems().isEmpty()) {
+            Structure datasetStructure = extractStructureFromDataset(dataset);
 
-                    // Check if structure is valid in current workspace
-                    if (computationRegistry.getStructureCount() > 0
-                            && !computationRegistry.isStructureValid(datasetStructure)) {
-                        LOG_NMA.warn("setDataset: Refusing - structure " + datasetStructure.getName()
-                                + " not valid in current workspace generation "
-                                + computationRegistry.getCurrentGeneration());
-                        return;
-                    }
+            if (datasetStructure != null) {
+                // Check if structure is valid in current workspace
+                if (computationRegistry.getStructureCount() > 0
+                        && !computationRegistry.isStructureValid(datasetStructure)) {
+                    LOG_NMA.warn("setDataset: Refusing " + dataset.getClass().getSimpleName()
+                            + " - structure " + datasetStructure.getName()
+                            + " not valid in current workspace generation "
+                            + computationRegistry.getCurrentGeneration());
+                    return;
+                }
 
-                    // Check if this matches the currently selected structure
-                    Structure selectedStructure = getSelectedStructure();
-                    if (selectedStructure != null && !selectedStructure.equals(datasetStructure)) {
-                        LOG_NMA.warn("setDataset: Refusing - structure mismatch "
-                                + "(dataset: " + datasetStructure.getName()
-                                + ", selected: " + selectedStructure.getName() + ")");
-                        return;
-                    }
+                // Check if this matches the currently selected structure
+                Structure selectedStructure = getSelectedStructure();
+                if (selectedStructure != null && !selectedStructure.equals(datasetStructure)) {
+                    LOG_NMA.warn("setDataset: Refusing " + dataset.getClass().getSimpleName()
+                            + " - structure mismatch (dataset: " + datasetStructure.getName()
+                            + ", selected: " + selectedStructure.getName() + ")");
+                    return;
                 }
             }
         }
+
         // Prevent redundant dataset updates
         IDataset<? extends IDataItem_OLD> currentDataset = this.getDataset(type);
 
@@ -22373,6 +22761,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } finally {
             datasetUpdateInProgress.set(false);
         }
+    }
+
+    /**
+     * Extracts the structure from a dataset (works for both SNMV and CNMV).
+     * CNMV items have a non-null modeCombination, SNMV items have
+     * modeCombination = null.
+     *
+     * @param dataset The dataset to extract structure from
+     * @return The structure, or null if it cannot be determined
+     */
+    private Structure extractStructureFromDataset(IDataset<? extends IDataItem_OLD> dataset) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            return null;
+        }
+
+        IDataItem_OLD firstItem = dataset.getDataItems().get(0);
+
+        if (firstItem instanceof NMADataItem) {
+            NMADataItem nmaItem = (NMADataItem) firstItem;
+
+            // First try to get structure from modeCombination (CNMV case)
+            NMACombination combination = nmaItem.getModeCombination();
+            if (combination != null) {
+                Structure struct = combination.getStructure();
+                if (struct != null) {
+                    return struct;
+                }
+            }
+
+            // Fall back to getting structure from mode (SNMV case, or CNMV fallback)
+            NMA mode = nmaItem.getMode();
+            if (mode != null) {
+                return mode.getStructure();
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -29347,19 +29772,45 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
+    private void resetCombineNMAPlotState() {
+        WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+        if (wm != null) {
+            TopComponent tc = wm.findTopComponent("CombineNMATopComponent");
+            if (tc instanceof CombineNMATopComponent) {
+                CombineNMATopComponent combTc = (CombineNMATopComponent) tc;
+                if (combTc.getCombineNMAPanel1() != null) {
+                    // Reset any cursor state or UI artifacts
+                    combTc.getCombineNMAPanel1().repaint();
+                }
+            }
+        }
+    }
+
     /**
      * Clears all pending SNMV parameters since they reference old workspace
      * structures.
      */
-    private void clearAllPendingSNMVParameters() {
-        if (computationStatesSNMV == null || computationStatesSNMV.isEmpty()) {
+    private void clearAllPendingParameters() {
+        if (computationStateNormalModeViews == null || computationStateNormalModeViews.isEmpty()) {
             return;
         }
 
         int clearedParams = 0;
         int cancelledPromises = 0;
+        int snmvStates = 0;
+        int cnmvStates = 0;
 
-        for (ComputationStateSNMV state : computationStatesSNMV.values()) {
+        for (Map.Entry<TunnelChartResult, ComputationStateNormalModeView> entry : computationStateNormalModeViews.entrySet()) {
+            TunnelChartResult key = entry.getKey();
+            ComputationStateNormalModeView state = entry.getValue();
+
+            // Track type for logging
+            if (key.getIsCombined()) {
+                cnmvStates++;
+            } else {
+                snmvStates++;
+            }
+
             if (state.stateLock.tryLock()) {
                 try {
                     // Clear pending parameters
@@ -29368,14 +29819,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         clearedParams++;
                     }
 
-                    // ============ NEW: Cancel active promises ============
-                    Promise<Void> activePromise = state.activePromise.get();
+                    // Cancel active promises
+                    Promise<?> activePromise = state.activePromise.get();
                     if (activePromise != null && !activePromise.isDone()) {
                         activePromise.cancel(true);
                         cancelledPromises++;
                     }
 
-                    // ============ NEW: Reset state to IDLE ============
+                    // Reset state to IDLE
                     if (state.state.get() != LifecycleState.IDLE) {
                         state.updateState(LifecycleState.IDLE);
                     }
@@ -29386,9 +29837,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         if (clearedParams > 0 || cancelledPromises > 0) {
-            LOG_NMA.info("clearAllPendingSNMVParameters: Cleared " + clearedParams
+            LOG_NMA.info("clearAllPendingParameters: Cleared " + clearedParams
                     + " pending parameter sets, cancelled " + cancelledPromises
-                    + " active promises from previous workspace");
+                    + " active promises (SNMV states: " + snmvStates + ", CNMV states: " + cnmvStates + ")");
         }
     }
 
@@ -29437,6 +29888,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ============ 2. Clear chart cache ============
             chartCacheManager.invalidateEntriesBeforeGeneration(newGeneration);
+            LOG_NMA.info("Cleared chart caches: " + chartCacheManager.getCacheStats());
 
             // ============ 3. Clear current datasets on EDT ============
             SwingUtilities.invokeLater(() -> {
@@ -29444,35 +29896,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 clearDataset(NMADataType.COMBINE);
                 clearDataset(NMADataType.CORRELATION);
                 resetSingleNMAPlotState();
+                resetCombineNMAPlotState();
                 setSingleNMAPlotNoDataMessage("Loading workspace...");
             });
 
             // ============ 4. Clear pending SNMV parameters and cancel promises ============
-            clearAllPendingSNMVParameters();
+            clearAllPendingParameters();
 
             // ============ 5. Cancel previous processing executor ============
-            synchronized (executorLock) {
-                if (currentHeavyProcessingExecutor != null && !currentHeavyProcessingExecutor.isTerminated()) {
-                    LOG_NMA.info("NMAController.load: Cancelling previous workspace's processing executor");
-                    shutdownExecutorAsync(currentHeavyProcessingExecutor, "load-transition");
-                }
-
-                // Cancel suggestion computations
-                int cancelledSuggestions = suggestionManager.cancelAllBefore(newGeneration);
-                if (cancelledSuggestions > 0) {
-                    LOG_NMA.info("Cancelled " + cancelledSuggestions + " suggestion computations");
-                }
-            }
-
-            if (EAGER_CANCELLATION_ENABLED) {
-                int cancelledCount = computationRegistry.cancelAllBefore(newGeneration);
-                if (cancelledCount > 0) {
-                    LOG_NMA.info("NMAController.load: Cancelled " + cancelledCount
-                            + " computations from previous workspace");
-                }
-            }
-
-            // ============ NEW: Also cancel any running heavy processing executor from previous load ============
             synchronized (executorLock) {
                 if (currentHeavyProcessingExecutor != null && !currentHeavyProcessingExecutor.isTerminated()) {
                     LOG_NMA.info("NMAController.load: Cancelling previous workspace's processing executor");
@@ -29488,11 +29919,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
-            // ============ NEW: Reset UI state from previous workspace ============
-            resetSingleNMAPlotState();
-
-            // ============ NEW: Clear pending parameters for all SNMV computations ============
-            clearAllPendingSNMVParameters();
+            if (EAGER_CANCELLATION_ENABLED) {
+                int cancelledCount = computationRegistry.cancelAllBefore(newGeneration);
+                if (cancelledCount > 0) {
+                    LOG_NMA.info("NMAController.load: Cancelled " + cancelledCount
+                            + " computations from previous workspace");
+                }
+            }
 
             // ONLY store the data and context. DO NOT start processing yet.
             if (data instanceof StorableNMAResultsAndActiveModes) {
