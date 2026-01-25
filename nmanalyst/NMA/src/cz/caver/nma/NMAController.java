@@ -4976,7 +4976,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     coeffArrayInit.add(amplitude);
 
                     List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
-                            .skip(6).limit(94)
+                            .skip(6)
+                            //.limit(94)
                             .filter(m -> !m.equals(getActiveModeByStruct(structure)))
                             .collect(Collectors.toList());
 
@@ -19784,8 +19785,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Clear the deferred decisions
             deferredColoringDecisions.clear();
 
-            // Fire a single coloring changed event
-            structureColorController.fireColoringChanged();
+// Only fire coloring changed if we have valid structures
+            if (structureController.getStructures() != null && !structureController.getStructures().isEmpty()) {
+                try {
+                    structureColorController.fireColoringChanged();
+                } catch (NullPointerException e) {
+                    LOG_NMA.warn("Skipping fireColoringChanged due to incomplete structure state: " + e.getMessage());
+                }
+            }
         });
     }
 
@@ -34581,7 +34588,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     .anyMatch(this::shouldUseFluctuationColoring);
             setIsColorStrategyFluctWanted(anyUsingFluctuation);
 
-            structureColorController.fireColoringChanged();
+            // Only fire coloring changed if we have valid structures
+            if (structureController.getStructures() != null && !structureController.getStructures().isEmpty()) {
+                try {
+                    structureColorController.fireColoringChanged();
+                } catch (NullPointerException e) {
+                    LOG_NMA.warn("Skipping fireColoringChanged due to incomplete structure state: " + e.getMessage());
+                }
+            }
 
             // Log final summary
             LOG_NMA.info("=== Final Coloring Summary ===");
@@ -34831,8 +34845,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // Fire coloring changed event once at the end
-        structureColorController.fireColoringChanged();
+// Only fire coloring changed if we have valid structures
+        if (structureController.getStructures() != null && !structureController.getStructures().isEmpty()) {
+            try {
+                structureColorController.fireColoringChanged();
+            } catch (NullPointerException e) {
+                LOG_NMA.warn("Skipping fireColoringChanged due to incomplete structure state: " + e.getMessage());
+            }
+        }
 
         long duration = System.currentTimeMillis() - startTime;
         LOG_NMA.info("Completed deferred coloring for " + processed + " structures in " + duration + " ms");

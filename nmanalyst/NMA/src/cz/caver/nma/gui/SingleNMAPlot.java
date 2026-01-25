@@ -38,8 +38,6 @@ import org.jfree.ui.RectangleEdge;
 import org.openide.util.Lookup;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import java.lang.ref.WeakReference;
-import org.jfree.chart.JFreeChart;
-import org.openide.windows.WindowManager;
 
 /**
  * Enhanced SingleNMAPlot with spatial index integration for efficient sphere
@@ -344,8 +342,32 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             // Draw property legend safely
             drawPropertyLegendSafely(g2d, legend, datasetNMA);
 
-            domainAxis.setRange(area.getX(), BLOCK_WIDTH * maxModes + area.getX() - 2);
-            rangeAxis.setRange(TOP_AXIS_SIZE + 2 * 5 + area.getY(), BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
+            // Calculate range bounds with validation
+            double domainLower = area.getX();
+            double domainUpper = BLOCK_WIDTH * maxModes + area.getX() - 2;
+
+            double rangeLower = TOP_AXIS_SIZE + 2 * 5 + area.getY();
+            double rangeUpper = BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2;
+
+            // Validate domain axis range
+            if (domainUpper > domainLower) {
+                domainAxis.setRange(domainLower, domainUpper);
+            } else {
+                LOG.warn("Invalid domain axis bounds: lower=" + domainLower + ", upper=" + domainUpper
+                        + ". maxModes=" + maxModes + ", BLOCK_WIDTH=" + BLOCK_WIDTH);
+                // Use safe default - at minimum show something
+                domainAxis.setRange(domainLower, domainLower + 100);
+            }
+
+            // Validate range axis range
+            if (rangeUpper > rangeLower) {
+                rangeAxis.setRange(rangeLower, rangeUpper);
+            } else {
+                LOG.warn("Invalid range axis bounds: lower=" + rangeLower + ", upper=" + rangeUpper
+                        + ". maxSpheres=" + maxSpheres + ", BLOCK_HEIGHT=" + BLOCK_HEIGHT);
+                // Use safe default - at minimum show something
+                rangeAxis.setRange(rangeLower, rangeLower + 100);
+            }
         }
 
         Rectangle2D dataArea = cursorArea;
