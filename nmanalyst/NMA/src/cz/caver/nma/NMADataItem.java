@@ -102,58 +102,117 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         return sphere;
     }
 
+    /**
+     * Gets the sphere ID for a specific tunnel, bypassing the active tunnel
+     * check. This is used during recalculation when ModeExploration has been
+     * temporarily updated to a different tunnel than the active one.
+     *
+     * @param structure The structure
+     * @param tunnel The tunnel to use for sphere matching (not the active
+     * tunnel)
+     * @return The sphere index, or -1 if not found
+     */
+    public double getSphereIdForTunnel(Structure structure, Tunnel tunnel) {
+        if (structure == null || tunnel == null || sphere == null) {
+            return -1d;
+        }
+
+        // Get the tunnel snapshot to use for sphere matching
+        int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
+        TunnelSnapshot tunnelSnapshot = tunnel.getTunnelSnapshotById(currentInitialSnap);
+
+        // Try primary lookup in tunnel snapshot
+        if (tunnelSnapshot != null) {
+            List<Vector4f> spheres = tunnelSnapshot.getSpheres();
+            int sphereIndex = SphereMatchingUtility.findSphereIndex(tunnel, sphere, spheres);
+            if (sphereIndex >= 0) {
+                return (double) sphereIndex;
+            }
+            LOG.debug("No matching sphere found in tunnel snapshot for sphere: " + sphere);
+        }
+
+        // Also try ModeExploration's snapshot as fallback
+        boolean isDataItemFromCombine = this.getModeCombination() != null;
+        Optional<ModeExploration> modeExpl = nmaController.getLatestModeExploration(structure, isDataItemFromCombine);
+
+        if (modeExpl.isPresent() && modeExpl.get().getCurrentInitialTunnelSnapshot() != null) {
+            TunnelSnapshot modeTrajectorySnapshot = modeExpl.get().getCurrentInitialTunnelSnapshot();
+            List<Vector4f> spheres = modeTrajectorySnapshot.getSpheres();
+            int sphereIndex = SphereMatchingUtility.findSphereIndex(tunnel, sphere, spheres);
+            if (sphereIndex >= 0) {
+                return (double) sphereIndex;
+            }
+        }
+
+        LOG.debug("Could not find matching sphere for tunnel: " + tunnel.getName() + ", sphere: " + sphere);
+        return -1d;
+    }
+
     public double getSphereId(Structure structure) {
         if (structure == null) {
-            return 0d;
+            return -1d;  // Changed from 0d to distinguish from valid sphere ID 0
         }
 
         Tunnel activeTunnel = nmaController.getActiveTunnelByStruct(structure);
         if (activeTunnel == null) {
-            return 0d;
+            return -1d;
         }
 
         int currentInitialSnap = nmaController.getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         TunnelSnapshot activeTunnelSnap = activeTunnel.getTunnelSnapshotById(currentInitialSnap);
+
         // Getting the latest ModeExploration by structure
         boolean isDataItemFromCombine = this.getModeCombination() != null;
         Optional<ModeExploration> latestModeExpl = nmaController.getLatestModeExploration(structure, isDataItemFromCombine);
 
-        if (latestModeExpl.isPresent()) {
-            Tunnel latestTunnel = latestModeExpl.get().getTunnel();
-            TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.get().getCurrentInitialTunnelSnapshot();
-
-            // Optimized version with non-recursive approach and early exit
-            int sphereIndex = -1;
-            if (activeTunnelSnap != null) {
-                List<Vector4f> spheres = activeTunnelSnap.getSpheres();
-                sphereIndex = SphereMatchingUtility.findSphereIndex(latestTunnel, sphere, spheres);
-                if (sphereIndex >= 0) {
-                    return (double) sphereIndex;
-                } else {
-                    // If no match found, log diagnostic information but continue to fallback
-                    LOG.warn("No matching sphere found in active tunnel snapshot - trying fallback");
-                    SphereMatchingUtility.logSphereMatchingDiagnostics(sphere, activeTunnelSnap.getSpheres());
-                }
-            }
-
-            // Only try fallback if primary lookup failed
-            if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null) {
-                List<Vector4f> spheres = modeTrajectoryMiddleTunnelSnap.getSpheres();
-                sphereIndex = SphereMatchingUtility.findSphereIndex(latestTunnel, sphere, spheres);
-                if (sphereIndex >= 0) {
-                    return (double) sphereIndex;
-                } else {
-                    LOG.warn("No matching sphere found in mode trajectory snapshot");
-                    // Only log diagnostics if debug is enabled to avoid excessive output
-                    SphereMatchingUtility.logSphereMatchingDiagnostics(sphere, modeTrajectoryMiddleTunnelSnap.getSpheres());
-                }
-            }
-
-            // If we've gotten here, we couldn't find a match - throw exception to maintain original behavior
-            throw new RuntimeException("Could not find matching sphere in any tunnel snapshot");
-        } else {
-            return 0d;
+        if (!latestModeExpl.isPresent()) {
+            return -1d;
         }
+
+        Tunnel latestTunnel = latestModeExpl.get().getTunnel();
+        TunnelSnapshot modeTrajectoryMiddleTunnelSnap = latestModeExpl.get().getCurrentInitialTunnelSnapshot();
+
+        // === CRITICAL: Check for tunnel mismatch before attempting sphere matching ===
+        // This can happen during workspace loading when active tunnel changes
+        // after dataset was computed for a different tunnel
+        if (latestTunnel != null && activeTunnel != null
+                && latestTunnel.getInternalId() != activeTunnel.getInternalId()) {
+            LOG.debug("Tunnel mismatch in getSphereId: ModeExploration tunnel="
+                    + latestTunnel.getName() + " (ID:" + latestTunnel.getInternalId()
+                    + "), active tunnel=" + activeTunnel.getName()
+                    + " (ID:" + activeTunnel.getInternalId() + "). Sphere: " + sphere);
+            // Return invalid ID - rendering will handle this gracefully
+            return -1d;
+        }
+
+        // Try primary lookup in active tunnel snapshot
+        int sphereIndex = -1;
+        if (activeTunnelSnap != null) {
+            List<Vector4f> spheres = activeTunnelSnap.getSpheres();
+            sphereIndex = SphereMatchingUtility.findSphereIndex(latestTunnel, sphere, spheres);
+            if (sphereIndex >= 0) {
+                return (double) sphereIndex;
+            }
+            // Log at debug level only - this is expected during transitions
+            LOG.debug("No matching sphere found in active tunnel snapshot for sphere: " + sphere);
+        }
+
+        // Fallback to mode trajectory snapshot
+        if (latestTunnel != null && modeTrajectoryMiddleTunnelSnap != null) {
+            List<Vector4f> spheres = modeTrajectoryMiddleTunnelSnap.getSpheres();
+            sphereIndex = SphereMatchingUtility.findSphereIndex(latestTunnel, sphere, spheres);
+            if (sphereIndex >= 0) {
+                return (double) sphereIndex;
+            }
+            LOG.debug("No matching sphere found in mode trajectory snapshot for sphere: " + sphere);
+        }
+
+        // === CHANGED: Return safe default instead of throwing exception ===
+        // This prevents rendering crashes when sphere matching fails due to
+        // tunnel transitions or stale data during async operations
+        LOG.debug("Could not find matching sphere in any tunnel snapshot for sphere: "
+                + sphere + " - returning invalid sphere ID (-1)");
+        return -1d;
     }
 
     public double getDirectOverlap() {
@@ -214,6 +273,16 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         }
         // Format with fixed precision to avoid floating point comparison issues
         return String.format("%.3f,%.3f,%.3f,%.3f", vec.x, vec.y, vec.z, vec.w);
+    }
+
+    private int sphereId = -1;
+
+    public void setSphereId(int sphereId) {
+        this.sphereId = sphereId;
+    }
+
+    public int getSphereId() {
+        return sphereId;
     }
 
     /**
@@ -438,6 +507,14 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             return new PropertyValue_OLD(getSphereRadiusChange());
         } else if (propertyID == NMAPropertyID.SPHERE_FLUCTUATION) {
             return new PropertyValue_OLD(getSphereFluctuation());
+        } else if (propertyID == NMAPropertyID.SPHERE_ID) {
+            // ============ FIX: Return cached sphereId if set, otherwise calculate dynamically ============
+            if (sphereId >= 0) {
+                return new PropertyValue_OLD(sphereId);
+            }
+            // Fallback to dynamic calculation (for backwards compatibility)
+            Structure structure = (mode != null) ? mode.getStructure() : null;
+            return new PropertyValue_OLD(getSphereId(structure));
         }
 
         // For other properties, call super
@@ -464,6 +541,14 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             return getSphereRadiusChange();
         } else if (propertyID == NMAPropertyID.SPHERE_FLUCTUATION) {
             return getSphereFluctuation();
+        } else if (propertyID == NMAPropertyID.SPHERE_ID) {
+            // ============ FIX: Return cached sphereId if set, otherwise calculate dynamically ============
+            if (sphereId >= 0) {
+                return (double) sphereId;
+            }
+            // Fallback to dynamic calculation
+            Structure structure = (mode != null) ? mode.getStructure() : null;
+            return getSphereId(structure);
         }
 
         // For standard properties, use caching mechanism

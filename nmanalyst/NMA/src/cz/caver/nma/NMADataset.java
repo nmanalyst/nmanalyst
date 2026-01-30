@@ -2,6 +2,7 @@ package cz.caver.nma;
 
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.dataitem.DefaultStringDataItem;
@@ -161,6 +162,65 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     }
 
     /**
+     * Recalculates SPHERE_ID property for all items based on current
+     * ModeExploration context. This is needed when a dataset was created with
+     * ModeExploration pointing to a different tunnel.
+     *
+     * @param targetTunnel The tunnel to use for sphere matching (the original
+     * computation tunnel)
+     */
+    public void recalculateSphereIds(Tunnel targetTunnel) {
+        LOG_NMA.info("Recalculating SPHERE_ID for " + getDataItems().size() + " items using tunnel: "
+                + (targetTunnel != null ? targetTunnel.getName() : "null"));
+
+        if (targetTunnel == null) {
+            LOG_NMA.error("Cannot recalculate sphere IDs - target tunnel is null");
+            return;
+        }
+
+        int recalculatedCount = 0;
+        int failedCount = 0;
+
+        for (NMADataItem item : getDataItems()) {
+            if (item == null || item.getSphere() == null) {
+                continue;
+            }
+
+            try {
+                // Get structure from item's mode
+                Structure structure = (item.getMode() != null) ? item.getMode().getStructure() : null;
+                if (structure == null) {
+                    failedCount++;
+                    continue;
+                }
+
+                // ============ CRITICAL: Use the tunnel-specific method ============
+                // This bypasses the active tunnel check which would fail during mismatch handling
+                double sphereIdDouble = item.getSphereIdForTunnel(structure, targetTunnel);
+                int sphereId = (int) sphereIdDouble;
+
+                // Update the cached sphereId field on the item
+                item.setSphereId(sphereId);
+
+                if (sphereId >= 0) {
+                    recalculatedCount++;
+                } else {
+                    failedCount++;
+                }
+            } catch (Exception ex) {
+                LOG_NMA.error("Error recalculating sphere ID for item " + item.getDataItemID() + ": " + ex.getMessage());
+                failedCount++;
+            }
+        }
+
+        LOG_NMA.info("Sphere ID recalculation complete: " + recalculatedCount + " successful, "
+                + failedCount + " failed (returned -1)");
+
+        // Update dataset properties to reflect new ranges
+        updateDatasetProperties();
+    }
+
+    /**
      * Check if lookup table needs rebuilding Add this to NMADataset class
      */
     public boolean isLookupTableRebuildNeeded() {
@@ -174,49 +234,104 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
             return true;
         }
 
-        // For very large datasets, use sampling instead of checking everything
-        if (getDataItems().size() > 1000) {
-            // Sample ~1% of items to check lookup table integrity
-            int sampleSize = Math.max(20, getDataItems().size() / 100);
-            int step = getDataItems().size() / sampleSize;
+        try {
+            // For very large datasets, use sampling instead of checking everything
+            if (getDataItems().size() > 1000) {
+                // Sample ~1% of items to check lookup table integrity
+                int sampleSize = Math.max(20, getDataItems().size() / 100);
+                int step = getDataItems().size() / sampleSize;
 
-            // Check a sample of row/column keys
-            int samplesChecked = 0;
-            int missingEntries = 0;
+                // Check a sample of row/column keys
+                int samplesChecked = 0;
+                int missingEntries = 0;
 
-            for (int i = 0; i < getDataItems().size(); i += step) {
-                if (i < getDataItems().size()) {
-                    NMADataItem item = (NMADataItem) getDataItems().get(i);
-                    if (item.getMode() != null && item.getSphere() != null) {
-                        PropertyValue_OLD rowKey = getRowKey(item);
-                        PropertyValue_OLD columnKey = getColumnKey(item);
+                for (int i = 0; i < getDataItems().size(); i += step) {
+                    if (i < getDataItems().size()) {
+                        NMADataItem item = (NMADataItem) getDataItems().get(i);
+                        if (item.getMode() != null && item.getSphere() != null) {
+                            try {
+                                PropertyValue_OLD rowKey = getRowKey(item);
+                                PropertyValue_OLD columnKey = getColumnKey(item);
 
-                        if (rowKey != null && columnKey != null) {
-                            if (!getLookupTable().containsKey(rowKey)
-                                    || !getLookupTable().get(rowKey).containsKey(columnKey)) {
+                                if (rowKey != null && columnKey != null) {
+                                    if (!getLookupTable().containsKey(rowKey)
+                                            || !getLookupTable().get(rowKey).containsKey(columnKey)) {
+                                        missingEntries++;
+                                    }
+                                }
+                                samplesChecked++;
+                            } catch (RuntimeException ex) {
+                                // Sphere matching failed for this item - count as missing
+                                LOG.info("Sphere matching failed during lookup table check: " + ex.getMessage());
                                 missingEntries++;
+                                samplesChecked++;
                             }
                         }
-                        samplesChecked++;
                     }
                 }
+
+                // If more than 5% of sampled entries are missing, rebuild
+                return samplesChecked > 0 && missingEntries > 0
+                        && ((double) missingEntries / samplesChecked) > 0.05;
             }
 
-            // If more than 5% of sampled entries are missing, rebuild
-            return samplesChecked > 0 && missingEntries > 0
-                    && ((double) missingEntries / samplesChecked) > 0.05;
+            // For smaller datasets, do a quick row/column count check
+            int rowCount = getRowKeysSafe().size();
+            int columnCount = getColumnKeysSafe().size();
+
+            // If matrix is extremely sparse, we wouldn't expect full coverage
+            // Just check if we have at least some reasonable coverage (10%)
+            int expectedMinEntries = Math.max(1, (rowCount * columnCount) / 10);
+            int actualEntries = getMatrixLookupSize();
+
+            return actualEntries < expectedMinEntries;
+
+        } catch (RuntimeException ex) {
+            // If any sphere matching fails during the check, consider rebuild needed
+            // This can happen during tunnel transitions when dataset has stale sphere references
+            LOG.warning("Error checking lookup table validity (likely tunnel mismatch): " + ex.getMessage());
+            return true; // Trigger rebuild attempt, which will also likely fail but at least won't crash rendering
         }
+    }
 
-        // For smaller datasets, do a quick row/column count check
-        int rowCount = getRowKeys().size();
-        int columnCount = getColumnKeys().size();
+    /**
+     * Safe version of getRowKeys that handles sphere matching failures
+     * gracefully
+     */
+    private Set<PropertyValue_OLD> getRowKeysSafe() {
+        Set<PropertyValue_OLD> keys = new HashSet<>();
+        for (NMADataItem item : getDataItems()) {
+            try {
+                PropertyValue_OLD key = getRowKey(item);
+                if (key != null) {
+                    keys.add(key);
+                }
+            } catch (RuntimeException ex) {
+                // Skip items that fail sphere matching
+                LOG.info("Skipping item in getRowKeysSafe due to: " + ex.getMessage());
+            }
+        }
+        return keys;
+    }
 
-        // If matrix is extremely sparse, we wouldn't expect full coverage
-        // Just check if we have at least some reasonable coverage (10%)
-        int expectedMinEntries = Math.max(1, (rowCount * columnCount) / 10);
-        int actualEntries = getMatrixLookupSize();
-
-        return actualEntries < expectedMinEntries;
+    /**
+     * Safe version of getColumnKeys that handles sphere matching failures
+     * gracefully
+     */
+    private Set<PropertyValue_OLD> getColumnKeysSafe() {
+        Set<PropertyValue_OLD> keys = new HashSet<>();
+        for (NMADataItem item : getDataItems()) {
+            try {
+                PropertyValue_OLD key = getColumnKey(item);
+                if (key != null) {
+                    keys.add(key);
+                }
+            } catch (RuntimeException ex) {
+                // Skip items that fail sphere matching
+                LOG.info("Skipping item in getColumnKeysSafe due to: " + ex.getMessage());
+            }
+        }
+        return keys;
     }
 
     /**

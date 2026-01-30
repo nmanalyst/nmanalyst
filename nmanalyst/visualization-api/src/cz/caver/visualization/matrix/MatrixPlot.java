@@ -95,8 +95,23 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
+        // ============ FIX: Add null safety check ============
+        if (dataset == null) {
+            // Draw empty state
+            g2d.setColor(new Color(250, 250, 250));
+            g2d.fill(area);
+            return;
+        }
+
         List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
         List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+
+        // ============ FIX: Also check for empty keys ============
+        if (rowKeys == null || rowKeys.isEmpty() || columnKeys == null || columnKeys.isEmpty()) {
+            g2d.setColor(new Color(250, 250, 250));
+            g2d.fill(area);
+            return;
+        }
 
 /////////////// VERSION WITH VERTICAL LEGEND ON TOP ///////////////
 //        // Various legend settings.

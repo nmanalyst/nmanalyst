@@ -126,7 +126,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Activates a specified structure.
      * <p>
-     * This is an alias for {@link #addActiveDataItems} method for backward compatibility.
+     * This is an alias for {@link #addActiveDataItems} method for backward
+     * compatibility.
      *
      * @param structure the structure to activate
      */
@@ -137,7 +138,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Activates a specified structures.
      * <p>
-     * This is an alias for {@link #addActiveDataItems} method for backward compatibility.
+     * This is an alias for {@link #addActiveDataItems} method for backward
+     * compatibility.
      *
      * @param structures the structures to activate
      */
@@ -148,7 +150,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Deactivates a specified collection of data items.
      * <p>
-     * This is an alias for {@link #removeActiveDataItems} method for backward compatibility.
+     * This is an alias for {@link #removeActiveDataItems} method for backward
+     * compatibility.
      *
      * @param structures the collection of structure to remove
      */
@@ -159,7 +162,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Removes a specified structure from active structures.
      * <p>
-     * This is an alias for {@link #removeActiveDataItem} method for backward compatibility.
+     * This is an alias for {@link #removeActiveDataItem} method for backward
+     * compatibility.
      *
      * @param structure the structure to remove
      */
@@ -209,7 +213,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Clears the list of active structures.
      * <p>
-     * This is an alias for {@link #clearActiveDataItems} method for backward compatibility.
+     * This is an alias for {@link #clearActiveDataItems} method for backward
+     * compatibility.
      */
     public void clearActiveStructures() {
         clearActiveDataItems();
@@ -305,7 +310,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Locks the structure for reading.
      * <p>
-     * Note that if the controller does not contains the structure, the method does nothing.
+     * Note that if the controller does not contains the structure, the method
+     * does nothing.
      *
      * @param structure the structure to lock
      */
@@ -320,7 +326,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Locks the structure for writing.
      * <p>
-     * Note that if the controller does not contains the structure, the method does nothing.
+     * Note that if the controller does not contains the structure, the method
+     * does nothing.
      *
      * @param structure the structure to lock
      */
@@ -335,7 +342,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Locks the structure for reading (if possible).
      * <p>
-     * Note that if the controller does not contains the structure, the method does nothing.
+     * Note that if the controller does not contains the structure, the method
+     * does nothing.
      *
      * @param structure the structure to lock
      *
@@ -352,7 +360,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Unlocks the structure for reading.
      * <p>
-     * Note that if the controller does not contains the structure, the method does nothing.
+     * Note that if the controller does not contains the structure, the method
+     * does nothing.
      *
      * @param structure the structure to unlock
      */
@@ -367,7 +376,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Unlocks the structure for writing.
      * <p>
-     * Note that if the controller does not contains the structure, the method does nothing.
+     * Note that if the controller does not contains the structure, the method
+     * does nothing.
      *
      * @param structure the structure to unlock
      */
@@ -471,16 +481,35 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Generates a new unique structure ID.
+     * Generates a new unique structure ID. Uses monotonically increasing
+     * counter that never resets.
      *
      * @return ID for new structure
      */
     private int generateStructureId() {
+        // Overflow protection: if we somehow reach MAX_VALUE, 
+        // use a fallback based on current time
+        if (structureIdCounter == Integer.MAX_VALUE) {
+            log.warn("Structure ID counter reached MAX_VALUE, using time-based fallback");
+            structureIdCounter = (int) (System.currentTimeMillis() & 0x7FFFFFFF);
+        }
         return ++structureIdCounter;
     }
 
+    /**
+     * @deprecated This method should NOT be called. Structure IDs must remain
+     * globally unique across the application lifecycle to prevent equality
+     * collisions with stale async references. Workspace loading does not
+     * require ID reset as Structure IDs are not persisted.
+     *
+     * Kept for backward compatibility but logs a warning if called.
+     */
+    @Deprecated
     public void resetStructureIdCounter() {
-        structureIdCounter = 0;
+        log.warn("resetStructureIdCounter() called - this is deprecated and may cause "
+                + "Structure equality collisions. Stack trace for debugging:",
+                new Exception("Call site trace"));
+        // Do NOT actually reset: structureIdCounter = 0;
     }
 
     /**
@@ -488,7 +517,8 @@ public class StructureController extends AbstractActivityController<Structure> {
      *
      * @param name name of desired structure
      *
-     * @return structure with given name or null in case of such structure was not found
+     * @return structure with given name or null in case of such structure was
+     * not found
      */
     public Structure getStructure(String name) {
         for (Structure structure : structures) {
@@ -502,10 +532,11 @@ public class StructureController extends AbstractActivityController<Structure> {
     /**
      * Rename existing structure.
      *
-     * @param structure     loaded structure
+     * @param structure loaded structure
      * @param structureName desired name of structure
      *
-     * @return true if successful or false if structure with such name (ignoring case) is present
+     * @return true if successful or false if structure with such name (ignoring
+     * case) is present
      */
     public boolean renameStructure(Structure structure, String structureName) {
         for (Structure other : structures) {
@@ -538,8 +569,9 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Can be used to checked whether the structure really exists. Dependant controllers (e.g. RenderManager) can be out
-     * of sync when a structure is removed.
+     * Can be used to checked whether the structure really exists. Dependant
+     * controllers (e.g. RenderManager) can be out of sync when a structure is
+     * removed.
      *
      * @param structure
      *
@@ -550,11 +582,11 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Adds structure to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
-     * is not blocked.
+     * Adds structure to the structure controller. Structures are added
+     * asynchronously so that the calling thread (EDT) is not blocked.
      *
      * @param structures structures to be added to the application
-     * @param ph         progress handle
+     * @param ph progress handle
      *
      * @return promise which can be used to chain async operations or to wait
      */
@@ -563,11 +595,11 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Adds structures to the structure controller. Structures are added asynchronously so that the calling thread (EDT)
-     * is not blocked.
+     * Adds structures to the structure controller. Structures are added
+     * asynchronously so that the calling thread (EDT) is not blocked.
      *
      * @param structures structures to be added to the application
-     * @param ph         progress handle
+     * @param ph progress handle
      *
      * @return promise which can be used to chain async operations or to wait
      */
@@ -703,7 +735,7 @@ public class StructureController extends AbstractActivityController<Structure> {
      * Performs all postprocessing algorithms on loaded structure.
      *
      * @param structure loaded structure to be postprocessed
-     * @param ph        progress handle for custom message displaying
+     * @param ph progress handle for custom message displaying
      */
     private void postprocessStructure(Structure structure, ProgressHandle ph) {
         // missing C-terminus oxygen is added
@@ -752,7 +784,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * The method is shortcut to {@link #updateStructure(com.caversoft.structure.Structure, false)}.
+     * The method is shortcut to
+     * {@link #updateStructure(com.caversoft.structure.Structure, false)}.
      *
      * @param structure
      */
@@ -761,8 +794,9 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * The method provides API to change the structure data outside the controller and to reflect these changes by
-     * firing a structure change event.
+     * The method provides API to change the structure data outside the
+     * controller and to reflect these changes by firing a structure change
+     * event.
      *
      * @param structure
      * @param secondaryStructure
@@ -830,7 +864,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been added.
+     * Lets all the registered event listeners know, that a structure has been
+     * added.
      *
      * @param structure currently added structure
      */
@@ -844,7 +879,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been removed.
+     * Lets all the registered event listeners know, that a structure has been
+     * removed.
      *
      * @param structure currently removed structure
      */
@@ -870,7 +906,8 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that a structure has been changed.
+     * Lets all the registered event listeners know, that a structure has been
+     * changed.
      *
      * @param structure currently changed structure
      */
@@ -896,9 +933,10 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that structure's elements have been added.
+     * Lets all the registered event listeners know, that structure's elements
+     * have been added.
      *
-     * @param structure     related structure
+     * @param structure related structure
      * @param addedElements removed elements
      */
     private void fireStructureElementsAdded(Structure structure, List<? extends StructureElement> addedElements) {
@@ -910,9 +948,10 @@ public class StructureController extends AbstractActivityController<Structure> {
     }
 
     /**
-     * Lets all the registered event listeners know, that structure's elements have been removed.
+     * Lets all the registered event listeners know, that structure's elements
+     * have been removed.
      *
-     * @param structure       related structure
+     * @param structure related structure
      * @param removedElements removed elements
      */
     private void fireStructureElementsRemoved(Structure structure, List<? extends StructureElement> removedElements) {

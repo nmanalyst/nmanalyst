@@ -4,6 +4,7 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.properties.NMAPropertyID;
@@ -172,6 +173,14 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      * Draws a message when the dataset is empty
      */
     private void drawEmptyDatasetMessage(Graphics2D g2d, Rectangle2D area) {
+        // ============ FIX: Fill the entire area with background color ============
+        g2d.setColor(new Color(250, 250, 250));
+        g2d.fill(area);
+
+        // Draw a subtle border
+        g2d.setColor(Color.LIGHT_GRAY);
+        g2d.draw(area);
+
         // Use a slightly larger, bold font for better visibility
         g2d.setColor(Color.DARK_GRAY);
         g2d.setFont(new Font("Dialog", Font.BOLD, 16));
@@ -244,6 +253,65 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     }
 
     /**
+     * Counts unique sphere IDs in the dataset as a fallback when range is
+     * invalid
+     */
+    private double countUniqueSphereIds(NMADataset dataset) {
+        if (dataset == null || dataset.getDataItems().isEmpty()) {
+            return 1d;
+        }
+
+        java.util.Set<Integer> uniqueIds = new java.util.HashSet<>();
+        for (NMADataItem item : dataset.getDataItems()) {
+            int sphereId = item.getSphereId();
+            if (sphereId >= 0) {
+                uniqueIds.add(sphereId);
+            }
+        }
+
+        if (uniqueIds.isEmpty()) {
+            return 1d;
+        }
+
+        return uniqueIds.size();
+    }
+
+    /**
+     * Draws a message when the dataset has invalid data
+     */
+    private void drawInvalidDataMessage(Graphics2D g2d, Rectangle2D area, String message) {
+        // Fill background
+        g2d.setColor(new Color(250, 250, 250));
+        g2d.fill(area);
+
+        // Draw border
+        g2d.setColor(Color.LIGHT_GRAY);
+        g2d.draw(area);
+
+        // Draw main message
+        g2d.setColor(Color.DARK_GRAY);
+        g2d.setFont(new Font("Dialog", Font.BOLD, 16));
+
+        FontMetrics fm = g2d.getFontMetrics();
+        int messageWidth = fm.stringWidth(message);
+
+        // Center the message in the area
+        float x = (float) (area.getX() + (area.getWidth() - messageWidth) / 2);
+        float y = (float) (area.getY() + area.getHeight() / 2);
+
+        g2d.drawString(message, x, y);
+
+        // Add a smaller hint below
+        g2d.setFont(new Font("Dialog", Font.PLAIN, 12));
+        String hintMessage = "Switch tunnels or recompute to display data";
+        int hintWidth = g2d.getFontMetrics().stringWidth(hintMessage);
+        float hintX = (float) (area.getX() + (area.getWidth() - hintWidth) / 2);
+        float hintY = y + 25;
+
+        g2d.drawString(hintMessage, hintX, hintY);
+    }
+
+    /**
      * Overridden draw method with spatial index integration
      */
     @Override
@@ -266,6 +334,17 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             return;
         }
 
+        // ============ FIX: Also check the inherited dataset field used by super.draw() ============
+        if (super.dataset == null) {
+            LOG.warn("Inherited dataset is null while NMA dataset exists - syncing");
+            // The plot's dataset reference is out of sync, draw empty for now
+            drawEmptyDatasetMessage(g2d, area);
+            if (parentPanel != null) {
+                parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
+            }
+            return;
+        }
+
         // Mark that bounds need updating
         boundsUpdateNeeded = true;
 
@@ -283,13 +362,22 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         }
 
         // ADDED: Check for null lookup table and rebuild if necessary
-        if (datasetNMA.isLookupTableRebuildNeeded()) {
-            LOG.info("Lookup table needs rebuild in draw() - rebuilding now");
-            try {
-                datasetNMA.rebuildLookupTables();
-            } catch (Exception ex) {
-                LOG.error("Error rebuilding lookup table during rendering: " + ex.getMessage(), ex);
+        try {
+            if (datasetNMA.isLookupTableRebuildNeeded()) {
+                LOG.info("Lookup table needs rebuild in draw() - rebuilding now");
+                try {
+                    datasetNMA.rebuildLookupTables();
+                } catch (RuntimeException ex) {
+                    // Handle sphere matching failures gracefully during rendering
+                    LOG.warn("Error rebuilding lookup table during rendering - sphere/tunnel mismatch likely: " + ex.getMessage());
+                    // Don't propagate - allow rendering to continue
+                    // The chart may show incomplete data but won't crash
+                }
             }
+        } catch (RuntimeException ex) {
+            // Even isLookupTableRebuildNeeded() can fail if sphere matching throws
+            LOG.warn("Error checking lookup table validity: " + ex.getMessage());
+            // Continue with rendering - the chart will render with whatever state it has
         }
         // Update property cache at beginning of draw
         updatePropertyCache();
@@ -305,7 +393,15 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                 try {
                     Range range = datasetNMA.getPropertyValuesRange(propertySpheres, false);
                     if (range != null) {
-                        maxSpheres = range.getUpperBound() + 1d;
+                        // ============ FIX: Validate the range ============
+                        double upperBound = range.getUpperBound();
+                        if (upperBound >= 0 && !Double.isNaN(upperBound) && !Double.isInfinite(upperBound)) {
+                            maxSpheres = upperBound + 1d;
+                        } else {
+                            LOG.warn("Invalid SPHERE_ID upper bound: " + upperBound + ", using fallback");
+                            // Fallback: try to count unique sphere IDs
+                            maxSpheres = countUniqueSphereIds(datasetNMA);
+                        }
                     }
                 } catch (Exception ex) {
                     LOG.debug("Error getting sphere range: " + ex.getMessage());
@@ -315,6 +411,18 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
         } catch (Exception ex) {
             LOG.warn("Error getting property ranges: " + ex.getMessage());
+        }
+
+        // ============ FIX: Validate maxSpheres before proceeding ============
+        if (maxSpheres <= 0 || Double.isNaN(maxSpheres) || Double.isInfinite(maxSpheres)) {
+            LOG.warn("Invalid maxSpheres value: " + maxSpheres + " - drawing empty message");
+            drawInvalidDataMessage(g2d, area, "Invalid sphere data - please recompute the chart");
+
+            // Still notify parent panel
+            if (parentPanel != null) {
+                parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
+            }
+            return;
         }
 
         double x = area.getX() + maxModes * BLOCK_WIDTH + 40;

@@ -5144,25 +5144,64 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         // Gather modeTrajectory object state
         this.testModeTrajectory();
 
-        // Check for tunnel conflicts
-        if ((nmaController.getActiveTunnelByStruct(struct) != null
-                && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
-                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
+        // ============ MODIFIED: Get tunnel once and use it safely with logging ============
+        Tunnel activeTunnel = nmaController.getActiveTunnelByStruct(struct);
 
-            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
-                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() >= 1) {
+        // ============ NEW: Extensive logging to diagnose the issue ============
+        log.debug("Trajectory tunnel check for structure: " + struct.getName());
+        log.debug("  activeTunnel: " + (activeTunnel != null ? activeTunnel.getName() + " (ID:" + activeTunnel.getInternalId() + ")" : "null"));
+        log.debug("  isTrajToAllTunnels: " + nmaController.isTrajToAllTunnels());
+        log.debug("  activeTunnelResults empty: " + tunnelController.getActiveTunnelResults().isEmpty());
 
-                int reply = JOptionPane.showConfirmDialog(null,
-                        "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
-                        + "<br />   - It is not going to be in sync with the calculating structure deformation <br />"
-                        + "<br />Your tunnel trajectory is going to be recomputed from the available snapshot(s). Would you like to continue?<br />"
-                        + "</body></html>", "NMA Trajectory Computation for structure " + struct.getName(), JOptionPane.YES_NO_OPTION);
+        boolean hasTunnelForStruct = activeTunnel != null && activeTunnel.getStructure().equals(struct);
+        boolean applyToAllTunnels = nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty();
 
-                if (reply == JOptionPane.NO_OPTION) {
-                    setGUIEnabled(true, false, false); // Re-enable UI if user cancels
-                    return;
+        log.debug("  hasTunnelForStruct: " + hasTunnelForStruct);
+        log.debug("  applyToAllTunnels: " + applyToAllTunnels);
+
+        // Check for tunnel conflicts - only if we actually have a tunnel to work with
+        if (hasTunnelForStruct || applyToAllTunnels) {
+            log.debug("  Entering tunnel conflict check block");
+
+            // ============ CRITICAL: Only proceed with tunnel-specific logic if tunnel exists ============
+            if (activeTunnel == null) {
+                // ============ NEW: Handle inconsistent state ============
+                log.warn("Inconsistent state detected: applyToAllTunnels is true but no active tunnel for structure "
+                        + struct.getName() + ". This indicates stale state from a previous workspace. "
+                        + "Skipping tunnel-specific trajectory checks.");
+                // Fall through to compute trajectory without tunnel conflict dialog
+            } else {
+                log.debug("  activeTunnel is not null, checking tunnel computation state");
+
+                // ============ NEW: Additional null safety for getIsTunnelComputedByModeTraj ============
+                boolean isTunnelComputed;
+                try {
+                    isTunnelComputed = nmaController.getIsTunnelComputedByModeTraj(activeTunnel);
+                } catch (NullPointerException e) {
+                    log.warn("NPE in getIsTunnelComputedByModeTraj for tunnel " + activeTunnel.getName()
+                            + " - treating as not computed", e);
+                    isTunnelComputed = false;
+                }
+
+                int tunnelSnapshotCount = activeTunnel.getTunnelSnapshotCount();
+                log.debug("  isTunnelComputed: " + isTunnelComputed + ", snapshotCount: " + tunnelSnapshotCount);
+
+                if (!isTunnelComputed && tunnelSnapshotCount >= 1) {
+
+                    int reply = JOptionPane.showConfirmDialog(null,
+                            "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
+                            + "<br />   - It is not going to be in sync with the calculating structure deformation <br />"
+                            + "<br />Your tunnel trajectory is going to be recomputed from the available snapshot(s). Would you like to continue?<br />"
+                            + "</body></html>", "NMA Trajectory Computation for structure " + struct.getName(), JOptionPane.YES_NO_OPTION);
+
+                    if (reply == JOptionPane.NO_OPTION) {
+                        setGUIEnabled(true, false, false); // Re-enable UI if user cancels
+                        return;
+                    }
                 }
             }
+        } else {
+            log.debug("  No tunnel conflicts to check - proceeding with trajectory computation");
         }
 
         // Now run the actual computation
@@ -6597,6 +6636,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         List<Chain> structChains = structure.getChains().stream()
                 .filter(c -> chainList.getSelectedValuesList().contains(c.getIdentifier()))
                 .collect(Collectors.toList());
+
+        // ============ NEW: Guard against setting empty chain list ============
+        if (structChains.isEmpty()) {
+            // Check if there's already a valid chain list - if so, preserve it
+            List<Chain> existingChains = nmaController.getActiveChainListByStruct(structure);
+            if (existingChains != null && !existingChains.isEmpty()) {
+                log.debug("Preserving existing active chain list for " + structure.getName()
+                        + " (" + existingChains.size() + " chains) - UI selection resolved to empty");
+                // Don't call setActiveChainListByStruct - keep existing
+            } else {
+                log.warn("Cannot determine valid chain selection for " + structure.getName()
+                        + " - skipping setActiveChainListByStruct. User may need to re-select chains.");
+                // Don't call setActiveChainListByStruct with empty list
+            }
+            chainList.setCellRenderer(new DisabledItemListCellRenderer());
+            return;
+        }
+
         nmaController.setActiveChainListByStruct(structure, structChains);
         chainList.setCellRenderer(new DisabledItemListCellRenderer());
     }

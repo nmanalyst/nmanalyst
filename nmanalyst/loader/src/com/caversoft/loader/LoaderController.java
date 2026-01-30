@@ -1308,7 +1308,9 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             log.info("LoaderController.load: Clearing existing structures (EDT).");
             if (structureController != null) {
                 structureController.clearStructures();
-                structureController.resetStructureIdCounter();
+                // REMOVED: structureController.resetStructureIdCounter();
+                // IDs should remain globally unique across workspace loads
+                // to prevent equality collisions with stale async references
             } else {
                 log.error("LoaderController.load: structureController is null, cannot clear structures!");
             }
@@ -2600,21 +2602,6 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
 
         // If we reach here, handling failed
         return false;
-    }
-
-    // Modify onExtraDataSaved to use the pre-created manifest
-    public void onExtraDataSaved(File loaderExtraDir) {
-        try {
-            if (pendingSaveManifest != null) {
-                saveManifestFile(pendingSaveManifest, loaderExtraDir);
-                log.info("Saved pre-created manifest with original paths");
-                pendingSaveManifest = null; // Clear it
-            } else {
-                log.error("No pending manifest found - original paths lost!");
-            }
-        } catch (Exception e) {
-            log.error("Failed to save manifest", e);
-        }
     }
 
     @Override
