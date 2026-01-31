@@ -4186,10 +4186,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         private void handleComputationError(Structure structure, DualComputationState state, Throwable error) {
             try {
-                if (error instanceof CancellationException
-                        || (error instanceof CompletionException
-                        && error.getCause() instanceof CancellationException)) {
-                    log.info("Normal mode computation canceled for " + structure.getName());
+                // Unwrap CompletionException to get the actual cause
+                Throwable actualCause = error;
+                if (error instanceof CompletionException && error.getCause() != null) {
+                    actualCause = error.getCause();
+                }
+
+                if (actualCause instanceof CancellationException) {
+                    log.info("Normal mode computation cancelled for " + structure.getName());
+                } else if (actualCause instanceof InterruptedException) {
+                    log.info("Normal mode computation interrupted (user cancelled) for " + structure.getName());
                 } else {
                     log.error("Error in normal mode computation for " + structure.getName(), error);
                 }

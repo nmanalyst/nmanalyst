@@ -216,17 +216,32 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
      * @param ex the throwable to check
      *
      * @return {@code true} if the throwable was thrown because an asynchronous
-     * task was canceled; {@code false} othwervise
+     * task was canceled; {@code false} otherwise
      */
     private boolean cancelled(@NonNull Throwable ex) {
-        if (ex instanceof CancellationException) {
+        // Unwrap CompletionException first
+        Throwable cause = ex;
+        if (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+
+        if (cause instanceof CancellationException) {
             return true;
+        } else if (cause instanceof InterruptedException) {
+            return true;  // Treat InterruptedException as cancellation
         } else if (ex instanceof MultitargetException) {
             MultitargetException me = (MultitargetException) ex;
-            // sub tasks exceptions are null or instances of CancellableException when cancelled
+            // sub tasks exceptions are null or instances of CancellationException when cancelled
             return me.getExceptions().stream()
                     .filter(te -> te != null)
-                    .allMatch(te -> te instanceof CancellationException);
+                    .allMatch(te -> {
+                        Throwable inner = te;
+                        if (inner instanceof CompletionException && inner.getCause() != null) {
+                            inner = inner.getCause();
+                        }
+                        return inner instanceof CancellationException
+                                || inner instanceof InterruptedException;
+                    });
         }
         return false;
     }

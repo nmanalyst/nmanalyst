@@ -12390,24 +12390,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " in " + (endTime - startTime) + "ms");
                     set.add(result);
                 } catch (Exception ex) {
-                    LOG_NMA.error("Computing Normal Modes failed for structure " + structure.getName()
-                            + " with exception type: " + ex.getClass().getName());
-
-                    // Use SwingUtilities to ensure dialog is shown on EDT
-                    SwingUtilities.invokeLater(() -> {
-                        Dialogs.showMessageDialog("<html><body>No normal modes were found for structure " + structure.getName() + " due to one of the following reasons:"
-                                + "<br />   - file content is corrupted<br />"
-                                + "<br />   - computation matrix was invalid<br />"
-                                + "<br />   - you chose to abort the normal mode computation<br />Please, try again.</body></html>",
-                                "NMA Computation",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                    });
-
-                    // If the thread was interrupted, it was likely a cancellation
+                    // FIRST check if this is a cancellation - don't show error dialog for cancellations
                     if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                        LOG_NMA.info("Normal modes computation cancelled for structure " + structure.getName());
                         Thread.currentThread().interrupt(); // Restore the interrupted status
                         throw new CancellationException("Computation was cancelled");
                     }
+
+                    // This is a real error - log it and show dialog
+                    LOG_NMA.error("Computing Normal Modes failed for structure " + structure.getName()
+                            + " with exception type: " + ex.getClass().getName(), ex);
+
+                    // Use SwingUtilities to ensure dialog is shown on EDT
+                    SwingUtilities.invokeLater(() -> {
+                        Dialogs.showMessageDialog(
+                                "<html><body>Normal mode computation failed for structure " + structure.getName()
+                                + " due to one of the following reasons:"
+                                + "<br />   - file content is corrupted"
+                                + "<br />   - computation matrix was invalid"
+                                + "<br /><br />Error: " + ex.getMessage() + "</body></html>",
+                                "NMA Computation Error",
+                                NotifyDescriptor.ERROR_MESSAGE);
+                    });
 
                     // Rethrow to propagate the exception
                     throw ex;
@@ -13097,8 +13101,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " exceeds 1000 residues, it might take some time. Would you like to continue?</body></html>",
                         "NMA Computation",
                         JOptionPane.YES_NO_OPTION);
-                if (reply == JOptionPane.NO_OPTION) {
-                    throw new InterruptedException("Thread was interrupted, exiting gracefully...");
+
+                // Cancel if user did NOT explicitly click Yes (covers No, Close, and Escape)
+                if (reply != JOptionPane.YES_OPTION) {
+                    throw new InterruptedException("User cancelled computation for large structure: "
+                            + selectedStructure.getName());
                 }
             }
 
@@ -23521,9 +23528,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         if (result != null) {
             Structure tunnelStruct = result.getStructure();
-            LOG_NMA.debug("  Result tunnel's structure: " + tunnelStruct.getName()
-                    + " (identityHash: " + System.identityHashCode(tunnelStruct)
-                    + ", equals(query): " + tunnelStruct.equals(structure) + ")");
+            /*LOG_NMA.debug("  Result tunnel's structure: " + tunnelStruct.getName()
+            + " (identityHash: " + System.identityHashCode(tunnelStruct)
+            + ", equals(query): " + tunnelStruct.equals(structure) + ")");*/
 
             if (!tunnelStruct.equals(structure)) {
                 LOG_NMA.error("CRITICAL: Tunnel belongs to different structure!");
