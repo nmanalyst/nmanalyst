@@ -1317,20 +1317,27 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
-        //if (tunnelComboBoxModel.getSelectedItem() != null) {
         Tunnel tunnel = e.getTunnel();
         if (tunnel == null) {
             return;
         }
 
+        // Initialize snapshot ID if needed
         if (nmaController.getActiveInitialTunnelSnapshotIdMapByTunnel().get(tunnel) == null) {
             nmaController.setActiveInitialTunnelSnapshotId(tunnel);
         }
-        nmaController.setActiveTunnel(tunnel, false);
-        //}
 
-        refresh();
-        refreshComboBoxes(false);
+        // This call will:
+        // - During workspace load: populate map only (via Change 1)
+        // - Normal operation: full processing
+        nmaController.setActiveTunnel(tunnel, false);
+
+        // ============ NEW: Skip UI refresh during workspace load ============
+        // onWorkspaceLoadFinished() will handle the final UI state
+        if (!tunnelController.isGlobalLoadingFromWorkspace()) {
+            refresh();
+            refreshComboBoxes(false);
+        }
     }
 
     @Override

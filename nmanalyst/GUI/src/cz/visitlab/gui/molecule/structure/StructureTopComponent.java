@@ -276,7 +276,7 @@ public final class StructureTopComponent extends AbstractTopComponent<StructureC
     /**
      * Refreshes the 'active' state for all tunnel result panels.
      */
-    private void refreshActiveTunnels() {
+    public void refreshActiveTunnels() {
         for (StructurePanel structurePanel : structurePanels.values()) {
             structurePanel.refreshActiveTunnelResults();
         }

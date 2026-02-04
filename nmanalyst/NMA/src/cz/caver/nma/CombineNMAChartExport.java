@@ -4,7 +4,6 @@ import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
-import cz.caver.gui.functions.Functions;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
@@ -208,6 +207,10 @@ public class CombineNMAChartExport {
                         // Set the item propertie
                         item.setMode(modeListForComb.get(0));
                         item.setModeCombination(modeComb);
+
+                        // === CRITICAL FIX: Cache sphere index from loop variable ===
+                        item.setSphereId(sphereIndex);
+
                         item.setSphereO(new SimpleEntry<>(sphereVector, sphereOverlap));
                         item.setSphereR(new SimpleEntry<>(sphereVector, sphereRadius));
                         item.setSphereD(new SimpleEntry<>(sphereVector, sphereRadiusChange));

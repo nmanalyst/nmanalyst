@@ -2604,6 +2604,24 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         return false;
     }
 
+    /**
+     * IMPORTANT - DO NOT REMOVE: Could not invoke onExtraDataSaved for
+     * LoaderController java.lang.NoSuchMethodException
+     */
+    public void onExtraDataSaved(File loaderExtraDir) {
+        try {
+            if (pendingSaveManifest != null) {
+                saveManifestFile(pendingSaveManifest, loaderExtraDir);
+                log.info("Saved pre-created manifest with original paths");
+                pendingSaveManifest = null; // Clear it
+            } else {
+                log.error("No pending manifest found - original paths lost!");
+            }
+        } catch (Exception e) {
+            log.error("Failed to save manifest", e);
+        }
+    }
+
     @Override
     public List<List<File>> saveExtraData(boolean saveInputData) throws Exception {
         List<List<File>> dataFiles = new ArrayList<>();

@@ -327,6 +327,11 @@ public class SingleNMAChartExport {
                                 new HashMap<>(), new HashMap<>());
                         item.setMode(mode);
 
+                        // === CRITICAL FIX: Cache sphere index from file position ===
+                        // Items are stored in mode-major order: all spheres for mode 0, then mode 1, etc.
+                        int sphereIndex = i % sphereCount;
+                        item.setSphereId(sphereIndex);
+
                         // Store values explicitly
                         if (overlap != 0) {
                             item.setSphereO(new SimpleEntry<>(sphere, overlap));
@@ -603,7 +608,6 @@ public class SingleNMAChartExport {
         int validItemsAdded = 0;
 
         try {
-            // Read items until EOF or expected count
             int totalItems = modeCount * sphereCount;
 
             for (int i = 0; i < totalItems; i++) {
@@ -647,6 +651,16 @@ public class SingleNMAChartExport {
                                 new HashMap<>(), new HashMap<>());
                         item.setMode(mode);
 
+                        // === CRITICAL FIX: Cache sphere index from file position ===
+                        // Items are stored in mode-major order, so sphere index = i % sphereCount
+                        int sphereIndex = i % sphereCount;
+                        item.setSphereId(sphereIndex);
+
+                        if (validItemsAdded < 5) {
+                            LOG_NMA.info("DIAGNOSTIC: Set sphereId=" + sphereIndex + " for item " + validItemsAdded
+                                    + ", verification: item.getSphereId()=" + item.getSphereId());
+                        }
+
                         // Store values explicitly
                         if (overlap != 0) {
                             item.setSphereO(new SimpleEntry<>(sphere, overlap));
@@ -669,7 +683,6 @@ public class SingleNMAChartExport {
 
                     itemsRead++;
                 } catch (EOFException e) {
-                    // Reached end of file
                     LOG_NMA.info("Reached end of file after reading " + itemsRead + " items");
                     break;
                 }
@@ -679,7 +692,8 @@ public class SingleNMAChartExport {
                 LOG_NMA.warn("Expected " + totalItems + " items but read only " + itemsRead);
             }
 
-            LOG_NMA.info("Successfully read " + itemsRead + " items and added " + validItemsAdded + " valid items");
+            LOG_NMA.info("Successfully read " + itemsRead + " items and added " + validItemsAdded
+                    + " valid items with cached sphere IDs (0 to " + (sphereCount - 1) + ")");
             return validItemsAdded > 0;
         } catch (Exception e) {
             LOG_NMA.error("Error reading data items: " + e.getMessage(), e);

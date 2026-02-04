@@ -57,7 +57,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     private double directRadiusChange = 0.0;
     private double directFluctuation = 0.0;
 
-    private static final Log LOG = new Log(Functions.class);
+    private static final Log LOG = new Log(NMADataItem.class);
 
     private final NMAController nmaController;
 
@@ -149,6 +149,10 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     public double getSphereId(Structure structure) {
+        // === DIAGNOSTIC: Track who is calling the dynamic version ===
+        /* LOG.warn("DIAGNOSTIC: getSphereId(Structure) called! Cached sphereId=" + this.sphereId
+        + ", sphere=" + sphere + ", caller=" + Thread.currentThread().getStackTrace()[2]);*/
+
         if (structure == null) {
             return -1d;  // Changed from 0d to distinguish from valid sphere ID 0
         }
