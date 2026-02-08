@@ -1036,16 +1036,21 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Vector3f[] ref2 = new Vector3f[20];
         HashMap<Atom, Vector3f> resultVecMap = new HashMap<>();
 
-        // ============ NEW: Null-safe chain list access ============
         List<Atom> cAlphaAtomList = this.structure.getCAlphaAtoms();
         if (cAlphaAtomList == null || cAlphaAtomList.isEmpty()) {
             log.warn("localCompSnapshotRebuildSC: No C-alpha atoms in structure");
             return new HashMap<>();
         }
 
+        // Pre-build index map for O(1) lookup — replaces O(N) indexOf calls
+        final int cAlphaCount = cAlphaAtomList.size();
+        Map<Atom, Integer> cAlphaIndexMap = new HashMap<>(cAlphaCount * 2);
+        for (int i = 0; i < cAlphaCount; i++) {
+            cAlphaIndexMap.put(cAlphaAtomList.get(i), i);
+        }
+
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
         int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
-
         for (Atom atom : selCalphaTunnelList) {
             // ============ NEW: Null check for atom ============
             if (atom == null) {
@@ -1067,7 +1072,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     && this.chains.contains(atom.getChain())
                     && res.getId() != resPrev.getId()
                     && nmaController.getAtomIsAlternateLocationMatching(atom)) {
-                id = cAlphaAtomList.indexOf(atom);
+                Integer idLookup = cAlphaIndexMap.get(atom);
+                if (idLookup == null) {
+                    log.warn("localCompSnapshotRebuildSC: Atom " + atom
+                            + " (residue " + atom.getResidue() + ") not found in Cα index map — skipping");
+                    resPrev = res;
+                    continue;
+                }
+                id = idLookup;
                 if (id == 0 || id == 1 /*|| id == 2*/) {
                     refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
                 } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) /*|| (id == cAlphaAtomList.size() - 3)*/) {

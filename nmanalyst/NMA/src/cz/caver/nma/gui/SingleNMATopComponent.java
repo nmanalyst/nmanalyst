@@ -18,9 +18,13 @@ import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMADataset;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.SuggestionComputationManager;
+import cz.caver.nma.SuggestionResult;
+import cz.caver.nma.computation.SuggestionSettings;
+import cz.caver.nma.computation.SuggestionSettingsManager;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.renderer.NMAActiveChainListener;
@@ -44,6 +48,7 @@ import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
+import java.awt.Frame;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -502,6 +507,46 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             return;
         }
 
+        // Get NMA result early (needed for validation before showing dialog)
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
+        if (!nmaResult.isPresent()) {
+            JOptionPane.showMessageDialog(this,
+                    "No NMA result available for structure: " + selectedStructure.getName(),
+                    "Missing Data", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        // Get active tunnel early (needed for validation)
+        Tunnel activeTunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
+        if (activeTunnel == null) {
+            JOptionPane.showMessageDialog(this,
+                    "No active tunnel selected for structure: " + selectedStructure.getName(),
+                    "Missing Data", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        // ========== SHOW SETTINGS DIALOG ==========
+        // Get previously used settings for this structure (or defaults)
+        SuggestionSettings initialSettings = SuggestionSettingsManager.getInstance().getSettings(selectedStructure);
+
+        // Show dialog
+        Frame parentFrame = WindowManager.getDefault().getMainWindow();
+        SuggestionSettingsDialog dialog = new SuggestionSettingsDialog(parentFrame, initialSettings);
+
+        SuggestionSettings settings = dialog.showDialog();
+
+        // Check if user cancelled
+        if (settings == null) {
+            LOG_NMA.debug("Suggestion settings dialog cancelled for " + selectedStructure.getName());
+            return;
+        }
+
+        // Store settings for next time
+        SuggestionSettingsManager.getInstance().setSettings(selectedStructure, settings);
+
+        LOG_NMA.info("Starting suggestion computation with settings: " + settings);
+
+        // ========== PROCEED WITH COMPUTATION ==========
         // Try to start computation (handles debouncing)
         if (!nmaController.getSuggestionManager().tryStartComputation(
                 selectedStructure, SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION)) {
@@ -510,14 +555,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Gather modeTrajectory object state
         nmaController.testModeExploration(selectedStructure, false);
-
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
-        if (!nmaResult.isPresent()) {
-            JOptionPane.showMessageDialog(this,
-                    "No NMA result available for structure: " + selectedStructure.getName(),
-                    "Missing Data", JOptionPane.WARNING_MESSAGE);
-            return;
-        }
 
         // Disable UI during computation
         setGUIEnabled(false, false);
@@ -531,8 +568,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 nmaController.cancelSuggestionComputation(selectedStructure);
                 return true;
             }
-        }
-        );
+        });
         progressHandle.start();
         progressHandle.switchToIndeterminate();
 
@@ -549,10 +585,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaController.getSuggestionManager().addProgressListener(progressListener);
 
-        // Execute computation
+        // Execute computation WITH SETTINGS
         nmaController.suggestCompositionChartTunnelSecure(
                 nmaResult.get(),
-                nmaController.getActiveTunnelByStruct(selectedStructure)
+                activeTunnel,
+                settings // Pass the user-configured settings
         ).whenComplete((result, throwable) -> {
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 // Cleanup
@@ -564,9 +601,21 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     handleSuggestionError(throwable, selectedStructure, "composition");
                 } else {
                     // Refresh display
-                    nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                    NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
+                    if (dataset != null) {
+                        dataset.repaintJFreeChart();
+                    }
+
+                    // Get result for tier info
+                    SuggestionResult suggestionResult = nmaController.getSuggestionResult(selectedStructure);
+                    String tierInfo = "";
+                    if (suggestionResult != null && suggestionResult.getComputationTier() != null) {
+                        tierInfo = " [" + suggestionResult.getComputationTier().getDisplayName() + "]";
+                    }
+
                     StatusDisplayer.getDefault().setStatusText(
-                            "Composition suggestions completed for " + selectedStructure.getName());
+                            "Composition suggestions completed for " + selectedStructure.getName()
+                            + tierInfo);
                 }
             });
         });

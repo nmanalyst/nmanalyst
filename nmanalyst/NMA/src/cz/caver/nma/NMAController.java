@@ -318,6 +318,13 @@ import com.caversoft.structure.controller.StructureModificationListener;
 import cz.caver.nma.computation.CancellationToken;
 import cz.caver.nma.computation.ComputationHandle;
 import cz.caver.nma.computation.ComputationRegistry;
+import cz.caver.nma.computation.KabschAlignment;
+import cz.caver.nma.computation.OverlapComputationContext;
+import cz.caver.nma.computation.ParallelModeComputation;
+import cz.caver.nma.computation.SpatialAtomGrid;
+import cz.caver.nma.computation.SuggestionSettings;
+import cz.caver.nma.computation.Tier1Result;
+import cz.caver.nma.computation.TierValidation;
 import cz.caver.nma.gui.correlation.CorrelationDatasetValidator;
 import cz.caver.nma.gui.fluctuation.FluctuationPanel;
 import cz.caver.nma.util.ChainKeyHelper;
@@ -370,6 +377,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private static final int MIN_NMA_COMBINATION_ID = 1;
     private static final int MIN_NMA_RESULT_ID = 1;
     private static final int MIN_NMAS_ID = 1;
+
+    /**
+     * Shell thickness in Ångströms for detecting tunnel-lining atoms around
+     * sphere surfaces. Atoms within this distance outside the sphere radius are
+     * considered part of the tunnel wall.
+     */
+    private static final double SPHERE_SHELL_THICKNESS = 3.0;
 
     static {
         ATOMIC_MASSES = new HashMap<>();
@@ -490,7 +504,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private Map<Structure, String> activeTrajectoryModes = new HashMap<>();
     private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
     private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
-    private HashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new HashMap<>();
 
     // These specific maps are accessed by async trajectory code and were involved in the NPE
     private final Map<Structure, Tunnel> activeTunnelByStruct
@@ -507,13 +520,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new HashMap<>();
     private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
-    private HashMap<Structure, Boolean> isStructAlternateMap = new HashMap<>();
+
+    private final ConcurrentHashMap<Structure, Boolean> isStructAlternateMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new ConcurrentHashMap<>();
+
     private HashMap<Structure, List<com.caversoft.color.Color>> voronoiColorMap = new HashMap<>();
+
     private Map<Structure, Map<Atom, Vector3f>> posInitMapByStruct = new ConcurrentHashMap<>();
+
     private final ConcurrentHashMap<Structure, List<String>> tempComputedForChainListByStruct
             = new ConcurrentHashMap<>();
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
-    private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapByStruct = new HashMap<>();
+
+    /**
+     * Stores composition suggestion results per structure. Thread-safe: written
+     * from async computation tasks, read from EDT for chart painting. The
+     * SuggestionResult objects are immutable after construction.
+     */
+    private final ConcurrentHashMap<Structure, SuggestionResult> suggestionResultsByStruct = new ConcurrentHashMap<>();
+
     private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
     private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
     final private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
@@ -4511,7 +4536,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return token.isCancelled();
     }
 
-    public LinkedHashMap<NMA, Double> computeSuggestOverlapMode(
+    private LinkedHashMap<NMA, Double> computeSuggestOverlapMode(
             NMA selectedMode,
             List<NMA> allModes,
             List<Float> floatList,
@@ -4562,6 +4587,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return linkedMap;
     }
 
+    /**
+     * Computes the overlap between normal modes and tunnel geometry (Tier 3:
+     * Full SC).
+     *
+     * <p>
+     * This method has been optimized for performance:</p>
+     * <ul>
+     * <li>Loop order: modes outer, spheres inner (SC rebuild once per
+     * mode)</li>
+     * <li>Pre-computed radial directions</li>
+     * <li>Parallel execution across modes</li>
+     * <li>Cancellation-aware with prompt termination</li>
+     * </ul>
+     *
+     * <p>
+     * Thread safety: This method primes all lazy-initialized caches before
+     * entering parallel execution to ensure thread-safe access.</p>
+     *
+     * @param allModes List of normal modes to evaluate
+     * @param calphaTunnelAtomList List of Cα atoms for SC rebuild
+     * @param floatList Amplitude coefficients
+     * @param modeTraj Mode trajectory object
+     * @param tunnel The tunnel being analyzed
+     * @param token Cancellation token
+     * @return Map of modes to their average overlap scores, sorted by |overlap|
+     */
     public LinkedHashMap<NMA, Double> computeSuggestOverlapTunnel(
             List<NMA> allModes,
             List<Atom> calphaTunnelAtomList,
@@ -4570,100 +4621,1026 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Tunnel tunnel,
             CancellationToken token) throws IOException, IncompleteDataException {
 
-        final AtomicInteger sphereCpt = new AtomicInteger(0);
-        List<Map<NMA, Double>> nmaAllTunnelOverlapMapList = new ArrayList();
-        HashMap<NMA, Double> tunnelOverlapMap = new HashMap<>();
-        AtomPositions ap = modeTraj.getStructure().getAtomPositions();
-        final List<Vector3f> positions;
-        if (getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure()) < ap.getSnapshotCount()) {
-            positions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-        } else {
-            positions = new ArrayList<>(0);
-        }
-
-        // ============ NEW: Track sphere iteration for cancellation ============
-        int sphereIndex = 0;
-
-        for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-
-            // ============ NEW: Check cancellation at start of each sphere ============
-            if (shouldCancel(token, sphereIndex++, 1)) {  // Check every sphere
-                LOG_NMA.info("computeSuggestOverlapTunnel cancelled at sphere " + sphereIndex);
-                return new LinkedHashMap<>();  // Return empty result on cancellation
-            }
-
-            tunnelOverlapMap.clear();
-
-            // ============ NEW: Track mode iteration for cancellation ============
-            int modeIndex = 0;
-
-            for (NMA mode : allModes) {
-
-                // ============ NEW: Check cancellation every 5 modes ============
-                if (shouldCancel(token, modeIndex++, 5)) {
-                    LOG_NMA.info("computeSuggestOverlapTunnel cancelled at mode " + modeIndex
-                            + " of sphere " + sphereIndex);
-                    return new LinkedHashMap<>();
-                }
-
-                List<NMA> modeList = new ArrayList<>();
-                modeList.add(mode);
-                // Single mode is applied in Local SC Rebuild with amplitude=1f
-                HashMap<Atom, Vector3f> allAtomSnapTunnelMap = modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, modeList, floatList);
-                sphereCpt.set(0);
-                double temp_ol = 0;
-                Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
-                for (Atom at : getSphereAtomMap().get(sphere)) {
-                    if (at.getResidue().isAminoAcid()
-                            && modeTraj.getChains().contains(at.getChain())) {
-                        Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                        sphereOptimalVec.sub(sphereCenter);
-                        sphereOptimalVec.normalize();
-                        if (at.isAlphaCarbon()) {
-                            temp_ol += sphereOptimalVec.dot(mode.getVibrationalAtomMap().get(at));
-                        } else {
-                            Vector3f displaced = allAtomSnapTunnelMap.get(at);
-                            Vector3f original = positions.get(at.getId());
-                            temp_ol += sphereOptimalVec.dot(new Vector3f(displaced.x - original.x, displaced.y - original.y, displaced.z - original.z));
-                        }
-                    }
-                }
-                tunnelOverlapMap.put(mode, temp_ol);
-            }
-            nmaAllTunnelOverlapMapList.add(new HashMap<>(tunnelOverlapMap));
-            sphereCpt.addAndGet(1);
-        }
-
-        // ============ NEW: Check cancellation before sorting ============
-        if (token != null && token.isCancelled()) {
-            LOG_NMA.info("computeSuggestOverlapTunnel cancelled before sorting");
+        // ========== Validation ==========
+        if (allModes == null || allModes.isEmpty()) {
+            LOG_NMA.warn("computeSuggestOverlapTunnel: No modes provided");
             return new LinkedHashMap<>();
         }
 
-        // Sort the allModeOverlap map by absolute values
-        List<LinkedHashMap<NMA, Double>> mapLinkedList = new ArrayList<>();
-        for (Map<NMA, Double> map : nmaAllTunnelOverlapMapList) {
-            LinkedHashMap<NMA, Double> sortedNewMap = new LinkedHashMap<>();
-            map.entrySet().stream()
-                    .sorted(Map.Entry.comparingByValue(Comparator.comparingDouble(Math::abs))).forEachOrdered(x -> sortedNewMap.put(x.getKey(), x.getValue()));
-            mapLinkedList.add(sortedNewMap);
+        Structure structure = modeTraj.getStructure();
+        int snapshotId = getActiveInitialStructureSnapshotIdByStruct(structure);
+        TunnelSnapshot tunnelSnapshot = tunnel.getTunnelSnapshotById(
+                getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel()));
+
+        if (tunnelSnapshot == null) {
+            LOG_NMA.warn("computeSuggestOverlapTunnel: No tunnel snapshot available");
+            return new LinkedHashMap<>();
         }
-        LinkedHashMap<NMA, Double> sortedFinalMap = new LinkedHashMap<>();
-        double temp = 0d;
-        for (LinkedHashMap<NMA, Double> linkedMap : mapLinkedList) {
-            for (Entry<NMA, Double> entry : linkedMap.entrySet()) {
-                if (sortedFinalMap.get(entry.getKey()) != null) {
-                    temp = sortedFinalMap.get(entry.getKey());
+
+        List<Vector4f> spheres = tunnelSnapshot.getSpheres();
+        if (spheres == null || spheres.isEmpty()) {
+            LOG_NMA.warn("computeSuggestOverlapTunnel: No spheres in tunnel snapshot");
+            return new LinkedHashMap<>();
+        }
+
+        // ========== Pre-computation Phase ==========
+        if (token != null && token.isCancelled()) {
+            return new LinkedHashMap<>();
+        }
+
+        OverlapComputationContext context = buildOverlapComputationContext(
+                getSphereAtomMap(),
+                spheres,
+                modeTraj.getChains(),
+                snapshotId,
+                token);
+
+        if (context == null || context.isEmpty()) {
+            LOG_NMA.warn("computeSuggestOverlapTunnel: Failed to build computation context");
+            return new LinkedHashMap<>();
+        }
+
+        // ========== PRIME CACHES FOR THREAD-SAFE PARALLEL ACCESS ==========
+        // Ensure initial position cache is populated before parallel execution
+        // This prevents multiple threads from racing to initialize it
+        getInitialPositionMapByStruct(structure, snapshotId);
+
+        // Ensure structure alternate location flag is cached
+        if (!isStructAlternateMap.containsKey(structure)) {
+            LOG_NMA.warn("isStructAlternateMap not set for " + structure.getName()
+                    + " - defaulting to false");
+            isStructAlternateMap.put(structure, Boolean.FALSE);
+        }
+
+        // ========== Setup ==========
+        int sphereCount = context.getSphereCount();
+        int modeCount = allModes.size();
+
+        // Result storage (thread-safe: each thread writes to its own index)
+        final double[] modeOverlapSums = new double[modeCount];
+
+        // Thread-safe error collection
+        final ConcurrentLinkedQueue<Exception> errors = new ConcurrentLinkedQueue<>();
+
+        long startTime = System.currentTimeMillis();
+
+        // ========== Parallel Computation ==========
+        ParallelModeComputation parallel = new ParallelModeComputation();
+
+        boolean completed = parallel.computeInParallel(
+                modeCount,
+                10, // smaller batches since each mode is expensive
+                token,
+                (startIdx, endIdx) -> {
+                    // Process modes in range [startIdx, endIdx)
+                    for (int modeIdx = startIdx; modeIdx < endIdx; modeIdx++) {
+                        // Check cancellation
+                        if (token != null && token.isCancelled()) {
+                            return;
+                        }
+
+                        // Stop if errors occurred in other threads
+                        if (!errors.isEmpty()) {
+                            return;
+                        }
+
+                        try {
+                            NMA mode = allModes.get(modeIdx);
+
+                            // SC Rebuild: ONCE per mode (thread-safe: each thread processes different modes)
+                            List<NMA> singleModeList = Collections.singletonList(mode);
+                            HashMap<Atom, Vector3f> displacedPositions
+                            = modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, singleModeList, floatList);
+
+                            Map<Atom, Vector3f> vibrationalMap = mode.getVibrationalAtomMap();
+
+                            double modeOverlapSum = 0.0;
+
+                            for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
+                                int atomCount = context.getSphereAtomCount(sphereIdx);
+                                if (atomCount == 0) {
+                                    continue;
+                                }
+
+                                int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
+                                boolean[] isCAlphaFlags = context.getSphereAtomIsCAlpha(sphereIdx);
+                                double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
+                                double[] originalPos = context.getOriginalPositions();
+
+                                double sphereOverlap = 0.0;
+
+                                for (int localIdx = 0; localIdx < atomCount; localIdx++) {
+                                    int globalIdx = atomGlobalIndices[localIdx];
+                                    Atom atom = context.getAtom(globalIdx);
+
+                                    int dirBase = localIdx * 3;
+                                    double radialX = radialDirs[dirBase];
+                                    double radialY = radialDirs[dirBase + 1];
+                                    double radialZ = radialDirs[dirBase + 2];
+
+                                    double dx, dy, dz;
+
+                                    if (isCAlphaFlags[localIdx]) {
+                                        Vector3f vibVec = vibrationalMap.get(atom);
+                                        if (vibVec == null) {
+                                            continue;
+                                        }
+                                        dx = vibVec.x;
+                                        dy = vibVec.y;
+                                        dz = vibVec.z;
+                                    } else {
+                                        Vector3f displaced = displacedPositions.get(atom);
+                                        if (displaced == null) {
+                                            continue;
+                                        }
+
+                                        int posBase = globalIdx * 3;
+                                        dx = displaced.x - originalPos[posBase];
+                                        dy = displaced.y - originalPos[posBase + 1];
+                                        dz = displaced.z - originalPos[posBase + 2];
+                                    }
+
+                                    sphereOverlap += radialX * dx + radialY * dy + radialZ * dz;
+                                }
+
+                                modeOverlapSum += sphereOverlap;
+                            }
+
+                            modeOverlapSums[modeIdx] = modeOverlapSum;
+
+                        } catch (Exception e) {
+                            LOG_NMA.error("Error computing overlap for mode " + modeIdx, e);
+                            errors.add(e);
+                        }
+                    }
                 }
-                sortedFinalMap.put(entry.getKey(), temp + entry.getValue());
+        );
+
+        // ========== Error Handling ==========
+        if (!errors.isEmpty()) {
+            Exception firstError = errors.peek();
+            if (firstError instanceof IOException) {
+                throw (IOException) firstError;
+            } else if (firstError instanceof IncompleteDataException) {
+                throw (IncompleteDataException) firstError;
+            } else {
+                throw new RuntimeException("Error during parallel overlap computation", firstError);
             }
         }
-        Map<NMA, Double> result = sortedFinalMap.entrySet().stream()
-                .collect(Collectors.toMap(Entry::getKey, e -> e.getValue() / sphereCpt.get()));
+
+        // ========== Handle Cancellation ==========
+        if (!completed || (token != null && token.isCancelled())) {
+            LOG_NMA.info("computeSuggestOverlapTunnel cancelled");
+            return new LinkedHashMap<>();
+        }
+
+        // ========== Aggregation and Sorting ==========
+        List<Map.Entry<NMA, Double>> entries = new ArrayList<>(modeCount);
+        for (int i = 0; i < modeCount; i++) {
+            double averageOverlap = modeOverlapSums[i] / sphereCount;
+            entries.add(new AbstractMap.SimpleEntry<>(allModes.get(i), averageOverlap));
+        }
+
+        entries.sort(Comparator.comparingDouble(e -> Math.abs(e.getValue())));
+
         LinkedHashMap<NMA, Double> sortedResultMap = new LinkedHashMap<>();
-        result.entrySet().stream()
-                .sorted(Map.Entry.comparingByValue(Comparator.comparingDouble(Math::abs))).forEachOrdered(x -> sortedResultMap.put(x.getKey(), x.getValue()));
+        for (Map.Entry<NMA, Double> entry : entries) {
+            sortedResultMap.put(entry.getKey(), entry.getValue());
+        }
+
+        long elapsed = System.currentTimeMillis() - startTime;
+        LOG_NMA.info("computeSuggestOverlapTunnel completed: " + modeCount + " modes, "
+                + sphereCount + " spheres, " + parallel.getParallelism() + " threads in " + elapsed + "ms");
+
         return sortedResultMap;
+    }
+
+    /**
+     * Ensures all modes in the list are converted to vibrational format. Must
+     * be called once before entering any computation loop. Not thread-safe with
+     * respect to the NMA objects — call from a single thread before parallel
+     * dispatch.
+     *
+     * @param modes The list of NMA modes to convert
+     * @param nmas The parent NMAs object (needed for mass data)
+     */
+    private void ensureVibrationalFormat(List<NMA> modes, NMAs nmas) {
+        // Ensure mass data is loaded (required for vibrational conversion)
+        if (nmas.getResidueMassHashMap() == null || nmas.getResidueMassHashMap().isEmpty()) {
+            try {
+                nmas.loadMassesDataFromFile();
+            } catch (IOException e) {
+                LOG_NMA.error("Failed to load mass data for vibrational conversion", e);
+                return;
+            }
+        }
+
+        int converted = 0;
+        for (NMA nma : modes) {
+            if (nma == null) {
+                continue;
+            }
+            try {
+                if (Objects.equals(nma.getIsVibrational(), Boolean.FALSE)
+                        || !nma.isModeVibrationalMapCompForChain()) {
+                    nma.rawModeToVibrational();
+                    converted++;
+                }
+            } catch (Exception ex) {
+                LOG_NMA.warn("Error converting mode " + nma.getNumber()
+                        + " to vibrational format: " + ex.getMessage());
+            }
+        }
+        if (converted > 0) {
+            LOG_NMA.info("Converted " + converted + " modes to vibrational format");
+        }
+    }
+
+    /**
+     * Builds the pre-computation context for overlap calculation. This extracts
+     * all sphere-atom relationships, pre-computes radial directions, and stores
+     * original positions — all in primitive arrays for efficient access.
+     *
+     * @param sphereAtomMap Map of sphere to atoms in its shell (from sphere
+     * detection phase)
+     * @param spheres Ordered list of spheres
+     * @param chains Valid chains to include
+     * @param snapshotId Snapshot ID for position lookups
+     * @param token Cancellation token
+     * @return The pre-computation context, or null if cancelled
+     */
+    private OverlapComputationContext buildOverlapComputationContext(
+            Map<Vector4f, ? extends List<Atom>> sphereAtomMap,
+            List<Vector4f> spheres,
+            List<Chain> chains,
+            int snapshotId,
+            CancellationToken token) {
+
+        if (spheres == null || spheres.isEmpty()) {
+            LOG_NMA.warn("buildOverlapComputationContext: No spheres provided");
+            return null;
+        }
+
+        int sphereCount = spheres.size();
+
+        // ========== Step 1: Collect all unique atoms and build global index ==========
+        // Use LinkedHashSet to maintain insertion order while deduplicating
+        Set<Atom> uniqueAtomSet = new LinkedHashSet<>();
+
+        for (Vector4f sphere : spheres) {
+            List<Atom> atomsInSphere = sphereAtomMap.get(sphere);
+            if (atomsInSphere == null) {
+                continue;
+            }
+            for (Atom atom : atomsInSphere) {
+                // Apply the same filter as the original computation
+                if (atom.getResidue().isAminoAcid() && chains.contains(atom.getChain())) {
+                    uniqueAtomSet.add(atom);
+                }
+            }
+        }
+
+        List<Atom> allTunnelAtoms = new ArrayList<>(uniqueAtomSet);
+        int totalAtomCount = allTunnelAtoms.size();
+
+        if (totalAtomCount == 0) {
+            LOG_NMA.warn("buildOverlapComputationContext: No valid atoms found in any sphere");
+            return null;
+        }
+
+        // Build reverse lookup map
+        Map<Atom, Integer> atomToGlobalIndex = new HashMap<>(totalAtomCount * 2);
+        for (int i = 0; i < totalAtomCount; i++) {
+            atomToGlobalIndex.put(allTunnelAtoms.get(i), i);
+        }
+
+        // ========== Step 2: Store original positions ==========
+        double[] originalPositions = new double[totalAtomCount * 3];
+        for (int i = 0; i < totalAtomCount; i++) {
+            Atom atom = allTunnelAtoms.get(i);
+            Vector3f pos = atom.getPosition(snapshotId);
+            int base = i * 3;
+            originalPositions[base] = pos.x;
+            originalPositions[base + 1] = pos.y;
+            originalPositions[base + 2] = pos.z;
+        }
+
+        // ========== Step 3: Build per-sphere data structures ==========
+        int[][] sphereAtomGlobalIndices = new int[sphereCount][];
+        boolean[][] sphereAtomIsCAlpha = new boolean[sphereCount][];
+        int[] sphereAtomCounts = new int[sphereCount];
+        double[][] sphereRadialDirections = new double[sphereCount][];
+
+        for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
+            // Check cancellation periodically
+            if (token != null && sphereIdx % 10 == 0 && token.isCancelled()) {
+                LOG_NMA.info("buildOverlapComputationContext cancelled at sphere " + sphereIdx);
+                return null;
+            }
+
+            Vector4f sphere = spheres.get(sphereIdx);
+            float sphereCenterX = sphere.x;
+            float sphereCenterY = sphere.y;
+            float sphereCenterZ = sphere.z;
+
+            List<Atom> atomsInSphere = sphereAtomMap.get(sphere);
+            if (atomsInSphere == null || atomsInSphere.isEmpty()) {
+                // Empty sphere — store empty arrays
+                sphereAtomGlobalIndices[sphereIdx] = new int[0];
+                sphereAtomIsCAlpha[sphereIdx] = new boolean[0];
+                sphereAtomCounts[sphereIdx] = 0;
+                sphereRadialDirections[sphereIdx] = new double[0];
+                continue;
+            }
+
+            // Filter atoms and collect data
+            List<Integer> filteredGlobalIndices = new ArrayList<>();
+            List<Boolean> filteredIsCAlpha = new ArrayList<>();
+
+            for (Atom atom : atomsInSphere) {
+                // Apply filter (should match what was used to build uniqueAtomSet)
+                if (!atom.getResidue().isAminoAcid() || !chains.contains(atom.getChain())) {
+                    continue;
+                }
+
+                Integer globalIdx = atomToGlobalIndex.get(atom);
+                if (globalIdx == null) {
+                    // Should not happen if filters are consistent
+                    LOG_NMA.warn("Atom not found in global index: " + atom);
+                    continue;
+                }
+
+                filteredGlobalIndices.add(globalIdx);
+                filteredIsCAlpha.add(atom.isAlphaCarbon());
+            }
+
+            int atomCountInSphere = filteredGlobalIndices.size();
+            sphereAtomCounts[sphereIdx] = atomCountInSphere;
+
+            // Convert to primitive arrays
+            int[] globalIndices = new int[atomCountInSphere];
+            boolean[] isCAlphaFlags = new boolean[atomCountInSphere];
+            double[] radialDirs = new double[atomCountInSphere * 3];
+
+            for (int localIdx = 0; localIdx < atomCountInSphere; localIdx++) {
+                int globalIdx = filteredGlobalIndices.get(localIdx);
+                globalIndices[localIdx] = globalIdx;
+                isCAlphaFlags[localIdx] = filteredIsCAlpha.get(localIdx);
+
+                // Compute radial direction: normalize(atomPosition - sphereCenter)
+                int posBase = globalIdx * 3;
+                double dx = originalPositions[posBase] - sphereCenterX;
+                double dy = originalPositions[posBase + 1] - sphereCenterY;
+                double dz = originalPositions[posBase + 2] - sphereCenterZ;
+
+                double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (length > 1e-10) {
+                    dx /= length;
+                    dy /= length;
+                    dz /= length;
+                }
+                // else: atom exactly at sphere center (shouldn't happen), direction is zero
+
+                int dirBase = localIdx * 3;
+                radialDirs[dirBase] = dx;
+                radialDirs[dirBase + 1] = dy;
+                radialDirs[dirBase + 2] = dz;
+            }
+
+            sphereAtomGlobalIndices[sphereIdx] = globalIndices;
+            sphereAtomIsCAlpha[sphereIdx] = isCAlphaFlags;
+            sphereRadialDirections[sphereIdx] = radialDirs;
+        }
+
+        // ========== Step 4: Build and return context ==========
+        LOG_NMA.info("Built OverlapComputationContext: " + sphereCount + " spheres, "
+                + totalAtomCount + " unique atoms");
+
+        return new OverlapComputationContext.Builder()
+                .spheres(spheres)
+                .sphereAtomGlobalIndices(sphereAtomGlobalIndices)
+                .sphereAtomIsCAlpha(sphereAtomIsCAlpha)
+                .sphereAtomCounts(sphereAtomCounts)
+                .sphereRadialDirections(sphereRadialDirections)
+                .allTunnelAtoms(allTunnelAtoms)
+                .atomToGlobalIndex(atomToGlobalIndex)
+                .originalPositions(originalPositions)
+                .snapshotId(snapshotId)
+                .build();
+    }
+
+    /**
+     * Builds a Cα-only computation context for Tier 1 fast overlap calculation.
+     * This context excludes all non-Cα atoms, resulting in faster iteration and
+     * no need for side-chain rebuild during overlap computation.
+     *
+     * @param sphereAtomMap Map of sphere to atoms in its shell
+     * @param spheres Ordered list of spheres
+     * @param chains Valid chains to include
+     * @param snapshotId Snapshot ID for position lookups
+     * @param token Cancellation token
+     * @return The Cα-only computation context, or null if cancelled or empty
+     */
+    private OverlapComputationContext buildCalphaOnlyComputationContext(
+            Map<Vector4f, ? extends List<Atom>> sphereAtomMap,
+            List<Vector4f> spheres,
+            List<Chain> chains,
+            int snapshotId,
+            CancellationToken token) {
+
+        if (spheres == null || spheres.isEmpty()) {
+            LOG_NMA.warn("buildCalphaOnlyComputationContext: No spheres provided");
+            return null;
+        }
+
+        int sphereCount = spheres.size();
+
+        // ========== Step 1: Collect all unique Cα atoms ==========
+        Set<Atom> uniqueCalphaSet = new LinkedHashSet<>();
+
+        for (Vector4f sphere : spheres) {
+            List<Atom> atomsInSphere = sphereAtomMap.get(sphere);
+            if (atomsInSphere == null) {
+                continue;
+            }
+            for (Atom atom : atomsInSphere) {
+                // Include only Cα atoms that pass the filter
+                if (atom.isAlphaCarbon()
+                        && atom.getResidue().isAminoAcid()
+                        && chains.contains(atom.getChain())) {
+                    uniqueCalphaSet.add(atom);
+                }
+            }
+        }
+
+        List<Atom> allCalphaAtoms = new ArrayList<>(uniqueCalphaSet);
+        int totalCalphaCount = allCalphaAtoms.size();
+
+        if (totalCalphaCount == 0) {
+            LOG_NMA.warn("buildCalphaOnlyComputationContext: No Cα atoms found in any sphere");
+            return null;
+        }
+
+        // Build reverse lookup map
+        Map<Atom, Integer> atomToGlobalIndex = new HashMap<>(totalCalphaCount * 2);
+        for (int i = 0; i < totalCalphaCount; i++) {
+            atomToGlobalIndex.put(allCalphaAtoms.get(i), i);
+        }
+
+        // ========== Step 2: Store original positions ==========
+        double[] originalPositions = new double[totalCalphaCount * 3];
+        for (int i = 0; i < totalCalphaCount; i++) {
+            Atom atom = allCalphaAtoms.get(i);
+            Vector3f pos = atom.getPosition(snapshotId);
+            int base = i * 3;
+            originalPositions[base] = pos.x;
+            originalPositions[base + 1] = pos.y;
+            originalPositions[base + 2] = pos.z;
+        }
+
+        // ========== Step 3: Build per-sphere Cα-only data ==========
+        int[][] sphereAtomGlobalIndices = new int[sphereCount][];
+        boolean[][] sphereAtomIsCAlpha = new boolean[sphereCount][];  // All true for Cα-only
+        int[] sphereAtomCounts = new int[sphereCount];
+        double[][] sphereRadialDirections = new double[sphereCount][];
+
+        for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
+            if (token != null && sphereIdx % 20 == 0 && token.isCancelled()) {
+                LOG_NMA.info("buildCalphaOnlyComputationContext cancelled at sphere " + sphereIdx);
+                return null;
+            }
+
+            Vector4f sphere = spheres.get(sphereIdx);
+            float sphereCenterX = sphere.x;
+            float sphereCenterY = sphere.y;
+            float sphereCenterZ = sphere.z;
+
+            List<Atom> atomsInSphere = sphereAtomMap.get(sphere);
+            if (atomsInSphere == null || atomsInSphere.isEmpty()) {
+                sphereAtomGlobalIndices[sphereIdx] = new int[0];
+                sphereAtomIsCAlpha[sphereIdx] = new boolean[0];
+                sphereAtomCounts[sphereIdx] = 0;
+                sphereRadialDirections[sphereIdx] = new double[0];
+                continue;
+            }
+
+            // Collect only Cα atoms for this sphere
+            List<Integer> calphaGlobalIndices = new ArrayList<>();
+
+            for (Atom atom : atomsInSphere) {
+                if (!atom.isAlphaCarbon()
+                        || !atom.getResidue().isAminoAcid()
+                        || !chains.contains(atom.getChain())) {
+                    continue;
+                }
+
+                Integer globalIdx = atomToGlobalIndex.get(atom);
+                if (globalIdx == null) {
+                    continue;
+                }
+
+                calphaGlobalIndices.add(globalIdx);
+            }
+
+            int calphaCountInSphere = calphaGlobalIndices.size();
+            sphereAtomCounts[sphereIdx] = calphaCountInSphere;
+
+            // Convert to primitive arrays
+            int[] globalIndices = new int[calphaCountInSphere];
+            boolean[] isCAlphaFlags = new boolean[calphaCountInSphere];
+            double[] radialDirs = new double[calphaCountInSphere * 3];
+
+            for (int localIdx = 0; localIdx < calphaCountInSphere; localIdx++) {
+                int globalIdx = calphaGlobalIndices.get(localIdx);
+                globalIndices[localIdx] = globalIdx;
+                isCAlphaFlags[localIdx] = true;  // All Cα in this context
+
+                // Compute radial direction
+                int posBase = globalIdx * 3;
+                double dx = originalPositions[posBase] - sphereCenterX;
+                double dy = originalPositions[posBase + 1] - sphereCenterY;
+                double dz = originalPositions[posBase + 2] - sphereCenterZ;
+
+                double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (length > 1e-10) {
+                    dx /= length;
+                    dy /= length;
+                    dz /= length;
+                }
+
+                int dirBase = localIdx * 3;
+                radialDirs[dirBase] = dx;
+                radialDirs[dirBase + 1] = dy;
+                radialDirs[dirBase + 2] = dz;
+            }
+
+            sphereAtomGlobalIndices[sphereIdx] = globalIndices;
+            sphereAtomIsCAlpha[sphereIdx] = isCAlphaFlags;
+            sphereRadialDirections[sphereIdx] = radialDirs;
+        }
+
+        // ========== Step 4: Build and return context ==========
+        int totalCalphaInSpheres = 0;
+        for (int count : sphereAtomCounts) {
+            totalCalphaInSpheres += count;
+        }
+
+        LOG_NMA.info("Built Cα-only context: " + sphereCount + " spheres, "
+                + totalCalphaCount + " unique Cα atoms, "
+                + totalCalphaInSpheres + " sphere-atom pairs");
+
+        return new OverlapComputationContext.Builder()
+                .spheres(spheres)
+                .sphereAtomGlobalIndices(sphereAtomGlobalIndices)
+                .sphereAtomIsCAlpha(sphereAtomIsCAlpha)
+                .sphereAtomCounts(sphereAtomCounts)
+                .sphereRadialDirections(sphereRadialDirections)
+                .allTunnelAtoms(allCalphaAtoms)
+                .atomToGlobalIndex(atomToGlobalIndex)
+                .originalPositions(originalPositions)
+                .snapshotId(snapshotId)
+                .calphaOnly(true)
+                .build();
+    }
+
+    /**
+     * Tier 1: Fast Cα-only overlap computation (parallelized).
+     *
+     * <p>
+     * Returns a Tier1Result containing both overlap scores and displacement
+     * magnitudes for mode selection and suspicious mode detection.</p>
+     *
+     * @param allModes List of normal modes to evaluate
+     * @param context Pre-computed Cα-only context
+     * @param settings Suggestion settings (for thresholds)
+     * @param token Cancellation token
+     * @return Tier1Result with overlap scores and displacement metrics, or null
+     * if cancelled
+     */
+    public Tier1Result computeFastCalphaOverlap(
+            List<NMA> allModes,
+            OverlapComputationContext context,
+            SuggestionSettings settings,
+            CancellationToken token) {
+
+        if (allModes == null || allModes.isEmpty()) {
+            LOG_NMA.warn("computeFastCalphaOverlap: No modes provided");
+            return null;
+        }
+
+        if (context == null || context.isEmpty()) {
+            LOG_NMA.warn("computeFastCalphaOverlap: Invalid or empty context");
+            return null;
+        }
+
+        int sphereCount = context.getSphereCount();
+        int modeCount = allModes.size();
+
+        // Result storage
+        final double[] modeOverlapSums = new double[modeCount];
+        final double[] modeDisplacementSums = new double[modeCount];
+
+        // Count spheres with Cα coverage (for suspicious detection threshold)
+        int spheresWithCalpha = 0;
+        for (int s = 0; s < sphereCount; s++) {
+            if (context.getSphereAtomCount(s) > 0) {
+                spheresWithCalpha++;
+            }
+        }
+
+        long startTime = System.currentTimeMillis();
+
+        // ========== Parallel Computation ==========
+        ParallelModeComputation parallel = new ParallelModeComputation();
+
+        boolean completed = parallel.computeInParallel(
+                modeCount,
+                50,
+                token,
+                (startIdx, endIdx) -> {
+                    for (int modeIdx = startIdx; modeIdx < endIdx; modeIdx++) {
+                        if (token != null && modeIdx % 25 == 0 && token.isCancelled()) {
+                            return;
+                        }
+
+                        NMA mode = allModes.get(modeIdx);
+                        Map<Atom, Vector3f> vibrationalMap = mode.getVibrationalAtomMap();
+
+                        if (vibrationalMap == null || vibrationalMap.isEmpty()) {
+                            continue;
+                        }
+
+                        double modeOverlapSum = 0.0;
+                        double modeDisplacementSum = 0.0;
+                        Set<Integer> countedAtoms = new HashSet<>();
+
+                        for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
+                            int atomCount = context.getSphereAtomCount(sphereIdx);
+                            if (atomCount == 0) {
+                                continue;
+                            }
+
+                            int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
+                            double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
+
+                            double sphereOverlap = 0.0;
+
+                            for (int localIdx = 0; localIdx < atomCount; localIdx++) {
+                                int globalIdx = atomGlobalIndices[localIdx];
+                                Atom atom = context.getAtom(globalIdx);
+
+                                Vector3f vibVec = vibrationalMap.get(atom);
+                                if (vibVec == null) {
+                                    continue;
+                                }
+
+                                int dirBase = localIdx * 3;
+                                double radialX = radialDirs[dirBase];
+                                double radialY = radialDirs[dirBase + 1];
+                                double radialZ = radialDirs[dirBase + 2];
+
+                                // Radial overlap
+                                sphereOverlap += radialX * vibVec.x + radialY * vibVec.y + radialZ * vibVec.z;
+
+                                // Displacement magnitude (count each unique atom only once)
+                                if (!countedAtoms.contains(globalIdx)) {
+                                    countedAtoms.add(globalIdx);
+                                    modeDisplacementSum += Math.sqrt(
+                                            vibVec.x * vibVec.x + vibVec.y * vibVec.y + vibVec.z * vibVec.z);
+                                }
+                            }
+
+                            modeOverlapSum += sphereOverlap;
+                        }
+
+                        modeOverlapSums[modeIdx] = modeOverlapSum / sphereCount;
+                        modeDisplacementSums[modeIdx] = modeDisplacementSum;
+                    }
+                }
+        );
+
+        if (!completed || (token != null && token.isCancelled())) {
+            LOG_NMA.info("computeFastCalphaOverlap cancelled");
+            return null;
+        }
+
+        long elapsed = System.currentTimeMillis() - startTime;
+
+        Tier1Result result = new Tier1Result(
+                allModes,
+                modeOverlapSums,
+                modeDisplacementSums,
+                sphereCount,
+                context.getAtomCount(), // unique Cα count
+                spheresWithCalpha,
+                elapsed);
+
+        // Attach settings for threshold lookups
+        if (settings != null) {
+            result.setSettings(settings);
+        }
+
+        LOG_NMA.info("computeFastCalphaOverlap completed: " + modeCount + " modes, "
+                + sphereCount + " spheres, " + parallel.getParallelism() + " threads in " + elapsed + "ms");
+        LOG_NMA.info(result.getStatistics());
+
+        return result;
+    }
+
+    /**
+     * Tier 2: Intermediate SC computation using Kabsch alignment.
+     *
+     * <p>
+     * Computes overlap for selected modes using side-chain rebuild with
+     * Kabsch-based alignment instead of CombinatorialExtensions. This is faster
+     * than Tier 3 while capturing rotational effects.</p>
+     *
+     * @param modeIndices Indices of modes to compute (in the original mode
+     * list)
+     * @param allModes Full list of modes
+     * @param context Pre-computed context (full, not Cα-only)
+     * @param modeTraj Mode trajectory
+     * @param calphaTunnelAtomList List of Cα atoms in tunnel
+     * @param floatList Amplitude coefficients
+     * @param token Cancellation token
+     * @return Map of mode → overlap score for the computed modes
+     */
+    public Map<NMA, Double> computeTier2Overlap(
+            Set<Integer> modeIndices,
+            List<NMA> allModes,
+            OverlapComputationContext context,
+            ModeTrajectory modeTraj,
+            List<Atom> calphaTunnelAtomList,
+            List<Float> floatList,
+            CancellationToken token) throws IOException, IncompleteDataException {
+
+        if (modeIndices == null || modeIndices.isEmpty()) {
+            return new HashMap<>();
+        }
+
+        Structure structure = modeTraj.getStructure();
+        int snapshotId = context.getSnapshotId();
+        int sphereCount = context.getSphereCount();
+
+        // Get Cα list and build index map
+        List<Atom> cAlphaAtomList = structure.getCAlphaAtoms();
+        Map<Atom, Integer> cAlphaIndexMap = new HashMap<>(cAlphaAtomList.size() * 2);
+        for (int i = 0; i < cAlphaAtomList.size(); i++) {
+            cAlphaIndexMap.put(cAlphaAtomList.get(i), i);
+        }
+
+        // Result map
+        Map<NMA, Double> results = new HashMap<>();
+        List<Integer> sortedIndices = new ArrayList<>(modeIndices);
+        Collections.sort(sortedIndices);
+
+        long startTime = System.currentTimeMillis();
+
+        for (int modeIdx : sortedIndices) {
+            if (token != null && token.isCancelled()) {
+                LOG_NMA.info("computeTier2Overlap cancelled");
+                return results;
+            }
+
+            NMA mode = allModes.get(modeIdx);
+
+            // Compute displaced positions using Kabsch-based SC rebuild
+            Map<Atom, Vector3f> displacedPositions = computeKabschSCRebuild(
+                    mode, calphaTunnelAtomList, cAlphaAtomList, cAlphaIndexMap,
+                    modeTraj, snapshotId, floatList);
+
+            Map<Atom, Vector3f> vibrationalMap = mode.getVibrationalAtomMap();
+
+            double modeOverlapSum = 0.0;
+
+            for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
+                int atomCount = context.getSphereAtomCount(sphereIdx);
+                if (atomCount == 0) {
+                    continue;
+                }
+
+                int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
+                boolean[] isCAlphaFlags = context.getSphereAtomIsCAlpha(sphereIdx);
+                double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
+                double[] originalPos = context.getOriginalPositions();
+
+                double sphereOverlap = 0.0;
+
+                for (int localIdx = 0; localIdx < atomCount; localIdx++) {
+                    int globalIdx = atomGlobalIndices[localIdx];
+                    Atom atom = context.getAtom(globalIdx);
+
+                    int dirBase = localIdx * 3;
+                    double radialX = radialDirs[dirBase];
+                    double radialY = radialDirs[dirBase + 1];
+                    double radialZ = radialDirs[dirBase + 2];
+
+                    double dx, dy, dz;
+
+                    if (isCAlphaFlags[localIdx]) {
+                        Vector3f vibVec = vibrationalMap.get(atom);
+                        if (vibVec == null) {
+                            continue;
+                        }
+                        dx = vibVec.x;
+                        dy = vibVec.y;
+                        dz = vibVec.z;
+                    } else {
+                        Vector3f displaced = displacedPositions.get(atom);
+                        if (displaced == null) {
+                            continue;
+                        }
+
+                        int posBase = globalIdx * 3;
+                        dx = displaced.x - originalPos[posBase];
+                        dy = displaced.y - originalPos[posBase + 1];
+                        dz = displaced.z - originalPos[posBase + 2];
+                    }
+
+                    sphereOverlap += radialX * dx + radialY * dy + radialZ * dz;
+                }
+
+                modeOverlapSum += sphereOverlap;
+            }
+
+            results.put(mode, modeOverlapSum / sphereCount);
+        }
+
+        long elapsed = System.currentTimeMillis() - startTime;
+        LOG_NMA.info("computeTier2Overlap completed: " + modeIndices.size() + " modes in " + elapsed + "ms");
+
+        return results;
+    }
+
+    /**
+     * Computes side-chain rebuild using Kabsch alignment instead of
+     * CombinatorialExtensions.
+     */
+    private Map<Atom, Vector3f> computeKabschSCRebuild(
+            NMA mode,
+            List<Atom> tunnelCalphaList,
+            List<Atom> allCalphaList,
+            Map<Atom, Integer> calphaIndexMap,
+            ModeTrajectory modeTraj,
+            int snapshotId,
+            List<Float> floatList) throws IOException, IncompleteDataException {
+
+        Map<Atom, Vector3f> resultMap = new HashMap<>();
+        List<NMA> singleModeList = Collections.singletonList(mode);
+
+        // Get displaced Cα positions
+        Map<Atom, Vector3f> caDisplacedMap = modeTraj.computeSnapshot(
+                tunnelCalphaList, singleModeList, floatList);
+
+        Residue prevResidue = tunnelCalphaList.get(tunnelCalphaList.size() - 1).getResidue();
+
+        for (Atom cAlpha : tunnelCalphaList) {
+            if (cAlpha == null) {
+                continue;
+            }
+
+            Residue res = cAlpha.getResidue();
+            if (res == null || res.isSolvent() || !res.isAminoAcid()) {
+                continue;
+            }
+            if (res.getId() == prevResidue.getId()) {
+                prevResidue = res;
+                continue;
+            }
+            if (!modeTraj.getChains().contains(cAlpha.getChain())) {
+                continue;
+            }
+            if (!getAtomIsAlternateLocationMatching(cAlpha)) {
+                continue;
+            }
+
+            Integer calphaIdx = calphaIndexMap.get(cAlpha);
+            if (calphaIdx == null) {
+                prevResidue = res;
+                continue;
+            }
+
+            // Get 5 reference Cα atoms
+            Atom[] refs = getReferenceCalphas(calphaIdx, allCalphaList);
+
+            // Get original and displaced positions for reference atoms
+            Vector3f[] originalPositions = new Vector3f[5];
+            Vector3f[] displacedPositions = new Vector3f[5];
+
+            for (int i = 0; i < 5; i++) {
+                originalPositions[i] = refs[i].getPosition(snapshotId);
+                Vector3f displaced = caDisplacedMap.get(refs[i]);
+                displacedPositions[i] = (displaced != null) ? displaced : originalPositions[i];
+            }
+
+            // Compute Kabsch alignment: original → displaced
+            KabschAlignment alignment = KabschAlignment.align(originalPositions, displacedPositions);
+
+            // Transform all atoms in the residue
+            List<Atom> residueAtoms = getResidueAtoms(res, modeTraj.getStructure());
+
+            for (Atom atom : residueAtoms) {
+                if (atom.isAlphaCarbon() && getAtomIsAlternateLocationMatching(atom)) {
+                    // Cα: use directly from displacement map
+                    Vector3f caDisplaced = caDisplacedMap.get(atom);
+                    if (caDisplaced != null) {
+                        resultMap.put(atom, new Vector3f(caDisplaced));
+                    }
+                } else if (!atom.isAlphaCarbon()) {
+                    // Side-chain: apply Kabsch transformation
+                    Vector3f originalPos = atom.getPosition(snapshotId);
+                    Vector3f transformed = alignment.transform(originalPos);
+                    resultMap.put(atom, transformed);
+                }
+            }
+
+            prevResidue = res;
+        }
+
+        return resultMap;
+    }
+
+    /**
+     * Gets 5 reference Cα atoms for a given Cα index.
+     */
+    private Atom[] getReferenceCalphas(int calphaIdx, List<Atom> allCalphaList) {
+        int n = allCalphaList.size();
+
+        if (calphaIdx <= 1) {
+            return new Atom[]{
+                allCalphaList.get(0), allCalphaList.get(1), allCalphaList.get(2),
+                allCalphaList.get(3), allCalphaList.get(4)
+            };
+        } else if (calphaIdx >= n - 2) {
+            return new Atom[]{
+                allCalphaList.get(n - 5), allCalphaList.get(n - 4), allCalphaList.get(n - 3),
+                allCalphaList.get(n - 2), allCalphaList.get(n - 1)
+            };
+        } else {
+            return new Atom[]{
+                allCalphaList.get(calphaIdx - 2), allCalphaList.get(calphaIdx - 1),
+                allCalphaList.get(calphaIdx),
+                allCalphaList.get(calphaIdx + 1), allCalphaList.get(calphaIdx + 2)
+            };
+        }
+    }
+
+    /**
+     * Gets all atoms for a residue, respecting alternate location settings.
+     */
+    private List<Atom> getResidueAtoms(Residue res, Structure structure) {
+        Boolean isAlternate = isStructAlternateMap.get(structure);
+        if (isAlternate != null && isAlternate) {
+            return new ArrayList<>(res.getAllAtoms());
+        } else {
+            return new ArrayList<>(res.getAtoms());
+        }
+    }
+
+    /**
+     * Ensures all modes are converted to vibrational format before parallel
+     * computation. This must be called BEFORE entering any parallel mode
+     * processing loop.
+     *
+     * @param modes List of modes to convert
+     * @param token Cancellation token (optional)
+     * @return Number of modes successfully converted
+     */
+    private int ensureVibrationalFormat(List<NMA> modes, CancellationToken token) {
+        int converted = 0;
+        int alreadyConverted = 0;
+        int failed = 0;
+
+        for (NMA mode : modes) {
+            if (token != null && token.isCancelled()) {
+                LOG_NMA.debug("Vibrational conversion cancelled after " + converted + " modes");
+                break;
+            }
+
+            if (mode == null) {
+                continue;
+            }
+
+            try {
+                if (Objects.equals(mode.getIsVibrational(), Boolean.TRUE)
+                        && mode.isModeVibrationalMapCompForChain()) {
+                    alreadyConverted++;
+                } else {
+                    mode.rawModeToVibrational();
+                    converted++;
+                }
+            } catch (Exception ex) {
+                LOG_NMA.warn("Failed to convert mode " + mode.getNumber() + " to vibrational: " + ex.getMessage());
+                failed++;
+            }
+        }
+
+        if (converted > 0 || failed > 0) {
+            LOG_NMA.info("Vibrational pre-conversion: " + converted + " converted, "
+                    + alreadyConverted + " already done, " + failed + " failed");
+        }
+
+        return converted + alreadyConverted;
     }
 
     @Deprecated
@@ -5248,14 +6225,120 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return resultPromise;
     }
 
+    /**
+     * Returns the ranked mode overlap map for the given structure.
+     * Backward-compatible method for chart rendering and property computation.
+     *
+     * @param struct The structure to look up
+     * @return The ranked modes map (sorted by ascending |overlap|), or null if
+     * no results
+     */
     public LinkedHashMap<NMA, Double> getReturnSortedMapByStruct(Structure struct) {
-        if (returnSortedMapByStruct.get(struct) != null) {
-            return returnSortedMapByStruct.get(struct);
+        SuggestionResult result = suggestionResultsByStruct.get(struct);
+        if (result == null) {
+            return null;
         }
-        return null;
+        return result.getRankedModesAsLinkedHashMap();
     }
 
+    /**
+     * Returns the full suggestion result for the given structure, including
+     * computation context (tunnel ID, tier, timestamp).
+     *
+     * @param struct The structure to look up
+     * @return The SuggestionResult, or null if no results
+     */
+    public SuggestionResult getSuggestionResult(Structure struct) {
+        return suggestionResultsByStruct.get(struct);
+    }
+
+    /**
+     * Builds the sphere-atom map using a spatial hash grid for efficient
+     * queries.
+     *
+     * @param tunnelAtoms All tunnel atoms to index
+     * @param spheres List of tunnel spheres
+     * @param snapshotId Snapshot ID for atom positions
+     * @param token Cancellation token
+     * @return Map from sphere to list of atoms in its shell, or null if
+     * cancelled
+     */
+    private Map<Vector4f, ArrayList<Atom>> buildSphereAtomMapWithSpatialGrid(
+            List<Atom> tunnelAtoms,
+            List<Vector4f> spheres,
+            int snapshotId,
+            CancellationToken token) {
+
+        if (tunnelAtoms == null || tunnelAtoms.isEmpty() || spheres == null || spheres.isEmpty()) {
+            return new HashMap<>();
+        }
+
+        // Build spatial grid
+        SpatialAtomGrid grid = new SpatialAtomGrid(SPHERE_SHELL_THICKNESS);
+        grid.addAtoms(tunnelAtoms, snapshotId);
+        grid.freeze();
+
+        LOG_NMA.debug("Spatial grid for sphere-atom detection: " + grid.getStatistics());
+
+        // Query for each sphere
+        Map<Vector4f, ArrayList<Atom>> result = new HashMap<>(spheres.size());
+
+        for (int i = 0; i < spheres.size(); i++) {
+            if (token != null && i % 20 == 0 && token.isCancelled()) {
+                LOG_NMA.info("buildSphereAtomMapWithSpatialGrid cancelled at sphere " + i);
+                return null;
+            }
+
+            Vector4f sphere = spheres.get(i);
+            Vector3f center = new Vector3f(sphere.x, sphere.y, sphere.z);
+            double radius = sphere.getW();
+
+            List<Atom> atomsInShell = grid.findAtomsInSphericalShell(
+                    center, radius, radius + SPHERE_SHELL_THICKNESS);
+
+            result.put(sphere, new ArrayList<>(atomsInShell));
+        }
+
+        return result;
+    }
+
+    /**
+     * Merges Tier 1 and Tier 2 results, using Tier 2 scores where available.
+     */
+    private LinkedHashMap<NMA, Double> mergeTierResults(Tier1Result tier1, Map<NMA, Double> tier2Scores) {
+        List<Map.Entry<NMA, Double>> entries = new ArrayList<>();
+
+        for (int i = 0; i < tier1.getModeCount(); i++) {
+            NMA mode = tier1.getModes().get(i);
+            double score = tier2Scores.containsKey(mode)
+                    ? tier2Scores.get(mode)
+                    : tier1.getOverlapScore(i);
+            entries.add(new AbstractMap.SimpleEntry<>(mode, score));
+        }
+
+        entries.sort(Comparator.comparingDouble(e -> Math.abs(e.getValue())));
+
+        LinkedHashMap<NMA, Double> result = new LinkedHashMap<>();
+        for (Map.Entry<NMA, Double> entry : entries) {
+            result.put(entry.getKey(), entry.getValue());
+        }
+        return result;
+    }
+
+    /**
+     * Suggests mode combinations using default settings.
+     *
+     * @see #suggestCompositionChartTunnelSecure(NMAResult, Tunnel,
+     * SuggestionSettings)
+     */
     public Promise<Void> suggestCompositionChartTunnelSecure(@NonNull NMAResult nmaRes, Tunnel tunnel) {
+        return suggestCompositionChartTunnelSecure(nmaRes, tunnel, SuggestionSettings.fullSidechain());
+    }
+
+    public Promise<Void> suggestCompositionChartTunnelSecure(
+            @NonNull NMAResult nmaRes,
+            Tunnel tunnel,
+            @NonNull SuggestionSettings settings) {
         Structure structure = nmaRes.getStructure();
 
         // ============ NEW: Create ComputationHandle via SuggestionManager ============
@@ -5292,6 +6375,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         return;
                     }
 
+                    final long computationStartTime = System.currentTimeMillis();
+
                     // Check if structure still exists (now safe because we checked cancellation first)
                     if (!isStructureValid(structure)) {
                         // ============ MODIFIED: Treat as cancellation if token is now cancelled ============
@@ -5308,7 +6393,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
                             10, "Initializing computation");
 
-                    // Check mass weighting
+                    // Pre-load mass data if needed (also handled by ensureVibrationalFormat,
+                    // but loading early allows progress reporting)
                     NMAs nma_s = nmaRes.getNMAs();
                     if (nma_s.getResidueMassHashMap().isEmpty()) {
                         suggestionManager.notifyProgress(structure,
@@ -5422,50 +6508,41 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int sphereCount = spheres.size();
                             int sphereIndex = 0;
 
-                            for (Vector4f sphere : spheres) {
-                                if (checkCancellation()) {
-                                    return;
-                                }
+                            // ========== SPHERE-ATOM DETECTION (2.1: Spatial Hash Grid) ==========
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    45, "Detecting sphere-atom relationships");
 
-                                Vector3f realCenter = new Vector3f(sphere.getX(), sphere.getY(), sphere.getZ());
-                                ArrayList<Atom> atomList = new ArrayList<>();
-                                HashSet<Residue> resSet = new HashSet<>();
+                            Map<Vector4f, ArrayList<Atom>> newSphereAtomMap = buildSphereAtomMapWithSpatialGrid(
+                                    tunnelAllAtomList,
+                                    spheres,
+                                    tunnelSnapshotId,
+                                    token);
 
-                                int atomsProcessed = 0;
-                                for (Atom atom : tunnelAllAtomList) {
-                                    // ============ NEW: Check cancellation every 100 atoms ============
-                                    if (atomsProcessed % 100 == 0 && token.isCancelled()) {
-                                        LOG_NMA.info("Sphere processing cancelled during atom iteration");
-                                        exitedDueToCancellation = true;
-                                        computationFuture.complete(null);
-                                        return;  // Exit early
-                                    }
-
-                                    // ============ NEW: Use captured tunnelSnapshotId consistently ============
-                                    double dist = Math.abs(VecmathUtils.distance(realCenter,
-                                            atom.getPosition(tunnelSnapshotId)));
-                                    double epsilon = (dist >= sphere.getW()) ? 3 : 1e-30 * dist;
-
-                                    if (Math.abs(dist - sphere.getW()) <= epsilon) {
-                                        atomList.add(atom);
-                                        resSet.add(atom.getResidue());
-                                    }
-
-                                    atomsProcessed++;
-                                }
-
-                                sphereAtomMap.put(sphere, atomList);
-                                sphereResidueMapByStructTemp.put(sphere, resSet);
-
-                                // Update progress
-                                int progress = 50 + (sphereIndex * 20 / Math.max(1, sphereCount));
-                                suggestionManager.notifyProgress(structure,
-                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
-                                        progress, "Processing sphere " + (sphereIndex + 1) + " of " + sphereCount);
-                                sphereIndex++;
+                            if (newSphereAtomMap == null) {
+                                // Cancelled
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
                             }
 
+                            // Update the sphereAtomMap (used by getSphereAtomMap())
+                            sphereAtomMap.clear();
+                            sphereAtomMap.putAll(newSphereAtomMap);
+
+                            // Build residue map
+                            for (Map.Entry<Vector4f, List<Atom>> entry : sphereAtomMap.entrySet()) {
+                                HashSet<Residue> resSet = new HashSet<>();
+                                for (Atom atom : entry.getValue()) {
+                                    resSet.add(atom.getResidue());
+                                }
+                                sphereResidueMapByStructTemp.put(entry.getKey(), resSet);
+                            }
                             sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
+
+                            int totalPairs = sphereAtomMap.values().stream().mapToInt(List::size).sum();
+                            LOG_NMA.info("Sphere-atom detection: " + totalPairs + " pairs across "
+                                    + spheres.size() + " spheres");
 
                             if (checkCancellation()) {
                                 return;
@@ -5475,13 +6552,447 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
                                     70, "Computing mode overlaps");
 
+                            // ========== MODE EXTRACTION (4.3: Limit Removed) ==========
+                            // Extract ALL modes beyond the 6 trivial translational/rotational modes.
+                            // Tier 1 handles thousands of modes efficiently — no artificial limit needed.
                             List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
-                                    .skip(6).limit(94).collect(Collectors.toList());
+                                    .skip(6)
+                                    .collect(Collectors.toList());
 
-                            // Final computation
-                            returnSortedMapByStruct.put(structure,
-                                    computeSuggestOverlapTunnel(extractModeList, calphaInitTunnelList,
-                                            coeffArrayInit, modeTraj, tunnel, token));
+                            int totalModeCount = extractModeList.size();
+                            LOG_NMA.info("Composition suggestion: processing " + totalModeCount + " modes");
+
+                            // ========== PRE-CONVERT VIBRATIONAL FORMAT ==========
+                            // Ensures thread-safe access to vibrational maps during parallel execution
+                            ensureVibrationalFormat(extractModeList, token);
+
+                            if (token != null && token.isCancelled()) {
+                                LOG_NMA.info("Computation cancelled during vibrational pre-conversion");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
+                            // Ensure all modes are in vibrational format
+                            ensureVibrationalFormat(extractModeList, nmaRes.getNMAs());
+
+                            if (checkCancellation()) {
+                                return;
+                            }
+
+                            // ========== ALGORITHM MODE BRANCHING ==========
+                            LOG_NMA.info("Suggestion settings: " + settings);
+
+                            LinkedHashMap<NMA, Double> sortedOverlapMap;
+                            SuggestionResult.Tier computationTier;
+                            TierValidation.ValidationResult validationResult = null;
+
+                            // Metadata tracking variables for result storage
+                            String algorithmPathReason = null;
+                            int tier2ModeCountForResult = 0;
+                            boolean suspiciousDetectionActiveForResult = false;
+                            int suspiciousModeCountForResult = 0;
+                            Double sphereCoverageRatioForResult = null;
+                            double calphaFraction = 0;
+
+                            // Branch based on algorithm mode
+                            switch (settings.getAlgorithmMode()) {
+
+                                case CALPHA_ONLY:
+                                    // ========== Cα-ONLY MODE (Fast, Approximate) ==========
+                                    LOG_NMA.info("Algorithm mode: Cα-only (fast, approximate)");
+
+                                    suggestionManager.notifyProgress(structure,
+                                            SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                            55, "Computing Cα-only overlap");
+
+                                    OverlapComputationContext calphaContextOnly = buildCalphaOnlyComputationContext(
+                                            getSphereAtomMap(),
+                                            spheres,
+                                            modeTraj.getChains(),
+                                            tunnelSnapshotId,
+                                            token);
+
+                                    if (calphaContextOnly == null || calphaContextOnly.isEmpty()) {
+                                        LOG_NMA.warn("Cα-only context unavailable — no Cα atoms in tunnel shell");
+                                        // Return empty result
+                                        sortedOverlapMap = new LinkedHashMap<>();
+                                        computationTier = SuggestionResult.Tier.CALPHA_ONLY;
+                                    } else {
+                                        Tier1Result calphaResult = computeFastCalphaOverlap(
+                                                extractModeList,
+                                                calphaContextOnly,
+                                                settings,
+                                                token);
+
+                                        if (calphaResult == null) {
+                                            LOG_NMA.info("Cα-only computation cancelled");
+                                            exitedDueToCancellation = true;
+                                            computationFuture.complete(null);
+                                            return;
+                                        }
+
+                                        sortedOverlapMap = calphaResult.getSortedByOverlap();
+                                        computationTier = SuggestionResult.Tier.CALPHA_ONLY;
+                                        algorithmPathReason = "User selected Cα-only mode";
+                                        sphereCoverageRatioForResult = calphaResult.getSphereCoverageRatio();
+                                        LOG_NMA.info("Cα-only computation completed: " + calphaResult.getStatistics());
+                                    }
+                                    break;
+
+                                case FULL_SIDECHAIN:
+                                    // ========== FULL SIDE-CHAIN MODE (Precise, Slower) ==========
+                                    LOG_NMA.info("Algorithm mode: Full side-chain (precise, slower)");
+
+                                    suggestionManager.notifyProgress(structure,
+                                            SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                            55, "Computing full side-chain overlap");
+
+                                    sortedOverlapMap = computeSuggestOverlapTunnel(
+                                            extractModeList,
+                                            calphaInitTunnelList,
+                                            coeffArrayInit,
+                                            modeTraj,
+                                            tunnel,
+                                            token);
+                                    computationTier = SuggestionResult.Tier.FULL_SC;
+
+                                    if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
+                                        LOG_NMA.info("Full SC computation cancelled");
+                                        exitedDueToCancellation = true;
+                                        computationFuture.complete(null);
+                                        return;
+                                    }
+
+                                    algorithmPathReason = "User selected full side-chain mode";
+                                    LOG_NMA.info("Full SC computation completed: " + sortedOverlapMap.size() + " modes");
+                                    break;
+
+                                case AUTOMATIC:
+                                default:
+                                    // ========== AUTOMATIC MODE (Smart Tiered Approach) ==========
+                                    LOG_NMA.info("Algorithm mode: Automatic (smart tiered)");
+
+                                    // Build Cα-only context
+                                    OverlapComputationContext calphaContext = buildCalphaOnlyComputationContext(
+                                            getSphereAtomMap(),
+                                            spheres,
+                                            modeTraj.getChains(),
+                                            tunnelSnapshotId,
+                                            token);
+
+                                    // Check if Tier 1 is viable (sufficient Cα coverage)
+                                    final double MIN_CALPHA_FRACTION = 0.20;
+                                    List<Atom> tunnelAtomList = tunnelAllAtomList;
+                                    int totalTunnelAtoms = tunnelAtomList.size();
+                                    int calphaAtomCount = calphaContext != null ? calphaContext.getAtomCount() : 0;
+                                    calphaFraction = totalTunnelAtoms > 0
+                                            ? (double) calphaAtomCount / totalTunnelAtoms
+                                            : 0;
+
+                                    boolean tier1Viable = calphaContext != null
+                                            && !calphaContext.isEmpty()
+                                            && calphaFraction >= MIN_CALPHA_FRACTION;
+
+                                    if (!tier1Viable) {
+                                        // Capture sphere coverage even though we're not running Tier 1
+                                        if (calphaContext != null && calphaContext.getSphereCount() > 0) {
+                                            sphereCoverageRatioForResult = (double) calphaContext.getSpheresWithAtoms()
+                                                    / calphaContext.getSphereCount();
+                                        }
+
+                                        // ========== AUTO-FALLBACK TO TIER 3 ==========
+                                        LOG_NMA.info("Tier 1 not viable: Cα atoms = " + calphaAtomCount
+                                                + " / " + totalTunnelAtoms + " total ("
+                                                + String.format("%.1f%%", calphaFraction * 100)
+                                                + " < " + String.format("%.0f%%", MIN_CALPHA_FRACTION * 100)
+                                                + " threshold). Falling back to Tier 3 (Full SC).");
+
+                                        calphaFraction = (double) calphaAtomCount / totalTunnelAtoms;  // Already computed above
+                                        algorithmPathReason = String.format(
+                                                "Auto-fallback: Cα fraction %.1f%% < %.0f%% threshold",
+                                                calphaFraction * 100, MIN_CALPHA_FRACTION * 100);
+
+                                        suggestionManager.notifyProgress(structure,
+                                                SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                                60, "Tier 3: Full SC (auto-selected)");
+
+                                        sortedOverlapMap = computeSuggestOverlapTunnel(
+                                                extractModeList,
+                                                calphaInitTunnelList,
+                                                coeffArrayInit,
+                                                modeTraj,
+                                                tunnel,
+                                                token);
+                                        computationTier = SuggestionResult.Tier.FULL_SC;
+
+                                        if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
+                                            LOG_NMA.info("Tier 3 computation cancelled");
+                                            exitedDueToCancellation = true;
+                                            computationFuture.complete(null);
+                                            return;
+                                        }
+
+                                        LOG_NMA.info("Tier 3 (Full SC) computation completed: "
+                                                + sortedOverlapMap.size() + " modes");
+
+                                    } else {
+                                        // ========== PROCEED WITH TIERED APPROACH ==========
+
+                                        suggestionManager.notifyProgress(structure,
+                                                SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                                55, "Tier 1: Scanning " + totalModeCount + " modes (Cα-only)");
+
+                                        // Tier 1: Fast Cα-only scan
+                                        Tier1Result tier1Result = computeFastCalphaOverlap(
+                                                extractModeList,
+                                                calphaContext,
+                                                settings,
+                                                token);
+
+                                        if (tier1Result == null) {
+                                            LOG_NMA.info("Tier 1 computation cancelled");
+                                            exitedDueToCancellation = true;
+                                            computationFuture.complete(null);
+                                            return;
+                                        }
+
+                                        LOG_NMA.info("Tier 1 completed: " + tier1Result.getStatistics());
+
+                                        // Capture metadata for result
+                                        sphereCoverageRatioForResult = tier1Result.getSphereCoverageRatio();
+                                        calphaFraction = (double) calphaAtomCount / totalTunnelAtoms;
+
+                                        if (checkCancellation()) {
+                                            return;
+                                        }
+
+                                        // ========== TIER 2: SELECTED MODES ==========
+                                        // Use settings for thresholds
+                                        double contributionThreshold = settings.getCumulativeContributionThreshold();
+
+                                        Set<Integer> tier2ModeIndices = tier1Result.getModesForTier2(contributionThreshold);
+
+                                        List<Integer> cumulativeModes = tier1Result.getModesByCumulativeContribution(contributionThreshold);
+                                        int suspiciousCount = tier1Result.getSuspiciousModeIndices().size();
+                                        double actualContribution = tier1Result.getCumulativeContribution(cumulativeModes);
+
+                                        // Capture metadata for result
+                                        tier2ModeCountForResult = tier2ModeIndices.size();
+                                        suspiciousDetectionActiveForResult = tier1Result.isSuspiciousDetectionActive(
+                                                settings.getSphereCoverageThreshold());
+                                        suspiciousModeCountForResult = suspiciousCount;
+
+                                        LOG_NMA.info("Tier 2: Processing " + tier2ModeIndices.size() + " modes "
+                                                + "(cumulative " + String.format("%.0f%%", contributionThreshold * 100)
+                                                + " → " + cumulativeModes.size() + " modes covering "
+                                                + String.format("%.1f%%", actualContribution * 100)
+                                                + " + " + suspiciousCount + " suspicious)");
+
+                                        // Diagnostic logging
+                                        double totalAbsOverlap = 0;
+                                        for (int i = 0; i < extractModeList.size(); i++) {
+                                            totalAbsOverlap += Math.abs(tier1Result.getOverlapScore(i));
+                                        }
+
+                                        double selectedAbsOverlap = 0;
+                                        for (int idx : cumulativeModes) {
+                                            selectedAbsOverlap += Math.abs(tier1Result.getOverlapScore(idx));
+                                        }
+
+                                        StringBuilder topModes = new StringBuilder();
+                                        List<Integer> sortedByOverlap = new ArrayList<>(cumulativeModes);
+                                        sortedByOverlap.sort((a, b) -> Double.compare(
+                                                Math.abs(tier1Result.getOverlapScore(b)),
+                                                Math.abs(tier1Result.getOverlapScore(a))));
+                                        for (int i = 0; i < Math.min(5, sortedByOverlap.size()); i++) {
+                                            int idx = sortedByOverlap.get(i);
+                                            NMA mode = extractModeList.get(idx);
+                                            topModes.append(String.format("mode %d (%.4f), ",
+                                                    mode.getNumber(), tier1Result.getOverlapScore(idx)));
+                                        }
+
+                                        LOG_NMA.debug("Cumulative contribution diagnostic: "
+                                                + "total |overlap| = " + String.format("%.6f", totalAbsOverlap)
+                                                + ", selected = " + String.format("%.6f", selectedAbsOverlap)
+                                                + " (" + String.format("%.1f%%", (selectedAbsOverlap / totalAbsOverlap) * 100) + ")"
+                                                + ", top modes: " + topModes);
+
+                                        suggestionManager.notifyProgress(structure,
+                                                SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                                65, "Tier 2: Refining " + tier2ModeIndices.size() + " modes");
+
+                                        OverlapComputationContext fullContext = buildOverlapComputationContext(
+                                                getSphereAtomMap(),
+                                                spheres,
+                                                modeTraj.getChains(),
+                                                tunnelSnapshotId,
+                                                token);
+
+                                        Map<NMA, Double> tier2Scores = null;
+
+                                        if (fullContext != null && !fullContext.isEmpty() && !tier2ModeIndices.isEmpty()) {
+                                            if (checkCancellation()) {
+                                                return;
+                                            }
+
+                                            tier2Scores = computeTier2Overlap(
+                                                    tier2ModeIndices,
+                                                    extractModeList,
+                                                    fullContext,
+                                                    modeTraj,
+                                                    calphaInitTunnelList,
+                                                    coeffArrayInit,
+                                                    token);
+
+                                            if (token.isCancelled()) {
+                                                LOG_NMA.info("Tier 2 computation cancelled");
+                                                exitedDueToCancellation = true;
+                                                computationFuture.complete(null);
+                                                return;
+                                            }
+
+                                            LOG_NMA.info("Tier 2 completed: "
+                                                    + (tier2Scores != null ? tier2Scores.size() : 0) + " modes refined");
+                                        } else {
+                                            LOG_NMA.warn("Full context unavailable for Tier 2 - using Tier 1 only");
+                                        }
+
+                                        if (checkCancellation()) {
+                                            return;
+                                        }
+
+                                        // ========== TIER VALIDATION ==========
+                                        suggestionManager.notifyProgress(structure,
+                                                SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                                80, "Validating tier correlation");
+
+                                        if (tier2Scores != null && !tier2Scores.isEmpty()) {
+                                            Map<NMA, Double> tier1ScoresForComparison = new HashMap<>();
+                                            for (int idx : tier2ModeIndices) {
+                                                NMA mode = extractModeList.get(idx);
+                                                tier1ScoresForComparison.put(mode, tier1Result.getOverlapScore(idx));
+                                            }
+
+                                            validationResult = TierValidation.compare(
+                                                    tier1ScoresForComparison,
+                                                    tier2Scores,
+                                                    settings.getReliabilityThreshold());
+
+                                            LOG_NMA.info("Tier validation: " + validationResult.summary);
+
+                                            if (validationResult.tier1Reliable) {
+                                                // Tier 1 ranking is reliable — use it
+                                                sortedOverlapMap = tier1Result.getSortedByOverlap();
+                                                computationTier = SuggestionResult.Tier.CALPHA_ONLY;
+                                                algorithmPathReason = String.format(
+                                                        "Tier 1 validated (ρ=%.3f ≥ %.2f)",
+                                                        validationResult.spearmanCorrelation,
+                                                        settings.getReliabilityThreshold());
+                                                LOG_NMA.info("Using Tier 1 results (Spearman ρ="
+                                                        + String.format("%.3f", validationResult.spearmanCorrelation)
+                                                        + " >= " + settings.getReliabilityThreshold() + ")");
+                                            } else {
+                                                // Tier 1 unreliable — fall back to Tier 3
+                                                algorithmPathReason = String.format(
+                                                        "Validation fallback: ρ=%.3f < %.2f threshold",
+                                                        validationResult.spearmanCorrelation,
+                                                        settings.getReliabilityThreshold());
+                                                LOG_NMA.info("Tier 1 unreliable (ρ="
+                                                        + String.format("%.3f", validationResult.spearmanCorrelation)
+                                                        + "). Falling back to Tier 3 (Full SC) for accurate results.");
+
+                                                suggestionManager.notifyProgress(structure,
+                                                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                                        85, "Tier 3: Full SC (validation fallback)");
+
+                                                sortedOverlapMap = computeSuggestOverlapTunnel(
+                                                        extractModeList,
+                                                        calphaInitTunnelList,
+                                                        coeffArrayInit,
+                                                        modeTraj,
+                                                        tunnel,
+                                                        token);
+                                                computationTier = SuggestionResult.Tier.FULL_SC;
+
+                                                if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
+                                                    LOG_NMA.info("Tier 3 fallback computation cancelled");
+                                                    exitedDueToCancellation = true;
+                                                    computationFuture.complete(null);
+                                                    return;
+                                                }
+
+                                                LOG_NMA.info("Tier 3 (Full SC) fallback completed: "
+                                                        + sortedOverlapMap.size() + " modes");
+                                            }
+                                        } else {
+                                            // Tier 2 unavailable — use Tier 1
+                                            sortedOverlapMap = tier1Result.getSortedByOverlap();
+                                            computationTier = SuggestionResult.Tier.CALPHA_ONLY;
+                                            LOG_NMA.info("Using Tier 1 results (Tier 2 unavailable)");
+                                        }
+                                    }
+                                    break;
+                            }
+
+                            // ========== CHECK FOR CANCELLED/EMPTY RESULT ==========
+                            if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
+                                LOG_NMA.info("Composition suggestion returned empty result due to cancellation");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
+                            suggestionManager.notifyProgress(structure,
+                                    SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                                    85, "Finalizing results");
+
+                            // ========== RESULT STORAGE (Enhanced with Metadata) ==========
+                            SuggestionResult.Builder resultBuilder = new SuggestionResult.Builder()
+                                    .structure(structure)
+                                    .tunnelInternalId(originalTunnelId)
+                                    .tunnelName(tunnel.getName())
+                                    .snapshotId(tunnelSnapshotId)
+                                    .sphereCount(spheres.size())
+                                    .rankedModes(sortedOverlapMap)
+                                    .computationTier(computationTier)
+                                    .totalModesScanned(totalModeCount)
+                                    .computationTimestamp(System.currentTimeMillis())
+                                    .computationDurationMs(System.currentTimeMillis() - computationStartTime)
+                                    // Extended metadata
+                                    .algorithmMode(settings.getAlgorithmMode())
+                                    .settingsUsed(settings);
+
+                            // Add context-specific metadata based on algorithm path
+                            if (calphaFraction > 0) {
+                                resultBuilder.calphaFraction(calphaFraction);
+                            }
+
+                            // Add tier-specific metadata (these variables need to be captured earlier)
+                            // We'll use local variables that were set during computation
+                            resultBuilder.algorithmPathReason(algorithmPathReason);
+
+                            if (tier2ModeCountForResult > 0) {
+                                resultBuilder.tier2ModeCount(tier2ModeCountForResult);
+                                resultBuilder.suspiciousDetectionActive(suspiciousDetectionActiveForResult);
+                                resultBuilder.suspiciousModeCount(suspiciousModeCountForResult);
+                            }
+
+                            if (sphereCoverageRatioForResult != null) {
+                                resultBuilder.sphereCoverageRatio(sphereCoverageRatioForResult);
+                            }
+
+                            if (validationResult != null) {
+                                resultBuilder.tierCorrelation(validationResult.spearmanCorrelation);
+                                resultBuilder.tier1Reliable(validationResult.tier1Reliable);
+                            }
+
+                            SuggestionResult suggestionResult = resultBuilder.build();
+
+                            suggestionResultsByStruct.put(structure, suggestionResult);
+
+                            // ========== ENHANCED LOGGING (E.2) ==========
+                            LOG_NMA.info(suggestionResult.getLogSummary());
 
                             suggestionManager.notifyProgress(structure,
                                     SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
@@ -5516,9 +7027,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                         + currentTunnelName + " [ID:" + (currentActiveTunnel != null ? currentActiveTunnel.getInternalId() : "null")
                                         + "]) - results discarded");
 
-                                // Clear the potentially stale results since they're for a different tunnel
-                                // and the map is keyed by Structure only (would cause confusion if kept)
-                                returnSortedMapByStruct.remove(structure);
+                                // Clear stale results — the active tunnel changed during computation
+                                suggestionResultsByStruct.remove(structure);
 
                                 // Notify user on EDT
                                 SwingUtilities.invokeLater(() -> {
@@ -16917,7 +18427,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return neighbourListByActualNodeMap;
     }
 
-    public ArrayList<Vector4f> compSphereVec(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap) {
+    private ArrayList<Vector4f> compSphereVec(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
         // iterating over temp tunnelSnap and corresponding initial position tunnel
@@ -19418,7 +20928,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return listMissingMap;
     }
 
-    public HashMap<Structure, Boolean> getIsStructAlternateMap() {
+    public Map<Structure, Boolean> getIsStructAlternateMap() {
         return isStructAlternateMap;
     }
 
@@ -25350,7 +26860,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         suggestionManager.cancelComputation(removedStructure);
 
         // Clean up any cached data
-        returnSortedMapByStruct.remove(removedStructure);
+        suggestionResultsByStruct.keySet().removeIf(k -> k.equals(removedStructure));
         returnSortedMapSingleModeByStruct.remove(removedStructure);
         sphereResidueMapByStruct.remove(removedStructure);
         nmaCombinationMapByStruct.remove(removedStructure);
@@ -25473,7 +26983,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
 
         returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(struct));
-        returnSortedMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        suggestionResultsByStruct.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         activeNMAResultStructPromiseSetMap.keySet().removeIf(k -> k.equals(struct));
