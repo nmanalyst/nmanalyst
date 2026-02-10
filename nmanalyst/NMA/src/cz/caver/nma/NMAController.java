@@ -7611,7 +7611,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         input.put(nm, Arrays.asList(coeffArrayInit));
                     }
                     List<HashMap<NMA, Float>> out = Combinations(input);
-                    TunnelChartResult tunnelChartResult = getTunnelChartResult(finalModeExpl);
 
                     // ============ Check generation before cache lookup ============
                     if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
@@ -7619,8 +7618,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         return;
                     }
 
-                    // Compute snapshot per combination - check cache using unified ChartCacheManager
-                    Optional<NMACombinationDataset> existingDataset = chartCacheManager.getCNMVDataset(tunnelChartResult);
+                    // Compute snapshot per combination - check cache using the key captured at launch time.
+                    // IMPORTANT: Do NOT call getTunnelChartResult() again here — the active mode selection
+                    // may have changed since this async task was submitted. computationKey was captured
+                    // while we still held the stateLock and reflects the correct mode set for this run.
+                    Optional<NMACombinationDataset> existingDataset = chartCacheManager.getCNMVDataset(computationKey);
 
                     NMACombinationDataset sphereDataset;
                     if (!existingDataset.isPresent() || existingDataset.get().isEmpty()) {
@@ -7676,7 +7678,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         sphereDataset.rebuildLookupTables();
 
                         // ============ Cache using unified ChartCacheManager ============
-                        chartCacheManager.putCNMVDataset(tunnelChartResult, sphereDataset);
+                        chartCacheManager.putCNMVDataset(computationKey, sphereDataset);
                         setNMACombinationListByStruct(struct, nmaCombinationList);
                     } else {
                         // dataset is already computed and valid
@@ -7881,7 +7883,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Enhanced method to get the appropriate TunnelChartResult
+     * Enhanced method to get the appropriate TunnelChartResult.
+     *
+     * <p>
+     * For CNMV (isCombined=true), the active normal mode indices are included
+     * in the key so that changing the mode selection produces a distinct cache
+     * key. For SNMV, the mode indices are empty.</p>
      */
     public TunnelChartResult getTunnelChartResult(ModeExploration modeExpl) {
         if (modeExpl == null) {
@@ -7911,8 +7918,38 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " (ID:" + activeTunnel.getInternalId() + ")");
         }
 
-        // Create a fresh result for comparison
-        TunnelChartResult newResult = new TunnelChartResult(modeExpl);
+        // ============ Resolve active mode indices for CNMV ============
+        SortedSet<Integer> activeModeIndices;
+        if (isCombined) {
+            NMACombination activeCombination = getActiveCombinationByStruct(structure);
+            if (activeCombination != null && activeCombination.getNmaSet() != null) {
+                activeModeIndices = activeCombination.getNmaSet().stream()
+                        // -------------------------------------------------------
+                        // IMPORTANT: Use the stable scientific mode number here.
+                        // Adjust the method name to match your NMA class API:
+                        //   - getModeNumber() if 1-based (modes 7, 8, ..., 12, ...)
+                        //   - getModeIndex()  if 0-based
+                        // The key requirement is that the same physical normal mode
+                        // always produces the same integer, regardless of when or
+                        // how the NMA object was instantiated.
+                        // -------------------------------------------------------
+                        .map(NMA::getNumber)
+                        .collect(Collectors.toCollection(TreeSet::new));
+
+                LOG_NMA.debug("Resolved CNMV active mode indices: " + activeModeIndices
+                        + " (" + activeModeIndices.size() + " modes)");
+            } else {
+                LOG_NMA.warn("CNMV requested but no active combination for structure: "
+                        + structure.getName());
+                activeModeIndices = Collections.emptySortedSet();
+            }
+        } else {
+            // SNMV: no mode combination to track
+            activeModeIndices = Collections.emptySortedSet();
+        }
+
+        // Create a fresh result for comparison (now mode-aware for CNMV)
+        TunnelChartResult newResult = new TunnelChartResult(modeExpl, activeModeIndices);
 
         // Choose the appropriate map from chartCacheManager based on combined status
         Map<TunnelChartResult, ?> sourceMap = isCombined
@@ -7924,10 +7961,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Looking for: structure=" + structure.getName()
                 + " (hashCode=" + System.identityHashCode(structure) + ")"
                 + ", tunnelId=" + tunnel.getInternalId()
-                + ", isCombined=" + isCombined);
+                + ", isCombined=" + isCombined
+                + ", activeModes=" + activeModeIndices);
         LOG_NMA.info("NewResult details: amplitude=" + newResult.getAmplitude()
                 + ", modeRange=" + newResult.getModeRange()
-                + ", chainIds=" + newResult.getChainIds());
+                + ", chainIds=" + newResult.getChainIds()
+                + ", activeModes=" + newResult.getActiveModeIndices());
         LOG_NMA.info("Source map size: " + sourceMap.size());
 
         int entryNum = 0;
@@ -7940,13 +7979,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + ", amplitude=" + key.getAmplitude()
                     + ", modeRange=" + key.getModeRange()
                     + ", chainIds=" + key.getChainIds()
-                    + ", isCombined=" + key.getIsCombined());
+                    + ", isCombined=" + key.getIsCombined()
+                    + ", activeModes=" + key.getActiveModeIndices());
         }
         LOG_NMA.info("=== End Diagnostic ===");
 
         // Search for a matching result using enhanced equals
         for (TunnelChartResult existing : sourceMap.keySet()) {
-            // Extra validation to ensure tunnel IDs match
             if (existing.getTunnel() != null && tunnel != null
                     && existing.getTunnel().getInternalId() == tunnel.getInternalId()
                     && existing.equals(newResult)) {
