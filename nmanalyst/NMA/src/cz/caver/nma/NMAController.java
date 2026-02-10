@@ -8574,34 +8574,48 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public Promise<Void> filterCorrelationChart(Structure structure) {
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
 
-        if (nmaResult.isPresent()) {
-            CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(
-                    nmaResult.get().getNMAs(),
-                    structure,
-                    getComputedChainsForStructure(structure));
-
-            final HashSet<IDataItem_OLD> itemsContainer = new HashSet<>();
-
-            ListenableRunnable runnable = new ListenableRunnable(1) {
-                @Override
-                public void run() throws Exception {
-                    itemsContainer.addAll(filterCorrelationChartComp(structure, dataset));
-                }
-            };
-
-            return computeAsyncTask(
-                    "Filter Correlation Chart based on selection.", runnable)
-                    .thenAccept(r -> {
-                        //SwingUtilities.invokeLater(() -> {
-                        dataset.restoreBroadcast();
-                        dataset.updateRanges();
-                        dataset.fireDatasetItemsVisibilityModifiedEvent(itemsContainer);
-                        //}
-                        //);
-                    });
+        if (!nmaResult.isPresent()) {
+            LOG_NMA.warn("Cannot filter correlation chart - no NMAResult for " + structure.getName());
+            return null;
         }
 
-        return null;
+        List<String> chains = getComputedChainsForStructure(structure);
+        if (chains == null || chains.isEmpty()) {
+            LOG_NMA.warn("Cannot filter correlation chart - no computed chains for " + structure.getName());
+            return null;
+        }
+
+        CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(
+                nmaResult.get().getNMAs(), structure, chains);
+
+        // FIX: Validate dataset before launching async task.
+        // After NMA recomputation, the dataset might not yet be accessible
+        // if the transfer hasn't fully settled.
+        if (dataset == null || dataset.isEmpty()) {
+            LOG_NMA.warn("Cannot filter correlation chart - no dataset available for "
+                    + structure.getName() + " chains: " + ChainKeyHelper.getSortedChainKey(chains));
+
+            // Reset filter state since we can't actually filter
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            return null;
+        }
+
+        final HashSet<IDataItem_OLD> itemsContainer = new HashSet<>();
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws Exception {
+                itemsContainer.addAll(filterCorrelationChartComp(structure, dataset));
+            }
+        };
+
+        return computeAsyncTask(
+                "Filter Correlation Chart based on selection.", runnable)
+                .thenAccept(r -> {
+                    dataset.restoreBroadcast();
+                    dataset.updateRanges();
+                    dataset.fireDatasetItemsVisibilityModifiedEvent(itemsContainer);
+                });
     }
 
     public void resetFilteredCorrelationChart(Structure structure, CorrelationDataset dataset) {
@@ -23429,7 +23443,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // ========== Scenario 2: Toggle ON + Chains Same ==========
         if (isCorrelationToggleOn && hasDisplayedCorrelation && !chainsChanged) {
-            LOG_NMA.info("Scenario 2: Correlation toggle ON, chains unchanged - no action needed");
+            LOG_NMA.info("Scenario 2: Correlation toggle ON, chains unchanged - dataset transferred, notifying UI");
+
+            // FIX: After successful dataset transfer, explicitly notify the
+// CorrelationTopComponent so it re-evaluates button states with the
+// now-accessible dataset under the new chart result.
+//
+// The transfer has completed (dataset is under chart result ID 608),
+// but the TopComponent's earlier updateButtonStates() ran before the
+// transfer and cached hasCorrelation=false. We must trigger a re-check.
+            SwingUtilities.invokeLater(() -> {
+                notifyCorrelationDataAvailable(structure);
+            });
+
             return;
         }
 
@@ -23460,6 +23486,64 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             return;
         }
+    }
+
+    /**
+     * Notifies all registered NMACorrelationListeners that correlation data is
+     * available/updated for the given structure.
+     *
+     * This triggers CorrelationTopComponent.onCorrelationsComputed() which
+     * calls refreshGUI() -> updateButtonStates(), ensuring buttons reflect the
+     * current state of the correlation cache.
+     *
+     * @param structure The structure whose correlation state changed
+     */
+    private void notifyCorrelationDataAvailable(Structure structure) {
+        LOG_NMA.debug("Notifying correlation listeners of data availability for: "
+                + structure.getName());
+
+        Set<NMACorrelationListener> listenersToNotify;
+        synchronized (correlationUpdateLock) {
+            try {
+                listenersToNotify = new HashSet<>(getSpecificListeners(NMACorrelationListener.class));
+            } catch (Exception e) {
+                LOG_NMA.error("Error getting correlation listeners: " + e.getMessage(), e);
+                return;
+            }
+        }
+
+        for (NMACorrelationListener listener : listenersToNotify) {
+            try {
+                listener.onCorrelationsComputed(structure);
+            } catch (Exception e) {
+                LOG_NMA.error("Error notifying correlation listener: " + e.getMessage(), e);
+            }
+        }
+    }
+
+    /**
+     * Checks whether correlation data exists for the given structure under the
+     * CURRENT NMAResult. This accounts for dataset transfers after NMA
+     * recomputation.
+     *
+     * @param structure The structure to check
+     * @return true if correlation data is accessible
+     */
+    public boolean hasCorrelationDataForCurrentNMA(Structure structure) {
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            return false;
+        }
+
+        List<String> chains = getComputedChainsForStructure(structure);
+        if (chains == null || chains.isEmpty()) {
+            return false;
+        }
+
+        CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(
+                nmaResult.get().getNMAs(), structure, chains);
+
+        return dataset != null && !dataset.isEmpty();
     }
 
     /**
@@ -27107,6 +27191,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " -> " + latestNMAResult.get().getId());
             }
 
+            // ========== FIX 2c: Migrate corrMapByStruct entry ==========
+            // corrMapByStruct is keyed by NMAsCorrelationChartResult.
+            // After transfer, the new chart result needs the same correlation
+            // map entry that the old one had, otherwise getCorrMapByStruct()
+            // returns null for the new NMAs.
+            Map<Residue, Map<Residue, Double>> existingCorrMap
+                    = corrMapByStruct.get(oldChartResult);
+            if (existingCorrMap != null) {
+                corrMapByStruct.put(newChartResult, existingCorrMap);
+                LOG_NMA.info("Migrated corrMapByStruct entry from chart result ID "
+                        + oldChartResult.getInternalId() + " to ID "
+                        + newChartResult.getInternalId()
+                        + " (" + existingCorrMap.size() + " residue entries)");
+            } else {
+                LOG_NMA.warn("No corrMapByStruct entry found for old chart result ID "
+                        + oldChartResult.getInternalId()
+                        + " - getCorrMapByStruct() may return null until correlation is recomputed");
+            }
+
             LOG_NMA.info("✅ Dataset transfer SUCCESSFUL for " + structure.getName()
                     + " chains: " + ChainKeyHelper.getSortedChainKey(chains));
             LOG_NMA.info("   Dataset (" + existingDataset.size() + " items) now accessible under new chart result");
@@ -27286,6 +27389,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * IMPORTANT: This does NOT clear correlation data cache or rendering
      * buffers. Those are preserved to maintain multi-version cache capability.
      *
+     * IMPORTANT: This is only called when chains CHANGED. The filter-active
+     * flag is set to false (not removed) so the paint cycle's
+     * Boolean.TRUE.equals() check works correctly during the transition.
+     *
      * @param structure The structure whose filter state should be cleared
      */
     public void clearFilterStateForStructure(Structure structure) {
@@ -27299,27 +27406,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Boolean wasFiltered = isCorrelationFilteredMapByStruct.get(structure);
         LinkedHashSet<Residue> previousResidues = filteredResiduesCorrMatrixByStructMap.get(structure);
 
-        // Clear the filter activation flag
-        isCorrelationFilteredMapByStruct.remove(structure);
+        // FIX: Set to false instead of removing. Removing the key causes
+        // the paint cycle to get null from map.get(structure), and
+        // auto-unboxing null Boolean -> boolean throws NPE.
+        // Setting to false means Boolean.TRUE.equals(false) returns false
+        // safely, and the paint cycle skips filtered drawing as intended.
+        isCorrelationFilteredMapByStruct.put(structure, false);
 
-        // Clear the filtered residues selection
+        // Clear the filtered residues selection — this is safe to remove
+        // because getFilteredResiduesFiltered() already has a null-check
+        // and will rebuild from the current selection if needed.
         filteredResiduesCorrMatrixByStructMap.remove(structure);
 
         // Diagnostic logging
         if (wasFiltered != null && wasFiltered) {
-            LOG_NMA.info("Cleared filter activation flag (was: " + wasFiltered + ")");
+            LOG_NMA.info("Reset filter activation flag (was: " + wasFiltered
+                    + ", now: false) — chains changed");
         }
 
         if (previousResidues != null && !previousResidues.isEmpty()) {
-            LOG_NMA.info("Cleared filtered residues selection (" + previousResidues.size() + " residues)");
+            LOG_NMA.info("Cleared filtered residues selection ("
+                    + previousResidues.size() + " residues)");
         }
 
         LOG_NMA.info("Filter state cleared - correlation data cache PRESERVED");
-
-        // CRITICAL: We do NOT clear:
-        // - precomputedCorrelationDatasetByStruct (multi-version cache)
-        // - datasetCorrelationNMAResultMap (NMAResult ownership)
-        // - Rendering buffers (StructureRenderingState)
     }
 
     /**
@@ -27687,10 +27797,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public Map<Residue, Map<Residue, Double>> getCorrMapByStruct(Structure struct) {
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
         if (nmaResult.isPresent()) {
-            NMAsCorrelationChartResult activeNMAsCorrChartRes = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct);
+            // FIX: Use the 3-param version that handles staleness detection
+            // and registry lookup. The deprecated 2-param version creates a
+            // brand new chart result when NMAs don't match, which has no
+            // entry in corrMapByStruct.
+            List<String> chains = getComputedChainsForStructure(struct);
+            if (chains == null || chains.isEmpty()) {
+                return new HashMap<>();
+            }
+            NMAsCorrelationChartResult activeNMAsCorrChartRes
+                    = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), struct, chains);
+            if (activeNMAsCorrChartRes == null) {
+                return new HashMap<>();
+            }
             return corrMapByStruct.get(activeNMAsCorrChartRes);
         } else {
-            return new HashMap<Residue, Map<Residue, Double>>();
+            return new HashMap<>();
         }
     }
 

@@ -352,6 +352,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // DON'T call fireChangeEvent() - this is the key to avoiding full redraws
     }
 
+    private boolean isFilteringActiveForStructure(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+        Map<Structure, Boolean> filterMap = nmaController.getIsCorrelationMatrixFilteredMapByStruct();
+        return filterMap != null && Boolean.TRUE.equals(filterMap.get(structure));
+    }
+
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
         Structure structure = nmaController.getSelectedStructure();
@@ -360,11 +368,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return;
         }
 
-        boolean isFiltered = nmaController.getIsCorrelationMatrixFilteredMapByStruct()
-                .getOrDefault(structure, false);
-
-        // Always draw the base layer first
-        if (isFiltered) {
+        // FIX: Only attempt filtered drawing if filtering is actually active
+        // for the current structure. This prevents the paint cycle from entering
+        // filter-dependent code paths during transitional states.
+        if (isFilteringActiveForStructure(structure)) {
             drawFilteredView(g2d, area, structure);
         } else {
             drawBufferedView(g2d, area, structure);
@@ -2027,15 +2034,24 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return Collections.emptyList();
         }
 
-        LinkedHashSet<Residue> filteredResidues
-                = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+        // FIX: Null-guard the map itself before calling .get()
+        Map<Structure, LinkedHashSet<Residue>> filterResiduesMap
+                = nmaController.getFilteredResiduesCorrMatrixByStructMap();
+        if (filterResiduesMap == null) {
+            LOG.warning("Filter residues map is null - returning empty list");
+            return Collections.emptyList();
+        }
+
+        LinkedHashSet<Residue> filteredResidues = filterResiduesMap.get(structure);
 
         // Get currently computed chains for validation
         List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
 
         if (computedChains == null || computedChains.isEmpty()) {
-            LOG.severe("No computed chains found for " + structure.getName()
-                    + " - cannot validate filter cache");
+            // FIX: Downgrade from SEVERE to WARNING — this is an expected transient
+            // state during recomputation, not a system error.
+            LOG.warning("No computed chains found for " + structure.getName()
+                    + " - cannot validate filter cache (likely mid-recomputation)");
             return Collections.emptyList();
         }
 
@@ -2210,11 +2226,22 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     public void drawFilteredSelection(Graphics2D g2d, ResidueSequence sequence1, ResidueSequence sequence2) {
         Structure structure = nmaController.getSelectedStructure();
 
-        if (!nmaController.getIsCorrelationMatrixFilteredMapByStruct().get(structure)) {
+        // FIX: Use Boolean.TRUE.equals() to safely handle null map entries.
+        // After NMA recomputation, the filter state map may not contain an entry
+        // for this structure, causing .get() to return null. Auto-unboxing null
+        // Boolean to boolean throws NPE during the paint cycle.
+        Map<Structure, Boolean> filterMap = nmaController.getIsCorrelationMatrixFilteredMapByStruct();
+        if (filterMap == null || !Boolean.TRUE.equals(filterMap.get(structure))) {
             return;
         }
 
         List<Residue> filteredResiduesFiltered = getFilteredResiduesFiltered(structure);
+
+        // FIX: Guard against empty/null filtered residues to prevent
+        // IndexOutOfBoundsException or division by zero in scale calculations
+        if (filteredResiduesFiltered == null || filteredResiduesFiltered.isEmpty()) {
+            return;
+        }
 
         int startResidueSequence1 = sequence1.start;
         int endResidueSequence1 = sequence1.end;

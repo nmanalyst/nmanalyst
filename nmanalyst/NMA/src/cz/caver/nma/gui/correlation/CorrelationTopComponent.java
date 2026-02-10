@@ -119,7 +119,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         structureController.addStructureModificationListener(this);;
 
         nmaController.registerListener(this);
-        
+
         selectionController.addSelectionListener(this);
         selectionController.addSelectionActivityListener(this);
 
@@ -357,9 +357,22 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     private void matrixSelectionFilterJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_matrixSelectionFilterJButtonActionPerformed
         Structure structure = nmaController.getSelectedStructure();
 
-        // Verify we still have exactly one active selection
+        // FIX: Validate structure first
+        if (structure == null) {
+            LOG.warning("Matrix filter button pressed but no structure selected");
+            updateButtonStates();
+            return;
+        }
+
         if (!hasExactlyOneActiveSelection()) {
             LOG.warning("Matrix filter button pressed but don't have exactly one active selection");
+            updateButtonStates();
+            return;
+        }
+
+        // FIX: Verify correlation data is actually available before setting filter state
+        if (!hasCorrelationData(structure)) {
+            LOG.warning("Matrix filter button pressed but no correlation data for " + structure.getName());
             updateButtonStates();
             return;
         }
@@ -372,16 +385,25 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         Promise<Void> filterPromise = nmaController.filterCorrelationChart(structure);
         if (filterPromise != null) {
             filterPromise.whenComplete((r, t) -> {
-                correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet()
-                        .removeIf(k -> k.equals(structure));
-                correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
-
-                // Update button states after filtering completes
-                // This will now enable the reset button since filtering is active
+                // FIX: Handle async task failure
+                if (t != null) {
+                    LOG.severe("Filter correlation chart failed: " + t.getMessage());
+                    // Reset filter state on failure
+                    nmaController.setMatrixSelectionFilterJButtonState(false);
+                    nmaController.getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+                } else {
+                    correlationPanel1.getPlotFromPanel().getPrecomputedBuffersByStruct().keySet()
+                            .removeIf(k -> k.equals(structure));
+                    correlationPanel1.getPlotFromPanel().datasetChanged(new DatasetChangeEvent(this, null));
+                }
                 WindowManager.getDefault().invokeWhenUIReady(() -> updateButtonStates());
             });
         } else {
-            // ADD THIS: If promise is null, still update button states
+            // FIX: filterCorrelationChart returned null — filter cannot proceed.
+            // Reset the button state we just set above.
+            LOG.warning("filterCorrelationChart returned null for " + structure.getName()
+                    + " — resetting filter state");
+            nmaController.setMatrixSelectionFilterJButtonState(false);
             SwingUtilities.invokeLater(() -> updateButtonStates());
         }
     }//GEN-LAST:event_matrixSelectionFilterJButtonActionPerformed
@@ -506,13 +528,11 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             return false;
         }
 
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-        if (!nmaResult.isPresent()) {
-            return false;
-        }
-
-        Map<?, ?> corrMap = nmaController.getCorrMapByStruct(structure);
-        return corrMap != null && !corrMap.isEmpty();
+        // FIX: Use the new method that resolves through the CURRENT NMAResult,
+        // correctly finding datasets that were transferred after recomputation.
+        // The old getCorrMapByStruct could miss the dataset when the NMAResult ID
+        // changed from the transfer (e.g., ID 607 -> 608).
+        return nmaController.hasCorrelationDataForCurrentNMA(structure);
     }
 
     /**
