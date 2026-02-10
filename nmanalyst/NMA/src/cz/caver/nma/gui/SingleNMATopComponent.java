@@ -1021,8 +1021,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         Structure structure = getSelectedStructure();
 
         computeSuggestEnhanceButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getActiveModeByStruct(structure) != null
-                && nmaController.getActiveNmaListSelMapByStruct(structure) != null
-                && !nmaController.getActiveNmaListSelMapByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
+                && nmaController.getTestListSelIndexSetByStruct(structure) != null
+                && !nmaController.getTestListSelIndexSetByStruct(structure).isEmpty() && nmaController.getDataset(NMADataType.NMA) != null);
 
         computeSuggestButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaController.getDataset(NMADataType.NMA) != null);
         jToggleSortingButton.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null

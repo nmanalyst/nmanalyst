@@ -232,26 +232,6 @@ public class SelectionBatchProcessor {
         if (testListSel != null) {
             updateListSelection(testListSel, result);
         }
-
-        // Update nmaListSel if needed
-        if (structure.equals(controller.getSelectedStructure())) {
-            List<NMA> currentList = controller.getActiveNmaListSelMapByStruct(structure);
-            if (currentList != null && !currentList.isEmpty()) {
-                // Ensure the list is properly populated
-                ntc.ADDModesToNmaListSelByStruct(structure, currentList, true, false);
-
-                // Set the proper selection indices
-                if (result.activeCombination != null) {
-                    Set<Integer> selectionIndices = new HashSet<>();
-                    for (int i = 0; i < currentList.size(); i++) {
-                        if (result.activeCombination.getNmaSet().contains(currentList.get(i))) {
-                            selectionIndices.add(i);
-                        }
-                    }
-                    controller.setNmaListSelIndexMapByStruct(structure, selectionIndices);
-                }
-            }
-        }
     }
 
     /**

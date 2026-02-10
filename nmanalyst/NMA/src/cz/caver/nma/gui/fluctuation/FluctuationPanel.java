@@ -763,12 +763,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // ============ NEW: Diagnostic logging ============
         NMA checkSingleMode = nmaController.getActiveModeByStruct(structure);
         NMACombination checkCombination = nmaController.getActiveCombinationByStruct(structure);
-        List<NMA> checkWorkingGroup = nmaController.getActiveNmaListSelMapByStruct(structure);
 
         log.info("CHART CREATE DATASET for " + structure.getName() + ":");
         log.info("  singleMode: " + (checkSingleMode == null ? "NULL" : "mode " + checkSingleMode.getNumber()));
         log.info("  combination: " + (checkCombination == null ? "NULL" : checkCombination.getNmaSet().size() + " modes"));
-        log.info("  workingGroup: " + (checkWorkingGroup == null ? "NULL" : checkWorkingGroup.size() + " modes"));
 
         try {
             // ============ CRITICAL: Only clear the JFreeChart collection, NOT the backing data caches ============
@@ -1010,8 +1008,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
             // ========== DIAGNOSTIC LOGGING ==========
             if (structure != null) {
-                List<NMA> activeNMAs = nmaController.getActiveNmaListSelMapByStruct(structure);
-
+                Set<NMA> activeNMAs = nmaController.getActiveModes(structure);
                 LOG_FLUCTS.info("RETRIEVAL: Structure=" + structure.getName());
                 LOG_FLUCTS.info("RETRIEVAL: ActiveNMAs count=" + (activeNMAs != null ? activeNMAs.size() : 0));
                 LOG_FLUCTS.info("RETRIEVAL: Raw FluctMap size=" + (fluctMap != null ? fluctMap.size() : 0));
