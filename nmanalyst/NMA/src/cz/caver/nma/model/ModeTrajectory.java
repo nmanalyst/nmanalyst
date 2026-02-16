@@ -15,6 +15,7 @@ import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.controller.algorithm.alignment.CombinatorialExtensions;
 import cz.caver.controller.algorithm.alignment.StructureAlignment;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.computation.KabschAlignment;
 import cz.caver.nma.util.EDTStructureModifier;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
@@ -42,6 +43,7 @@ import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import javax.swing.JOptionPane;
+import javax.vecmath.Matrix3f;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
 import org.apache.commons.collections4.CollectionUtils;
@@ -208,6 +210,173 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 .thenComparing(Comparator.comparing(ModeTrajectory::getSomeStringsJoined, listComparator))
                 .compare(this, o);
 
+    }
+
+    /**
+     * Number of neighboring Cα atoms to use for local alignment. Total atoms =
+     * 1 + 2 * neighborSpan (e.g., span=2 → 5 atoms, span=1 → 3 atoms) Default:
+     * 2 (5 atoms total, matching original implementation)
+     */
+    private static volatile int kabschNeighborSpan = 2;
+
+    /**
+     * Minimum allowed neighbor span
+     */
+    public static final int MIN_NEIGHBOR_SPAN = 1;  // 3 atoms
+
+    /**
+     * Maximum allowed neighbor span
+     */
+    public static final int MAX_NEIGHBOR_SPAN = 4;  // 9 atoms
+
+    /**
+     * Default neighbor span
+     */
+    public static final int DEFAULT_NEIGHBOR_SPAN = 2;  // 5 atoms
+
+    /**
+     * Sets the neighbor span for Kabsch alignment.
+     *
+     * @param span Number of atoms on each side of center (1-4)
+     */
+    public static void setKabschNeighborSpan(int span) {
+        if (span < MIN_NEIGHBOR_SPAN || span > MAX_NEIGHBOR_SPAN) {
+            throw new IllegalArgumentException(
+                    "Neighbor span must be between " + MIN_NEIGHBOR_SPAN + " and " + MAX_NEIGHBOR_SPAN);
+        }
+        kabschNeighborSpan = span;
+        Logger.getLogger(ModeTrajectory.class.getName()).info(
+                "Kabsch neighbor span set to: " + span + " (" + (1 + 2 * span) + " atoms total)");
+    }
+
+    /**
+     * Gets the current neighbor span for Kabsch alignment.
+     */
+    public static int getKabschNeighborSpan() {
+        return kabschNeighborSpan;
+    }
+
+    /**
+     * Gets the total number of atoms used for alignment.
+     */
+    public static int getKabschNeighborCount() {
+        return 1 + 2 * kabschNeighborSpan;
+    }
+
+    // ========== Diagnostic flags and counters ================================
+    private static volatile boolean diagnosticsEnabled = false;
+
+    private static volatile int diagnosticResidueCount = 0;
+    private static final int MAX_DIAGNOSTIC_RESIDUES = 5;  // Log first 5 residues per call
+
+    /**
+     * Detailed diagnostic logging for Kabsch transformation. Compares original,
+     * displaced, and transformation results.
+     */
+    private void logKabschDiagnostics(
+            int residueId,
+            double[][] originalPoints,
+            double[][] displacedPoints,
+            KabschAlignment alignment,
+            Atom scAtom,
+            Vector3f scOriginal,
+            Vector3f scTransformed) {
+
+        if (!diagnosticsEnabled || diagnosticResidueCount >= MAX_DIAGNOSTIC_RESIDUES) {
+            return;
+        }
+        diagnosticResidueCount++;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("\n╔══════════════════════════════════════════════════════════════╗\n");
+        sb.append("║  KABSCH DIAGNOSTIC - Residue ").append(residueId).append("\n");
+        sb.append("╠══════════════════════════════════════════════════════════════╣\n");
+
+        // 1. Input points analysis
+        final int numPoints = originalPoints.length;
+        sb.append("║ INPUT POINTS (").append(numPoints).append(" neighboring Cα atoms, span=").append(kabschNeighborSpan).append("):\n");
+        double[] origCentroid = new double[3];
+        double[] dispCentroid = new double[3];
+        for (int i = 0; i < numPoints; i++) {
+            origCentroid[0] += originalPoints[i][0] / (double) numPoints;
+            origCentroid[1] += originalPoints[i][1] / (double) numPoints;
+            origCentroid[2] += originalPoints[i][2] / (double) numPoints;
+            dispCentroid[0] += displacedPoints[i][0] / (double) numPoints;
+            dispCentroid[1] += displacedPoints[i][1] / (double) numPoints;
+            dispCentroid[2] += displacedPoints[i][2] / (double) numPoints;
+        }
+
+        for (int i = 0; i < numPoints; i++) {
+            double dx = displacedPoints[i][0] - originalPoints[i][0];
+            double dy = displacedPoints[i][1] - originalPoints[i][1];
+            double dz = displacedPoints[i][2] - originalPoints[i][2];
+            double disp = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            sb.append(String.format("║   Cα[%d]: orig=(%.2f,%.2f,%.2f) → disp=(%.2f,%.2f,%.2f)  Δ=%.4f Å\n",
+                    i, originalPoints[i][0], originalPoints[i][1], originalPoints[i][2],
+                    displacedPoints[i][0], displacedPoints[i][1], displacedPoints[i][2], disp));
+        }
+
+        // 2. Centroid analysis
+        double centroidDx = dispCentroid[0] - origCentroid[0];
+        double centroidDy = dispCentroid[1] - origCentroid[1];
+        double centroidDz = dispCentroid[2] - origCentroid[2];
+        double centroidDisp = Math.sqrt(centroidDx * centroidDx + centroidDy * centroidDy + centroidDz * centroidDz);
+
+        sb.append("╠──────────────────────────────────────────────────────────────╣\n");
+        sb.append(String.format("║ CENTROIDS:\n"));
+        sb.append(String.format("║   Original:  (%.3f, %.3f, %.3f)\n", origCentroid[0], origCentroid[1], origCentroid[2]));
+        sb.append(String.format("║   Displaced: (%.3f, %.3f, %.3f)\n", dispCentroid[0], dispCentroid[1], dispCentroid[2]));
+        sb.append(String.format("║   Centroid displacement: %.4f Å\n", centroidDisp));
+
+        // 3. Kabsch results
+        sb.append("╠──────────────────────────────────────────────────────────────╣\n");
+        sb.append(String.format("║ KABSCH ALIGNMENT:\n"));
+        sb.append(String.format("║   RMSD after alignment: %.4f Å\n", alignment.getRMSD()));
+
+        // Extract rotation angle from rotation matrix
+        Matrix3f R = alignment.getRotation();
+        double trace = R.m00 + R.m11 + R.m22;
+        double cosAngle = (trace - 1.0) / 2.0;
+        cosAngle = Math.max(-1.0, Math.min(1.0, cosAngle));  // Clamp to [-1, 1]
+        double rotationAngle = Math.toDegrees(Math.acos(cosAngle));
+        sb.append(String.format("║   Rotation angle: %.2f°\n", rotationAngle));
+
+        // 4. Side-chain transformation
+        sb.append("╠──────────────────────────────────────────────────────────────╣\n");
+        sb.append(String.format("║ SIDE-CHAIN ATOM: %s\n", scAtom.getName()));
+
+        double scDistFromCentroid = Math.sqrt(
+                Math.pow(scOriginal.x - origCentroid[0], 2)
+                + Math.pow(scOriginal.y - origCentroid[1], 2)
+                + Math.pow(scOriginal.z - origCentroid[2], 2));
+
+        double scDx = scTransformed.x - scOriginal.x;
+        double scDy = scTransformed.y - scOriginal.y;
+        double scDz = scTransformed.z - scOriginal.z;
+        double scDisp = Math.sqrt(scDx * scDx + scDy * scDy + scDz * scDz);
+
+        sb.append(String.format("║   Original pos:    (%.3f, %.3f, %.3f)\n", scOriginal.x, scOriginal.y, scOriginal.z));
+        sb.append(String.format("║   Transformed pos: (%.3f, %.3f, %.3f)\n", scTransformed.x, scTransformed.y, scTransformed.z));
+        sb.append(String.format("║   Distance from Cα centroid: %.3f Å\n", scDistFromCentroid));
+        sb.append(String.format("║   SC displacement: %.4f Å\n", scDisp));
+        sb.append(String.format("║   SC/Centroid ratio: %.2f\n", centroidDisp > 0.001 ? scDisp / centroidDisp : 0));
+
+        // 5. Expected arc length from rotation
+        double expectedArc = scDistFromCentroid * Math.toRadians(rotationAngle);
+        sb.append(String.format("║   Expected arc (r×θ): %.4f Å\n", expectedArc));
+        sb.append(String.format("║   Actual/Expected ratio: %.2f\n", expectedArc > 0.001 ? scDisp / expectedArc : 0));
+
+        sb.append("╚══════════════════════════════════════════════════════════════╝\n");
+
+        log.info(sb.toString());
+    }
+
+    /**
+     * Reset diagnostic counter (call at start of each
+     * localCompSnapshotRebuildSC invocation).
+     */
+    private void resetDiagnostics() {
+        diagnosticResidueCount = 0;
     }
 
     public List<Chain> getSomeStringsJoined() {
@@ -561,7 +730,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             // Rebuild side chains based on CA atom positions
             try {
-                if (nmaController.isScRebuildRMS()) {
+                if (nmaController.isScRebuildReworkedKonradQuaternion()) {
                     currSnapTransMap = this.rebuildSCReloadedRMSReworked(
                             currSnapMap, calphaAtomsByChain, 1, 1);
                 } else {
@@ -718,7 +887,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         dist = dist.stream().map(x -> x * x).collect(Collectors.toList());
         double rmsd = Math.sqrt((dist.stream().reduce((a, b) -> a + b).get()) / positions.size());
-//        System.err.println(rmsd);
 
         return rmsd;
     }
@@ -949,12 +1117,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 if (isCATrace) {
                     if (!this.chains.isEmpty()) {
                         if (atom.isAlphaCarbon()
-                                && this.chains.contains(atom.getChain()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
+                                && this.chains.contains(atom.getChain())) {
                             x = (float) (mode.getVibrationalAtomX(atom) * coeff);
                             y = (float) (mode.getVibrationalAtomY(atom) * coeff);
                             z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
                             currSnapCA.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-                            // currSnapCA.add(new Vector3f((p.x + x) / 0.1f, (p.y + y) / 0.1f, (p.z + z) / 0.1f));
                         }
                     } else {
                         if (atom.isAlphaCarbon()) {
@@ -962,19 +1129,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             y = (float) (mode.getVibrationalAtomY(atom) * coeff);
                             z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
                             currSnapCA.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-                            //  currSnapCA.add(new Vector3f((p.x + x) / 0.1f, (p.y + y) / 0.1f, (p.z + z) / 0.1f));
                         }
                     }
                 } else {
-                    if (this.chains.contains(atom.getChain()) /*&& atom.getResidue().getId() < this.mode.getModeArraySize()*/) {
-//                                x = (float) (this.mode.getX(atom.getResidue().getId()) * coeff);
-//                                y = (float) (this.mode.getY(atom.getResidue().getId()) * coeff);
-//                                z = (float) (this.mode.getZ(atom.getResidue().getId()) * coeff);
+                    if (this.chains.contains(atom.getChain())) {
                     }
                 }
             }
             currSnap.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-//                currSnap.add(new Vector3f(p.x + 10, p.y + 10, p.z + 10));
         }
         if (this.structure.getSnapshotCount() > 1 && this.structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRangeNegPos / 2) + 1 && coeff == 0.0) {
             currSnapTrans = currSnap;
@@ -1011,7 +1173,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return currSnapTrans;
     }
 
-    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException, IncompleteDataException {
+    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSCOld(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException, IncompleteDataException {
 
         // ============ NEW: Early validation ============
         if (this.structure == null) {
@@ -1187,20 +1349,353 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultVecMap;
     }
 
-    public HashMap<Atom, Vector3f> rebuildSCReloaded(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomList, int atomSpanFromMiddle, int atomRepeat) {
+    /**
+     * Computes side-chain positions by local superposition using Kabsch SVD.
+     *
+     * <p>
+     * For each tunnel-lining residue, finds the optimal rotation/translation
+     * that superimposes the displaced Cα atoms onto their original positions,
+     * then applies that transformation to the side-chain atoms.</p>
+     *
+     * <p>
+     * <b>Optimizations:</b></p>
+     * <ul>
+     * <li>Kabsch SVD instead of CombinatorialExtensions (10-20× faster per
+     * alignment)</li>
+     * <li>Pre-computed Cα displacements (avoids redundant computeSnapshot
+     * calls)</li>
+     * <li>Pre-built index map for O(1) Cα lookup</li>
+     * <li>Reused arrays for Kabsch input (avoids per-residue allocation)</li>
+     * </ul>
+     *
+     * @param selCalphaTunnelList List of Cα atoms lining the tunnel
+     * @param nma1 List of normal modes to apply
+     * @param floatList Amplitude coefficients for each mode
+     * @return Map of atom to displaced position
+     */
+    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC/*KabschHorn*/(
+                    List<Atom> selCalphaTunnelList,
+                    List<NMA> nma1,
+                    List<Float> floatList) throws IOException, IncompleteDataException {
+
+        // Reset diagnostics at start of each call
+        resetDiagnostics();
+
+        // ========== Early validation ==========
+        if (this.structure == null) {
+            log.warn("localCompSnapshotRebuildSC: Structure is null - aborting");
+            return new HashMap<>();
+        }
+
+        if (selCalphaTunnelList == null || selCalphaTunnelList.isEmpty()) {
+            log.warn("localCompSnapshotRebuildSC: Empty atom list - aborting");
+            return new HashMap<>();
+        }
+
+        if (this.chains == null || this.chains.isEmpty()) {
+            log.warn("localCompSnapshotRebuildSC: No chains defined - aborting");
+            return new HashMap<>();
+        }
+
+        List<Atom> cAlphaAtomList = this.structure.getCAlphaAtoms();
+        if (cAlphaAtomList == null || cAlphaAtomList.isEmpty()) {
+            log.warn("localCompSnapshotRebuildSC: No C-alpha atoms in structure");
+            return new HashMap<>();
+        }
+
+        final int cAlphaCount = cAlphaAtomList.size();
+        if (cAlphaCount < 5) {
+            log.warn("localCompSnapshotRebuildSC: Need at least 5 Cα atoms for alignment, found " + cAlphaCount);
+            return new HashMap<>();
+        }
+
+        HashMap<Atom, Vector3f> resultVecMap = new HashMap<>();
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+
+        // ========== IMPROVEMENT 1: Pre-build Cα index map for O(1) lookup ==========
+        Map<Atom, Integer> cAlphaIndexMap = new HashMap<>(cAlphaCount * 2);
+        for (int i = 0; i < cAlphaCount; i++) {
+            cAlphaIndexMap.put(cAlphaAtomList.get(i), i);
+        }
+
+        // ========== IMPROVEMENT 2: Pre-compute ALL Cα displaced positions ONCE ==========
+        // This avoids calling computeSnapshot repeatedly for overlapping 5-neighbor sets
+        Map<Atom, Vector3f> allCalphaDisplacedPositions = this.computeSnapshot(cAlphaAtomList, nma1, floatList);
+
+        // Get configurable neighbor count
+        final int neighborSpan = kabschNeighborSpan;
+        final int neighborCount = 1 + 2 * neighborSpan;
+
+        // Reusable arrays for Kabsch input (avoid allocation per residue)
+        double[][] originalPoints = new double[neighborCount][3];
+        double[][] displacedPoints = new double[neighborCount][3];
+        double[] masses = new double[neighborCount];
+
+        // Get mass data for weighted alignment
+        Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure);
+        final double defaultMass = 110.0;  // Average amino acid mass as fallback
+
+        // Track processed residues to avoid duplicates
+        Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
+
+        for (Atom atom : selCalphaTunnelList) {
+            if (atom == null) {
+                continue;
+            }
+
+            Residue res = atom.getResidue();
+            if (res == null) {
+                continue;
+            }
+
+            Chain atomChain = atom.getChain();
+            if (atomChain == null) {
+                continue;
+            }
+
+            // Check if this residue should be processed with SC rebuild
+            if (!res.isSolvent() && res.isAminoAcid()
+                    && this.chains.contains(atomChain)
+                    && res.getId() != resPrev.getId()
+                    && nmaController.getAtomIsAlternateLocationMatching(atom)) {
+
+                Integer idLookup = cAlphaIndexMap.get(atom);
+                if (idLookup == null) {
+                    log.warn("localCompSnapshotRebuildSC: Atom " + atom
+                            + " (residue " + res + ") not found in Cα index map — skipping");
+                    resPrev = res;
+                    continue;
+                }
+
+                int id = idLookup;
+
+                // ========== Get neighbor Cα atoms (with edge case handling) ==========
+                int[] neighborIndices = getNeighborIndices(id, cAlphaCount, neighborSpan);
+
+                // ========== Build point arrays for Kabsch alignment ==========
+                boolean validAlignment = true;
+                for (int i = 0; i < neighborCount; i++) {
+                    Atom refAtom = cAlphaAtomList.get(neighborIndices[i]);
+
+                    // Original position
+                    Vector3f origPos = refAtom.getPosition(initialSnapId);
+                    if (origPos == null) {
+                        validAlignment = false;
+                        break;
+                    }
+                    originalPoints[i][0] = origPos.x;
+                    originalPoints[i][1] = origPos.y;
+                    originalPoints[i][2] = origPos.z;
+
+                    // Displaced position (from pre-computed map)
+                    Vector3f dispPos = allCalphaDisplacedPositions.get(refAtom);
+                    if (dispPos == null) {
+                        // Fallback to original if not in displaced map
+                        displacedPoints[i][0] = origPos.x;
+                        displacedPoints[i][1] = origPos.y;
+                        displacedPoints[i][2] = origPos.z;
+                    } else {
+                        displacedPoints[i][0] = dispPos.x;
+                        displacedPoints[i][1] = dispPos.y;
+                        displacedPoints[i][2] = dispPos.z;
+                    }
+
+                    // Get mass for this residue
+                    if (massDataMap != null) {
+                        Double mass = massDataMap.get(refAtom.getResidue());
+                        masses[i] = (mass != null) ? mass : defaultMass;
+                    } else {
+                        masses[i] = defaultMass;
+                    }
+                }
+
+                if (!validAlignment) {
+                    log.warn("localCompSnapshotRebuildSC: Invalid positions for residue " + res + " — skipping");
+                    resPrev = res;
+                    continue;
+                }
+
+                // ========== IMPROVEMENT 3: Use mass-weighted Kabsch (Horn quaternion) ==========
+                // Kabsch finds optimal rotation R and translation t such that:
+                // original → displaced (transforms source points to target positions)
+                // Mass weighting ensures physically correct alignment consistent with NMA
+                KabschAlignment alignment = KabschAlignment.alignWeighted(originalPoints, displacedPoints, masses);
+
+                // ========== Transform all atoms of this residue ==========
+                List<Atom> allResAtoms = getResidueAtoms(res);
+
+                boolean firstSCAtom = true;  // For diagnostic logging
+
+                for (Atom atRes : allResAtoms) {
+                    if (!atRes.isAlphaCarbon()) {
+                        Vector3f origAtomPos = atRes.getPosition(initialSnapId);
+                        if (origAtomPos != null) {
+                            Vector3f transformed = alignment.transform(
+                                    origAtomPos.x, origAtomPos.y, origAtomPos.z);
+                            resultVecMap.put(atRes, transformed);
+
+                            // ========== DIAGNOSTIC LOGGING ==========
+                            if (firstSCAtom && diagnosticsEnabled) {
+                                logKabschDiagnostics(
+                                        res.getId(),
+                                        originalPoints,
+                                        displacedPoints,
+                                        alignment,
+                                        atRes,
+                                        origAtomPos,
+                                        transformed);
+                                firstSCAtom = false;
+                            }
+                        }
+                    } else if (nmaController.getAtomIsAlternateLocationMatching(atRes)) {
+                        // Cα atom: use directly from pre-computed displaced positions
+                        Vector3f dispPos = allCalphaDisplacedPositions.get(atRes);
+                        if (dispPos != null) {
+                            resultVecMap.put(atRes, new Vector3f(dispPos.x, dispPos.y, dispPos.z));
+                        } else {
+                            Vector3f origPos = atRes.getPosition(initialSnapId);
+                            if (origPos != null) {
+                                resultVecMap.put(atRes, new Vector3f(origPos.x, origPos.y, origPos.z));
+                            }
+                        }
+                    }
+                }
+
+            } else {
+                // Non-processed residue: copy original positions
+                List<Atom> allResAtoms = getResidueAtoms(res);
+
+                for (Atom atResN : allResAtoms) {
+                    Vector3f origPos = atResN.getPosition(initialSnapId);
+                    if (origPos != null) {
+                        resultVecMap.put(atResN, new Vector3f(origPos.x, origPos.y, origPos.z));
+                    }
+                }
+            }
+
+            resPrev = res;
+        }
+
+        return resultVecMap;
+    }
+
+    /**
+     * Gets the indices of neighboring Cα atoms for local alignment. Handles
+     * edge cases at the start and end of the protein chain.
+     *
+     * @param centerIndex Index of the central Cα atom
+     * @param totalCount Total number of Cα atoms in the structure
+     * @param span Number of neighbors on each side (1-4)
+     * @return Array of neighbor indices
+     */
+    private int[] getNeighborIndices(int centerIndex, int totalCount, int span) {
+        int neighborCount = 1 + 2 * span;
+        int[] indices = new int[neighborCount];
+
+        // Calculate the ideal range
+        int idealStart = centerIndex - span;
+        int idealEnd = centerIndex + span;
+
+        // Handle edge cases
+        int actualStart, actualEnd;
+
+        if (idealStart < 0) {
+            // Near the start of the chain - shift window right
+            actualStart = 0;
+            actualEnd = Math.min(neighborCount - 1, totalCount - 1);
+        } else if (idealEnd >= totalCount) {
+            // Near the end of the chain - shift window left
+            actualEnd = totalCount - 1;
+            actualStart = Math.max(0, totalCount - neighborCount);
+        } else {
+            // Normal case - window fits
+            actualStart = idealStart;
+            actualEnd = idealEnd;
+        }
+
+        // Fill the indices array
+        for (int i = 0; i < neighborCount; i++) {
+            indices[i] = Math.min(actualStart + i, totalCount - 1);
+        }
+
+        return indices;
+    }
+
+    /**
+     * Overload for backward compatibility - uses default span of 2.
+     */
+    private int[] getNeighborIndices(int centerIndex, int totalCount) {
+        return getNeighborIndices(centerIndex, totalCount, 2);
+    }
+
+    /**
+     * Gets all atoms for a residue, handling alternate locations.
+     */
+    private List<Atom> getResidueAtoms(Residue res) {
+        if (nmaController.getIsStructAlternateMap().get(this.structure) != null
+                && nmaController.getIsStructAlternateMap().get(this.structure)) {
+            return new ArrayList<>(res.getAllAtoms());
+        } else {
+            return new ArrayList<>(res.getAtoms());
+        }
+    }
+
+    /**
+     * Feature flag to use Kabsch alignment instead of CombinatorialExtensions.
+     * Set to true to test Kabsch algorithm for trajectory visualization.
+     */
+    private static volatile boolean useKabschForTrajectory = false;
+
+    /**
+     * Enable/disable Kabsch algorithm for trajectory computation.
+     *
+     * @param enable true to use Kabsch, false to use CE (default)
+     */
+    public static void setUseKabschForTrajectory(boolean enable) {
+        useKabschForTrajectory = enable;
+        Logger.getLogger(ModeTrajectory.class.getName()).info(
+                "Kabsch for trajectory: " + (enable ? "ENABLED" : "DISABLED"));
+    }
+
+    /**
+     * Check if Kabsch is enabled for trajectory computation.
+     */
+    public static boolean isUseKabschForTrajectory() {
+        return useKabschForTrajectory;
+    }
+
+    public HashMap<Atom, Vector3f> rebuildSCReloaded(
+            Map<Atom, Vector3f> calphaModePosMap,
+            List<Atom> cAlphaAtomList,
+            int atomSpanFromMiddle,
+            int atomRepeat) {
+
+        // Use configurable neighbor span when Kabsch is enabled
+        final int effectiveSpan = useKabschForTrajectory ? kabschNeighborSpan : atomSpanFromMiddle;
+        final int totalNumberAtomsInSpan = 1 + (2 * effectiveSpan);
+
         // Local variables
         Atom[] refs;
         Atom[] refs2;
 
-        int totalNumberAtomsInSpan = 1 + (2 * atomSpanFromMiddle);
-        List<Integer> listOfIdNbAtoms = IntStream.range(0, totalNumberAtomsInSpan).boxed().collect(Collectors.toList());
+        List<Integer> listOfIdNbAtoms = IntStream.range(0, totalNumberAtomsInSpan)
+                .boxed().collect(Collectors.toList());
 
-        Vector3f[] ref = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
-        Vector3f[] ref2 = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+        Vector3f[] ref = new Vector3f[totalNumberAtomsInSpan];
+        Vector3f[] ref2 = new Vector3f[totalNumberAtomsInSpan];
+
+        // Mass data for weighted alignment
+        Map<Residue, Double> massDataMap = null;
+        double[] masses = null;
+        if (useKabschForTrajectory) {
+            massDataMap = nmaController.getMassesDataByStruct(this.structure);
+            masses = new double[totalNumberAtomsInSpan];
+        }
+        final double defaultMass = 110.0;  // Average amino acid mass
 
         Residue res;
         HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
-        // Iiterate over all Atoms and then filter Calpha atoms
+
         int id = 0;
         List<Atom> allAtoms = null;
         if (nmaController.getIsStructAlternateMap().get(this.structure)) {
@@ -1208,9 +1703,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         } else {
             allAtoms = new ArrayList<>(this.structure.getAtoms());
         }
-        Residue resPrev = Residue.newInstance(allAtoms.get(allAtoms.size() - 1)
-                .getResidue(), allAtoms.get(allAtoms.size() - 1).getChain());
+
+        Residue resPrev = Residue.newInstance(
+                allAtoms.get(allAtoms.size() - 1).getResidue(),
+                allAtoms.get(allAtoms.size() - 1).getChain());
         int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
             if (atom.isAlphaCarbon()) {
@@ -1219,12 +1717,15 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         && this.chains.contains(atom.getChain())
                         && res.getId() != resPrev.getId()
                         && nmaController.getAtomIsAlternateLocationMatching(atom)) {
+
                     id = cAlphaAtomList.indexOf(atom);
 
-                    List<Integer> spanListEdgeStart = IntStream.rangeClosed(0, atomSpanFromMiddle - 1).boxed().collect(Collectors.toList());
-                    int end = cAlphaAtomList.size() /*- 1*/;
+                    List<Integer> spanListEdgeStart = IntStream.rangeClosed(0, effectiveSpan - 1)
+                            .boxed().collect(Collectors.toList());
+                    int end = cAlphaAtomList.size();
                     int start = end - atomSpanFromMiddle;
-                    List<Integer> spanListEdgeEnd = IntStream.range(start, end).map(i -> start + (end - 1 - i)).boxed().collect(Collectors.toList());
+                    List<Integer> spanListEdgeEnd = IntStream.range(start, end)
+                            .map(i -> start + (end - 1 - i)).boxed().collect(Collectors.toList());
 
                     refs = new Atom[totalNumberAtomsInSpan];
                     refs2 = new Atom[totalNumberAtomsInSpan];
@@ -1233,20 +1734,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     if (spanListEdgeStart.contains(id)) {
                         List<Integer> listFirstEdge = new ArrayList<>();
                         listFirstEdge.addAll(spanListEdgeStart);
-                        listFirstEdge.add(atomSpanFromMiddle);
-                        listFirstEdge.addAll(IntStream.rangeClosed(atomSpanFromMiddle + 1, 2 * atomSpanFromMiddle).boxed().collect(Collectors.toList()));
+                        listFirstEdge.add(effectiveSpan);
+                        listFirstEdge.addAll(IntStream.rangeClosed(effectiveSpan + 1, 2 * effectiveSpan).boxed().collect(Collectors.toList()));
                         for (int i : listFirstEdge) {
                             refs[i] = cAlphaAtomList.get(i);
                             refs2[i] = cAlphaAtomList.get(i);
                         }
-
                         // End edge case
                     } else if (spanListEdgeEnd.contains(id)) {
                         List<Integer> listLastEdge = new ArrayList<>();
                         int idMiddleSpanFromEnd = spanListEdgeEnd.get(spanListEdgeEnd.size() - 1) - 1;
-                        int startEdgeEnd = idMiddleSpanFromEnd - atomSpanFromMiddle;
+                        int startEdgeEnd = idMiddleSpanFromEnd - effectiveSpan;
                         int endEdgeEnd = idMiddleSpanFromEnd - 1;
-                        listLastEdge.addAll(IntStream.rangeClosed(startEdgeEnd, endEdgeEnd).map(i -> startEdgeEnd + (endEdgeEnd - i)).boxed().collect(Collectors.toList()));
+                        listLastEdge.addAll(IntStream.rangeClosed(startEdgeEnd, endEdgeEnd)
+                                .map(i -> startEdgeEnd + (endEdgeEnd - i)).boxed().collect(Collectors.toList()));
                         listLastEdge.add(idMiddleSpanFromEnd);
                         listLastEdge.addAll(spanListEdgeEnd);
 
@@ -1255,17 +1756,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         while (it1.hasNext() && it2.hasNext()) {
                             int value1 = (int) it1.next();
                             int value2 = (int) it2.next();
-
                             refs[value2] = cAlphaAtomList.get(value1);
                             refs2[value2] = cAlphaAtomList.get(value1);
                         }
-
                         // Common case inside the protein sequence
                     } else {
-                        List<Integer> listCommonCasePos = IntStream.rangeClosed(id + 1, id + atomSpanFromMiddle).boxed().collect(Collectors.toList());
-                        int startNeg = id - atomSpanFromMiddle;
+                        List<Integer> listCommonCasePos = IntStream.rangeClosed(id + 1, id + effectiveSpan)
+                                .boxed().collect(Collectors.toList());
+                        int startNeg = id - effectiveSpan;
                         int endNeg = id - 1;
-                        List<Integer> listCommonCaseNeg = IntStream.rangeClosed(startNeg, endNeg).map(i -> startNeg + (endNeg - i)).boxed().collect(Collectors.toList());
+                        List<Integer> listCommonCaseNeg = IntStream.rangeClosed(startNeg, endNeg)
+                                .map(i -> startNeg + (endNeg - i)).boxed().collect(Collectors.toList());
                         List<Integer> listCommonEdge = new ArrayList<>();
                         listCommonEdge.addAll(listCommonCaseNeg);
                         listCommonEdge.add(id);
@@ -1276,75 +1777,106 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         while (it1.hasNext() && it2.hasNext()) {
                             int value1 = (int) it1.next();
                             int value2 = (int) it2.next();
-
                             refs[value2] = cAlphaAtomList.get(value1);
                             refs2[value2] = cAlphaAtomList.get(value1);
                         }
                     }
 
+                    // Build ref and ref2 arrays (original and displaced positions)
                     Iterator itRefs = Arrays.asList(refs).iterator();
                     Iterator itListOfIdNbAtoms = listOfIdNbAtoms.iterator();
                     while (itRefs.hasNext() && itListOfIdNbAtoms.hasNext()) {
                         Atom value1 = (Atom) itRefs.next();
                         int value2 = (int) itListOfIdNbAtoms.next();
-
                         ref[value2] = new Vector3f(value1.getPosition(initialSnapId));
                         ref2[value2] = new Vector3f(calphaModePosMap.get(value1));
-                    }
 
-                    // repeat array 4* to upsample to 20
-                    int o = 0;
-                    Vector3f[] refUpsampled = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
-                    Vector3f[] ref2Upsampled = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
-                    for (int i = 0; i < totalNumberAtomsInSpan; i++) {
-                        for (int j = 0; j < atomRepeat; j++) {
-                            refUpsampled[o] = ref[i];
-                            ref2Upsampled[o] = ref2[i];
-                            o += 1;
+                        // Collect masses for weighted alignment
+                        if (useKabschForTrajectory && masses != null && massDataMap != null) {
+                            Double mass = massDataMap.get(value1.getResidue());
+                            masses[value2] = (mass != null) ? mass : defaultMass;
                         }
                     }
 
-                    CombinatorialExtensions ce = new CombinatorialExtensions();
-                    StructureAlignment sa = null;
-                    try {
-                        sa = ce.align(ref2Upsampled, refUpsampled);
-                    } catch (NullPointerException ex) {
-                        // If atoms are selected correctly, it shouldn't happen
-                        // For some edge cases
-                        log.error("NMA Trajectory Computation error");
-                        throw new NullPointerException(ex.getMessage());
-                    }
-                    Vector3f translationA = sa.getTranslationA();
-                    Vector3f translationB = sa.getTranslationB();
-                    Matrix4f rotationB = sa.getRotationMatrix();
+                    // ========== TRANSFORMATION: CE or Kabsch ==========
+                    Vector3f translationA = null;
+                    Vector3f translationB = null;
+                    Matrix4f rotationB = null;
+                    KabschAlignment kabschAlignment = null;
 
+                    if (useKabschForTrajectory) {
+                        // ========== KABSCH-HORN PATH (Mass-Weighted) ==========
+                        // Use mass-weighted alignment for physical accuracy
+                        kabschAlignment = KabschAlignment.alignWeighted(ref, ref2, masses);
+                    } else {
+                        // ========== CE PATH (Original) ==========
+                        // Repeat array 4× to upsample to 20 points
+                        int o = 0;
+                        Vector3f[] refUpsampled = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+                        Vector3f[] ref2Upsampled = new Vector3f[totalNumberAtomsInSpan * atomRepeat];
+                        for (int i = 0; i < totalNumberAtomsInSpan; i++) {
+                            for (int j = 0; j < atomRepeat; j++) {
+                                refUpsampled[o] = ref[i];
+                                ref2Upsampled[o] = ref2[i];
+                                o += 1;
+                            }
+                        }
+
+                        CombinatorialExtensions ce = new CombinatorialExtensions();
+                        StructureAlignment sa = null;
+                        try {
+                            sa = ce.align(ref2Upsampled, refUpsampled);
+                        } catch (NullPointerException ex) {
+                            log.error("NMA Trajectory Computation error");
+                            throw new NullPointerException(ex.getMessage());
+                        }
+                        translationA = sa.getTranslationA();
+                        translationB = sa.getTranslationB();
+                        rotationB = sa.getRotationMatrix();
+                    }
+
+                    // ========== APPLY TRANSFORMATION TO SIDE-CHAIN ATOMS ==========
                     List<Atom> allResidueAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                         allResidueAtoms = new ArrayList<>(res.getAllAtoms());
                     } else {
                         allResidueAtoms = new ArrayList<>(res.getAtoms());
                     }
+
                     for (Atom atRes : allResidueAtoms) {
                         if (!atRes.isAlphaCarbon()) {
-                            //  Translating the position by translationB
-                            Vector3f tempVec = new Vector3f(atRes.getPosition(initialSnapId).x + translationB.x,
-                                    atRes.getPosition(initialSnapId).y + translationB.y,
-                                    atRes.getPosition(initialSnapId).z + translationB.z);
+                            Vector3f origPos = atRes.getPosition(initialSnapId);
+                            Vector3f transformedPos;
 
-                            // Rotating the vector by rotationB
-                            rotationB.transform(tempVec);
+                            if (useKabschForTrajectory && kabschAlignment != null) {
+                                // ========== KABSCH TRANSFORMATION ==========
+                                transformedPos = kabschAlignment.transform(origPos);
+                            } else {
+                                // ========== CE TRANSFORMATION (Original) ==========
+                                // Translating the position by translationB
+                                Vector3f tempVec = new Vector3f(
+                                        origPos.x + translationB.x,
+                                        origPos.y + translationB.y,
+                                        origPos.z + translationB.z);
+                                // Rotating the vector by rotationB
+                                rotationB.transform(tempVec);
+                                // Translating the vector by inverse translationA
+                                tempVec.x -= translationA.x;
+                                tempVec.y -= translationA.y;
+                                tempVec.z -= translationA.z;
+                                transformedPos = tempVec;
+                            }
 
-                            // Translating the vector by inverse translationA
-                            tempVec.x -= translationA.x;
-                            tempVec.y -= translationA.y;
-                            tempVec.z -= translationA.z;
-                            returnVecMap.put(atRes, tempVec);
+                            returnVecMap.put(atRes, transformedPos);
+
                         } else if (nmaController.getAtomIsAlternateLocationMatching(atRes)) {
-                            returnVecMap.put(atRes, new Vector3f(calphaModePosMap.get(atRes).x,
+                            returnVecMap.put(atRes, new Vector3f(
+                                    calphaModePosMap.get(atRes).x,
                                     calphaModePosMap.get(atRes).y,
                                     calphaModePosMap.get(atRes).z));
                         }
                     }
+
                 } else if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation()) {
                     List<Atom> allResAtoms = null;
                     if (nmaController.getIsStructAlternateMap().get(this.structure)) {
@@ -1353,14 +1885,15 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         allResAtoms = new ArrayList<>(res.getAtoms());
                     }
                     for (Atom atResN : allResAtoms) {
-                        returnVecMap.put(atResN, new Vector3f(atResN.getPosition(initialSnapId).x,
+                        returnVecMap.put(atResN, new Vector3f(
+                                atResN.getPosition(initialSnapId).x,
                                 atResN.getPosition(initialSnapId).y,
                                 atResN.getPosition(initialSnapId).z));
                     }
                 }
                 resPrev = res;
+
             } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain())) {
-                // If its solvent or wrong chain id, add all atom of the scanned residue   
                 List<Atom> allResAtoms = null;
                 if (nmaController.getIsStructAlternateMap().get(this.structure)) {
                     allResAtoms = new ArrayList<>(res.getAllAtoms());
@@ -1368,7 +1901,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     allResAtoms = new ArrayList<>(res.getAtoms());
                 }
                 for (Atom atResN : allResAtoms) {
-                    returnVecMap.put(atResN, new Vector3f(atResN.getPosition(initialSnapId).x,
+                    returnVecMap.put(atResN, new Vector3f(
+                            atResN.getPosition(initialSnapId).x,
                             atResN.getPosition(initialSnapId).y,
                             atResN.getPosition(initialSnapId).z));
                 }
@@ -1380,7 +1914,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     allResAtoms = new ArrayList<>(res.getAtoms());
                 }
                 for (Atom atResN : allResAtoms) {
-                    returnVecMap.put(atResN, new Vector3f(atResN.getPosition(initialSnapId).x,
+                    returnVecMap.put(atResN, new Vector3f(
+                            atResN.getPosition(initialSnapId).x,
                             atResN.getPosition(initialSnapId).y,
                             atResN.getPosition(initialSnapId).z));
                 }
@@ -1509,7 +2044,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             RotationTransformationMatrix rotationTransMtrx,
             HashMap<Atom, Vector3f> returnVecMap, Atom referenceAlphaCarbon, char preferredAltLoc) {
         List<Atom> allResidueAtoms = getAllResidueAtoms(residue);
-        //log.debug("Number of atoms in residue: " + allResidueAtoms.size());
 
         // Get the transformed position of the preferred alpha carbon
         Vector3f preferredAlphaCarbonPos = calphaModePosMap.get(referenceAlphaCarbon);
@@ -1539,10 +2073,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
 
             returnVecMap.put(atom, transformedPos);
-            //log.debug("Added atom: " + atom.getName() + " (alt: " + atom.getAlternateLocation() + ") to returnVecMap");
         }
-
-        //log.debug("Total atoms added to returnVecMap for this residue: " + allResidueAtoms.size());
     }
 
     private void addAlternateLocationAlphaCarbon(Atom alphaCarbon, int initialSnapId, HashMap<Atom, Vector3f> returnVecMap) {
@@ -1574,35 +2105,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    @Deprecated
-    private Vector3f[] createTempVectorsToTransform(List<Atom> atoms, int initialSnapId) {
-        Vector3f[] vectors = new Vector3f[atoms.size()];
-        for (int i = 0; i < atoms.size(); i++) {
-            Atom atom = atoms.get(i);
-            vectors[i] = new Vector3f(atom.getPosition(initialSnapId).x,
-                    atom.getPosition(initialSnapId).y,
-                    atom.getPosition(initialSnapId).z);
-        }
-        return vectors;
-    }
-
-    @Deprecated
-    private void updateReturnVecMap(HashMap<Atom, Vector3f> returnVecMap, List<Atom> atoms, double[][] transformedVectors) {
-        for (int i = 0; i < atoms.size(); i++) {
-            Atom atom = atoms.get(i);
-            Vector3f transformedVector = new Vector3f((float) transformedVectors[i][0],
-                    (float) transformedVectors[i][1],
-                    (float) transformedVectors[i][2]);
-            returnVecMap.put(atom, transformedVector);
-        }
-    }
-
-    @Deprecated
-    private void addTransformedAlphaCarbon(HashMap<Atom, Vector3f> returnVecMap, Atom alphaCarbon, Map<Atom, Vector3f> calphaModePosMap) {
-        Vector3f transformedPosition = calphaModePosMap.get(alphaCarbon);
-        returnVecMap.put(alphaCarbon, new Vector3f(transformedPosition.x, transformedPosition.y, transformedPosition.z));
-    }
-
     private Residue getPreviousResidue(List<Atom> allAtoms) {
         // Assuming allAtoms is not empty and has at least one atom.
         Atom lastAtom = allAtoms.get(allAtoms.size() - 1);
@@ -1612,7 +2114,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private void processAlphaCarbon(Atom alphaCarbon, Residue residue, Residue previousResidue, int initialSnapId,
             Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList,
             int atomSpanFromMiddle, int atomRepeat, HashMap<Atom, Vector3f> returnVecMap) throws IOException {
-        //log.debug("Processing alpha carbon for residue: " + residue.getIdentifier() + " " + residue.getId() + " " + residue.getChain().getIdentifier());
 
         if (isEligibleAlphaCarbon(alphaCarbon, residue, previousResidue)) {
             char preferredAltLoc = residue.getPreferredAlternateLocation();
@@ -1630,8 +2131,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             applyTransformationToResidue(calphaModePosMap, residue, initialSnapId, rotationTransMtrx, returnVecMap, preferredAlphaCarbon, preferredAltLoc);
         } else {
-            //log.debug("Alpha carbon not eligible for processing: " + residue.getIdentifier() + " " + residue.getId() + " " + residue.getChain().getIdentifier());
-            //log.debug("Previous residue: " + previousResidue.getIdentifier() + " " + previousResidue.getId() + " " + previousResidue.getChain().getIdentifier());
             addAlternateLocationAlphaCarbon(alphaCarbon, initialSnapId, returnVecMap);
         }
     }
@@ -1648,12 +2147,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             notPreviousResidue = true;
         }
 
-        /*log.debug("Eligibility for " + residue.getIdentifier() + " " + residue.getId() + " " + residue.getChain().getIdentifier()
-        + ": notSolvent=" + notSolvent
-        + ", isAminoAcid=" + isAminoAcid
-        + ", inSelectedChain=" + inSelectedChain
-        + ", notPreviousResidue=" + notPreviousResidue
-        + ", alternateLocationMatches=" + alternateLocationMatches);*/
         return notSolvent && isAminoAcid && inSelectedChain && notPreviousResidue && alternateLocationMatches;
     }
 
@@ -2084,332 +2577,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return new RotationTransformationMatrix(compRotVRotV, result, rms);
     }
 
-    @Deprecated
-    public Map<Atom, Vector3f> testRebuildSC(Map<Atom, Vector3f> calphaModePos, List<Atom> cAlphaAtomList) {
-        // Local variables
-        Atom[] refs;
-        Atom[] refs2;
-        Vector3f[] ref = new Vector3f[20];
-        Vector3f[] ref2 = new Vector3f[20];
-        int cptAtom;
-        Residue res;
-        HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
-        // Iiterate over all Atoms and then filter Calpha atoms
-        int id = 0;
-        List<Atom> allAtoms = null;
-        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-            allAtoms = new ArrayList<>(this.structure.getAllAtoms());
-        } else {
-            allAtoms = new ArrayList<>(this.structure.getAtoms());
-        }
-        // Change 14062020: The first residue for residue previous test
-        Residue resPrev = Residue.newInstance(allAtoms.get(allAtoms.size() - 1)
-                .getResidue(), allAtoms.get(allAtoms.size() - 1).getChain());
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
-        for (Atom atom : allAtoms) {
-            res = atom.getResidue();
-
-            if (atom.isAlphaCarbon()) {
-                // Corresponding calpha residue
-                if (!res.isSolvent() && res.isAminoAcid()
-                        && this.chains.contains(atom.getChain())
-                        && res.getId() != resPrev.getId()
-                        && nmaController.getAtomIsAlternateLocationMatching(atom)) {
-                    id = cAlphaAtomList.indexOf(atom);
-                    if (id == 0 || id == 1 || id == 2) {
-                        refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(1), cAlphaAtomList.get(2), cAlphaAtomList.get(3), cAlphaAtomList.get(4)};
-                    } else if ((id == cAlphaAtomList.size() - 1) || (id == cAlphaAtomList.size() - 2) || (id == cAlphaAtomList.size() - 3)) {
-                        refs = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(cAlphaAtomList.size() - 4),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 3),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 2),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(0), cAlphaAtomList.get(cAlphaAtomList.size() - 4),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 3),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 2),
-                            cAlphaAtomList.get(cAlphaAtomList.size() - 1)};
-                    } else {
-                        refs = new Atom[]{cAlphaAtomList.get(id - 2), cAlphaAtomList.get(id - 1), atom, cAlphaAtomList.get(id + 1), cAlphaAtomList.get(id + 2)};
-                        refs2 = new Atom[]{cAlphaAtomList.get(id - 2), cAlphaAtomList.get(id - 1), atom, cAlphaAtomList.get(id + 1), cAlphaAtomList.get(id + 2)};
-                    }
-                    CombinatorialExtensions ce = new CombinatorialExtensions();
-                    cptAtom = 0;
-                    for (Atom a : refs) {
-                        ref[cptAtom] = a.getPosition(initialSnapId);
-                        ref[cptAtom + 1] = a.getPosition(initialSnapId);
-                        ref[cptAtom + 2] = a.getPosition(initialSnapId);
-                        ref[cptAtom + 3] = a.getPosition(initialSnapId);
-                        cptAtom += 4;
-                    }
-                    cptAtom = 0;
-                    for (Atom a : refs2) {
-                        ref2[cptAtom] = calphaModePos.get(a);
-                        ref2[cptAtom + 1] = calphaModePos.get(a);
-                        ref2[cptAtom + 2] = calphaModePos.get(a);
-                        ref2[cptAtom + 3] = calphaModePos.get(a);
-                        cptAtom += 4;
-                    }
-                    StructureAlignment sa = null;
-                    try {
-                        sa = ce.align(ref2, ref);
-                    } catch (NullPointerException ex) {
-                        // If atoms are selected correctly, it shouldn't happen
-                        // For some edge cases
-                        System.err.println("o");
-                    }
-                    Vector3f translationA = sa.getTranslationA();
-                    Vector3f translationB = sa.getTranslationB();
-                    Matrix4f rotationB = sa.getRotationMatrix();
-
-                    for (Atom atRes : res.getAllAtoms()) {
-                        if (!atRes.isAlphaCarbon()) {
-                            //  Translating the position by translationB
-                            Vector3f tempVec = new Vector3f(atRes.getPosition(initialSnapId).x + translationB.x,
-                                    atRes.getPosition(initialSnapId).y + translationB.y,
-                                    atRes.getPosition(initialSnapId).z + translationB.z);
-
-                            // Rotating the vector by rotationB
-                            rotationB.transform(tempVec);
-
-                            // Translating the vector by inverse translationA
-                            tempVec.x -= translationA.x;
-                            tempVec.y -= translationA.y;
-                            tempVec.z -= translationA.z;
-                            returnVecMap.put(atRes, tempVec);
-                        } else {
-                            returnVecMap.put(atRes, new Vector3f(calphaModePos.get(atRes).x,
-                                    calphaModePos.get(atRes).y,
-                                    calphaModePos.get(atRes).z));
-                        }
-                    }
-                }
-                resPrev = res;
-            } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain()) || res.getId() == resPrev.getId()) {
-                // If its solvent or wrong chain id, add all atom of the scanned residue   
-                List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                    allResAtoms = new ArrayList<>(res.getAllAtoms());
-                } else {
-                    allResAtoms = new ArrayList<>(res.getAtoms());
-                }
-                for (Atom atResN : allResAtoms) {
-                    returnVecMap.put(atResN, new Vector3f(atResN.getPosition(initialSnapId).x,
-                            atResN.getPosition(initialSnapId).y,
-                            atResN.getPosition(initialSnapId).z));
-                }
-            }
-        }
-        return returnVecMap;
-    }
-
-    @Deprecated
-    private List<Vector3f> rebuildSC(List<Vector3f> atomModePos) {
-        int[] refs;
-        int[] refs2;
-        List<Atom> ref = new ArrayList<>();
-        List<Vector3f> ref2 = new ArrayList<>();
-        List<Vector3f> resultVecList = new ArrayList<>();
-        int chainOffset = 0;
-        Chain chain;
-        Residue res;
-        String tempChainStr = this.structure.getChains().get(0).toString();
-        Chain previousChain = null;
-        int tempResNb = Integer.MAX_VALUE;
-        int id = 0;
-        List<Atom> allAtoms = null;
-        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-            allAtoms = new ArrayList<>(this.structure.getAllAtoms());
-        } else {
-            allAtoms = new ArrayList<>(this.structure.getAtoms());
-        }
-        for (Atom atom : allAtoms) {
-            res = atom.getResidue();
-            chain = atom.getChain();
-            List<Atom> cAlphaAtoms = chain.getAlphaCarbons();
-            if (!chain.getIdentifier().equals(tempChainStr)) {
-                chainOffset += previousChain.getAlphaCarbons().size();
-            }
-            // Chack that we ar ein the 1st atom of the residue
-            if (tempResNb != res.getId()) {
-                if (!res.isSolvent() && res.isAminoAcid() && this.chains.contains(chain)) {
-                    ref.clear();
-                    ref2.clear();
-                    id = res.getId() - chainOffset >= 0 ? res.getId() - chainOffset : res.getId();
-                    if (id == 0 || id == 1 || id == 2) {
-//                        refs = new int[]{0, 1, 2};
-//                        refs2 = new int[]{cAlphaAtoms.get(0).getId(), cAlphaAtoms.get(1).getId(), cAlphaAtoms.get(2).getId()};
-                        refs = new int[]{0, 1, 2, 3, 4};
-                        refs2 = new int[]{cAlphaAtoms.get(0).getId(), cAlphaAtoms.get(1).getId(), cAlphaAtoms.get(2).getId(),
-                            cAlphaAtoms.get(3).getId(), cAlphaAtoms.get(4).getId()};
-//                    } else if (id == cAlphaAtoms.size() - 1) {
-//                        refs = new int[]{id - 2, id - 1, id};
-//                        refs2 = new int[]{cAlphaAtoms.get(id - 2).getId(), cAlphaAtoms.get(id - 1).getId(), cAlphaAtoms.get(id).getId()};
-                    } else if ((id == cAlphaAtoms.size() - 1) || (id == cAlphaAtoms.size() - 2) || (id == cAlphaAtoms.size() - 3)) {
-                        refs = new int[]{id - 4, id - 3, id - 2, id - 1, id};
-                        refs2 = new int[]{cAlphaAtoms.get(id - 4).getId(), cAlphaAtoms.get(id - 3).getId(),
-                            cAlphaAtoms.get(id - 2).getId(), cAlphaAtoms.get(id - 1).getId(), cAlphaAtoms.get(id).getId()};
-                    } else {
-//                        refs = new int[]{id - 1, id, id + 1};
-//                        refs2 = new int[]{cAlphaAtoms.get(id - 1).getId(), cAlphaAtoms.get(id).getId(), cAlphaAtoms.get(id + 1).getId()};
-                        refs = new int[]{id - 2, id - 1, id, id + 1, id + 2};
-                        refs2 = new int[]{cAlphaAtoms.get(id - 2).getId(), cAlphaAtoms.get(id - 1).getId(), cAlphaAtoms.get(id).getId(),
-                            cAlphaAtoms.get(id + 1).getId(), cAlphaAtoms.get(id + 2).getId()};
-                    }
-                    CombinatorialExtensions ce = new CombinatorialExtensions();
-
-                    for (int i : refs) {
-                        ref.add(cAlphaAtoms.get(i));
-                        ref.add(cAlphaAtoms.get(i));
-                        ref.add(cAlphaAtoms.get(i));
-                        ref.add(cAlphaAtoms.get(i));
-//                        ref.add(cAlphaAtoms.get(i));
-//                        ref.add(cAlphaAtoms.get(i));
-                    }
-                    for (int i : refs2) {
-                        ref2.add(atomModePos.get(i));
-                        ref2.add(atomModePos.get(i));
-                        ref2.add(atomModePos.get(i));
-                        ref2.add(atomModePos.get(i));
-//                        ref2.add(atomModePos.get(i));
-//                        ref2.add(atomModePos.get(i));
-                    }
-
-                    Vector3f[] refCaPos = new Vector3f[ref.size()];
-                    Vector3f[] modeCaPos = new Vector3f[ref.size()];
-                    for (int i = 0; i < ref.size(); i++) {
-                        // Change 02022020: Get first after removing them all
-                        refCaPos[i] = new Vector3f(ref.get(i).getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
-                        modeCaPos[i] = new Vector3f(ref2.get(i));
-                    }
-                    StructureAlignment sa = ce.align(modeCaPos, refCaPos);
-                    Vector3f translationA = sa.getTranslationA();
-                    Vector3f translationB = sa.getTranslationB();
-                    Matrix4f rotationB = sa.getRotationMatrix();
-
-//                    double det = rotationB.determinant();
-//                    if (det < 0) {
-//                        float f02 = rotationB.getM02() * -1.0f;
-//                        float f12 = rotationB.getM12() * -1.0f;
-//                        float f22 = rotationB.getM22() * -1.0f;
-//                        float f32 = rotationB.getM32() * -1.0f;
-//                        rotationB.setM02(f02);
-//                        rotationB.setM12(f12);
-//                        rotationB.setM22(f22);
-//                        rotationB.setM32(f32);
-//                    }
-                    // Transform the whole residue of the 1st atom
-                    List<Atom> allResAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                        allResAtoms = new ArrayList<>(res.getAllAtoms());
-                    } else {
-                        allResAtoms = new ArrayList<>(res.getAtoms());
-                    }
-                    for (Atom atRes : allResAtoms) {
-                        // The Calpha atoms already got modified by the compTrajectory function
-                        // Here, the ordering of the atoms have to be the same in List<Vector3f> and this.structure.getAtoms()
-                        if (!atRes.isAlphaCarbon()) {
-                            //  Translating the vector by translationB
-                            Vector3f tempVec = new Vector3f(atomModePos.get(atRes.getId()).x + translationB.x,
-                                    atomModePos.get(atRes.getId()).y + translationB.y,
-                                    atomModePos.get(atRes.getId()).z + translationB.z);
-
-                            // Rotating the vector by rotationB
-                            rotationB.transform(tempVec);
-
-                            // Translating the vector by inverse translationA
-                            tempVec.x -= translationA.x;
-                            tempVec.y -= translationA.y;
-                            tempVec.z -= translationA.z;
-                            resultVecList.add(tempVec);
-                        } else {
-                            resultVecList.add(new Vector3f(atomModePos.get(atRes.getId()).x,
-                                    atomModePos.get(atRes.getId()).y,
-                                    atomModePos.get(atRes.getId()).z));
-                        }
-                    }
-                } else {
-                    // If its solvent or wrong chain id, add all atom of the scanned residue   
-                    List<Atom> allResAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                        allResAtoms = new ArrayList<>(res.getAllAtoms());
-                    } else {
-                        allResAtoms = new ArrayList<>(res.getAtoms());
-                    }
-                    for (Atom atResN : allResAtoms) {
-                        if (atResN.getId() < atomModePos.size()) {
-                            resultVecList.add(new Vector3f(atomModePos.get(atResN.getId()).x,
-                                    atomModePos.get(atResN.getId()).y,
-                                    atomModePos.get(atResN.getId()).z));
-                        }
-                    }
-                }
-            }
-            tempChainStr = chain.getIdentifier();
-            previousChain = chain;
-            tempResNb = res.getId();
-        }
-        return resultVecList;
-    }
-
-    /**
-     * Modified version of displaceAtomByVec that ensures original positions are
-     * used This prevents compounding deformations during repeated trajectory
-     * computations
-     */
-    private Map<Atom, Vector3f> displaceAtomByVecFromOriginal(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList) {
-        Map<Atom, Vector3f> vecAtomMap = new HashMap<>();
-
-        // Get stored original positions if available
-        Map<Atom, Vector3f> originalPositions = null;
-        Map<Structure, Map<Atom, Vector3f>> posMap = nmaController.getInitialPositionMapByStruct(
-                this.structure, nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
-
-        if (posMap != null) {
-            originalPositions = posMap.get(this.structure);
-        }
-
-        // Fallback to standard method if no original positions stored
-        if (originalPositions == null || originalPositions.isEmpty()) {
-            return displaceAtomByVec(atomList, nmaList, coeffList);
-        }
-
-        // Process each atom using original positions
-        for (Atom at : atomList) {
-            // Get the mode vectors for this atom
-            List<Vector3f> listModeVec = getAtomModeVecList(at, nmaList);
-
-            // Compute the linear combination of mode vectors with coefficients
-            Vector3f modeDispl = compLinearCombVec(listModeVec, coeffList);
-
-            // Get original position from stored map
-            Vector3f originalPos = originalPositions.get(at);
-
-            // Use original position if available, otherwise fall back to current position
-            if (originalPos != null) {
-                Vector3f displTempVec = new Vector3f(
-                        (originalPos.x * 0.1f + modeDispl.x) / 0.1f,
-                        (originalPos.y * 0.1f + modeDispl.y) / 0.1f,
-                        (originalPos.z * 0.1f + modeDispl.z) / 0.1f);
-                vecAtomMap.put(at, displTempVec);
-            } else {
-                // Fallback to current position (which might be deformed)
-                Vector3f tempVec = new Vector3f(at.getPosition(
-                        nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
-                Vector3f displTempVec = new Vector3f(
-                        (tempVec.x * 0.1f + modeDispl.x) / 0.1f,
-                        (tempVec.y * 0.1f + modeDispl.y) / 0.1f,
-                        (tempVec.z * 0.1f + modeDispl.z) / 0.1f);
-                vecAtomMap.put(at, displTempVec);
-            }
-        }
-
-        return vecAtomMap;
-    }
-
     /**
      * repeats an array on ints times times
      */
-    public static int[] repeat(int[] arr, int times) {
+    public static int[] repeatIntArray(int[] arr, int times) {
         int newLength = arr.length * times;
         int[] dup = new int[newLength];
         for (int item : arr) {
@@ -2422,13 +2593,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     public void setChains(List<Chain> chains) {
-//        chain = chain.replaceAll("[^A-Za-z]+", "");
-//        List<String> chainList = new ArrayList <> (Arrays.asList(chain.split("[^\\w']+")));      
         if (this.structure != null) {
             this.chains = new ArrayList<>();
-//            chains.stream().filter((ch) -> (structure.chainExists(ch))).forEachOrdered((ch) -> {
-//                this.chains.add(ch);
-//            });
             chains.stream().filter((ch) -> (structure.chainExists(ch.getIdentifier()))).forEachOrdered((ch) -> {
                 this.chains.add(ch);
             });

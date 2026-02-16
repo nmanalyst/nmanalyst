@@ -1540,6 +1540,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         initializeCorrelationCache();
 
         initializeLoadingSupport();
+
+        // Run Kabsch unit tests (only in debug/development)
+        boolean testsOk = KabschAlignment.runAllTests();
+        if (!testsOk) {
+            LOG_NMA.error("KabschAlignment unit tests FAILED - results may be incorrect!");
+        }
     }
 
     // Also register a shutdown hook for save on application exit
@@ -4499,8 +4505,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
-        //Map<Atom, Vector3f> caSnapMap = modeExpl.computeSnapshot(calphaAtoms, nma1, floatList);
-        //Map<Atom, Vector3f> allAtomSnapMap = modeExpl.rebuildSCReloaded(caSnapMap, calphaAtoms);
         Optional<NMAResult> nmaRes = getLatestCompletedNMAResultByStructure(getSelectedStructure());
         if (nmaRes.isPresent()) {
             ModeExploration modeExpl = getOrCreateModeExploration(nmaRes.get().getStructure(), false);
@@ -5469,8 +5473,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Computes side-chain rebuild using Kabsch alignment instead of
-     * CombinatorialExtensions.
+     * Computes side-chain rebuild using mass-weighted Kabsch-Horn alignment.
+     *
+     * <p>
+     * Uses the same algorithm as ModeTrajectory.localCompSnapshotRebuildSC,
+     * ensuring consistency between trajectory visualization and suggestion
+     * overlap computation.</p>
+     *
+     * <p>
+     * <b>Features:</b></p>
+     * <ul>
+     * <li>Configurable neighbor span via
+     * ModeTrajectory.getKabschNeighborSpan()</li>
+     * <li>Mass-weighted alignment for physical accuracy</li>
+     * <li>Coordinate scaling for numerical stability</li>
+     * </ul>
+     *
+     * @param mode The normal mode to apply
+     * @param tunnelCalphaList List of Cα atoms in the tunnel
+     * @param allCalphaList Full list of Cα atoms in the structure
+     * @param calphaIndexMap Map from Cα atom to its index in allCalphaList
+     * @param modeTraj Mode trajectory object
+     * @param snapshotId Initial structure snapshot ID
+     * @param floatList Amplitude coefficients
+     * @return Map of atom to displaced position
      */
     private Map<Atom, Vector3f> computeKabschSCRebuild(
             NMA mode,
@@ -5487,6 +5513,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Get displaced Cα positions
         Map<Atom, Vector3f> caDisplacedMap = modeTraj.computeSnapshot(
                 tunnelCalphaList, singleModeList, floatList);
+
+        // Get configurable neighbor span (consistent with ModeTrajectory)
+        final int neighborSpan = ModeTrajectory.getKabschNeighborSpan();
+        final int neighborCount = ModeTrajectory.getKabschNeighborCount();
+
+        // Get mass data for weighted alignment
+        Structure structure = modeTraj.getStructure();
+        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure);
+        final double defaultMass = 110.0;  // Average amino acid mass as fallback
+
+        // Pre-allocate arrays for alignment (reused per residue)
+        Vector3f[] originalPositions = new Vector3f[neighborCount];
+        Vector3f[] displacedPositions = new Vector3f[neighborCount];
+        double[] masses = new double[neighborCount];
 
         Residue prevResidue = tunnelCalphaList.get(tunnelCalphaList.size() - 1).getResidue();
 
@@ -5516,24 +5556,61 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // Get 5 reference Cα atoms
-            Atom[] refs = getReferenceCalphas(calphaIdx, allCalphaList);
+            // Get reference Cα atoms with configurable span
+            Atom[] refs = getReferenceCalphas(calphaIdx, allCalphaList, neighborSpan);
 
-            // Get original and displaced positions for reference atoms
-            Vector3f[] originalPositions = new Vector3f[5];
-            Vector3f[] displacedPositions = new Vector3f[5];
-
-            for (int i = 0; i < 5; i++) {
-                originalPositions[i] = refs[i].getPosition(snapshotId);
-                Vector3f displaced = caDisplacedMap.get(refs[i]);
-                displacedPositions[i] = (displaced != null) ? displaced : originalPositions[i];
+            // Handle case where we got fewer atoms than expected (very short chains)
+            int actualNeighborCount = refs.length;
+            if (actualNeighborCount < 3) {
+                // Cannot perform alignment with fewer than 3 points
+                prevResidue = res;
+                continue;
             }
 
-            // Compute Kabsch alignment: original → displaced
-            KabschAlignment alignment = KabschAlignment.align(originalPositions, displacedPositions);
+            // Resize arrays if needed (for short chains)
+            if (actualNeighborCount != neighborCount) {
+                originalPositions = new Vector3f[actualNeighborCount];
+                displacedPositions = new Vector3f[actualNeighborCount];
+                masses = new double[actualNeighborCount];
+            }
+
+            // Get original and displaced positions for reference atoms, plus masses
+            boolean validAlignment = true;
+            for (int i = 0; i < actualNeighborCount; i++) {
+                Atom refAtom = refs[i];
+
+                // Original position
+                Vector3f origPos = refAtom.getPosition(snapshotId);
+                if (origPos == null) {
+                    validAlignment = false;
+                    break;
+                }
+                originalPositions[i] = origPos;
+
+                // Displaced position
+                Vector3f displaced = caDisplacedMap.get(refAtom);
+                displacedPositions[i] = (displaced != null) ? displaced : origPos;
+
+                // Mass for this residue
+                if (massDataMap != null) {
+                    Double mass = massDataMap.get(refAtom.getResidue());
+                    masses[i] = (mass != null) ? mass : defaultMass;
+                } else {
+                    masses[i] = defaultMass;
+                }
+            }
+
+            if (!validAlignment) {
+                prevResidue = res;
+                continue;
+            }
+
+            // Compute mass-weighted Kabsch-Horn alignment: original → displaced
+            KabschAlignment alignment = KabschAlignment.alignWeighted(
+                    originalPositions, displacedPositions, masses);
 
             // Transform all atoms in the residue
-            List<Atom> residueAtoms = getResidueAtoms(res, modeTraj.getStructure());
+            List<Atom> residueAtoms = getResidueAtoms(res, structure);
 
             for (Atom atom : residueAtoms) {
                 if (atom.isAlphaCarbon() && getAtomIsAlternateLocationMatching(atom)) {
@@ -5545,8 +5622,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 } else if (!atom.isAlphaCarbon()) {
                     // Side-chain: apply Kabsch transformation
                     Vector3f originalPos = atom.getPosition(snapshotId);
-                    Vector3f transformed = alignment.transform(originalPos);
-                    resultMap.put(atom, transformed);
+                    if (originalPos != null) {
+                        Vector3f transformed = alignment.transform(originalPos);
+                        resultMap.put(atom, transformed);
+                    }
                 }
             }
 
@@ -5557,28 +5636,60 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Gets 5 reference Cα atoms for a given Cα index.
+     * Gets reference Cα atoms for a given Cα index with configurable span.
+     * Total atoms returned = 1 + 2 * span
+     *
+     * @param calphaIdx Index of the central Cα atom
+     * @param allCalphaList Full list of Cα atoms
+     * @param span Number of neighbors on each side (1-4)
+     * @return Array of reference Cα atoms
+     */
+    private Atom[] getReferenceCalphas(int calphaIdx, List<Atom> allCalphaList, int span) {
+        int n = allCalphaList.size();
+        int totalAtoms = 1 + 2 * span;
+
+        // Ensure we have enough atoms
+        if (n < totalAtoms) {
+            // Fall back to using all available atoms
+            Atom[] result = new Atom[n];
+            for (int i = 0; i < n; i++) {
+                result[i] = allCalphaList.get(i);
+            }
+            return result;
+        }
+
+        Atom[] result = new Atom[totalAtoms];
+
+        // Calculate ideal start index
+        int idealStart = calphaIdx - span;
+        int idealEnd = calphaIdx + span;
+
+        int actualStart;
+
+        if (idealStart < 0) {
+            // Near the start of the chain - shift window right
+            actualStart = 0;
+        } else if (idealEnd >= n) {
+            // Near the end of the chain - shift window left
+            actualStart = n - totalAtoms;
+        } else {
+            // Normal case - window fits
+            actualStart = idealStart;
+        }
+
+        for (int i = 0; i < totalAtoms; i++) {
+            result[i] = allCalphaList.get(actualStart + i);
+        }
+
+        return result;
+    }
+
+    /**
+     * Gets 5 reference Cα atoms for a given Cα index. Backward-compatible
+     * version using span=2.
      */
     private Atom[] getReferenceCalphas(int calphaIdx, List<Atom> allCalphaList) {
-        int n = allCalphaList.size();
-
-        if (calphaIdx <= 1) {
-            return new Atom[]{
-                allCalphaList.get(0), allCalphaList.get(1), allCalphaList.get(2),
-                allCalphaList.get(3), allCalphaList.get(4)
-            };
-        } else if (calphaIdx >= n - 2) {
-            return new Atom[]{
-                allCalphaList.get(n - 5), allCalphaList.get(n - 4), allCalphaList.get(n - 3),
-                allCalphaList.get(n - 2), allCalphaList.get(n - 1)
-            };
-        } else {
-            return new Atom[]{
-                allCalphaList.get(calphaIdx - 2), allCalphaList.get(calphaIdx - 1),
-                allCalphaList.get(calphaIdx),
-                allCalphaList.get(calphaIdx + 1), allCalphaList.get(calphaIdx + 2)
-            };
-        }
+        return getReferenceCalphas(calphaIdx, allCalphaList, 2);
     }
 
     /**
@@ -5679,53 +5790,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     @Deprecated
-    public void computeSuggestOverlap(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj,
-            HashMap<Atom, Vector3f> posInitTunnel, Tunnel tunnel) throws IOException, IncompleteDataException {
-        HashMap<Atom, Vector3f> testSnapMap = new HashMap<>();
-        Map<Atom, Vector3f> caSnapMap = modeTraj.computeSnapshot(calphaAtoms, nma1, floatList);
-        Map<Atom, Vector3f> allAtomSnapMap = modeTraj.testRebuildSC(caSnapMap, calphaAtoms);
-
-        for (Atom atom : modeTraj.getStructure().getAtoms()) {
-            if (atom.getResidue().isAminoAcid() && !atom.getResidue().isSolvent()) {
-                testSnapMap.put(atom, allAtomSnapMap.get(atom.getId()));
-                // Mass weight normalize the combined mode
-//                unitCompDispMap.put(atom, modeExpl.getUnitCompDisplMap().get(atom));
-//                unitCompDispMap.put(atom, modeExpl.getSnapCompDisplMap().get(atom));
-            }
-        }
-        // Create the reconstructed spheres (to get Sphere Atom map)
-        //compSphereVec(tunnel, posInitTunnel, testSnapMap);
-        double overlap = 0d;
-        HashMap<Atom, Vector3f> sphereOptVecMap = new HashMap<>();
-        for (Vector4f sphere : tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(modeTraj.getTunnel())).getSpheres()) {
-            // set sphere Overlap
-            for (Atom at : getSphereAtomMap().get(sphere)) {
-                if (at.getResidue().isAminoAcid() && !at.getResidue().isSolvent()) {
-                    Vector3f sphereOptimalVec = new Vector3f(at.getPosition(getActiveInitialStructureSnapshotIdByStruct(modeTraj.getStructure())));
-                    sphereOptimalVec.sub(new Vector3f(sphere.x, sphere.y, sphere.z));
-                    // Here only the true cAlpha mode vector is taken not the corresponding atom motion?
-//                    double temp_ol = sphereOptimalVec.dot(modeExpl.getSnapCompDisplMap().get(at.getResidue().getAlphaCarbon()));
-                    sphereOptVecMap.put(at, sphereOptimalVec);
-//                    overlap += temp_ol * temp_ol;
-                }
-            }
-//            HashMap<Atom, Vector3f> mwModeCombVecMap = _mass_weight_normalize_vector(nma1.get(0), unitCompDispMap);
-            // Be careful, mwModeCombVec has all structureAllAtoms / spereOptVecList only the sphere structureAllAtoms
-//            double temp_ol = massWeightedDotProduct(nma1.get(0), sphereOptVecMap, mwModeCombVecMap);
-//            overlap += temp_ol * temp_ol;
-        }
-        // Mode suggection based on Overlap threshold?
-        if (overlap >= 50.) {
-            List<SimpleEntry<NMA, Float>> entryList = new ArrayList<>();
-            for (int j = 0; j < floatList.size(); j++) {
-                SimpleEntry<NMA, Float> resultMapEntry = new SimpleEntry(nma1.get(j), floatList.get(j));
-                entryList.add(resultMapEntry);
-            }
-            suggestModeMap.put(entryList, overlap);
-        }
-    }
-
-    @Deprecated
     public void iterate_combinations_2(List<NMA> nma1, NMA[] elems, List<Atom> calphaAtoms, Float[] coeffList, ModeTrajectory modeTraj,
             Tunnel tunnel) throws IOException, IncompleteDataException {
         int n = elems.length;
@@ -5777,6 +5841,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
+    @Deprecated
     public void iterate_combinations(List<NMA> nma1, NMA[] elems, List<Atom> calphaAtoms, Float[] coeffList, ModeTrajectory modeTraj,
             Tunnel tunnel) throws IOException, IncompleteDataException {
         int n = elems.length;
@@ -40677,6 +40742,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public boolean isScRebuildRMS() {
         return true;
+    }
+
+    public boolean isScRebuildReworkedKonradQuaternion() {
+        return false;
     }
 
     /**

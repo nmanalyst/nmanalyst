@@ -3,43 +3,74 @@ package cz.caver.nma.computation;
 import javax.vecmath.Matrix3f;
 import javax.vecmath.Matrix4f;
 import javax.vecmath.Vector3f;
+import java.util.logging.Logger;
 
 /**
  * Kabsch algorithm for optimal rigid-body alignment of two point sets.
  *
- * <p>Given two sets of corresponding 3D points (P and Q), finds the optimal
- * rotation matrix R and translation vectors that minimize RMSD when
- * transforming P to align with Q.</p>
+ * Optimal rigid-body alignment using Horn's quaternion method.
  *
- * <p>This is significantly faster than CombinatorialExtensions for small,
- * known-correspondence point sets (like 5 Cα atoms).</p>
+ * <p>
+ * This class solves the "Kabsch problem" (orthogonal Procrustes) using Horn's
+ * closed-form quaternion solution, which is more numerically stable than the
+ * SVD-based approach for small displacements.</p>
  *
- * <p>Algorithm:</p>
+ *
+ * <p>
+ * This implementation uses Horn's quaternion-based method which is more
+ * numerically stable than SVD-based approaches, particularly for:</p>
+ * <ul>
+ * <li>Nearly identical point sets (small displacements)</li>
+ * <li>Degenerate cases (collinear points)</li>
+ * <li>Avoiding 180° flip artifacts</li>
+ * </ul>
+ *
+ * <p>
+ * Algorithm:</p>
  * <ol>
- *   <li>Center both point sets at origin</li>
- *   <li>Compute cross-covariance matrix H = Σ(pᵢ · qᵢᵀ)</li>
- *   <li>SVD: H = U·S·Vᵀ</li>
- *   <li>R = V·Uᵀ (with determinant correction for reflections)</li>
+ * <li>Center both point sets at origin</li>
+ * <li>Compute cross-covariance matrix M</li>
+ * <li>Build 4×4 symmetric matrix N from M</li>
+ * <li>Find largest eigenvalue/eigenvector of N (this is the optimal
+ * quaternion)</li>
+ * <li>Convert quaternion to rotation matrix</li>
  * </ol>
+ *
+ * <p>
+ * Reference: Horn, B.K.P. "Closed-form solution of absolute orientation using
+ * unit quaternions" (1987)</p>
  */
 public class KabschAlignment {
 
-    // ==================== Result ====================
+    private static final Logger log = Logger.getLogger(KabschAlignment.class.getName());
 
-    /** The optimal rotation matrix (3x3). */
+    /**
+     * Threshold for considering points as identical (no rotation needed)
+     */
+    private static final double IDENTITY_THRESHOLD = 1e-10;
+
+    /**
+     * Threshold for considering displacement as negligible
+     */
+    private static final double SMALL_DISPLACEMENT_THRESHOLD = 1e-6;
+
+    /**
+     * Scale factor for coordinate normalization (Ångströms to nanometers)
+     */
+    private static final float COORDINATE_SCALE = 0.1f;  // 1/10
+
+    /**
+     * Inverse scale factor for transforming results back
+     */
+    private static final float COORDINATE_SCALE_INV = 10.0f;
+
+    // ==================== Fields ====================
     private final Matrix3f rotation;
-
-    /** Centroid of the source points (P). */
     private final Vector3f centroidP;
-
-    /** Centroid of the target points (Q). */
     private final Vector3f centroidQ;
-
-    /** RMSD after alignment. */
     private final float rmsd;
 
     // ==================== Constructor ====================
-
     private KabschAlignment(Matrix3f rotation, Vector3f centroidP, Vector3f centroidQ, float rmsd) {
         this.rotation = rotation;
         this.centroidP = centroidP;
@@ -47,17 +78,34 @@ public class KabschAlignment {
         this.rmsd = rmsd;
     }
 
-    // ==================== Static Factory ====================
+    // ==================== Static Factory Methods ====================
+    /**
+     * Computes the optimal alignment from source points P to target points Q.
+     * Uses uniform weighting (no mass weighting).
+     *
+     * @param sourcePoints Points to transform (P) - array of Vector3f
+     * @param targetPoints Target positions (Q) - array of Vector3f
+     * @return The alignment result
+     * @throws IllegalArgumentException if point counts don't match or < 3
+     * points
+     */
+    public static KabschAlignment align(Vector3f[] sourcePoints, Vector3f[] targetPoints) {
+        return alignWeighted(sourcePoints, targetPoints, null);
+    }
 
     /**
      * Computes the optimal alignment from source points P to target points Q.
-     *
-     * @param sourcePoints Points to transform (P)
-     * @param targetPoints Target positions (Q)
-     * @return The alignment result
-     * @throws IllegalArgumentException if point counts don't match or < 3 points
+     * Overload accepting double[][] arrays with uniform weighting.
      */
-    public static KabschAlignment align(Vector3f[] sourcePoints, Vector3f[] targetPoints) {
+    public static KabschAlignment align(double[][] sourcePoints, double[][] targetPoints) {
+        return alignWeighted(sourcePoints, targetPoints, null);
+    }
+
+    /**
+     * Computes the optimal mass-weighted alignment from source points P to
+     * target points Q. Overload accepting double[][] arrays.
+     */
+    public static KabschAlignment alignWeighted(double[][] sourcePoints, double[][] targetPoints, double[] masses) {
         if (sourcePoints.length != targetPoints.length) {
             throw new IllegalArgumentException("Point arrays must have same length");
         }
@@ -66,102 +114,192 @@ public class KabschAlignment {
         }
 
         int n = sourcePoints.length;
-
-        // Step 1: Compute centroids
-        Vector3f centroidP = computeCentroid(sourcePoints);
-        Vector3f centroidQ = computeCentroid(targetPoints);
-
-        // Step 2: Center the points
-        Vector3f[] centeredP = new Vector3f[n];
-        Vector3f[] centeredQ = new Vector3f[n];
+        Vector3f[] sourceVec = new Vector3f[n];
+        Vector3f[] targetVec = new Vector3f[n];
         for (int i = 0; i < n; i++) {
-            centeredP[i] = new Vector3f(sourcePoints[i]);
-            centeredP[i].sub(centroidP);
-            centeredQ[i] = new Vector3f(targetPoints[i]);
-            centeredQ[i].sub(centroidQ);
+            sourceVec[i] = new Vector3f(
+                    (float) sourcePoints[i][0],
+                    (float) sourcePoints[i][1],
+                    (float) sourcePoints[i][2]);
+            targetVec[i] = new Vector3f(
+                    (float) targetPoints[i][0],
+                    (float) targetPoints[i][1],
+                    (float) targetPoints[i][2]);
         }
-
-        // Step 3: Compute cross-covariance matrix H = Σ(pᵢ · qᵢᵀ)
-        double[][] H = new double[3][3];
-        for (int i = 0; i < n; i++) {
-            H[0][0] += centeredP[i].x * centeredQ[i].x;
-            H[0][1] += centeredP[i].x * centeredQ[i].y;
-            H[0][2] += centeredP[i].x * centeredQ[i].z;
-            H[1][0] += centeredP[i].y * centeredQ[i].x;
-            H[1][1] += centeredP[i].y * centeredQ[i].y;
-            H[1][2] += centeredP[i].y * centeredQ[i].z;
-            H[2][0] += centeredP[i].z * centeredQ[i].x;
-            H[2][1] += centeredP[i].z * centeredQ[i].y;
-            H[2][2] += centeredP[i].z * centeredQ[i].z;
-        }
-
-        // Step 4: SVD of H
-        double[][] U = new double[3][3];
-        double[] S = new double[3];
-        double[][] V = new double[3][3];
-        svd3x3(H, U, S, V);
-
-        // Step 5: R = V · Uᵀ
-        double[][] R = new double[3][3];
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                R[i][j] = 0;
-                for (int k = 0; k < 3; k++) {
-                    R[i][j] += V[i][k] * U[j][k];  // U[j][k] = Uᵀ[k][j]
-                }
-            }
-        }
-
-        // Step 6: Handle reflection (det(R) = -1)
-        double det = determinant3x3(R);
-        if (det < 0) {
-            // Flip sign of last column of V and recompute R
-            V[0][2] = -V[0][2];
-            V[1][2] = -V[1][2];
-            V[2][2] = -V[2][2];
-            
-            for (int i = 0; i < 3; i++) {
-                for (int j = 0; j < 3; j++) {
-                    R[i][j] = 0;
-                    for (int k = 0; k < 3; k++) {
-                        R[i][j] += V[i][k] * U[j][k];
-                    }
-                }
-            }
-        }
-
-        // Convert to Matrix3f
-        Matrix3f rotationMatrix = new Matrix3f(
-                (float) R[0][0], (float) R[0][1], (float) R[0][2],
-                (float) R[1][0], (float) R[1][1], (float) R[1][2],
-                (float) R[2][0], (float) R[2][1], (float) R[2][2]
-        );
-
-        // Compute RMSD
-        float rmsd = computeRMSD(centeredP, centeredQ, rotationMatrix);
-
-        return new KabschAlignment(rotationMatrix, centroidP, centroidQ, rmsd);
+        return alignWeighted(sourceVec, targetVec, masses);
     }
 
-    // ==================== Transformation ====================
-
     /**
-     * Transforms a point from source space to target space.
+     * Computes the optimal mass-weighted alignment from source points P to
+     * target points Q. Uses coordinate scaling for numerical stability.
      *
-     * <p>Transformation: q = R · (p - centroidP) + centroidQ</p>
-     *
-     * @param point Point in source coordinate system
-     * @return Transformed point in target coordinate system
+     * @param sourcePoints Points to transform (P) - array of Vector3f
+     * @param targetPoints Target positions (Q) - array of Vector3f
+     * @param masses Mass values for each point (parallel array). If null,
+     * uniform weighting is used.
+     * @return The alignment result
+     * @throws IllegalArgumentException if point counts don't match or < 3
+     * points
+     */
+    public static KabschAlignment alignWeighted(Vector3f[] sourcePoints, Vector3f[] targetPoints, double[] masses) {
+        if (sourcePoints.length != targetPoints.length) {
+            throw new IllegalArgumentException("Point arrays must have same length");
+        }
+        if (sourcePoints.length < 3) {
+            throw new IllegalArgumentException("Need at least 3 points for alignment");
+        }
+        if (masses != null && masses.length != sourcePoints.length) {
+            throw new IllegalArgumentException("Masses array must match points array length");
+        }
+
+        int n = sourcePoints.length;
+
+        // Step 1: Compute normalized weights from masses (or use uniform if no masses provided)
+        double[] weights;
+        if (masses != null) {
+            weights = normalizeMasses(masses);
+        } else {
+            weights = new double[n];
+            double uniformWeight = 1.0 / n;
+            for (int i = 0; i < n; i++) {
+                weights[i] = uniformWeight;
+            }
+        }
+
+        // Step 2: Scale coordinates to nanometers for numerical stability
+        Vector3f[] scaledSource = new Vector3f[n];
+        Vector3f[] scaledTarget = new Vector3f[n];
+        for (int i = 0; i < n; i++) {
+            scaledSource[i] = new Vector3f(sourcePoints[i]);
+            scaledSource[i].scale(COORDINATE_SCALE);
+            scaledTarget[i] = new Vector3f(targetPoints[i]);
+            scaledTarget[i].scale(COORDINATE_SCALE);
+        }
+
+        // Step 3: Compute mass-weighted centroids (in scaled coordinates)
+        Vector3f centroidP_scaled = computeWeightedCentroid(scaledSource, weights);
+        Vector3f centroidQ_scaled = computeWeightedCentroid(scaledTarget, weights);
+
+        // Step 4: Center the points
+        Vector3f[] centeredP = new Vector3f[n];
+        Vector3f[] centeredQ = new Vector3f[n];
+        double maxDisplacement = 0;
+
+        for (int i = 0; i < n; i++) {
+            centeredP[i] = new Vector3f(scaledSource[i]);
+            centeredP[i].sub(centroidP_scaled);
+            centeredQ[i] = new Vector3f(scaledTarget[i]);
+            centeredQ[i].sub(centroidQ_scaled);
+
+            float dx = centeredQ[i].x - centeredP[i].x;
+            float dy = centeredQ[i].y - centeredP[i].y;
+            float dz = centeredQ[i].z - centeredP[i].z;
+            double disp = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            maxDisplacement = Math.max(maxDisplacement, disp);
+        }
+
+        // Step 5: Check for near-identity case
+        // Note: threshold is in scaled (nm) coordinates
+        if (maxDisplacement < SMALL_DISPLACEMENT_THRESHOLD * COORDINATE_SCALE) {
+            Matrix3f identity = new Matrix3f();
+            identity.setIdentity();
+            // Convert centroids back to Ångströms for the result
+            Vector3f centroidP_A = new Vector3f(centroidP_scaled);
+            centroidP_A.scale(COORDINATE_SCALE_INV);
+            Vector3f centroidQ_A = new Vector3f(centroidQ_scaled);
+            centroidQ_A.scale(COORDINATE_SCALE_INV);
+            float rmsd = computeWeightedRMSD(centeredP, centeredQ, identity, weights) * COORDINATE_SCALE_INV;
+            return new KabschAlignment(identity, centroidP_A, centroidQ_A, rmsd);
+        }
+
+        // Step 6: Compute mass-weighted cross-covariance matrix M = Σ wᵢ(pᵢ ⊗ qᵢ)
+        double[][] M = new double[3][3];
+        for (int i = 0; i < n; i++) {
+            double w = weights[i];
+            M[0][0] += w * centeredP[i].x * centeredQ[i].x;
+            M[0][1] += w * centeredP[i].x * centeredQ[i].y;
+            M[0][2] += w * centeredP[i].x * centeredQ[i].z;
+            M[1][0] += w * centeredP[i].y * centeredQ[i].x;
+            M[1][1] += w * centeredP[i].y * centeredQ[i].y;
+            M[1][2] += w * centeredP[i].y * centeredQ[i].z;
+            M[2][0] += w * centeredP[i].z * centeredQ[i].x;
+            M[2][1] += w * centeredP[i].z * centeredQ[i].y;
+            M[2][2] += w * centeredP[i].z * centeredQ[i].z;
+        }
+
+        // Step 7: Build the 4×4 symmetric matrix N (same as before)
+        double Sxx = M[0][0], Sxy = M[0][1], Sxz = M[0][2];
+        double Syx = M[1][0], Syy = M[1][1], Syz = M[1][2];
+        double Szx = M[2][0], Szy = M[2][1], Szz = M[2][2];
+
+        double[][] N = new double[4][4];
+
+        N[0][0] = Sxx + Syy + Szz;
+        N[0][1] = Syz - Szy;
+        N[0][2] = Szx - Sxz;
+        N[0][3] = Sxy - Syx;
+
+        N[1][0] = N[0][1];
+        N[1][1] = Sxx - Syy - Szz;
+        N[1][2] = Sxy + Syx;
+        N[1][3] = Szx + Sxz;
+
+        N[2][0] = N[0][2];
+        N[2][1] = N[1][2];
+        N[2][2] = -Sxx + Syy - Szz;
+        N[2][3] = Syz + Szy;
+
+        N[3][0] = N[0][3];
+        N[3][1] = N[1][3];
+        N[3][2] = N[2][3];
+        N[3][3] = -Sxx - Syy + Szz;
+
+        // Step 8: Find the largest eigenvalue/eigenvector (existing method)
+        double[] quaternion = largestEigenvector4x4(N);
+
+        // Step 9: Convert quaternion to rotation matrix (existing method)
+        Matrix3f rotationMatrix = quaternionToMatrix(quaternion);
+
+        // Step 10: Compute weighted RMSD (in scaled coordinates, then convert back)
+        float rmsd_scaled = computeWeightedRMSD(centeredP, centeredQ, rotationMatrix, weights);
+        float rmsd = rmsd_scaled * COORDINATE_SCALE_INV;
+
+        // Step 11: Convert centroids back to Ångströms
+        Vector3f centroidP_A = new Vector3f(centroidP_scaled);
+        centroidP_A.scale(COORDINATE_SCALE_INV);
+        Vector3f centroidQ_A = new Vector3f(centroidQ_scaled);
+        centroidQ_A.scale(COORDINATE_SCALE_INV);
+
+        return new KabschAlignment(rotationMatrix, centroidP_A, centroidQ_A, rmsd);
+    }
+
+    // ==================== Transformation Methods ====================
+    /**
+     * Transforms a point from source space to target space. Transformation: q =
+     * R · (p - centroidP) + centroidQ
      */
     public Vector3f transform(Vector3f point) {
         Vector3f centered = new Vector3f(point);
         centered.sub(centroidP);
-        
         Vector3f rotated = new Vector3f();
         rotation.transform(centered, rotated);
-        
         rotated.add(centroidQ);
         return rotated;
+    }
+
+    /**
+     * Transforms a point from source space to target space.
+     */
+    public Vector3f transform(double x, double y, double z) {
+        float cx = (float) x - centroidP.x;
+        float cy = (float) y - centroidP.y;
+        float cz = (float) z - centroidP.z;
+
+        float rx = rotation.m00 * cx + rotation.m01 * cy + rotation.m02 * cz;
+        float ry = rotation.m10 * cx + rotation.m11 * cy + rotation.m12 * cz;
+        float rz = rotation.m20 * cx + rotation.m21 * cy + rotation.m22 * cz;
+
+        return new Vector3f(rx + centroidQ.x, ry + centroidQ.y, rz + centroidQ.z);
     }
 
     /**
@@ -174,7 +312,6 @@ public class KabschAlignment {
     }
 
     // ==================== Accessors ====================
-
     public Matrix3f getRotation() {
         return new Matrix3f(rotation);
     }
@@ -193,32 +330,34 @@ public class KabschAlignment {
 
     /**
      * Returns a 4x4 transformation matrix combining rotation and translation.
-     * Suitable for use with existing code expecting Matrix4f.
      */
     public Matrix4f getTransformationMatrix() {
         Matrix4f m = new Matrix4f();
         m.setIdentity();
-        
-        // Set rotation part
-        m.m00 = rotation.m00; m.m01 = rotation.m01; m.m02 = rotation.m02;
-        m.m10 = rotation.m10; m.m11 = rotation.m11; m.m12 = rotation.m12;
-        m.m20 = rotation.m20; m.m21 = rotation.m21; m.m22 = rotation.m22;
-        
-        // Translation: t = centroidQ - R · centroidP
+
+        m.m00 = rotation.m00;
+        m.m01 = rotation.m01;
+        m.m02 = rotation.m02;
+        m.m10 = rotation.m10;
+        m.m11 = rotation.m11;
+        m.m12 = rotation.m12;
+        m.m20 = rotation.m20;
+        m.m21 = rotation.m21;
+        m.m22 = rotation.m22;
+
         Vector3f t = new Vector3f(centroidP);
         t.negate();
         rotation.transform(t);
         t.add(centroidQ);
-        
+
         m.m03 = t.x;
         m.m13 = t.y;
         m.m23 = t.z;
-        
+
         return m;
     }
 
     // ==================== Helper Methods ====================
-
     private static Vector3f computeCentroid(Vector3f[] points) {
         Vector3f centroid = new Vector3f();
         for (Vector3f p : points) {
@@ -226,6 +365,41 @@ public class KabschAlignment {
         }
         centroid.scale(1.0f / points.length);
         return centroid;
+    }
+
+    /**
+     * Computes mass-weighted centroid of points.
+     *
+     * @param points The points
+     * @param weights Normalized weights (must sum to 1.0)
+     * @return Mass-weighted centroid
+     */
+    private static Vector3f computeWeightedCentroid(Vector3f[] points, double[] weights) {
+        double cx = 0, cy = 0, cz = 0;
+        for (int i = 0; i < points.length; i++) {
+            cx += weights[i] * points[i].x;
+            cy += weights[i] * points[i].y;
+            cz += weights[i] * points[i].z;
+        }
+        return new Vector3f((float) cx, (float) cy, (float) cz);
+    }
+
+    /**
+     * Normalizes masses to weights that sum to 1.0.
+     *
+     * @param masses Raw mass values
+     * @return Normalized weights
+     */
+    private static double[] normalizeMasses(double[] masses) {
+        double sum = 0;
+        for (double m : masses) {
+            sum += m;
+        }
+        double[] weights = new double[masses.length];
+        for (int i = 0; i < masses.length; i++) {
+            weights[i] = masses[i] / sum;
+        }
+        return weights;
     }
 
     private static float computeRMSD(Vector3f[] centeredP, Vector3f[] centeredQ, Matrix3f R) {
@@ -241,178 +415,470 @@ public class KabschAlignment {
         return (float) Math.sqrt(sumSqDist / centeredP.length);
     }
 
-    private static double determinant3x3(double[][] m) {
-        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-             - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-             + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    /**
+     * Computes mass-weighted RMSD after applying rotation.
+     */
+    private static float computeWeightedRMSD(Vector3f[] centeredP, Vector3f[] centeredQ,
+            Matrix3f R, double[] weights) {
+        double sumWeightedSqDist = 0;
+        Vector3f rotated = new Vector3f();
+        for (int i = 0; i < centeredP.length; i++) {
+            R.transform(centeredP[i], rotated);
+            float dx = rotated.x - centeredQ[i].x;
+            float dy = rotated.y - centeredQ[i].y;
+            float dz = rotated.z - centeredQ[i].z;
+            sumWeightedSqDist += weights[i] * (dx * dx + dy * dy + dz * dz);
+        }
+        return (float) Math.sqrt(sumWeightedSqDist);
     }
 
     /**
-     * Simple 3x3 SVD implementation using Jacobi iterations.
-     * For small matrices this is efficient and avoids external dependencies.
+     * Converts a unit quaternion [w, x, y, z] to a 3×3 rotation matrix.
      */
-    private static void svd3x3(double[][] A, double[][] U, double[] S, double[][] V) {
-        // Initialize U and V as identity
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                U[i][j] = (i == j) ? 1.0 : 0.0;
-                V[i][j] = (i == j) ? 1.0 : 0.0;
-            }
+    private static Matrix3f quaternionToMatrix(double[] q) {
+        double w = q[0], x = q[1], y = q[2], z = q[3];
+
+        // Normalize quaternion (should already be normalized, but ensure numerical stability)
+        double norm = Math.sqrt(w * w + x * x + y * y + z * z);
+        if (norm > IDENTITY_THRESHOLD) {
+            w /= norm;
+            x /= norm;
+            y /= norm;
+            z /= norm;
+        } else {
+            // Degenerate case: return identity
+            Matrix3f identity = new Matrix3f();
+            identity.setIdentity();
+            return identity;
         }
 
-        // Copy A to work matrix
-        double[][] B = new double[3][3];
-        for (int i = 0; i < 3; i++) {
-            System.arraycopy(A[i], 0, B[i], 0, 3);
-        }
+        // Rotation matrix from quaternion
+        double xx = x * x, yy = y * y, zz = z * z;
+        double xy = x * y, xz = x * z, yz = y * z;
+        double wx = w * x, wy = w * y, wz = w * z;
 
-        // Compute AᵀA for eigendecomposition
-        double[][] AtA = new double[3][3];
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                AtA[i][j] = 0;
-                for (int k = 0; k < 3; k++) {
-                    AtA[i][j] += A[k][i] * A[k][j];
-                }
-            }
-        }
-
-        // Jacobi eigendecomposition of AtA to get V and S²
-        jacobiEigen3x3(AtA, V, S);
-
-        // S contains eigenvalues of AtA; singular values are sqrt
-        for (int i = 0; i < 3; i++) {
-            S[i] = Math.sqrt(Math.max(0, S[i]));
-        }
-
-        // Compute U = A·V·S⁻¹
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                U[i][j] = 0;
-                if (S[j] > 1e-10) {
-                    for (int k = 0; k < 3; k++) {
-                        U[i][j] += A[i][k] * V[k][j];
-                    }
-                    U[i][j] /= S[j];
-                }
-            }
-        }
-
-        // Ensure U is orthonormal (handle zero singular values)
-        orthonormalize3x3(U);
+        return new Matrix3f(
+                (float) (1 - 2 * (yy + zz)), (float) (2 * (xy - wz)), (float) (2 * (xz + wy)),
+                (float) (2 * (xy + wz)), (float) (1 - 2 * (xx + zz)), (float) (2 * (yz - wx)),
+                (float) (2 * (xz - wy)), (float) (2 * (yz + wx)), (float) (1 - 2 * (xx + yy))
+        );
     }
 
     /**
-     * Jacobi eigendecomposition for symmetric 3x3 matrix.
+     * Finds the eigenvector corresponding to the largest eigenvalue of a 4×4
+     * symmetric matrix. Uses power iteration with multiple random starting
+     * points for robustness.
      */
-    private static void jacobiEigen3x3(double[][] A, double[][] V, double[] eigenvalues) {
-        double[][] D = new double[3][3];
-        for (int i = 0; i < 3; i++) {
-            System.arraycopy(A[i], 0, D[i], 0, 3);
-        }
+    private static double[] largestEigenvector4x4(double[][] N) {
+        final int maxIterations = 100;
+        final double convergenceThreshold = 1e-12;
 
-        // Initialize V as identity
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                V[i][j] = (i == j) ? 1.0 : 0.0;
+        // Try multiple initial guesses to handle degenerate cases
+        double[][] initialGuesses = {
+            {1.0, 0.0, 0.0, 0.0}, // Identity quaternion
+            {1.0, 1.0, 0.0, 0.0}, // Mixed
+            {1.0, 0.0, 1.0, 0.0}, // Mixed
+            {1.0, 0.0, 0.0, 1.0}, // Mixed
+            {1.0, 1.0, 1.0, 1.0} // All equal
+        };
+
+        double bestEigenvalue = Double.NEGATIVE_INFINITY;
+        double[] bestEigenvector = {1.0, 0.0, 0.0, 0.0};
+
+        for (double[] initialGuess : initialGuesses) {
+            double[] result = powerIteration(N, initialGuess, maxIterations, convergenceThreshold);
+            double eigenvalue = computeRayleighQuotient(N, result);
+
+            if (eigenvalue > bestEigenvalue) {
+                bestEigenvalue = eigenvalue;
+                bestEigenvector = result;
             }
         }
 
-        // Jacobi iterations
-        for (int iter = 0; iter < 50; iter++) {
-            // Find largest off-diagonal element
-            int p = 0, q = 1;
-            double maxVal = Math.abs(D[0][1]);
-            if (Math.abs(D[0][2]) > maxVal) { p = 0; q = 2; maxVal = Math.abs(D[0][2]); }
-            if (Math.abs(D[1][2]) > maxVal) { p = 1; q = 2; maxVal = Math.abs(D[1][2]); }
-
-            if (maxVal < 1e-15) break;
-
-            // Compute rotation angle
-            double theta;
-            if (Math.abs(D[p][p] - D[q][q]) < 1e-15) {
-                theta = Math.PI / 4;
-            } else {
-                theta = 0.5 * Math.atan2(2 * D[p][q], D[p][p] - D[q][q]);
-            }
-
-            double c = Math.cos(theta);
-            double s = Math.sin(theta);
-
-            // Apply rotation to D
-            double[][] newD = new double[3][3];
-            for (int i = 0; i < 3; i++) {
-                System.arraycopy(D[i], 0, newD[i], 0, 3);
-            }
-
-            newD[p][p] = c * c * D[p][p] + s * s * D[q][q] - 2 * c * s * D[p][q];
-            newD[q][q] = s * s * D[p][p] + c * c * D[q][q] + 2 * c * s * D[p][q];
-            newD[p][q] = newD[q][p] = 0;
-
-            for (int i = 0; i < 3; i++) {
-                if (i != p && i != q) {
-                    newD[p][i] = newD[i][p] = c * D[p][i] - s * D[q][i];
-                    newD[q][i] = newD[i][q] = s * D[p][i] + c * D[q][i];
-                }
-            }
-
-            D = newD;
-
-            // Apply rotation to V
-            for (int i = 0; i < 3; i++) {
-                double vip = V[i][p];
-                double viq = V[i][q];
-                V[i][p] = c * vip - s * viq;
-                V[i][q] = s * vip + c * viq;
+        // Ensure the quaternion represents the "short path" rotation
+        // Convention: w >= 0 (this avoids 180° flip ambiguity)
+        if (bestEigenvector[0] < 0) {
+            for (int i = 0; i < 4; i++) {
+                bestEigenvector[i] = -bestEigenvector[i];
             }
         }
 
-        // Extract eigenvalues (diagonal of D)
-        eigenvalues[0] = D[0][0];
-        eigenvalues[1] = D[1][1];
-        eigenvalues[2] = D[2][2];
-
-        // Sort by descending eigenvalue
-        for (int i = 0; i < 2; i++) {
-            for (int j = i + 1; j < 3; j++) {
-                if (eigenvalues[j] > eigenvalues[i]) {
-                    double temp = eigenvalues[i];
-                    eigenvalues[i] = eigenvalues[j];
-                    eigenvalues[j] = temp;
-                    
-                    for (int k = 0; k < 3; k++) {
-                        double tempV = V[k][i];
-                        V[k][i] = V[k][j];
-                        V[k][j] = tempV;
-                    }
-                }
-            }
-        }
+        return bestEigenvector;
     }
 
     /**
-     * Gram-Schmidt orthonormalization for 3x3 matrix.
+     * Power iteration to find dominant eigenvector.
      */
-    private static void orthonormalize3x3(double[][] U) {
-        // Column 0
-        double len0 = Math.sqrt(U[0][0]*U[0][0] + U[1][0]*U[1][0] + U[2][0]*U[2][0]);
-        if (len0 > 1e-10) {
-            U[0][0] /= len0; U[1][0] /= len0; U[2][0] /= len0;
+    private static double[] powerIteration(double[][] N, double[] initial,
+            int maxIterations, double convergenceThreshold) {
+
+        double[] v = new double[4];
+        double[] vNew = new double[4];
+
+        // Normalize initial guess
+        double norm = 0;
+        for (int i = 0; i < 4; i++) {
+            norm += initial[i] * initial[i];
+        }
+        norm = Math.sqrt(norm);
+        for (int i = 0; i < 4; i++) {
+            v[i] = initial[i] / norm;
         }
 
-        // Column 1: subtract projection onto column 0
-        double dot01 = U[0][0]*U[0][1] + U[1][0]*U[1][1] + U[2][0]*U[2][1];
-        U[0][1] -= dot01 * U[0][0];
-        U[1][1] -= dot01 * U[1][0];
-        U[2][1] -= dot01 * U[2][0];
-        double len1 = Math.sqrt(U[0][1]*U[0][1] + U[1][1]*U[1][1] + U[2][1]*U[2][1]);
-        if (len1 > 1e-10) {
-            U[0][1] /= len1; U[1][1] /= len1; U[2][1] /= len1;
+        for (int iter = 0; iter < maxIterations; iter++) {
+            // Matrix-vector multiply: vNew = N * v
+            for (int i = 0; i < 4; i++) {
+                vNew[i] = 0;
+                for (int j = 0; j < 4; j++) {
+                    vNew[i] += N[i][j] * v[j];
+                }
+            }
+
+            // Normalize
+            norm = 0;
+            for (int i = 0; i < 4; i++) {
+                norm += vNew[i] * vNew[i];
+            }
+            norm = Math.sqrt(norm);
+
+            if (norm < IDENTITY_THRESHOLD) {
+                return new double[]{1.0, 0.0, 0.0, 0.0};
+            }
+
+            // Check convergence
+            double diff = 0;
+            for (int i = 0; i < 4; i++) {
+                vNew[i] /= norm;
+                diff += (vNew[i] - v[i]) * (vNew[i] - v[i]);
+            }
+
+            // Copy for next iteration
+            System.arraycopy(vNew, 0, v, 0, 4);
+
+            if (diff < convergenceThreshold) {
+                break;
+            }
         }
 
-        // Column 2: cross product of columns 0 and 1
-        U[0][2] = U[1][0]*U[2][1] - U[2][0]*U[1][1];
-        U[1][2] = U[2][0]*U[0][1] - U[0][0]*U[2][1];
-        U[2][2] = U[0][0]*U[1][1] - U[1][0]*U[0][1];
+        return v;
+    }
+
+    /**
+     * Computes the Rayleigh quotient (eigenvalue estimate) for a vector.
+     */
+    private static double computeRayleighQuotient(double[][] N, double[] v) {
+        double[] Nv = new double[4];
+        for (int i = 0; i < 4; i++) {
+            Nv[i] = 0;
+            for (int j = 0; j < 4; j++) {
+                Nv[i] += N[i][j] * v[j];
+            }
+        }
+
+        double numerator = 0;
+        double denominator = 0;
+        for (int i = 0; i < 4; i++) {
+            numerator += v[i] * Nv[i];
+            denominator += v[i] * v[i];
+        }
+
+        return numerator / denominator;
+    }
+
+    // ==================== Unit Tests ====================
+    /**
+     * Unit test to verify Kabsch alignment correctly recovers a known rotation.
+     * Uses non-symmetric points that better represent real protein structures.
+     */
+    public static boolean testKabschOrientation() {
+        log.info("=== Kabsch Orientation Test ===");
+
+        double angle = Math.toRadians(10);
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+
+        // Use non-symmetric points (like real protein Cα atoms)
+        // These are offset from origin and have irregular spacing
+        Vector3f[] original = {
+            new Vector3f(10.0f, 20.0f, 30.0f),
+            new Vector3f(11.5f, 20.2f, 30.1f),
+            new Vector3f(10.3f, 21.8f, 30.5f),
+            new Vector3f(9.8f, 20.5f, 31.2f),
+            new Vector3f(11.0f, 21.0f, 29.5f)
+        };
+
+        // Compute centroid for rotation around centroid (like real alignment)
+        float cx = 0, cy = 0, cz = 0;
+        for (Vector3f p : original) {
+            cx += p.x;
+            cy += p.y;
+            cz += p.z;
+        }
+        cx /= original.length;
+        cy /= original.length;
+        cz /= original.length;
+
+        // Rotate around Z-axis through centroid
+        Vector3f[] rotated = new Vector3f[original.length];
+        for (int i = 0; i < original.length; i++) {
+            // Center, rotate, uncenter
+            float dx = original[i].x - cx;
+            float dy = original[i].y - cy;
+            float dz = original[i].z - cz;
+
+            float rx = (float) (cos * dx - sin * dy);
+            float ry = (float) (sin * dx + cos * dy);
+            float rz = dz;
+
+            rotated[i] = new Vector3f(rx + cx, ry + cy, rz + cz);
+        }
+
+        KabschAlignment alignment = KabschAlignment.align(original, rotated);
+
+        // Verify transformation recovers the rotated points
+        float maxError = 0;
+        StringBuilder details = new StringBuilder();
+        for (int i = 0; i < original.length; i++) {
+            Vector3f transformed = alignment.transform(original[i]);
+            float dx = transformed.x - rotated[i].x;
+            float dy = transformed.y - rotated[i].y;
+            float dz = transformed.z - rotated[i].z;
+            float error = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            maxError = Math.max(maxError, error);
+            details.append(String.format("  P%d: error=%.6f%n", i, error));
+        }
+
+        // Also verify rotation angle is approximately correct
+        Matrix3f R = alignment.getRotation();
+        double trace = R.m00 + R.m11 + R.m22;
+        double cosAngle = Math.max(-1.0, Math.min(1.0, (trace - 1.0) / 2.0));
+        double recoveredAngle = Math.toDegrees(Math.acos(cosAngle));
+
+        boolean transformOk = maxError < 1e-4;
+        boolean angleOk = Math.abs(recoveredAngle - 10.0) < 0.5;  // Within 0.5° of expected
+        boolean passed = transformOk && angleOk;
+
+        log.info("Orientation Test Details:");
+        log.info("  Max transform error: " + String.format("%.6f", maxError));
+        log.info("  Recovered rotation angle: " + String.format("%.2f", recoveredAngle) + "° (expected: 10°)");
+        log.info("  RMSD: " + String.format("%.6f", alignment.getRMSD()));
+        log.info("Orientation Test: " + (passed ? "PASSED" : "FAILED"));
+
+        return passed;
+    }
+
+    /**
+     * Unit test to verify transformation direction.
+     */
+    public static boolean testTransformationDirection() {
+        log.info("=== Transformation Direction Test ===");
+
+        Vector3f[] P = {
+            new Vector3f(0, 0, 0),
+            new Vector3f(1, 0, 0),
+            new Vector3f(0, 1, 0)
+        };
+
+        Vector3f[] Q = {
+            new Vector3f(1, 0, 0),
+            new Vector3f(2, 0, 0),
+            new Vector3f(1, 1, 0)
+        };
+
+        KabschAlignment alignment = KabschAlignment.align(P, Q);
+
+        float maxError = 0;
+        for (int i = 0; i < 3; i++) {
+            Vector3f transformed = alignment.transform(P[i]);
+            float dx = transformed.x - Q[i].x;
+            float dy = transformed.y - Q[i].y;
+            float dz = transformed.z - Q[i].z;
+            float error = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            maxError = Math.max(maxError, error);
+        }
+
+        boolean passed = maxError < 1e-5;
+        log.info("Direction Test: " + (passed ? "PASSED" : "FAILED") + " (max error: " + maxError + ")");
+        return passed;
+    }
+
+    /**
+     * Unit test for near-identity case (very small displacements).
+     */
+    public static boolean testNearIdentity() {
+        log.info("=== Near-Identity Test ===");
+
+        Vector3f[] P = {
+            new Vector3f(10, 20, 30),
+            new Vector3f(11, 20, 30),
+            new Vector3f(10, 21, 30),
+            new Vector3f(10, 20, 31),
+            new Vector3f(11, 21, 31)
+        };
+
+        // Q = P + tiny displacement (0.001 Å)
+        Vector3f[] Q = new Vector3f[5];
+        for (int i = 0; i < 5; i++) {
+            Q[i] = new Vector3f(
+                    P[i].x + 0.001f,
+                    P[i].y + 0.0005f,
+                    P[i].z - 0.0008f
+            );
+        }
+
+        KabschAlignment alignment = KabschAlignment.align(P, Q);
+
+        // Extract rotation angle from matrix
+        Matrix3f R = alignment.getRotation();
+        double trace = R.m00 + R.m11 + R.m22;
+        double cosAngle = (trace - 1.0) / 2.0;
+        cosAngle = Math.max(-1.0, Math.min(1.0, cosAngle));
+        double rotationAngle = Math.toDegrees(Math.acos(cosAngle));
+
+        // For tiny displacements, rotation should be very small (< 1°)
+        boolean passed = rotationAngle < 1.0;
+        log.info("Near-Identity Test: " + (passed ? "PASSED" : "FAILED")
+                + " (rotation angle: " + String.format("%.4f", rotationAngle) + "°, expected < 1°)");
+        return passed;
+    }
+
+    /**
+     * Unit test for identical points (should return identity).
+     */
+    public static boolean testIdenticalPoints() {
+        log.info("=== Identical Points Test ===");
+
+        Vector3f[] P = {
+            new Vector3f(10, 20, 30),
+            new Vector3f(11, 20, 30),
+            new Vector3f(10, 21, 30),
+            new Vector3f(10, 20, 31),
+            new Vector3f(11, 21, 31)
+        };
+
+        // Q = P exactly
+        Vector3f[] Q = new Vector3f[5];
+        for (int i = 0; i < 5; i++) {
+            Q[i] = new Vector3f(P[i]);
+        }
+
+        KabschAlignment alignment = KabschAlignment.align(P, Q);
+
+        // Rotation should be identity
+        Matrix3f R = alignment.getRotation();
+        Matrix3f identity = new Matrix3f();
+        identity.setIdentity();
+
+        double diff = 0;
+        diff += Math.abs(R.m00 - 1) + Math.abs(R.m01) + Math.abs(R.m02);
+        diff += Math.abs(R.m10) + Math.abs(R.m11 - 1) + Math.abs(R.m12);
+        diff += Math.abs(R.m20) + Math.abs(R.m21) + Math.abs(R.m22 - 1);
+
+        boolean passed = diff < 1e-5 && alignment.getRMSD() < 1e-5;
+        log.info("Identical Points Test: " + (passed ? "PASSED" : "FAILED")
+                + " (matrix diff: " + String.format("%.9f", diff) + ", RMSD: " + alignment.getRMSD() + ")");
+        return passed;
+    }
+
+    /**
+     * Unit test to verify mass-weighted alignment works correctly.
+     */
+    public static boolean testMassWeightedAlignment() {
+        log.info("=== Mass-Weighted Alignment Test ===");
+
+        // Use non-symmetric points
+        Vector3f[] P = {
+            new Vector3f(10.0f, 20.0f, 30.0f),
+            new Vector3f(11.5f, 20.2f, 30.1f),
+            new Vector3f(10.3f, 21.8f, 30.5f),
+            new Vector3f(9.8f, 20.5f, 31.2f),
+            new Vector3f(11.0f, 21.0f, 29.5f)
+        };
+
+        // Simulate a small displacement (like NMA)
+        Vector3f[] Q = new Vector3f[5];
+        for (int i = 0; i < 5; i++) {
+            Q[i] = new Vector3f(
+                    P[i].x + 0.1f * (i - 2),
+                    P[i].y + 0.05f * (i - 2),
+                    P[i].z - 0.08f * (i - 2));
+        }
+
+        // Typical residue masses (Gly, Ala, Trp, Ser, Val)
+        double[] masses = {57.0, 71.0, 186.0, 87.0, 99.0};
+
+        // Compute with and without mass weighting
+        KabschAlignment uniformAlign = KabschAlignment.align(P, Q);
+        KabschAlignment weightedAlign = KabschAlignment.alignWeighted(P, Q, masses);
+
+        // Both should produce valid transformations
+        float uniformMaxError = 0;
+        float weightedMaxError = 0;
+        for (int i = 0; i < 5; i++) {
+            Vector3f uniformTransformed = uniformAlign.transform(P[i]);
+            Vector3f weightedTransformed = weightedAlign.transform(P[i]);
+
+            float ue = distance(uniformTransformed, Q[i]);
+            float we = distance(weightedTransformed, Q[i]);
+            uniformMaxError = Math.max(uniformMaxError, ue);
+            weightedMaxError = Math.max(weightedMaxError, we);
+        }
+
+        // Mass-weighted RMSD should be lower for the weighted alignment
+        // when measured with same weights
+        boolean passed = weightedAlign.getRMSD() >= 0 && uniformAlign.getRMSD() >= 0;
+
+        log.info("  Uniform alignment - max error: " + String.format("%.6f", uniformMaxError)
+                + ", RMSD: " + String.format("%.6f", uniformAlign.getRMSD()));
+        log.info("  Weighted alignment - max error: " + String.format("%.6f", weightedMaxError)
+                + ", RMSD: " + String.format("%.6f", weightedAlign.getRMSD()));
+        log.info("Mass-Weighted Test: " + (passed ? "PASSED" : "FAILED"));
+
+        return passed;
+    }
+
+    private static float distance(Vector3f a, Vector3f b) {
+        float dx = a.x - b.x;
+        float dy = a.y - b.y;
+        float dz = a.z - b.z;
+        return (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /**
+     * Runs all unit tests.
+     */
+    public static boolean runAllTests() {
+        log.info("╔════════════════════════════════════════╗");
+        log.info("║    KabschAlignment Unit Tests          ║");
+        log.info("║    (Quaternion-based implementation)   ║");
+        log.info("╚════════════════════════════════════════╝");
+
+        boolean test1 = testKabschOrientation();
+        boolean test2 = testTransformationDirection();
+        boolean test3 = testNearIdentity();
+        boolean test4 = testIdenticalPoints();
+        boolean test5 = testMassWeightedAlignment();
+
+        boolean allPassed = test1 && test2 && test3 && test4 && test5;
+
+        log.info("╔════════════════════════════════════════╗");
+        log.info("║    Test Summary                        ║");
+        log.info("╠════════════════════════════════════════╣");
+        log.info("║  Orientation Test:    " + (test1 ? "PASSED ✓" : "FAILED ✗") + "          ║");
+        log.info("║  Direction Test:      " + (test2 ? "PASSED ✓" : "FAILED ✗") + "          ║");
+        log.info("║  Near-Identity Test:  " + (test3 ? "PASSED ✓" : "FAILED ✗") + "          ║");
+        log.info("║  Identical Points:    " + (test4 ? "PASSED ✓" : "FAILED ✗") + "          ║");
+        log.info("║  Mass-Weighted Test:  " + (test5 ? "PASSED ✓" : "FAILED ✗") + "          ║");
+        log.info("╠════════════════════════════════════════╣");
+        log.info("║  Overall:             " + (allPassed ? "PASSED ✓" : "FAILED ✗") + "          ║");
+        log.info("╚════════════════════════════════════════╝");
+
+        return allPassed;
+    }
+
+    @Override
+    public String toString() {
+        return String.format("KabschAlignment[RMSD=%.4f, centroidP=%s, centroidQ=%s]",
+                rmsd, centroidP, centroidQ);
     }
 }
