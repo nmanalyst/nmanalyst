@@ -318,6 +318,7 @@ import com.caversoft.structure.controller.StructureModificationListener;
 import cz.caver.nma.computation.CancellationToken;
 import cz.caver.nma.computation.ComputationHandle;
 import cz.caver.nma.computation.ComputationRegistry;
+import cz.caver.nma.computation.EnhancementContextKey;
 import cz.caver.nma.computation.KabschAlignment;
 import cz.caver.nma.computation.OverlapComputationContext;
 import cz.caver.nma.computation.ParallelModeComputation;
@@ -533,11 +534,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
 
     /**
-     * Stores composition suggestion results per structure. Thread-safe: written
-     * from async computation tasks, read from EDT for chart painting. The
-     * SuggestionResult objects are immutable after construction.
+     * Suggestion results memoized by (Structure, Tunnel) pair. Outer map:
+     * Structure → inner map Inner map: tunnelInternalId → SuggestionResult
+     *
+     * This allows caching results for multiple tunnels per structure.
      */
-    private final ConcurrentHashMap<Structure, SuggestionResult> suggestionResultsByStruct = new ConcurrentHashMap<>();
+    private final Map<Structure, Map<Integer, SuggestionResult>> suggestionResultsByStructAndTunnel
+            = new ConcurrentHashMap<>();
+
+    /**
+     * Maximum number of cached results per structure. Prevents unbounded memory
+     * growth for structures with many tunnels.
+     */
+    private static final int MAX_CACHED_RESULTS_PER_STRUCTURE = 10;
+
+    // ==================== Enhancement Result Storage (Context-Aware) =========
+    /**
+     * Enhancement results memoized by (Structure, Tunnel, SelectedMode) triple.
+     * Key: EnhancementContextKey Value: EnhancementResult
+     */
+    private final Map<EnhancementContextKey, EnhancementResult> enhancementResultsByContext
+            = new ConcurrentHashMap<>();
+
+    /**
+     * Maximum number of cached enhancement results total. (More aggressive
+     * limit since each is keyed by structure+tunnel+mode)
+     */
+    private static final int MAX_CACHED_ENHANCEMENT_RESULTS = 50;
 
     private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
     private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
@@ -4536,53 +4559,144 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return token.isCancelled();
     }
 
+    /**
+     * Computes mode overlap (similarity) between a selected mode and all other
+     * modes.
+     *
+     * <p>
+     * Uses mass-weighted inner product for physically correct comparison:</p>
+     * <pre>
+     * overlap = Σᵢ mᵢ · (v_selected · v_candidate) / (||v_selected||_m · ||v_candidate||_m)
+     * </pre>
+     *
+     * <p>
+     * The result is a dimensionless coefficient in [-1, +1]:</p>
+     * <ul>
+     * <li>+1: Modes move identically</li>
+     * <li>-1: Modes move in opposite directions</li>
+     * <li>0: Modes are orthogonal (no similarity)</li>
+     * </ul>
+     *
+     * @param selectedMode The reference mode to compare against
+     * @param allModes List of candidate modes
+     * @param modeTraj Mode trajectory object
+     * @param token Cancellation token
+     * @return Modes ranked by absolute overlap (ascending: least similar first)
+     */
     private LinkedHashMap<NMA, Double> computeSuggestOverlapMode(
             NMA selectedMode,
             List<NMA> allModes,
-            List<Float> floatList,
             ModeTrajectory modeTraj,
             CancellationToken token) throws IOException {
 
         Structure structure = modeTraj.getStructure();
-        AtomPositions ap = structure.getAtomPositions();
 
-        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(getTempComputedForChainListByStruct(structure), getStructureAllAtoms(structure));
+        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(
+                getTempComputedForChainListByStruct(structure),
+                getStructureAllAtoms(structure));
+
         HashMap<NMA, Double> modeOverlapMap = new HashMap<>();
 
-        if (selectedMode != null) {
-
-            // ============ NEW: Track mode iteration for cancellation ============
-            int modeIndex = 0;
-
-            for (NMA mode : allModes) {
-
-                // ============ NEW: Check cancellation every 5 modes ============
-                if (shouldCancel(token, modeIndex++, 5)) {
-                    LOG_NMA.info("computeSuggestOverlapMode cancelled at mode " + modeIndex);
-                    return new LinkedHashMap<>();  // Return empty result on cancellation
-                }
-
-                double temp_ol = 0;
-                for (Atom at : calphaAtomList) {
-                    Vector3f displacedMode = new Vector3f(mode.getVibrationalAtomMap().get(at));
-                    Vector3f displacedSelected = new Vector3f(selectedMode.getVibrationalAtomMap().get(at));
-                    displacedSelected.normalize();
-                    temp_ol += displacedSelected.dot(displacedMode);
-                }
-                modeOverlapMap.put(mode, temp_ol);
-            }
+        if (selectedMode == null || calphaAtomList.isEmpty()) {
+            return new LinkedHashMap<>();
         }
 
-        // ============ NEW: Check cancellation before sorting ============
+        // Get mass data for weighted inner product
+        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure);
+        final double defaultMass = 110.0;  // Average amino acid mass
+
+        // Pre-compute selected mode's mass-weighted norm
+        Map<Atom, Vector3f> selectedVibrational = selectedMode.getVibrationalAtomMap();
+        double selectedNormSq = 0.0;
+
+        for (Atom at : calphaAtomList) {
+            Vector3f v = selectedVibrational.get(at);
+            if (v == null) {
+                continue;
+            }
+
+            double mass = defaultMass;
+            if (massDataMap != null) {
+                Double m = massDataMap.get(at.getResidue());
+                if (m != null) {
+                    mass = m;
+                }
+            }
+
+            selectedNormSq += mass * (v.x * v.x + v.y * v.y + v.z * v.z);
+        }
+
+        double selectedNorm = Math.sqrt(selectedNormSq);
+
+        if (selectedNorm < 1e-10) {
+            LOG_NMA.warn("Selected mode has near-zero displacement - cannot compute overlap");
+            return new LinkedHashMap<>();
+        }
+
+        // Compute overlap with each candidate mode
+        int modeIndex = 0;
+
+        for (NMA mode : allModes) {
+            // Check cancellation every 5 modes
+            if (shouldCancel(token, modeIndex++, 5)) {
+                LOG_NMA.info("computeSuggestOverlapMode cancelled at mode " + modeIndex);
+                return new LinkedHashMap<>();
+            }
+
+            Map<Atom, Vector3f> modeVibrational = mode.getVibrationalAtomMap();
+
+            double dotProduct = 0.0;
+            double modeNormSq = 0.0;
+
+            for (Atom at : calphaAtomList) {
+                Vector3f vSelected = selectedVibrational.get(at);
+                Vector3f vMode = modeVibrational.get(at);
+
+                if (vSelected == null || vMode == null) {
+                    continue;
+                }
+
+                double mass = defaultMass;
+                if (massDataMap != null) {
+                    Double m = massDataMap.get(at.getResidue());
+                    if (m != null) {
+                        mass = m;
+                    }
+                }
+
+                // Mass-weighted dot product
+                dotProduct += mass * (vSelected.x * vMode.x + vSelected.y * vMode.y + vSelected.z * vMode.z);
+
+                // Mass-weighted norm of candidate mode
+                modeNormSq += mass * (vMode.x * vMode.x + vMode.y * vMode.y + vMode.z * vMode.z);
+            }
+
+            double modeNorm = Math.sqrt(modeNormSq);
+
+            // Compute normalized overlap coefficient
+            double overlap;
+            if (modeNorm < 1e-10) {
+                overlap = 0.0;  // Candidate mode has no displacement
+            } else {
+                overlap = dotProduct / (selectedNorm * modeNorm);
+                // Clamp to [-1, +1] to handle numerical errors
+                overlap = Math.max(-1.0, Math.min(1.0, overlap));
+            }
+
+            modeOverlapMap.put(mode, overlap);
+        }
+
+        // Check cancellation before sorting
         if (token != null && token.isCancelled()) {
             LOG_NMA.info("computeSuggestOverlapMode cancelled before sorting");
             return new LinkedHashMap<>();
         }
 
-        // Sort the allModeOverlap map by absolute values
+        // Sort by absolute overlap (ascending: least similar first)
         LinkedHashMap<NMA, Double> linkedMap = new LinkedHashMap<>();
         modeOverlapMap.entrySet().stream()
-                .sorted(Map.Entry.comparingByValue(Comparator.comparingDouble(Math::abs))).forEachOrdered(x -> linkedMap.put(x.getKey(), x.getValue()));
+                .sorted(Map.Entry.comparingByValue(Comparator.comparingDouble(Math::abs)))
+                .forEachOrdered(x -> linkedMap.put(x.getKey(), x.getValue()));
 
         return linkedMap;
     }
@@ -5994,42 +6108,47 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    public LinkedHashMap<NMA, Double> getReturnSortedMapSingleModeMapByStruct(Structure struct) {
-        if (returnSortedMapSingleModeByStruct.get(struct) != null) {
-            return returnSortedMapSingleModeByStruct.get(struct);
-        }
-        return null;
-    }
-
     public Promise<Void> suggestEnhanceChartTunnelSecure(@NonNull NMAResult nmaRes,
             List<Chain> chains, Tunnel tunnel) {
 
         Structure structure = nmaRes.getStructure();
 
-        // ============ NEW: Create ComputationHandle via SuggestionManager ============
+        // Capture context at start
+        final NMA selectedMode = getActiveModeByStruct(structure);
+        final int originalTunnelId = tunnel != null ? tunnel.getInternalId() : -1;
+        final String originalTunnelName = tunnel != null ? tunnel.getName() : "unknown";
+        final int selectedModeNumber = selectedMode != null ? selectedMode.getNumber() : -1;
+
+        // Validate we have required context
+        if (selectedMode == null) {
+            return Promises.failure(new IllegalStateException(
+                    "Cannot compute enhancement suggestion - no mode selected"));
+        }
+
+        if (tunnel == null) {
+            return Promises.failure(new IllegalStateException(
+                    "Cannot compute enhancement suggestion - no tunnel selected"));
+        }
+
+        // Create ComputationHandle via SuggestionManager
         final ComputationHandle handle = suggestionManager.startComputation(
                 structure, SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION);
 
         if (handle == null) {
-            // Computation rejected (workspace loading or registry not available)
             return Promises.failure(new IllegalStateException(
                     "Cannot start enhancement suggestion - workspace is loading or system not ready"));
         }
 
         final CancellationToken token = handle.getToken();
-
-        // Create cancellable computation
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
 
-            // Track graceful exit
             private volatile boolean exitedDueToCancellation = false;
 
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
                 try {
-                    // ============ MODIFIED: Check token instead of Thread.interrupted() ============
                     if (token.isCancelled()) {
                         LOG_NMA.info("Enhancement suggestion cancelled before start: " + token.getCancellationReason());
                         exitedDueToCancellation = true;
@@ -6037,7 +6156,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         return;
                     }
 
-                    // Check if structure still exists
+                    final long computationStartTime = System.currentTimeMillis();
+
                     if (!isStructureValid(structure)) {
                         throw new IllegalStateException("Structure has been removed: " + structure.getName());
                     }
@@ -6046,7 +6166,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
                             10, "Initializing enhancement computation");
 
-                    // Check mass weighting
+                    // Load mass data
                     NMAs nma_s = nmaRes.getNMAs();
                     if (nma_s.getResidueMassHashMap().isEmpty()) {
                         suggestionManager.notifyProgress(structure,
@@ -6063,92 +6183,133 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
                             30, "Preparing mode analysis");
 
-                    float amplitude = 5f;
-                    List<Float> coeffArrayInit = new ArrayList<>();
-                    coeffArrayInit.add(amplitude);
-
+                    // Extract modes excluding the selected one
                     List<NMA> extractModeList = nmaRes.getNMAs().getNMAList().stream()
                             .skip(6)
-                            //.limit(94)
-                            .filter(m -> !m.equals(getActiveModeByStruct(structure)))
+                            .filter(m -> !m.equals(selectedMode))
                             .collect(Collectors.toList());
 
-                    // ============ MODIFIED: Use getOrCreate with fallback, add logging ============
-                    ModeExploration modeTraj = null;
+                    int totalModesScanned = extractModeList.size();
 
-                    // First try to get existing ModeExploration
+                    // Get or create ModeExploration
+                    ModeExploration modeTraj = null;
                     Optional<ModeExploration> existingModeTraj = getLatestModeExploration(structure, false);
+
                     if (existingModeTraj.isPresent()) {
                         modeTraj = existingModeTraj.get();
-                        LOG_NMA.debug("Using existing ModeExploration for enhancement suggestion: " + structure.getName());
-                    } else if (tunnel != null) {
-                        // Create one if tunnel is available
-                        modeTraj = getOrCreateModeExploration(structure, tunnel, false);
-                        LOG_NMA.info("Created new ModeExploration for enhancement suggestion: " + structure.getName());
+                        LOG_NMA.debug("Using existing ModeExploration for enhancement suggestion");
                     } else {
-                        // No tunnel available, cannot proceed
-                        LOG_NMA.warn("Cannot compute enhancement suggestions: no ModeExploration and no tunnel for "
-                                + structure.getName());
+                        modeTraj = getOrCreateModeExploration(structure, tunnel, false);
+                        LOG_NMA.info("Created new ModeExploration for enhancement suggestion");
+                    }
+
+                    if (modeTraj == null) {
+                        LOG_NMA.warn("Cannot compute enhancement suggestions: no ModeExploration available");
                         computationFuture.complete(null);
                         return;
                     }
 
-                    // Now modeTraj is guaranteed to be non-null if we reach here
-                    if (modeTraj != null) {
-                        if (checkCancellation()) {
-                            return;
-                        }
-
-                        suggestionManager.notifyProgress(structure,
-                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
-                                40, "Computing mode overlaps");
-
-                        returnSortedMapSingleModeByStruct.put(structure,
-                                computeSuggestOverlapMode(getActiveModeByStruct(structure),
-                                        extractModeList, coeffArrayInit, modeTraj, token));
-
-                        if (checkCancellation()) {
-                            return;
-                        }
-
-                        suggestionManager.notifyProgress(structure,
-                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
-                                60, "Processing mode combinations");
-
-                        // Process return sorted map
-                        processModeEnhancements(structure);
-
-                        // Final structure validity check
-                        if (!isStructureValid(structure)) {
-                            LOG_NMA.info("Structure was removed during computation - discarding results");
-                            exitedDueToCancellation = true;
-                            computationFuture.complete(null);
-                            return;
-                        }
-
-                        // ============ MODIFIED: Final cancellation check ============
-                        if (token.isCancelled()) {
-                            LOG_NMA.info("Enhancement suggestion cancelled before applying results");
-                            exitedDueToCancellation = true;
-                            computationFuture.complete(null);
-                            return;
-                        }
-
-                        suggestionManager.notifyProgress(structure,
-                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
-                                90, "Finalizing results");
-
-                        NMAController.this.getDataset(NMADataType.NMA).repaintJFreeChart();
-
-                        suggestionManager.notifyProgress(structure,
-                                SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
-                                100, "Enhancement computation complete");
+                    if (checkCancellation()) {
+                        return;
                     }
+
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                            40, "Computing mode overlaps (mass-weighted)");
+
+                    // Compute overlaps
+                    LinkedHashMap<NMA, Double> overlapResult = computeSuggestOverlapMode(
+                            selectedMode, extractModeList, modeTraj, token);
+
+                    if (overlapResult == null || (overlapResult.isEmpty() && token.isCancelled())) {
+                        LOG_NMA.info("Enhancement computation cancelled");
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
+                    if (checkCancellation()) {
+                        return;
+                    }
+
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                            60, "Processing mode combinations");
+
+                    // Process mode enhancements (create combinations)
+                    processModeEnhancements(structure, overlapResult, token);
+
+                    // Final validity checks
+                    if (!isStructureValid(structure)) {
+                        LOG_NMA.info("Structure was removed during computation - discarding results");
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
+                    if (token.isCancelled()) {
+                        LOG_NMA.info("Enhancement suggestion cancelled before applying results");
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
+                    // Check if context changed during computation
+                    Tunnel currentActiveTunnel = getActiveTunnelByStruct(structure);
+                    NMA currentActiveMode = getActiveModeByStruct(structure);
+
+                    if (currentActiveTunnel == null || currentActiveTunnel.getInternalId() != originalTunnelId) {
+                        LOG_NMA.info("Active tunnel changed during enhancement suggestion - results discarded");
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
+                    if (currentActiveMode == null || currentActiveMode.getNumber() != selectedModeNumber) {
+                        LOG_NMA.info("Active mode changed during enhancement suggestion - results discarded");
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                            90, "Finalizing results");
+
+                    // Build and store the result
+                    EnhancementResult enhancementResult = new EnhancementResult.Builder()
+                            .structure(structure)
+                            .tunnelInternalId(originalTunnelId)
+                            .tunnelName(originalTunnelName)
+                            .selectedModeNumber(selectedModeNumber)
+                            .selectedModeName(selectedMode.getName())
+                            .rankedModes(overlapResult)
+                            .totalModesScanned(totalModesScanned)
+                            .computationTimestamp(System.currentTimeMillis())
+                            .computationDurationMs(System.currentTimeMillis() - computationStartTime)
+                            .massWeighted(true)
+                            .build();
+
+                    storeEnhancementResult(enhancementResult);
+
+                    // Also store in legacy map for backward compatibility
+                    returnSortedMapSingleModeByStruct.put(structure, overlapResult);
+
+                    LOG_NMA.info(enhancementResult.getLogSummary());
+
+                    // Refresh chart
+                    NMADataset dataset = NMAController.this.getDataset(NMADataType.NMA);
+                    if (dataset != null) {
+                        dataset.repaintJFreeChart();
+                    }
+
+                    suggestionManager.notifyProgress(structure,
+                            SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                            100, "Enhancement computation complete");
 
                     computationFuture.complete(null);
 
                 } catch (Exception e) {
-                    // ============ MODIFIED: Check if exception is due to cancellation ============
                     if (token.isCancelled()) {
                         LOG_NMA.info("Exception during cancelled enhancement suggestion (ignored): " + e.getMessage());
                         exitedDueToCancellation = true;
@@ -6158,20 +6319,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         throw new RuntimeException(e);
                     }
                 } finally {
-                    // ============ NEW: Complete the computation handle ============
                     suggestionManager.completeComputation(handle);
-
                     if (exitedDueToCancellation) {
                         LOG_NMA.info("Enhancement suggestion gracefully terminated for: " + structure.getName());
                     }
                 }
             }
 
-            /**
-             * Checks if computation should be cancelled.
-             *
-             * @return true if cancelled (caller should return immediately)
-             */
             private boolean checkCancellation() {
                 if (token.isCancelled()) {
                     LOG_NMA.info("Enhancement suggestion cancelled: " + token.getCancellationReason());
@@ -6182,8 +6336,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return false;
             }
 
-            private void processModeEnhancements(Structure structure) {
-                // ============ MODIFIED: Add cancellation checks ============
+            private void processModeEnhancements(Structure structure,
+                    LinkedHashMap<NMA, Double> sortedMap,
+                    CancellationToken token) {
+
                 List<Color> colorList = Arrays.asList(
                         new Color(0xff7f00), new Color(0xfdbf6f), new Color(0xcab2d6),
                         new Color(0x6a3d9a), new Color(0xffff99), new Color(0xb15928),
@@ -6191,41 +6347,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         new Color(0xe31a1c)
                 );
 
-                LinkedHashMap<NMA, Double> tempSortedMapSingleMode
-                        = getReturnSortedMapSingleModeMapByStruct(structure);
-
-                if (tempSortedMapSingleMode == null || tempSortedMapSingleMode.isEmpty()) {
-                    LOG_NMA.warn("No sorted single mode map available for structure: " + structure.getName());
+                if (sortedMap == null || sortedMap.isEmpty()) {
+                    LOG_NMA.warn("No sorted mode map available for enhancement");
                     return;
                 }
 
-                int availableModes = tempSortedMapSingleMode.size();
+                int availableModes = sortedMap.size();
                 if (availableModes < 2) {
-                    LOG_NMA.warn("Not enough modes (" + availableModes + ") to create combinations for structure: "
-                            + structure.getName());
+                    LOG_NMA.warn("Not enough modes for combinations: " + availableModes);
                     return;
                 }
 
                 HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
                 Random rand = new Random();
 
-                // Create combinations with cancellation checks
                 if (availableModes >= 2 && !token.isCancelled()) {
-                    createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
-                            colorList, rand, 2);
+                    createModeCombination(structure, sortedMap, tempNmaCombinationMap, colorList, rand, 2, token);
                 }
-
                 if (availableModes >= 3 && !token.isCancelled()) {
-                    createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
-                            colorList, rand, 3);
+                    createModeCombination(structure, sortedMap, tempNmaCombinationMap, colorList, rand, 3, token);
                 }
-
                 if (availableModes >= 4 && !token.isCancelled()) {
-                    createModeCombination(structure, tempSortedMapSingleMode, tempNmaCombinationMap,
-                            colorList, rand, 4);
+                    createModeCombination(structure, sortedMap, tempNmaCombinationMap, colorList, rand, 4, token);
                 }
 
-                // Only update the map if we created at least one combination and not cancelled
                 if (!tempNmaCombinationMap.isEmpty() && !token.isCancelled()) {
                     nmaCombinationMapByStruct.put(structure, tempNmaCombinationMap);
                 } else if (token.isCancelled()) {
@@ -6238,9 +6383,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             private void createModeCombination(Structure structure,
                     LinkedHashMap<NMA, Double> sortedMap,
                     HashMap<NMACombination, Double> combinationMap,
-                    List<Color> colorList, Random rand, int modeCount) {
+                    List<Color> colorList, Random rand, int modeCount,
+                    CancellationToken token) {
 
-                // Check cancellation before starting
                 if (token.isCancelled()) {
                     return;
                 }
@@ -6252,11 +6397,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 int totalEntries = sortedMap.size();
                 int startIdx = Math.max(0, totalEntries - modeCount);
 
+                Object[] entries = sortedMap.entrySet().toArray();
                 for (int i = 0; i < modeCount && (startIdx + i) < totalEntries; i++) {
-                    Entry<NMA, Double> entry = (Entry<NMA, Double>) sortedMap.entrySet().toArray()[startIdx + i];
-
+                    @SuppressWarnings("unchecked")
+                    Map.Entry<NMA, Double> entry = (Map.Entry<NMA, Double>) entries[startIdx + i];
                     nmaSetForCombination.add(entry.getKey());
-                    phases.add(Math.signum(entry.getValue()) == 1 ? 1f : -1f);
+                    phases.add(Math.signum(entry.getValue()) >= 0 ? 1f : -1f);
                     totalValue += entry.getValue();
                 }
 
@@ -6267,22 +6413,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             nmaSetForCombination,
                             colorList.get((modeCount - 1) % colorList.size())
                     );
-
                     nmaComb.setPhases(phases);
                     combinationMap.put(nmaComb, totalValue);
-                } else if (!token.isCancelled()) {
-                    LOG_NMA.warn("Could not create " + modeCount + "-mode combination: "
-                            + "only " + nmaSetForCombination.size() + " modes available");
                 }
             }
         };
 
-        // ============ MODIFIED: Set promise on handle ============
         Promise<Void> resultPromise = computeAsyncTask("Computing enhancement suggestions", runnable)
                 .thenApply(r -> null);
 
         handle.setPromise(resultPromise);
-
         return resultPromise;
     }
 
@@ -6294,12 +6434,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @return The ranked modes map (sorted by ascending |overlap|), or null if
      * no results
      */
-    public LinkedHashMap<NMA, Double> getReturnSortedMapByStruct(Structure struct) {
-        SuggestionResult result = suggestionResultsByStruct.get(struct);
-        if (result == null) {
+    public LinkedHashMap<NMA, Double> getReturnSortedMapByStruct(Structure structure) {
+        SuggestionResult suggestionResult = getSuggestionResultForActiveTunnel(structure);
+        if (suggestionResult == null) {
             return null;
         }
-        return result.getRankedModesAsLinkedHashMap();
+        // Optional: Log if showing cached vs fresh results
+        if (suggestionResult != null) {
+            LOG_NMA.debug("Displaying suggestion results for tunnel: " + suggestionResult.getTunnelName()
+                    + " (computed " + (System.currentTimeMillis() - suggestionResult.getComputationTimestamp()) + "ms ago)");
+        }
+
+        return suggestionResult.getRankedModesAsLinkedHashMap();
     }
 
     /**
@@ -6309,8 +6455,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param struct The structure to look up
      * @return The SuggestionResult, or null if no results
      */
-    public SuggestionResult getSuggestionResult(Structure struct) {
-        return suggestionResultsByStruct.get(struct);
+    public SuggestionResult getSuggestionResult(Structure structure) {
+        return getSuggestionResultForActiveTunnel(structure);
     }
 
     /**
@@ -7050,7 +7196,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             SuggestionResult suggestionResult = resultBuilder.build();
 
-                            suggestionResultsByStruct.put(structure, suggestionResult);
+                            storeSuggestionResult(suggestionResult);
 
                             // ========== ENHANCED LOGGING (E.2) ==========
                             LOG_NMA.info(suggestionResult.getLogSummary());
@@ -7088,8 +7234,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                         + currentTunnelName + " [ID:" + (currentActiveTunnel != null ? currentActiveTunnel.getInternalId() : "null")
                                         + "]) - results discarded");
 
-                                // Clear stale results — the active tunnel changed during computation
-                                suggestionResultsByStruct.remove(structure);
+                                // Note: No need to clear — results are now tunnel-specific
+                                // The old tunnel's results remain cached for potential reuse
+                                LOG_NMA.debug("Tunnel changed — current results remain cached under original tunnel ID");
 
                                 // Notify user on EDT
                                 SwingUtilities.invokeLater(() -> {
@@ -7185,6 +7332,327 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         handle.setPromise(resultPromise);
 
         return resultPromise;
+    }
+
+    // ==================== Suggestion Result Access (Tunnel-Aware) ====================
+    /**
+     * Stores a suggestion result, memoized by tunnel.
+     *
+     * @param result The suggestion result to store
+     */
+    private void storeSuggestionResult(SuggestionResult result) {
+        if (result == null || result.getStructure() == null) {
+            return;
+        }
+
+        Structure structure = result.getStructure();
+        int tunnelId = result.getTunnelInternalId();
+
+        Map<Integer, SuggestionResult> tunnelResults
+                = suggestionResultsByStructAndTunnel.computeIfAbsent(
+                        structure, k -> new ConcurrentHashMap<>());
+
+        // Evict oldest entries if we exceed the limit
+        if (tunnelResults.size() >= MAX_CACHED_RESULTS_PER_STRUCTURE) {
+            evictOldestResult(tunnelResults);
+        }
+
+        tunnelResults.put(tunnelId, result);
+
+        LOG_NMA.info("Stored suggestion result for " + structure.getName()
+                + ", tunnel " + result.getTunnelName() + " (ID: " + tunnelId + ")");
+    }
+
+    /**
+     * Retrieves the suggestion result for the currently active tunnel.
+     *
+     * @param structure The structure
+     * @return The result for the active tunnel, or null if none exists
+     */
+    public SuggestionResult getSuggestionResultForActiveTunnel(Structure structure) {
+        if (structure == null) {
+            return null;
+        }
+
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+        if (activeTunnel == null) {
+            return null;
+        }
+
+        return getSuggestionResult(structure, activeTunnel.getInternalId());
+    }
+
+    /**
+     * Retrieves a suggestion result for a specific tunnel.
+     *
+     * @param structure The structure
+     * @param tunnelInternalId The tunnel ID
+     * @return The result, or null if none exists for this tunnel
+     */
+    public SuggestionResult getSuggestionResult(Structure structure, int tunnelInternalId) {
+        if (structure == null) {
+            return null;
+        }
+
+        Map<Integer, SuggestionResult> tunnelResults = suggestionResultsByStructAndTunnel.get(structure);
+        if (tunnelResults == null) {
+            return null;
+        }
+
+        return tunnelResults.get(tunnelInternalId);
+    }
+
+    /**
+     * Checks if a suggestion result exists for the active tunnel.
+     *
+     * @param structure The structure
+     * @return true if results exist for the active tunnel
+     */
+    public boolean hasSuggestionResultForActiveTunnel(Structure structure) {
+        return getSuggestionResultForActiveTunnel(structure) != null;
+    }
+
+    /**
+     * Gets all cached tunnel IDs with suggestion results for a structure.
+     *
+     * @param structure The structure
+     * @return Set of tunnel IDs with cached results
+     */
+    public Set<Integer> getCachedSuggestionTunnelIds(Structure structure) {
+        if (structure == null) {
+            return Collections.emptySet();
+        }
+
+        Map<Integer, SuggestionResult> tunnelResults = suggestionResultsByStructAndTunnel.get(structure);
+        if (tunnelResults == null) {
+            return Collections.emptySet();
+        }
+
+        return new HashSet<>(tunnelResults.keySet());
+    }
+
+    /**
+     * Clears suggestion results for a specific tunnel.
+     *
+     * @param structure The structure
+     * @param tunnelInternalId The tunnel ID to clear
+     */
+    public void clearSuggestionResult(Structure structure, int tunnelInternalId) {
+        if (structure == null) {
+            return;
+        }
+
+        Map<Integer, SuggestionResult> tunnelResults = suggestionResultsByStructAndTunnel.get(structure);
+        if (tunnelResults != null) {
+            SuggestionResult removed = tunnelResults.remove(tunnelInternalId);
+            if (removed != null) {
+                LOG_NMA.info("Cleared suggestion result for tunnel ID: " + tunnelInternalId);
+            }
+        }
+    }
+
+    /**
+     * Clears all suggestion results for a structure.
+     *
+     * @param structure The structure
+     */
+    public void clearAllSuggestionResults(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        Map<Integer, SuggestionResult> removed = suggestionResultsByStructAndTunnel.remove(structure);
+        if (removed != null && !removed.isEmpty()) {
+            LOG_NMA.info("Cleared " + removed.size() + " suggestion results for " + structure.getName());
+        }
+    }
+
+    /**
+     * Evicts the oldest result from a tunnel results map.
+     */
+    private void evictOldestResult(Map<Integer, SuggestionResult> tunnelResults) {
+        if (tunnelResults.isEmpty()) {
+            return;
+        }
+
+        // Find the oldest entry by computation timestamp
+        Map.Entry<Integer, SuggestionResult> oldest = null;
+        for (Map.Entry<Integer, SuggestionResult> entry : tunnelResults.entrySet()) {
+            if (oldest == null || entry.getValue().getComputationTimestamp() < oldest.getValue().getComputationTimestamp()) {
+                oldest = entry;
+            }
+        }
+
+        if (oldest != null) {
+            tunnelResults.remove(oldest.getKey());
+            LOG_NMA.debug("Evicted oldest suggestion result for tunnel: " + oldest.getValue().getTunnelName());
+        }
+    }
+
+    /**
+     * Legacy method for backward compatibility. Returns the result for the
+     * active tunnel.
+     *
+     * @deprecated Use {@link #getSuggestionResultForActiveTunnel(Structure)}
+     * instead
+     */
+    @Deprecated
+    public LinkedHashMap<NMA, Double> getSuggestionResultByStruct(Structure structure) {
+        SuggestionResult result = getSuggestionResultForActiveTunnel(structure);
+        return result != null ? result.getRankedModesAsLinkedHashMap() : null;
+    }
+
+    // ==================== Enhancement Result Access (Context-Aware) ====================
+    /**
+     * Stores an enhancement result, memoized by (structure, tunnel, mode)
+     * context.
+     */
+    private void storeEnhancementResult(EnhancementResult result) {
+        if (result == null || result.getStructure() == null) {
+            return;
+        }
+
+        EnhancementContextKey key = new EnhancementContextKey(
+                result.getStructure(),
+                result.getTunnelInternalId(),
+                result.getSelectedModeNumber());
+
+        // Evict oldest entries if we exceed the limit
+        if (enhancementResultsByContext.size() >= MAX_CACHED_ENHANCEMENT_RESULTS
+                && !enhancementResultsByContext.containsKey(key)) {
+            evictOldestEnhancementResult();
+        }
+
+        enhancementResultsByContext.put(key, result);
+
+        LOG_NMA.info("Stored enhancement result for " + result.getStructure().getName()
+                + ", tunnel '" + result.getTunnelName() + "'"
+                + ", mode " + result.getSelectedModeNumber());
+    }
+
+    /**
+     * Retrieves the enhancement result for the current context (active tunnel +
+     * active mode).
+     */
+    public EnhancementResult getEnhancementResultForActiveContext(Structure structure) {
+        if (structure == null) {
+            return null;
+        }
+
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+        NMA activeMode = getActiveModeByStruct(structure);
+
+        if (activeTunnel == null || activeMode == null) {
+            return null;
+        }
+
+        return getEnhancementResult(structure, activeTunnel.getInternalId(), activeMode.getNumber());
+    }
+
+    /**
+     * Retrieves an enhancement result for a specific context.
+     */
+    public EnhancementResult getEnhancementResult(Structure structure, int tunnelId, int modeNumber) {
+        if (structure == null) {
+            return null;
+        }
+
+        EnhancementContextKey key = new EnhancementContextKey(structure, tunnelId, modeNumber);
+        return enhancementResultsByContext.get(key);
+    }
+
+    /**
+     * Checks if an enhancement result exists for the active context.
+     */
+    public boolean hasEnhancementResultForActiveContext(Structure structure) {
+        return getEnhancementResultForActiveContext(structure) != null;
+    }
+
+    /**
+     * Clears enhancement results for a specific tunnel.
+     */
+    public void clearEnhancementResultsForTunnel(Structure structure, int tunnelId) {
+        if (structure == null) {
+            return;
+        }
+
+        int removed = 0;
+        Iterator<Map.Entry<EnhancementContextKey, EnhancementResult>> iter
+                = enhancementResultsByContext.entrySet().iterator();
+
+        while (iter.hasNext()) {
+            Map.Entry<EnhancementContextKey, EnhancementResult> entry = iter.next();
+            EnhancementContextKey key = entry.getKey();
+            if (key.getStructure().equals(structure) && key.getTunnelInternalId() == tunnelId) {
+                iter.remove();
+                removed++;
+            }
+        }
+
+        if (removed > 0) {
+            LOG_NMA.debug("Cleared " + removed + " enhancement results for tunnel ID: " + tunnelId);
+        }
+    }
+
+    /**
+     * Clears all enhancement results for a structure.
+     */
+    public void clearAllEnhancementResults(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+
+        int removed = 0;
+        Iterator<Map.Entry<EnhancementContextKey, EnhancementResult>> iter
+                = enhancementResultsByContext.entrySet().iterator();
+
+        while (iter.hasNext()) {
+            Map.Entry<EnhancementContextKey, EnhancementResult> entry = iter.next();
+            if (entry.getKey().getStructure().equals(structure)) {
+                iter.remove();
+                removed++;
+            }
+        }
+
+        if (removed > 0) {
+            LOG_NMA.info("Cleared " + removed + " enhancement results for " + structure.getName());
+        }
+    }
+
+    /**
+     * Evicts the oldest enhancement result globally.
+     */
+    private void evictOldestEnhancementResult() {
+        if (enhancementResultsByContext.isEmpty()) {
+            return;
+        }
+
+        EnhancementContextKey oldestKey = null;
+        long oldestTime = Long.MAX_VALUE;
+
+        for (Map.Entry<EnhancementContextKey, EnhancementResult> entry : enhancementResultsByContext.entrySet()) {
+            if (entry.getValue().getComputationTimestamp() < oldestTime) {
+                oldestTime = entry.getValue().getComputationTimestamp();
+                oldestKey = entry.getKey();
+            }
+        }
+
+        if (oldestKey != null) {
+            EnhancementResult removed = enhancementResultsByContext.remove(oldestKey);
+            LOG_NMA.debug("Evicted oldest enhancement result: " + oldestKey);
+        }
+    }
+
+    /**
+     * Legacy method for backward compatibility.
+     *
+     * @deprecated Use {@link #getEnhancementResultForActiveContext(Structure)}
+     * instead
+     */
+    @Deprecated
+    public LinkedHashMap<NMA, Double> getReturnSortedMapSingleModeMapByStruct(Structure structure) {
+        EnhancementResult result = getEnhancementResultForActiveContext(structure);
+        return result != null ? result.getRankedModesAsLinkedHashMap() : null;
     }
 
     public Promise<Void> computeCompositionChart_Auto(Structure struct) throws IllegalArgumentException {
@@ -16292,16 +16760,44 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void tunnelResultRemoved(TunnelEvent e) {
-        Tunnel currentActiveTunnel = getActiveTunnelByStruct(e.getStructure());
-        if (getActiveTunnelByStruct(e.getStructure()) != null && e.getTunnelResult().getTunnels().contains(currentActiveTunnel)) {
-            removeActiveTunnelFromMaps(currentActiveTunnel);
+        Structure structure = e.getStructure();
+        TunnelResult removedResult = e.getTunnelResult();
+
+        if (removedResult != null && structure != null) {
+            // Clear cached results for all tunnels in this result
+            for (Tunnel tunnel : removedResult.getTunnels()) {
+                int tunnelId = tunnel.getInternalId();
+
+                // Clear suggestion results
+                clearSuggestionResult(structure, tunnelId);
+
+                // Clear enhancement results for ALL modes for this tunnel
+                clearEnhancementResultsForTunnel(structure, tunnelId);
+            }
+            LOG_NMA.debug("Cleared caches for " + removedResult.getTunnels().size()
+                    + " tunnels from removed TunnelResult");
         }
+
+        Tunnel currentActiveTunnel = getActiveTunnelByStruct(structure);
+        if (currentActiveTunnel != null && removedResult != null
+                && removedResult.getTunnels().contains(currentActiveTunnel)) {
+            removeActiveTunnelFromMaps(currentActiveTunnel);
+
+            // Clear legacy enhancement map
+            returnSortedMapSingleModeByStruct.remove(structure);
+        }
+
         if (tunnelController.getActiveTunnelResults().isEmpty()) {
-            for (Tunnel tunn : e.getTunnelResult().getTunnels()) {
-                getTunnelsComputedByModeTrajMap().keySet().removeIf(k -> k.equals(tunn));
+            if (removedResult != null) {
+                for (Tunnel tunn : removedResult.getTunnels()) {
+                    getTunnelsComputedByModeTrajMap().keySet().removeIf(k -> k.equals(tunn));
+                }
             }
         }
-        activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(e.getStructure()));
+
+        if (structure != null) {
+            activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(structure));
+        }
     }
 
     @Override
@@ -16311,13 +16807,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
+        Tunnel removedTunnel = e.getTunnel();
         Tunnel currentActiveTunnel = getActiveTunnelByStruct(structure);
-        if (getActiveTunnelByStruct(structure) != null && e.getTunnel().equals(currentActiveTunnel)) {
+
+        // Clean up cached results for the removed tunnel
+        if (removedTunnel != null) {
+            int removedTunnelId = removedTunnel.getInternalId();
+
+            // Clear suggestion results
+            clearSuggestionResult(structure, removedTunnelId);
+
+            // Clear enhancement results for ALL modes for this tunnel
+            clearEnhancementResultsForTunnel(structure, removedTunnelId);
+
+            LOG_NMA.debug("Cleared suggestion/enhancement cache for removed tunnel: "
+                    + removedTunnel.getName());
+        }
+
+        if (currentActiveTunnel != null && removedTunnel != null
+                && removedTunnel.equals(currentActiveTunnel)) {
             removeActiveTunnelFromMaps(currentActiveTunnel);
             clearDataset(NMADataType.NMA);
-            //getDataset(NMADataType.NMA).repaintJFreeChart();
-            //setActiveTunnel();
             SphereMatchingUtility.resetIndexTracking(currentActiveTunnel);
+
+            // Also clear legacy enhancement map since active tunnel is gone
+            returnSortedMapSingleModeByStruct.remove(structure);
         }
 
         // If the tunnel removed was the active one, set the first tunnel active
@@ -16331,25 +16845,91 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
-        Tunnel tunnel = e.getTunnel();
-        if (tunnel == null) {
+        Tunnel newTunnel = e.getTunnel();
+        if (newTunnel == null) {
             return;
         }
 
         Structure structure = e.getStructure();
+        if (structure == null) {
+            return;
+        }
 
         // Set initial snapshot IDs
         setActiveInitialStructureSnapshotIdFromModeTraj(structure);
-        setActiveInitialTunnelSnapshotId(tunnel);
+        setActiveInitialTunnelSnapshotId(newTunnel);
 
         // Apply datasets for the new tunnel context
-        if (structure != null && structure.equals(getSelectedStructure())) {
-            LOG_NMA.debug("Tunnel changed event - applying datasets for: "
-                    + tunnel.getName());
-            applyDatasetForTunnelContext(structure, tunnel, false);  // Single mode
-            applyDatasetForTunnelContext(structure, tunnel, true);   // Combined mode
+        if (structure.equals(getSelectedStructure())) {
+            LOG_NMA.debug("Tunnel changed event - applying datasets for: " + newTunnel.getName());
+            applyDatasetForTunnelContext(structure, newTunnel, false);  // Single mode
+            applyDatasetForTunnelContext(structure, newTunnel, true);   // Combined mode
+
+            // ========== SUGGESTION RESULT HANDLING ==========
+            // Check if we have cached suggestion results for the new tunnel
+            SuggestionResult cachedSuggestion = getSuggestionResult(structure, newTunnel.getInternalId());
+
+            if (cachedSuggestion != null) {
+                long ageMs = System.currentTimeMillis() - cachedSuggestion.getComputationTimestamp();
+                LOG_NMA.info("Found cached suggestion results for tunnel '" + newTunnel.getName()
+                        + "' (computed " + formatDurationForLog(ageMs) + " ago, tier: "
+                        + cachedSuggestion.getComputationTier().getDisplayName() + ")");
+            } else {
+                // Check if other tunnels have cached results (for user awareness)
+                Set<Integer> cachedTunnelIds = getCachedSuggestionTunnelIds(structure);
+                if (!cachedTunnelIds.isEmpty()) {
+                    LOG_NMA.debug("No suggestion results for tunnel '" + newTunnel.getName()
+                            + "' (but " + cachedTunnelIds.size() + " other tunnel(s) have cached results)");
+                }
+            }
+
+            // ========== ENHANCEMENT RESULT HANDLING ==========
+            // Check if we have cached enhancement results for the new tunnel + current mode
+            NMA activeMode = getActiveModeByStruct(structure);
+
+            if (activeMode != null) {
+                EnhancementResult cachedEnhancement = getEnhancementResult(
+                        structure,
+                        newTunnel.getInternalId(),
+                        activeMode.getNumber());
+
+                if (cachedEnhancement != null) {
+                    long ageMs = System.currentTimeMillis() - cachedEnhancement.getComputationTimestamp();
+                    LOG_NMA.info("Found cached enhancement results for tunnel '" + newTunnel.getName()
+                            + "', mode " + activeMode.getNumber()
+                            + " (computed " + formatDurationForLog(ageMs) + " ago)");
+
+                    // Update legacy map for backward compatibility
+                    returnSortedMapSingleModeByStruct.put(structure, cachedEnhancement.getRankedModesAsLinkedHashMap());
+                } else {
+                    // No cached enhancement results for this tunnel+mode context
+                    LOG_NMA.debug("No cached enhancement results for tunnel '" + newTunnel.getName()
+                            + "', mode " + activeMode.getNumber());
+                    returnSortedMapSingleModeByStruct.remove(structure);
+                }
+            } else {
+                // No active mode - clear enhancement legacy map
+                returnSortedMapSingleModeByStruct.remove(structure);
+            }
+
             updateChartsIfNeeded(structure);
         }
+    }
+
+    /**
+     * Formats a duration in milliseconds for logging.
+     */
+    private String formatDurationForLog(long ms) {
+        if (ms < 1000) {
+            return ms + "ms";
+        }
+        if (ms < 60000) {
+            return String.format("%.1fs", ms / 1000.0);
+        }
+        if (ms < 3600000) {
+            return String.format("%.1fm", ms / 60000.0);
+        }
+        return String.format("%.1fh", ms / 3600000.0);
     }
 
     @Override
@@ -16369,10 +16949,37 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         setActiveInitialTunnelSnapshotId(tunnel);
 
         // Apply datasets for the active tunnel
-        LOG_NMA.debug("Tunnel set changed event - applying datasets for: "
-                + tunnel.getName());
+        LOG_NMA.debug("Tunnel set changed event - applying datasets for: " + tunnel.getName());
         applyDatasetForTunnelContext(structure, tunnel, false);  // Single mode
         applyDatasetForTunnelContext(structure, tunnel, true);   // Combined mode
+
+        // ========== SUGGESTION RESULT HANDLING ==========
+        SuggestionResult cachedSuggestion = getSuggestionResult(structure, tunnel.getInternalId());
+        if (cachedSuggestion != null) {
+            LOG_NMA.debug("Using cached suggestion results for tunnel: " + tunnel.getName());
+        }
+
+        // ========== ENHANCEMENT RESULT HANDLING ==========
+        NMA activeMode = getActiveModeByStruct(structure);
+
+        if (activeMode != null) {
+            EnhancementResult cachedEnhancement = getEnhancementResult(
+                    structure,
+                    tunnel.getInternalId(),
+                    activeMode.getNumber());
+
+            if (cachedEnhancement != null) {
+                LOG_NMA.debug("Using cached enhancement results for tunnel '" + tunnel.getName()
+                        + "', mode " + activeMode.getNumber());
+                // Update legacy map for backward compatibility
+                returnSortedMapSingleModeByStruct.put(structure, cachedEnhancement.getRankedModesAsLinkedHashMap());
+            } else {
+                returnSortedMapSingleModeByStruct.remove(structure);
+            }
+        } else {
+            returnSortedMapSingleModeByStruct.remove(structure);
+        }
+
         updateChartsIfNeeded(structure);
     }
 
@@ -16583,6 +17190,53 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void activeNMAsChanged(NMAEvent e) {
+        Structure structure = e.getStructure();
+        if (structure == null) {
+            return;
+        }
+
+        NMA newActiveMode = e.getNMA();  // The newly active mode
+
+        LOG_NMA.debug("activeNMAsChanged: mode "
+                + (newActiveMode != null ? newActiveMode.getNumber() : "null")
+                + " for " + structure.getName());
+
+        // ========== ENHANCEMENT RESULT HANDLING ==========
+        // Check if we have cached enhancement results for the new mode context
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+
+        if (activeTunnel != null && newActiveMode != null) {
+            EnhancementResult cachedResult = getEnhancementResult(
+                    structure,
+                    activeTunnel.getInternalId(),
+                    newActiveMode.getNumber());
+
+            if (cachedResult != null) {
+                LOG_NMA.info("Found cached enhancement results for mode " + newActiveMode.getNumber()
+                        + ", tunnel '" + activeTunnel.getName() + "'"
+                        + " (computed " + formatDurationForLog(
+                                System.currentTimeMillis() - cachedResult.getComputationTimestamp()) + " ago)");
+
+                // Update legacy map for backward compatibility with chart rendering
+                returnSortedMapSingleModeByStruct.put(structure, cachedResult.getRankedModesAsLinkedHashMap());
+            } else {
+                // No cached results for this mode - clear legacy map
+                LOG_NMA.debug("No cached enhancement results for mode " + newActiveMode.getNumber()
+                        + ", tunnel '" + activeTunnel.getName() + "'");
+                returnSortedMapSingleModeByStruct.remove(structure);
+            }
+        } else {
+            // No tunnel or no mode active - clear legacy map
+            returnSortedMapSingleModeByStruct.remove(structure);
+        }
+
+        // Refresh chart to reflect the mode change
+        SwingUtilities.invokeLater(() -> {
+            NMADataset dataset = getDataset(NMADataType.NMA);
+            if (dataset != null) {
+                dataset.repaintJFreeChart();
+            }
+        });
     }
 
     @Override
@@ -26832,8 +27486,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Cancel any running suggestion computations
         suggestionManager.cancelComputation(removedStructure);
 
-        // Clean up any cached data
-        suggestionResultsByStruct.keySet().removeIf(k -> k.equals(removedStructure));
+        // Clean up any cached suggestion data (tunnel-aware storage)
+        clearAllSuggestionResults(removedStructure);
+        clearAllEnhancementResults(removedStructure);
+
         returnSortedMapSingleModeByStruct.remove(removedStructure);
         sphereResidueMapByStruct.remove(removedStructure);
         nmaCombinationMapByStruct.remove(removedStructure);
@@ -26955,7 +27611,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
 
         returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(struct));
-        suggestionResultsByStruct.keySet().removeIf(k -> k.equals(struct));
+        // Clean up any cached suggestion data (tunnel-aware storage)
+        clearAllSuggestionResults(struct);
+        clearAllEnhancementResults(struct);
+
         nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         activeNMAResultStructPromiseSetMap.keySet().removeIf(k -> k.equals(struct));
