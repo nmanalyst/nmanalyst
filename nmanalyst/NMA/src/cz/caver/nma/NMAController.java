@@ -4221,53 +4221,168 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj, Boolean isTunnelLoaded) {
-        //structureController.getFirstAmodeTraj.getTrajRange()ctiveStructure().getAtomPositions().getSnapshotCount();
         Structure structure = modeTraj.getStructure();
+
         if ((isTrajToAllTunnels() && !tunnelController.getTunnelResults(structure).isEmpty())) {
+            // Apply trajectory to ALL tunnels
             for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
                 saveCurrentMidTunnelSnapshot(structure);
-
-                /**
-                 * =============================================================
-                 * Reconstruction of the tunnel spheres
-                 * =============================================================
-                 */
                 addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel, isTunnelLoaded);
 
                 if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
                     duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
                 }
             }
-        } else if (getActiveTunnelByStruct(structure) != null && getActiveTunnelByStruct(structure).getStructure().equals(modeTraj.getStructure())) {
-            // TODO saving current mid tunnel snapshot in modeExploration
+        } else if (getActiveTunnelByStruct(structure) != null
+                && getActiveTunnelByStruct(structure).getStructure().equals(modeTraj.getStructure())) {
+
+            Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+
+            // Compute full trajectory for the selected tunnel
             saveCurrentMidTunnelSnapshot(structure);
+            addTunnelSnapshsotFromTrajectory(modeTraj, activeTunnel, isTunnelLoaded);
 
-            /**
-             * =============================================================
-             * Reconstruction of the tunnel spheres
-             * =============================================================
-             */
-            addTunnelSnapshsotFromTrajectory(modeTraj, getActiveTunnelByStruct(structure), isTunnelLoaded);
-            // TODO fix saved mid tunnel snapshots for left over tunnels (neede only for computed tunnels?)
+            if (activeTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
+                duplicatingLastTunnelSnapshotForTrajectory(activeTunnel);
+            }
 
-            for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
-                if (!currentTunnel.equals(getActiveTunnelByStruct(structure))) {
-                    int midTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnelByStruct(structure));
-                    TunnelSnapshot midTunnelSnapshot = currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId);
-                    if (midTunnelSnapshot != null) {
-                        midTunnelSnapshot.setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
-                        setTunnelComputedByModeTraj(getActiveTunnelByStruct(structure), true);
-                    } else if (currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId) != null) {
-                        currentTunnel.getTunnelSnapshotById(midTunnelSnapshotId).setSnapshotId(midTunnelSnapshotId + 1, midTunnelSnapshotId);
-                        setTunnelComputedByModeTraj(getActiveTunnelByStruct(structure), true);
+            // =====================================================================
+            // Place non-selected tunnels at undeformed structure frames.
+            //
+            // These tunnels have 1 snapshot (their original static geometry).
+            // Since we haven't computed how they deform, we place them at the
+            // structure frames where the protein is in its undeformed state
+            // (0.0 amplitude): the forward mid-point and its mirror.
+            //
+            // This replaces the old logic that tried to use setSnapshotId()
+            // (unreliable) and looked for snapshot IDs that didn't exist in
+            // non-selected tunnels.
+            // =====================================================================
+            TunnelResult latestResult = getLatestActiveTunnelResultByStruct(modeTraj.getStructure());
+            if (latestResult != null) {
+                for (Tunnel otherTunnel : latestResult.getTunnels()) {
+                    if (otherTunnel.equals(activeTunnel)) {
+                        continue; // Already trajectory-computed above
                     }
-                } else if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
-                    duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
+                    if (getIsTunnelComputedByModeTraj(otherTunnel)) {
+                        continue; // Already has its own trajectory from a previous computation
+                    }
+
+                    placeStaticTunnelOnUndeformedFrames(otherTunnel, modeTraj);
                 }
             }
         }
 
         setActiveInitialStructureSnapshotIdFromModeTraj(modeTraj.getStructure());
+    }
+
+    /**
+     * Places a non-trajectory-computed tunnel's single snapshot at the
+     * undeformed structure frames (mid-point and its mirror) so that the tunnel
+     * renders at the correct position in the oscillating trajectory.
+     *
+     * For a 17-frame trajectory with stepsToPeak=8 and midpoint at frame 4: -
+     * Forward undeformed: frame 4 (0.0 amplitude) - Mirrored undeformed: frame
+     * 12 (0.0 amplitude, return pass)
+     *
+     * The tunnel will only be visible at these two frames, which is
+     * scientifically correct — we don't know what the deformed tunnel looks
+     * like without computing it.
+     */
+    private void placeStaticTunnelOnUndeformedFrames(Tunnel tunnel, ModeTrajectory modeTraj) {
+        if (tunnel == null || modeTraj == null) {
+            return;
+        }
+
+        int tunnelSnapCount = tunnel.getTunnelSnapshotCount();
+        if (tunnelSnapCount != 1) {
+            LOG_NMA.debug("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
+                    + " has " + tunnelSnapCount + " snapshots — skipping (not a static tunnel).");
+            return;
+        }
+
+        int totalStructureFrames = modeTraj.getStructure().getSnapshotCount();
+        int stepsToPeakAmplitude = modeTraj.getTrajRangeNegPos();       // e.g. 8
+        int forwardMidIndex = stepsToPeakAmplitude / 2;                  // e.g. 4
+
+        // Mirrored mid-point calculation:
+        // Forward:  [0, 1, 2, 3, 4, 5, 6, 7, 8]  (indices 0-8)
+        // Mirrored: [7, 6, 5, 4, 3, 2, 1, 0]      (indices 9-16)
+        // Mirror of forward index 4 → position 9 + (8-1-4) = 9 + 3 = 12
+        // General: stepsToPeakAmplitude + (stepsToPeakAmplitude - 1 - forwardMidIndex) + 1
+        //        = stepsToPeakAmplitude + stepsToPeakAmplitude - forwardMidIndex
+        //        = 2 * stepsToPeakAmplitude - forwardMidIndex
+        int mirroredMidIndex = 2 * stepsToPeakAmplitude - forwardMidIndex; // e.g. 16 - 4 = 12
+
+        LOG_NMA.info("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
+                + " — placing at undeformed frames " + forwardMidIndex + " and " + mirroredMidIndex
+                + " (total structure frames: " + totalStructureFrames + ")");
+
+        // Validate indices
+        if (forwardMidIndex >= totalStructureFrames) {
+            LOG_NMA.warn("placeStaticTunnelOnUndeformedFrames: Forward mid index " + forwardMidIndex
+                    + " out of bounds (" + totalStructureFrames + " frames). Falling back to 0.");
+            forwardMidIndex = 0;
+        }
+        boolean addMirror = mirroredMidIndex >= 0 && mirroredMidIndex < totalStructureFrames
+                && mirroredMidIndex != forwardMidIndex;
+
+        TunnelSnapshot originalSnapshot = tunnel.getTunnelSnapshots().get(0);
+        List<Vector4f> originalSpheres = originalSnapshot.getSpheres();
+
+        // Create snapshot for forward mid-point
+        TunnelSnapshot forwardMidSnapshot = new TunnelSnapshot(tunnel.getId(), forwardMidIndex);
+        forwardMidSnapshot.setName(originalSnapshot.getName());
+        if (originalSpheres != null) {
+            for (Vector4f sph : originalSpheres) {
+                forwardMidSnapshot.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
+            }
+        }
+
+        // Create snapshot for mirrored mid-point
+        TunnelSnapshot mirroredMidSnapshot = null;
+        if (addMirror) {
+            mirroredMidSnapshot = new TunnelSnapshot(tunnel.getId(), mirroredMidIndex);
+            mirroredMidSnapshot.setName(originalSnapshot.getName() != null
+                    ? originalSnapshot.getName() + "_mirr" : "mid_mirr");
+            if (originalSpheres != null) {
+                for (Vector4f sph : originalSpheres) {
+                    mirroredMidSnapshot.addSphere(new Vector4f(sph.x, sph.y, sph.z, sph.w));
+                }
+            }
+        }
+
+        // Apply on EDT
+        final TunnelSnapshot fwdSnap = forwardMidSnapshot;
+        final TunnelSnapshot mirrSnap = mirroredMidSnapshot;
+        final int fwdMid = forwardMidIndex;
+
+        final CountDownLatch latch = new CountDownLatch(1);
+        modifyTunnelOnEDT(() -> {
+            try {
+                tunnel.getTunnelSnapshots().clear();
+                tunnel.addTunnelSnapshot(fwdSnap);
+                if (mirrSnap != null) {
+                    tunnel.addTunnelSnapshot(mirrSnap);
+                }
+                resolveTunnelLoadedFrames(tunnel);
+                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, fwdMid);
+                setTunnelComputedByModeTraj(tunnel, false); // NOT trajectory-computed — just placed
+                LOG_NMA.info("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
+                        + " placed with " + tunnel.getTunnelSnapshotCount()
+                        + " snapshot(s) at undeformed frames. Mid ID set to " + fwdMid);
+            } finally {
+                latch.countDown();
+            }
+        });
+
+        try {
+            if (!latch.await(2, TimeUnit.SECONDS)) {
+                LOG_NMA.warn("placeStaticTunnelOnUndeformedFrames: Timeout for tunnel " + tunnel.getName());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -16351,7 +16466,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    public void handleLoadedTunnelsWrtStructureDynamics(Structure structure, ModeTrajectory activeModeTraj, Tunnel activeTunnel) {
+    private void handleLoadedTunnelsWrtStructureDynamics(Structure structure, ModeTrajectory activeModeTraj, Tunnel activeTunnel) {
         saveCurrentMidTunnelSnapshot(structure);
 
         /**
@@ -16385,7 +16500,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         fixTunnelSnapshotOnTrajectory(activeModeTraj, structure, true);
     }
 
-    public void removeAllNonMidSnapshotsFromActiveTunnel(Structure structure, int trajIdToKeep, Boolean isActiveTunnelDisregarded) {
+    private void removeAllNonMidSnapshotsFromActiveTunnel(Structure structure, int trajIdToKeep, Boolean isActiveTunnelDisregarded) {
         if ((getActiveTunnelByStruct(structure) != null && getActiveTunnelByStruct(structure).getStructure().equals(structure))
                 || (isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             // No Caver3 trajectory has been computed before this traj.
