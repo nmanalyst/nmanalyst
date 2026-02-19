@@ -22674,24 +22674,50 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + ", structSnaps=" + structSnapCount + ", trajRange=" + trajRange
                 + ", tunnelSnaps=" + tunnelSnapCount + ", isActive=" + isActiveTunnel);
 
-        // Case 1: Tunnel and structure trajectories are fully aligned
-        if (isActiveTunnel && structSnapCount == trajRange + 1 && structSnapCount == tunnelSnapCount) {
-            int midId = (int) Math.ceil((double) trajRange / 4);
-            activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, midId);
-            LOG_NMA.info("setActiveInitialTunnelSnapshotId: Fully aligned -> mid ID = " + midId);
-            return;
-        }
-
-        // Case 2: Single tunnel snapshot (static tunnel on dynamic structure)
-        if (isActiveTunnel && tunnelSnapCount == 1) {
+        // =====================================================================
+        // Guard: If tunnel has only 1 snapshot, always use that snapshot's ID
+        // regardless of structure trajectory state. This tunnel hasn't had its
+        // trajectory computed yet — assigning a mid-frame ID that doesn't exist
+        // would cause NPE in downstream consumers (isTunnelValid, compSphereVecLocal, etc.)
+        // =====================================================================
+        if (tunnelSnapCount == 1) {
             int snapId = tunnel.getTunnelSnapshots().get(0).getSnapshotId();
             activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, snapId);
-            LOG_NMA.info("setActiveInitialTunnelSnapshotId: Single snapshot -> ID = " + snapId);
+            LOG_NMA.info("setActiveInitialTunnelSnapshotId: Single snapshot tunnel -> ID = " + snapId
+                    + " (tunnel " + tunnel.getName() + ", isActive=" + isActiveTunnel + ")");
             return;
         }
 
-        // Case 3: Mismatch between tunnel and structure snapshot counts — try name-based identification
-        if (isActiveTunnel && tunnelSnapCount >= 1 && tunnelSnapCount != structSnapCount) {
+        // =====================================================================
+        // Guard: If tunnel has 0 snapshots, default to 0 and warn
+        // =====================================================================
+        if (tunnelSnapCount == 0) {
+            LOG_NMA.warn("setActiveInitialTunnelSnapshotId: Tunnel " + tunnel.getName()
+                    + " has 0 snapshots. Defaulting to 0.");
+            activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, 0);
+            return;
+        }
+
+        // From here on, tunnel has 2+ snapshots (i.e. its trajectory has been computed)
+        // Case 1: Tunnel and structure trajectories are fully aligned
+        if (structSnapCount == trajRange + 1 && structSnapCount == tunnelSnapCount) {
+            int midId = (int) Math.ceil((double) trajRange / 4);
+
+            // Validate the computed mid ID actually exists
+            if (tunnel.getTunnelSnapshotById(midId) != null) {
+                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, midId);
+                LOG_NMA.info("setActiveInitialTunnelSnapshotId: Fully aligned -> mid ID = " + midId
+                        + " (tunnel " + tunnel.getName() + ", isActive=" + isActiveTunnel + ")");
+                return;
+            } else {
+                LOG_NMA.warn("setActiveInitialTunnelSnapshotId: Computed mid ID " + midId
+                        + " not found in tunnel " + tunnel.getName()
+                        + " (has " + tunnelSnapCount + " snapshots). Falling through to name-based matching.");
+            }
+        }
+
+        // Case 2: Mismatch between tunnel and structure snapshot counts — try name-based identification
+        if (tunnelSnapCount >= 1 && tunnelSnapCount != structSnapCount) {
             boolean found = false;
             for (TunnelSnapshot ts : tunnel.getTunnelSnapshots()) {
                 if (ts.getName() == null) {
@@ -22718,21 +22744,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (found) {
                 return;
             }
-            // Fall through to default if name matching failed
-            LOG_NMA.warn("setActiveInitialTunnelSnapshotId: Name-based matching failed for mismatched tunnel");
+            LOG_NMA.warn("setActiveInitialTunnelSnapshotId: Name-based matching failed for tunnel "
+                    + tunnel.getName() + " (tunnelSnaps=" + tunnelSnapCount + ", structSnaps=" + structSnapCount + ")");
         }
 
-        // Case 4: Non-active tunnel but trajectory is aligned
-        if (!isActiveTunnel && structSnapCount == trajRange + 1) {
+        // Case 3: Non-aligned but tunnel has multiple snapshots — compute mid and validate
+        if (structSnapCount == trajRange + 1 && tunnelSnapCount != structSnapCount) {
             int midId = (int) Math.ceil((double) trajRange / 4);
-            activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, midId);
-            LOG_NMA.info("setActiveInitialTunnelSnapshotId: Non-active, aligned -> mid ID = " + midId);
-            return;
+
+            if (tunnel.getTunnelSnapshotById(midId) != null) {
+                activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, midId);
+                LOG_NMA.info("setActiveInitialTunnelSnapshotId: Non-aligned, computed mid ID = " + midId
+                        + " exists in tunnel " + tunnel.getName());
+                return;
+            } else {
+                LOG_NMA.warn("setActiveInitialTunnelSnapshotId: Computed mid ID " + midId
+                        + " not found in tunnel " + tunnel.getName()
+                        + " (has " + tunnelSnapCount + " snapshots). Using first snapshot as fallback.");
+            }
         }
 
-        // Default fallback
-        activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, 0);
-        LOG_NMA.warn("setActiveInitialTunnelSnapshotId: No matching case -> defaulting to 0");
+        // Default fallback — use first available snapshot
+        int fallbackId = tunnel.getTunnelSnapshots().get(0).getSnapshotId();
+        activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, fallbackId);
+        LOG_NMA.warn("setActiveInitialTunnelSnapshotId: No matching case -> using first snapshot ID = " + fallbackId
+                + " for tunnel " + tunnel.getName());
     }
 
     /**

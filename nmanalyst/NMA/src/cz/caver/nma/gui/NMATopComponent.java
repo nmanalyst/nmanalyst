@@ -1688,7 +1688,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if ((nmaController.getActiveTunnelByStruct(struct) != null && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
                 || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
             if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
-                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() >= 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
+                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
                     // && !nmaController.getActiveCombinationByStruct(structure).getNmaSet().isEmpty())
                     // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
                     ) {
@@ -4479,7 +4479,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 int tunnelSnapshotCount = activeTunnel.getTunnelSnapshotCount();
                 log.debug("  isTunnelComputed: " + isTunnelComputed + ", snapshotCount: " + tunnelSnapshotCount);
 
-                if (!isTunnelComputed && tunnelSnapshotCount >= 1) {
+                if (!isTunnelComputed && tunnelSnapshotCount > 1) {
 
                     int reply = JOptionPane.showConfirmDialog(null,
                             "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
