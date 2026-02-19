@@ -5,6 +5,7 @@ import com.caversoft.structure.Structure;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
@@ -104,6 +105,51 @@ public final class ComputationRegistry {
      */
     private static final int MAX_GENERATIONS_TO_KEEP = 2;
 
+    /**
+     * Listeners to be notified when workspace loading completes. Thread-safe:
+     * all access through ConcurrentLinkedQueue.
+     */
+    private final ConcurrentLinkedQueue<Runnable> workspaceCompletionListeners = new ConcurrentLinkedQueue<>();
+
+    /**
+     * Registers a one-shot listener that fires when the current workspace
+     * loading completes. If no workspace is currently loading, the listener
+     * fires immediately.
+     *
+     * @param listener The callback to execute on completion
+     */
+    public void onWorkspaceLoadingComplete(Runnable listener) {
+        if (!isLoadingWorkspace()) {
+            // Not loading — fire immediately
+            LOG.debug("No workspace loading in progress — firing listener immediately");
+            listener.run();
+        } else {
+            // Queue for later
+            workspaceCompletionListeners.add(listener);
+            LOG.debug("Queued workspace completion listener (queue size: " + workspaceCompletionListeners.size() + ")");
+        }
+    }
+
+    /**
+     * Fires and clears all registered workspace completion listeners. Called
+     * internally from completeWorkspaceTransition().
+     */
+    private void fireWorkspaceCompletionListeners() {
+        int count = 0;
+        Runnable listener;
+        while ((listener = workspaceCompletionListeners.poll()) != null) {
+            try {
+                listener.run();
+                count++;
+            } catch (Exception ex) {
+                LOG.error("Error in workspace completion listener", ex);
+            }
+        }
+        if (count > 0) {
+            LOG.info("Fired " + count + " workspace completion listener(s)");
+        }
+    }
+
     // ==================== Workspace Lifecycle ====================
     /**
      * Begins a workspace transition.
@@ -143,8 +189,7 @@ public final class ComputationRegistry {
      * immediately after {@link #beginWorkspaceTransition()} in the load()
      * method.</p>
      *
-     * @param generation Cancel computations with generation < this value
-     * @ret
+     * @param generation Cancel computations with generation < this value @ret
      * urn The number of computations that were cancelled
      */
     public int cancelAllBefore(long generation) {
@@ -215,11 +260,13 @@ public final class ComputationRegistry {
         if (completedGen > 0) {
             LOG.info("Completed workspace transition to generation " + completedGen
                     + " with " + getStructureCount() + " structures");
+            // Clean up any computations that were marked for cancellation but haven't
+            // been unregistered yet
+            cleanupEndedComputations();
+            fireWorkspaceCompletionListeners();
+        } else {
+            LOG.debug("completeWorkspaceTransition called but no active transition (already completed)");
         }
-
-        // Clean up any computations that were marked for cancellation but haven't
-        // been unregistered yet
-        cleanupEndedComputations();
     }
 
     // ==================== Computation Lifecycle ====================

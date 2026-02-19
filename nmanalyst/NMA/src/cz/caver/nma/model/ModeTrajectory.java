@@ -37,7 +37,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.DoubleStream;
@@ -82,6 +81,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private static final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
     private final Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
     protected static Boolean isTrajAlreadyComputed = false;
+
+    List<String> skippedCoeffDetails = new ArrayList<>();
 
     protected ModeTrajectory(Builder<?> builder) {
         this.internalId = builder.internalId;
@@ -618,92 +619,76 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // Generate coefficient ranges for trajectory
-        // Negative values: from -amplitude to 0 in increments of amplitude/(trajRangeNegPos/2)
         DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude,
                 i -> i + (this.amplitude / (this.trajRangeNegPos / 2.)))
                 .limit(this.trajRangeNegPos / 2);
 
-        // Positive values: from smallest increment to amplitude in increments of amplitude/(trajRangeNegPos/2)
         DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2),
                 i -> i + (this.amplitude / (this.trajRangeNegPos / 2)))
                 .limit(this.trajRangeNegPos / 2);
 
-        // Include zero point for the middle
         DoubleStream stream1 = DoubleStream.of(0);
 
-        // Combine all coefficient streams: negative → zero → positive
         DoubleStream coeffList = DoubleStream.concat(
                 DoubleStream.concat(coeffListNeg, stream1), coeffListPos);
 
-        // Get atom positions for the structure
         AtomPositions ap = this.structure.getAtomPositions();
-
-        // The main index is half of the trajectory range (where amplitude = 0)
-        int mainindex = this.trajRangeNegPos / 2;
 
         // Ensure the proper main index is tracked in the NMAController
         nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
 
-        // Store the original positions if not already stored - this is critical
-        // for preventing compounding deformations on repeated trajectory computations
+        // Store the original positions if not already stored
         if (nmaController.getInitialPositionMapByStruct(this.structure,
                 nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure))
                 .get(this.structure) == null) {
 
             log.info("Storing original positions for structure " + this.structure.getName());
 
-            // Store positions using the main index
             nmaController.getInitialPositionMapByStruct(
                     this.structure,
                     nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
         }
 
-        // Collections to store computed data (instead of directly modifying structure)
+        // FIX: Collections are populated ONLY for successful snapshots
         List<List<Vector3f>> snapshotsToAdd = new ArrayList<>();
-        List<Double> coeffListDouble = new ArrayList<>();
-        List<File> filesToSet = new ArrayList<>(this.structure.getSources());
+        List<Double> successfulCoeffs = new ArrayList<>();
+        List<File> baseSources = new ArrayList<>(this.structure.getSources());
 
         // For progress tracking
         final int totalSteps = this.trajRangeNegPos + 1;
         AtomicInteger currentStep = new AtomicInteger(0);
+        AtomicInteger skippedSnapshots = new AtomicInteger(0);
 
-        // Get all atoms and filter to relevant CA atoms
+        // Track the index of the zero-coefficient snapshot within successful snapshots
+        int zeroCoeffIndex = -1;
+
         List<Atom> allAtoms = nmaController.getStructureAllAtoms(this.structure);
         List<Atom> calphaAtomsByChain = nmaController.getStructureCAlphaAtomsByChain(
                 this.structure, this.chains, allAtoms);
 
-        // Process each coefficient to generate the corresponding snapshot
-        coeffList.forEach((double coeff) -> {
-            // Support for interruption
-            if (Thread.currentThread().isInterrupted()) {
-                return;
-            }
+        double[] coeffArray = coeffList.toArray();
 
-            // Add source file with coefficient appended to name
-            if (!filesToSet.isEmpty()) {
-                filesToSet.add(new File(filesToSet.get(0).getAbsolutePath() + coeff));
+        for (double coeff : coeffArray) {
+            if (Thread.currentThread().isInterrupted()) {
+                log.info("Trajectory computation interrupted at coefficient " + coeff);
+                break;
             }
-            coeffListDouble.add(coeff);
 
             // Variables for snapshot computation
             Map<Atom, Vector3f> currSnapMap = null;
-            List<Vector3f> currSnapTransList = null;
             Map<Atom, Vector3f> currSnapTransMap = null;
 
             // Generate coefficient list for each mode
             List<Float> coeffFloatList = new ArrayList<>();
             double divCpt = 0;
 
-            // Handle combinations vs single modes differently
             if (nmaController.getActiveCombinationByStruct(this.structure) != null) {
-                // For combinations without phases
                 if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
                     for (NMA nm : nmaList) {
                         divCpt = divCpt + (coeff / nmaList.size());
                         coeffFloatList.add((float) divCpt);
                     }
-                } // For combinations with phases
-                else {
+                } else {
                     for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
                         divCpt = divCpt + (coeff / nmaList.size());
                         if (Math.signum(phase) == -1) {
@@ -713,22 +698,22 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         }
                     }
                 }
-            } // For single mode
-            else {
+            } else {
                 coeffFloatList.add((float) coeff);
             }
 
             try {
-                // Compute snapshot based on normal modes and coefficients
-                // This uses our modified method that prevents compounding deformations
                 currSnapMap = this.computeSnapshot(calphaAtomsByChain, new ArrayList<>(nmaList), coeffFloatList);
             } catch (IOException | IncompleteDataException ex) {
-                // Log exception but continue
-                Logger.getLogger(ModeTrajectory.class.getName()).log(
-                        Level.SEVERE, "Error computing snapshot", ex);
+                log.error("Error computing CA snapshot at coeff=" + coeff + " for " + this.structure.getName(), ex);
+                skippedSnapshots.incrementAndGet();
+                skippedCoeffDetails.add("coeff=" + coeff + " (CA displacement failed)");
+                if (progressCallback != null) {
+                    progressCallback.accept((int) (100 * currentStep.incrementAndGet() / totalSteps));
+                }
+                continue;
             }
 
-            // Rebuild side chains based on CA atom positions
             try {
                 if (nmaController.isScRebuildReworkedKonradQuaternion()) {
                     currSnapTransMap = this.rebuildSCReloadedRMSReworked(
@@ -737,89 +722,120 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     currSnapTransMap = this.rebuildSCReloaded(
                             currSnapMap, calphaAtomsByChain, 2, 4);
                 }
-            } catch (IOException | NullPointerException ex) {
-                Logger.getLogger(ModeTrajectory.class.getName()).log(
-                        Level.SEVERE, "Error rebuilding side chains", ex);
+            } catch (IOException ex) {
+                log.error("Error rebuilding side chains at coeff=" + coeff + " for " + this.structure.getName(), ex);
+                skippedSnapshots.incrementAndGet();
+                skippedCoeffDetails.add("coeff=" + coeff + " (side-chain alignment failed: " + ex.getMessage() + ")");
+                if (progressCallback != null) {
+                    progressCallback.accept((int) (100 * currentStep.incrementAndGet() / totalSteps));
+                }
+                continue;
             }
 
-            // Process computed snapshot if available
+            // FIX: Only add to ALL tracking collections AFTER both computations succeed
             if (currSnapTransMap != null) {
-                // Convert map to ordered list of vectors
-                currSnapTransList = currSnapTransMap.entrySet().stream()
+                List<Vector3f> currSnapTransList = currSnapTransMap.entrySet().stream()
                         .sorted(Comparator.comparing(Map.Entry::getKey))
                         .map(Map.Entry::getValue)
                         .collect(Collectors.toList());
 
-                // Add to our collection instead of directly modifying structure
+                // Track zero-coefficient index for mainindex calculation
+                if (Math.abs(coeff) < 1e-12) {
+                    zeroCoeffIndex = snapshotsToAdd.size();
+                }
+
                 snapshotsToAdd.add(currSnapTransList);
+                successfulCoeffs.add(coeff);
                 this.currSnapMapBySnapId.put(snapshotsToAdd.size(), currSnapTransMap);
             }
 
-            // Report progress
             if (progressCallback != null) {
-                int progress = (int) (100 * currentStep.incrementAndGet() / totalSteps);
-                progressCallback.accept(progress);
+                progressCallback.accept((int) (100 * currentStep.incrementAndGet() / totalSteps));
             }
-        });
+        }
+
+        // ============ Post-loop validation ============
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Trajectory computation was interrupted during snapshot generation");
+        }
+
+        if (snapshotsToAdd.isEmpty()) {
+            throw new IllegalStateException("No valid snapshots were computed — trajectory cannot be formed. "
+                    + skippedSnapshots.get() + " snapshots were skipped due to errors.");
+        }
+
+        if (skippedSnapshots.get() > 0) {
+            log.error("Trajectory for " + this.structure.getName() + " completed with "
+                    + skippedSnapshots.get() + " SKIPPED snapshots out of " + totalSteps
+                    + " total. " + snapshotsToAdd.size() + " snapshots succeeded. "
+                    + "The trajectory will have reduced amplitude range.");
+        }
+
+        // FIX: Compute mainindex from actual successful snapshots, not assumed full range
+        int mainindex;
+        if (zeroCoeffIndex >= 0) {
+            mainindex = zeroCoeffIndex;
+            log.debug("Zero-coefficient snapshot at index " + mainindex + " of " + snapshotsToAdd.size());
+        } else {
+            // Zero coefficient was skipped (shouldn't happen, but handle it)
+            mainindex = snapshotsToAdd.size() / 2;
+            log.warn("Zero-coefficient snapshot was not computed. Using midpoint index " + mainindex
+                    + " as fallback. This may cause reference position mismatch.");
+        }
+
+        // FIX: Build filesToSet from successful coefficients only
+        List<File> filesToSet = new ArrayList<>(baseSources);
+        for (Double coeff : successfulCoeffs) {
+            if (!baseSources.isEmpty()) {
+                filesToSet.add(new File(baseSources.get(0).getAbsolutePath() + coeff));
+            }
+        }
 
         // =========================================================================
         // Create oscillation by mirroring snapshots
         // =========================================================================
-        // First, keep track of the forward trajectory
         List<List<Vector3f>> forwardSnapshots = new ArrayList<>(snapshotsToAdd);
 
-        // Collections for the reversed part
         List<List<Vector3f>> reversedSnapshots = new ArrayList<>();
-        List<Double> reversedCoeffs = new ArrayList<>();
 
-        // Process mirroring only if we have snapshots
-        if (!forwardSnapshots.isEmpty()) {
-            // This is the snapshot at the maximum amplitude (e.g., 10)
-            // We don't need to use it, but keeping reference for clarity
-            List<Vector3f> peakSnapshot = forwardSnapshots.get(forwardSnapshots.size() - 1);
-
-            // Copy snapshots list for mirroring
-            List<List<Vector3f>> toMirror = new ArrayList<>(forwardSnapshots);
-
-            // CRITICAL: Start from second-to-last snapshot (index size-2) to avoid 
-            // duplicating the peak amplitude, creating proper oscillation
-            for (int i = toMirror.size() - 2; i >= 0; i--) {
-                reversedSnapshots.add(toMirror.get(i));
+        if (forwardSnapshots.size() > 1) {
+            // Mirror from second-to-last back to first (excludes peak to avoid duplication)
+            for (int i = forwardSnapshots.size() - 2; i >= 0; i--) {
+                reversedSnapshots.add(forwardSnapshots.get(i));
             }
 
-            // Handle coefficient list for reverse part
-            if (!coeffListDouble.isEmpty()) {
-                // Skip the peak value (index size-1) for the reverse coefficients
-                for (int i = coeffListDouble.size() - 2; i >= 0; i--) {
-                    reversedCoeffs.add(coeffListDouble.get(i));
-                }
-
-                // Add files for oscillation part
-                for (Double coeff : reversedCoeffs) {
-                    if (!filesToSet.isEmpty()) {
-                        filesToSet.add(new File(
-                                filesToSet.get(0).getAbsolutePath() + "_2_" + coeff));
-                    }
+            // Add files for the mirrored part
+            // The mirrored coefficients go from second-to-last back to first
+            for (int i = successfulCoeffs.size() - 2; i >= 0; i--) {
+                if (!baseSources.isEmpty()) {
+                    filesToSet.add(new File(
+                            baseSources.get(0).getAbsolutePath() + "_2_" + successfulCoeffs.get(i)));
                 }
             }
+        } else {
+            log.warn("Only " + forwardSnapshots.size() + " forward snapshot(s) — "
+                    + "cannot create oscillation. Trajectory will be static.");
         }
 
-        // Combine forward and reverse trajectories for complete oscillation
+        // Combine forward and reverse for complete oscillation
         List<List<Vector3f>> allSnapshots = new ArrayList<>();
-        allSnapshots.addAll(forwardSnapshots);     // Forward trajectory (includes peak)
-        allSnapshots.addAll(reversedSnapshots);    // Reversed trajectory (excludes peak)
+        allSnapshots.addAll(forwardSnapshots);
+        allSnapshots.addAll(reversedSnapshots);
 
-        // Should always remove initial PDB snapshot for proper oscillation
         boolean shouldRemoveInitialSnapshot = true;
 
-        // If this is a first-time computation, add additional logging
         if (ap.getSnapshotCount() <= 1) {
             log.debug("First time trajectory computation for " + this.structure.getName());
         }
 
-        // Create and return result object
+        log.info("Trajectory for " + this.structure.getName() + ": "
+                + forwardSnapshots.size() + " forward + " + reversedSnapshots.size() + " mirrored = "
+                + allSnapshots.size() + " total snapshots. Main index: " + mainindex
+                + (skippedSnapshots.get() > 0 ? " (" + skippedSnapshots.get() + " skipped)" : ""));
+
         return new EDTStructureModifier.TrajectoryModificationResult(
-                allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot);
+                allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot,
+                skippedSnapshots.get(), totalSteps, skippedCoeffDetails);
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
@@ -1668,7 +1684,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             Map<Atom, Vector3f> calphaModePosMap,
             List<Atom> cAlphaAtomList,
             int atomSpanFromMiddle,
-            int atomRepeat) {
+            int atomRepeat) throws IOException {
 
         // Use configurable neighbor span when Kabsch is enabled
         final int effectiveSpan = useKabschForTrajectory ? kabschNeighborSpan : atomSpanFromMiddle;
@@ -1712,7 +1728,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
             if (atom.isAlphaCarbon()) {
-                // Corresponding calpha residue
                 if (!res.isSolvent() && res.isAminoAcid()
                         && this.chains.contains(atom.getChain())
                         && res.getId() != resPrev.getId()
@@ -1720,10 +1735,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
                     id = cAlphaAtomList.indexOf(atom);
 
+                    // ============ FIX: Use effectiveSpan consistently for ALL edge cases ============
                     List<Integer> spanListEdgeStart = IntStream.rangeClosed(0, effectiveSpan - 1)
                             .boxed().collect(Collectors.toList());
+                    // FIX: was using atomSpanFromMiddle for end edge — now uses effectiveSpan
                     int end = cAlphaAtomList.size();
-                    int start = end - atomSpanFromMiddle;
+                    int start = end - effectiveSpan;
                     List<Integer> spanListEdgeEnd = IntStream.range(start, end)
                             .map(i -> start + (end - 1 - i)).boxed().collect(Collectors.toList());
 
@@ -1735,14 +1752,18 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         List<Integer> listFirstEdge = new ArrayList<>();
                         listFirstEdge.addAll(spanListEdgeStart);
                         listFirstEdge.add(effectiveSpan);
-                        listFirstEdge.addAll(IntStream.rangeClosed(effectiveSpan + 1, 2 * effectiveSpan).boxed().collect(Collectors.toList()));
+                        listFirstEdge.addAll(IntStream.rangeClosed(effectiveSpan + 1, 2 * effectiveSpan)
+                                .boxed().collect(Collectors.toList()));
                         for (int i : listFirstEdge) {
-                            refs[i] = cAlphaAtomList.get(i);
-                            refs2[i] = cAlphaAtomList.get(i);
+                            if (i >= 0 && i < cAlphaAtomList.size()) {
+                                refs[i] = cAlphaAtomList.get(i);
+                                refs2[i] = cAlphaAtomList.get(i);
+                            }
                         }
                         // End edge case
                     } else if (spanListEdgeEnd.contains(id)) {
                         List<Integer> listLastEdge = new ArrayList<>();
+                        // FIX: Use effectiveSpan consistently here too
                         int idMiddleSpanFromEnd = spanListEdgeEnd.get(spanListEdgeEnd.size() - 1) - 1;
                         int startEdgeEnd = idMiddleSpanFromEnd - effectiveSpan;
                         int endEdgeEnd = idMiddleSpanFromEnd - 1;
@@ -1756,10 +1777,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         while (it1.hasNext() && it2.hasNext()) {
                             int value1 = (int) it1.next();
                             int value2 = (int) it2.next();
-                            refs[value2] = cAlphaAtomList.get(value1);
-                            refs2[value2] = cAlphaAtomList.get(value1);
+                            if (value1 >= 0 && value1 < cAlphaAtomList.size()) {
+                                refs[value2] = cAlphaAtomList.get(value1);
+                                refs2[value2] = cAlphaAtomList.get(value1);
+                            }
                         }
-                        // Common case inside the protein sequence
+                        // Common case
                     } else {
                         List<Integer> listCommonCasePos = IntStream.rangeClosed(id + 1, id + effectiveSpan)
                                 .boxed().collect(Collectors.toList());
@@ -1777,21 +1800,47 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         while (it1.hasNext() && it2.hasNext()) {
                             int value1 = (int) it1.next();
                             int value2 = (int) it2.next();
-                            refs[value2] = cAlphaAtomList.get(value1);
-                            refs2[value2] = cAlphaAtomList.get(value1);
+                            if (value1 >= 0 && value1 < cAlphaAtomList.size()) {
+                                refs[value2] = cAlphaAtomList.get(value1);
+                                refs2[value2] = cAlphaAtomList.get(value1);
+                            }
                         }
                     }
 
-                    // Build ref and ref2 arrays (original and displaced positions)
+                    // ============ FIX: Build ref/ref2 arrays with null safety ============
                     Iterator itRefs = Arrays.asList(refs).iterator();
                     Iterator itListOfIdNbAtoms = listOfIdNbAtoms.iterator();
                     while (itRefs.hasNext() && itListOfIdNbAtoms.hasNext()) {
                         Atom value1 = (Atom) itRefs.next();
                         int value2 = (int) itListOfIdNbAtoms.next();
-                        ref[value2] = new Vector3f(value1.getPosition(initialSnapId));
-                        ref2[value2] = new Vector3f(calphaModePosMap.get(value1));
 
-                        // Collect masses for weighted alignment
+                        if (value1 == null) {
+                            throw new IOException("rebuildSCReloaded: null ref atom at span index " + value2
+                                    + " for CA atom id=" + id + " in " + this.structure.getName()
+                                    + ". Cannot compute side-chain reconstruction for this snapshot.");
+                        }
+
+                        // FIX: Guard against missing original position (stale snapshot index)
+                        Vector3f originalPos = value1.getPosition(initialSnapId);
+                        if (originalPos == null) {
+                            throw new IOException("rebuildSCReloaded: atom " + value1
+                                    + " has no position at snapshot index " + initialSnapId
+                                    + " for CA atom id=" + id + " in " + this.structure.getName()
+                                    + ". The initial snapshot may not be loaded yet or has been cleared.");
+                        }
+
+                        Vector3f displacedPos = calphaModePosMap.get(value1);
+                        if (displacedPos == null) {
+                            throw new IOException("rebuildSCReloaded: atom " + value1
+                                    + " not found in calphaModePosMap at span index " + value2
+                                    + " for CA atom id=" + id + " in " + this.structure.getName()
+                                    + ". Displacement data is incomplete.");
+                        }
+
+                        ref[value2] = new Vector3f(originalPos);
+                        ref2[value2] = new Vector3f(displacedPos);
+
+                        // Collect masses for weighted alignment (Kabsch path)
                         if (useKabschForTrajectory && masses != null && massDataMap != null) {
                             Double mass = massDataMap.get(value1.getResidue());
                             masses[value2] = (mass != null) ? mass : defaultMass;
@@ -1804,9 +1853,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     Matrix4f rotationB = null;
                     KabschAlignment kabschAlignment = null;
 
+                    // ========== KABSCH-HORN PATH (Mass-Weighted) ==========
+                    // Use mass-weighted alignment for physical accuracy
                     if (useKabschForTrajectory) {
-                        // ========== KABSCH-HORN PATH (Mass-Weighted) ==========
-                        // Use mass-weighted alignment for physical accuracy
                         kabschAlignment = KabschAlignment.alignWeighted(ref, ref2, masses);
                     } else {
                         // ========== CE PATH (Original) ==========
@@ -1827,21 +1876,28 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                         try {
                             sa = ce.align(ref2Upsampled, refUpsampled);
                         } catch (NullPointerException ex) {
-                            log.error("NMA Trajectory Computation error");
-                            throw new NullPointerException(ex.getMessage());
+                            throw new IOException("rebuildSCReloaded: CE alignment threw NPE at CA id=" + id
+                                    + " in " + this.structure.getName()
+                                    + ". Input coordinates may be degenerate.", ex);
                         }
+
+                        // FIX: Handle CE alignment failure (returns null on bad RMSD)
+                        if (sa == null || sa.getTranslationA() == null || sa.getTranslationB() == null || sa.getRotationMatrix() == null) {
+                            throw new IOException("rebuildSCReloaded: CE alignment failed at CA id=" + id
+                                    + " in " + this.structure.getName()
+                                    + ". The local atomic environment may be too degenerate for alignment "
+                                    + "(e.g., near chain terminus or deformation too large at this amplitude).");
+                        }
+
                         translationA = sa.getTranslationA();
                         translationB = sa.getTranslationB();
                         rotationB = sa.getRotationMatrix();
                     }
 
                     // ========== APPLY TRANSFORMATION TO SIDE-CHAIN ATOMS ==========
-                    List<Atom> allResidueAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                        allResidueAtoms = new ArrayList<>(res.getAllAtoms());
-                    } else {
-                        allResidueAtoms = new ArrayList<>(res.getAtoms());
-                    }
+                    List<Atom> allResidueAtoms = nmaController.getIsStructAlternateMap().get(this.structure)
+                            ? new ArrayList<>(res.getAllAtoms())
+                            : new ArrayList<>(res.getAtoms());
 
                     for (Atom atRes : allResidueAtoms) {
                         if (!atRes.isAlphaCarbon()) {
@@ -1858,9 +1914,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                                         origPos.x + translationB.x,
                                         origPos.y + translationB.y,
                                         origPos.z + translationB.z);
-                                // Rotating the vector by rotationB
                                 rotationB.transform(tempVec);
-                                // Translating the vector by inverse translationA
                                 tempVec.x -= translationA.x;
                                 tempVec.y -= translationA.y;
                                 tempVec.z -= translationA.z;
@@ -1870,20 +1924,21 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             returnVecMap.put(atRes, transformedPos);
 
                         } else if (nmaController.getAtomIsAlternateLocationMatching(atRes)) {
-                            returnVecMap.put(atRes, new Vector3f(
-                                    calphaModePosMap.get(atRes).x,
-                                    calphaModePosMap.get(atRes).y,
-                                    calphaModePosMap.get(atRes).z));
+                            // FIX: null-safe access to displaced positions
+                            Vector3f displaced = calphaModePosMap.get(atRes);
+                            if (displaced != null) {
+                                returnVecMap.put(atRes, new Vector3f(displaced.x, displaced.y, displaced.z));
+                            } else {
+                                log.warn("rebuildSCReloaded: CA atom " + atRes + " missing from displaced map, using original");
+                                returnVecMap.put(atRes, new Vector3f(atRes.getPosition(initialSnapId)));
+                            }
                         }
                     }
 
                 } else if (atom.getAlternateLocation() != atom.getResidue().getPreferredAlternateLocation()) {
-                    List<Atom> allResAtoms = null;
-                    if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                        allResAtoms = new ArrayList<>(res.getAllAtoms());
-                    } else {
-                        allResAtoms = new ArrayList<>(res.getAtoms());
-                    }
+                    List<Atom> allResAtoms = nmaController.getIsStructAlternateMap().get(this.structure)
+                            ? new ArrayList<>(res.getAllAtoms())
+                            : new ArrayList<>(res.getAtoms());
                     for (Atom atResN : allResAtoms) {
                         returnVecMap.put(atResN, new Vector3f(
                                 atResN.getPosition(initialSnapId).x,
@@ -1894,12 +1949,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 resPrev = res;
 
             } else if (res.isSolvent() || !res.isAminoAcid() || !this.chains.contains(atom.getChain())) {
-                List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                    allResAtoms = new ArrayList<>(res.getAllAtoms());
-                } else {
-                    allResAtoms = new ArrayList<>(res.getAtoms());
-                }
+                List<Atom> allResAtoms = nmaController.getIsStructAlternateMap().get(this.structure)
+                        ? new ArrayList<>(res.getAllAtoms())
+                        : new ArrayList<>(res.getAtoms());
                 for (Atom atResN : allResAtoms) {
                     returnVecMap.put(atResN, new Vector3f(
                             atResN.getPosition(initialSnapId).x,
@@ -1907,12 +1959,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             atResN.getPosition(initialSnapId).z));
                 }
             } else if (res.getAlphaCarbon() == null) {
-                List<Atom> allResAtoms = null;
-                if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-                    allResAtoms = new ArrayList<>(res.getAllAtoms());
-                } else {
-                    allResAtoms = new ArrayList<>(res.getAtoms());
-                }
+                List<Atom> allResAtoms = nmaController.getIsStructAlternateMap().get(this.structure)
+                        ? new ArrayList<>(res.getAllAtoms())
+                        : new ArrayList<>(res.getAtoms());
                 for (Atom atResN : allResAtoms) {
                     returnVecMap.put(atResN, new Vector3f(
                             atResN.getPosition(initialSnapId).x,
@@ -1924,11 +1973,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return returnVecMap;
     }
 
-    public RotationTransformationMatrix computeLocalizedATraceTransformation(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int id,
+    public RotationTransformationMatrix computeLocalizedATraceTransformation(
+            Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int id,
             int initialSnapId, int atomSpanFromMiddle, int atomRepeat) throws IOException {
-        /**
-         * LOCAL VARIABLES
-         */
+
+        // LOCAL VARIABLES
         Atom[] refs;
         Atom[] refs2;
 
@@ -1966,7 +2015,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         quatRot[2][1][2][3] = 2;
 
         List<Integer> spanListEdgeStart = IntStream.rangeClosed(0, atomSpanFromMiddle - 1).boxed().collect(Collectors.toList());
-        int end = cAlphaAtomsByChainList.size() /*- 1*/;
+        int end = cAlphaAtomsByChainList.size();
         int start = end - atomSpanFromMiddle;
         List<Integer> spanListEdgeEnd = IntStream.range(start, end).map(i -> start + (end - 1 - i)).boxed().collect(Collectors.toList());
 
@@ -1980,8 +2029,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             listFirstEdge.add(atomSpanFromMiddle);
             listFirstEdge.addAll(IntStream.rangeClosed(atomSpanFromMiddle + 1, 2 * atomSpanFromMiddle).boxed().collect(Collectors.toList()));
             for (int i : listFirstEdge) {
-                refs[i] = cAlphaAtomsByChainList.get(i);
-                refs2[i] = cAlphaAtomsByChainList.get(i);
+                // FIX: Bounds check
+                if (i >= 0 && i < cAlphaAtomsByChainList.size()) {
+                    refs[i] = cAlphaAtomsByChainList.get(i);
+                    refs2[i] = cAlphaAtomsByChainList.get(i);
+                }
             }
 
             // End edge case
@@ -1999,12 +2051,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             while (it1.hasNext() && it2.hasNext()) {
                 int value1 = (int) it1.next();
                 int value2 = (int) it2.next();
-
-                refs[value2] = cAlphaAtomsByChainList.get(value1);
-                refs2[value2] = cAlphaAtomsByChainList.get(value1);
+                // FIX: Bounds check
+                if (value1 >= 0 && value1 < cAlphaAtomsByChainList.size()) {
+                    refs[value2] = cAlphaAtomsByChainList.get(value1);
+                    refs2[value2] = cAlphaAtomsByChainList.get(value1);
+                }
             }
 
-            // Common case inside the protein sequence
+            // Common case
         } else {
             List<Integer> listCommonCasePos = IntStream.rangeClosed(id + 1, id + atomSpanFromMiddle).boxed().collect(Collectors.toList());
             int startNeg = id - atomSpanFromMiddle;
@@ -2020,20 +2074,44 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             while (it1.hasNext() && it2.hasNext()) {
                 int value1 = (int) it1.next();
                 int value2 = (int) it2.next();
-
-                refs[value2] = cAlphaAtomsByChainList.get(value1);
-                refs2[value2] = cAlphaAtomsByChainList.get(value1);
+                // FIX: Bounds check
+                if (value1 >= 0 && value1 < cAlphaAtomsByChainList.size()) {
+                    refs[value2] = cAlphaAtomsByChainList.get(value1);
+                    refs2[value2] = cAlphaAtomsByChainList.get(value1);
+                }
             }
         }
 
+        // ============ FIX: Build ref/ref2 with null safety ============
         Iterator itRefs = Arrays.asList(refs).iterator();
         Iterator itListOfIdNbAtoms = listOfIdNbAtoms.iterator();
         while (itRefs.hasNext() && itListOfIdNbAtoms.hasNext()) {
             Atom value1 = (Atom) itRefs.next();
             int value2 = (int) itListOfIdNbAtoms.next();
 
-            ref[value2] = new Vector3f(value1.getPosition(initialSnapId));
-            ref2[value2] = new Vector3f(calphaModePosMap.get(value1));
+            if (value1 == null) {
+                throw new IOException("computeLocalizedATraceTransformation: null ref atom at span index "
+                        + value2 + " for CA id=" + id + " in " + this.structure.getName());
+            }
+
+            // FIX: Guard against missing original position
+            Vector3f originalPos = value1.getPosition(initialSnapId);
+            if (originalPos == null) {
+                throw new IOException("computeLocalizedATraceTransformation: atom " + value1
+                        + " has no position at snapshot index " + initialSnapId
+                        + " for CA id=" + id + " in " + this.structure.getName()
+                        + ". Initial snapshot may not be loaded.");
+            }
+
+            Vector3f displacedPos = calphaModePosMap.get(value1);
+            if (displacedPos == null) {
+                throw new IOException("computeLocalizedATraceTransformation: atom " + value1
+                        + " not found in calphaModePosMap at span index " + value2
+                        + " for CA id=" + id + " in " + this.structure.getName());
+            }
+
+            ref[value2] = new Vector3f(originalPos);
+            ref2[value2] = new Vector3f(displacedPos);
         }
 
         RotationTransformationMatrix rotationTransMtrx = calculateTransformationSC(atomRepeat, totalNumberAtomsInSpan, refs2, refs, ref2, ref, quatRot);
@@ -2045,15 +2123,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             HashMap<Atom, Vector3f> returnVecMap, Atom referenceAlphaCarbon, char preferredAltLoc) {
         List<Atom> allResidueAtoms = getAllResidueAtoms(residue);
 
-        // Get the transformed position of the preferred alpha carbon
         Vector3f preferredAlphaCarbonPos = calphaModePosMap.get(referenceAlphaCarbon);
+        if (preferredAlphaCarbonPos == null) {
+            // This should never happen if processAlphaCarbon validated containsKey first,
+            // but if it does, it means the map was mutated concurrently
+            throw new IllegalStateException("applyTransformationToResidue: referenceAlphaCarbon " + referenceAlphaCarbon
+                    + " disappeared from calphaModePosMap for residue " + residue.getId()
+                    + ". Possible concurrent modification of displacement data.");
+        }
 
         for (Atom atom : allResidueAtoms) {
             Vector3f originalPos = atom.getPosition(initialSnapId);
             Vector3f transformedPos;
 
             if (atom.isAlphaCarbon()) {
-                // For alpha carbons, use the position from calphaModePosMap
                 transformedPos = preferredAlphaCarbonPos;
             } else {
                 // For non-alpha atoms, apply the transformation
@@ -2113,7 +2196,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     private void processAlphaCarbon(Atom alphaCarbon, Residue residue, Residue previousResidue, int initialSnapId,
             Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList,
-            int atomSpanFromMiddle, int atomRepeat, HashMap<Atom, Vector3f> returnVecMap) throws IOException {
+            int atomSpanFromMiddle, int atomRepeat, HashMap<Atom, Vector3f> returnVecMap) throws IOException, IncompleteDataException {
 
         if (isEligibleAlphaCarbon(alphaCarbon, residue, previousResidue)) {
             char preferredAltLoc = residue.getPreferredAlternateLocation();
@@ -2125,6 +2208,22 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             .orElse(alphaCarbon);
 
             int id = cAlphaAtomsByChainList.indexOf(preferredAlphaCarbon);
+
+            // FIX: Fail the snapshot if data is inconsistent
+            if (id < 0) {
+                throw new IncompleteDataException("processAlphaCarbon: preferredAlphaCarbon " + preferredAlphaCarbon
+                        + " not found in cAlphaAtomsByChainList for residue " + residue.getId()
+                        + " in structure " + this.structure.getName()
+                        + ". This indicates a stale atom list or chain mismatch.");
+            }
+
+            if (!calphaModePosMap.containsKey(preferredAlphaCarbon)) {
+                throw new IncompleteDataException("processAlphaCarbon: preferredAlphaCarbon " + preferredAlphaCarbon
+                        + " not found in calphaModePosMap for residue " + residue.getId()
+                        + " in structure " + this.structure.getName()
+                        + ". The displacement computation did not produce a position for this atom.");
+            }
+
             RotationTransformationMatrix rotationTransMtrx = computeLocalizedATraceTransformation(calphaModePosMap,
                     cAlphaAtomsByChainList, id, initialSnapId,
                     atomSpanFromMiddle, atomRepeat);
@@ -2150,7 +2249,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return notSolvent && isAminoAcid && inSelectedChain && notPreviousResidue && alternateLocationMatches;
     }
 
-    public HashMap<Atom, Vector3f> rebuildSCReloadedRMSReworked(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int atomSpanFromMiddle, int atomRepeat) throws IOException {
+    public HashMap<Atom, Vector3f> rebuildSCReloadedRMSReworked(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int atomSpanFromMiddle, int atomRepeat) throws IOException, IncompleteDataException {
         HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
         List<Atom> structureAllAtoms = nmaController.getStructureAllAtoms(this.structure);
         Residue previousResidue = getPreviousResidue(structureAllAtoms);
@@ -2400,17 +2499,34 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // Calculate mass weighting for the atoms to transform
-        Map<Residue, Double> massesOfAtomsToTransformMap = null;
         Map<Residue, Double> myMassValuesMap = nmaController.getMassesDataByStruct(this.structure);
-        if (myMassValuesMap != null) {
-            massesOfAtomsToTransformMap = myMassValuesMap;
+        if (myMassValuesMap == null) {
+            log.warn("calculateTransformationSC: No mass data available for structure "
+                    + this.structure.getName() + ". Will use default masses.");
         }
+        // Use directly — the per-atom loop below handles null map gracefully
+        Map<Residue, Double> massesOfAtomsToTransformMap = myMassValuesMap;
+
         double[] massesOfAtomsToTransform = new double[nbOfAtoms];
         double[] massesWeightedOfAtomsToTransform = new double[nbOfAtoms];
+
         int cpt = 0;
         double massesSum = 0d;
+        final double defaultMass = 110.0; // Average amino acid mass
         for (Atom atom : refsA) {
-            double mass = massesOfAtomsToTransformMap.get(atom.getResidue());
+            // FIX: Guard against null atom (shouldn't happen after upstream fixes, but defensive)
+            if (atom == null) {
+                throw new IOException("calculateTransformationSC: null atom in refsA at index " + cpt);
+            }
+            // FIX: Guard against missing mass data
+            Double mass = (massesOfAtomsToTransformMap != null)
+                    ? massesOfAtomsToTransformMap.get(atom.getResidue())
+                    : null;
+            if (mass == null) {
+                log.warn("calculateTransformationSC: No mass data for residue "
+                        + atom.getResidue().getId() + ", using default " + defaultMass);
+                mass = defaultMass;
+            }
             massesOfAtomsToTransform[cpt] = mass;
             cpt++;
         }

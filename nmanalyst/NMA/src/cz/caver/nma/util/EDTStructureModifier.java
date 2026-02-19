@@ -61,14 +61,39 @@ public class EDTStructureModifier {
         private final int mainIndex;
         private final boolean removeInitialSnapshot;
 
-        public TrajectoryModificationResult(List<List<Vector3f>> snapshots,
-                List<File> sources,
-                int mainIndex,
-                boolean removeInitialSnapshot) {
-            this.snapshots = snapshots;
-            this.sources = sources;
+        private final int skippedSnapshotCount;
+        private final int totalExpectedSnapshots;
+        private final List<String> skippedCoefficients;
+
+        public TrajectoryModificationResult(
+                List<List<Vector3f>> allSnapshots, List<File> filesToSet,
+                int mainIndex, boolean shouldRemoveInitialSnapshot,
+                int skippedSnapshotCount, int totalExpectedSnapshots,
+                List<String> skippedCoefficients) {
+            this.snapshots = allSnapshots;
+            this.sources = filesToSet;
             this.mainIndex = mainIndex;
-            this.removeInitialSnapshot = removeInitialSnapshot;
+            this.removeInitialSnapshot = shouldRemoveInitialSnapshot;
+
+            this.skippedSnapshotCount = skippedSnapshotCount;
+            this.totalExpectedSnapshots = totalExpectedSnapshots;
+            this.skippedCoefficients = skippedCoefficients;
+        }
+
+        public int getSkippedSnapshotCount() {
+            return skippedSnapshotCount;
+        }
+
+        public int getTotalExpectedSnapshots() {
+            return totalExpectedSnapshots;
+        }
+
+        public List<String> getSkippedCoefficients() {
+            return skippedCoefficients;
+        }
+
+        public boolean hasSkippedSnapshots() {
+            return skippedSnapshotCount > 0;
         }
 
         public List<List<Vector3f>> getSnapshots() {

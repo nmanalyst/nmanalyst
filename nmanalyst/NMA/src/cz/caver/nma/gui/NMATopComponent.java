@@ -126,6 +126,7 @@ import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
+import org.openide.awt.StatusDisplayer;
 import org.openide.util.Cancellable;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -4227,28 +4228,91 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        // Cancel any pending trajectory task
+        // FIX: Defer trajectory computation if workspace is still loading
+        if (nmaController.getComputationRegistry().isLoadingWorkspace()) {
+            log.info("Workspace is still loading — deferring trajectory computation for " + struct.getName());
+
+            // Visual feedback to the user
+            StatusDisplayer.getDefault().setStatusText(
+                    "Trajectory computation for " + struct.getName()
+                    + " will start automatically when workspace loading completes...");
+
+            // Disable button to prevent multiple queued requests
+            computeTrajectoryJButton.setEnabled(false);
+
+            // Register one-shot listener
+            nmaController.getComputationRegistry().onWorkspaceLoadingComplete(() -> {
+                log.info("Workspace loading complete — executing deferred trajectory computation for " + struct.getName());
+
+                SwingUtilities.invokeLater(() -> {
+                    // Re-validate that the structure still exists after loading
+                    if (!nmaController.getComputationRegistry().isStructureValid(struct)) {
+                        log.warn("Deferred trajectory: structure " + struct.getName()
+                                + " is no longer valid after workspace load. Cancelling.");
+                        computeTrajectoryJButton.setEnabled(true);
+                        StatusDisplayer.getDefault().setStatusText(
+                                "Trajectory computation cancelled — structure no longer available");
+                        return;
+                    }
+
+                    // Re-validate the structure is still selected
+                    Structure currentSelected = nmaController.getSelectedStructure();
+                    if (currentSelected == null || !currentSelected.equals(struct)) {
+                        log.info("Deferred trajectory: selected structure changed from " + struct.getName()
+                                + " to " + (currentSelected != null ? currentSelected.getName() : "null")
+                                + ". Using originally requested structure.");
+                    }
+
+                    StatusDisplayer.getDefault().setStatusText(
+                            "Starting deferred trajectory computation for " + struct.getName() + "...");
+
+                    // Re-enable button before executing (the execution will disable UI via setGUIEnabled)
+                    computeTrajectoryJButton.setEnabled(true);
+
+                    // Now execute the trajectory — identical to the normal path
+                    if (pendingTrajectoryTask != null) {
+                        pendingTrajectoryTask.cancel(false);
+                    }
+
+                    setGUIEnabled(false, false, false);
+                    final AtomicBoolean actionExecuted = new AtomicBoolean(false);
+
+                    pendingTrajectoryTask = debounceExecutor.schedule(() -> {
+                        if (actionExecuted.compareAndSet(false, true)) {
+                            log.info("Executing deferred trajectory computation");
+                            SwingUtilities.invokeLater(() -> {
+                                try {
+                                    performTrajectoryComputation(struct);
+                                } catch (Exception ex) {
+                                    log.error("Error in deferred trajectory computation", ex);
+                                    setGUIEnabled(true, false, false);
+                                }
+                            });
+                        }
+                    }, DEBOUNCE_DELAY_MS, TimeUnit.MILLISECONDS);
+                });
+            });
+
+            return;
+        }
+
+        // Normal (non-deferred) path — unchanged
         if (pendingTrajectoryTask != null) {
             pendingTrajectoryTask.cancel(false);
         }
 
-        // Update UI to indicate something is happening
         setGUIEnabled(false, false, false);
         final AtomicBoolean actionExecuted = new AtomicBoolean(false);
 
-        // Schedule the trajectory computation after a short delay
         pendingTrajectoryTask = debounceExecutor.schedule(() -> {
             if (actionExecuted.compareAndSet(false, true)) {
                 log.info("Executing debounced trajectory computation");
-
-                // This will run on a background thread, so we need to get back to EDT
                 SwingUtilities.invokeLater(() -> {
                     try {
-                        // Execute the actual trajectory computation
                         performTrajectoryComputation(struct);
                     } catch (Exception ex) {
                         log.error("Error in debounced trajectory computation", ex);
-                        setGUIEnabled(true, false, false); // Re-enable UI in case of error
+                        setGUIEnabled(true, false, false);
                     }
                 });
             }
@@ -4897,23 +4961,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         log.info("Canceling all running computations");
         nmaController.cancelRunningComputations();
 
-        // Add a timeout to ensure cleanup happens if something hangs
-        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+        // FIX: No hardcoded timeout. Instead, rely on the promise completion
+        // and the cancellation mechanism in NMAController.computeTraj
         final AtomicBoolean cleanupDone = new AtomicBoolean(false);
 
-        // Schedule cleanup after shorter timeout (8 seconds)
-        ScheduledFuture<?> timeoutFuture = executor.schedule(() -> {
-            if (cleanupDone.compareAndSet(false, true)) {
-                log.warn("Timeout triggered for trajectory computation - forcing cleanup");
-                WindowManager.getDefault().invokeWhenUIReady(() -> performCleanup(selectedStructure));
-            }
-        }, 8, TimeUnit.SECONDS);
-
         try {
-            // Run the computation with shorter worker thread timeout
             Promise<Void> promise = nmaController.computeTraj(selectedStructure);
 
-            // Add proper completion handling
             promise.whenComplete((r, t) -> {
                 try {
                     log.info("Promise completion handler called");
@@ -4930,11 +4984,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 + selectedStructure.getName());
                     }
                 } finally {
-                    // Cancel the timeout
-                    timeoutFuture.cancel(false);
-                    executor.shutdownNow();
-
-                    // Always cleanup on EDT
                     if (cleanupDone.compareAndSet(false, true)) {
                         WindowManager.getDefault().invokeWhenUIReady(() -> performCleanup(selectedStructure));
                     }
@@ -4942,12 +4991,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             });
         } catch (Exception ex) {
             log.error("Failed to start trajectory computation", ex);
-
-            // Cancel the timeout
-            timeoutFuture.cancel(false);
-            executor.shutdownNow();
-
-            // Cleanup on error
             if (cleanupDone.compareAndSet(false, true)) {
                 WindowManager.getDefault().invokeWhenUIReady(() -> performCleanup(selectedStructure));
             }
