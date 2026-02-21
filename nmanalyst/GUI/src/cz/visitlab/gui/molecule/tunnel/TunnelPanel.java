@@ -22,7 +22,6 @@ import com.caversoft.tunnel.model.TunnelResult;
 import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.asymmetric.renderer.AsymmetricRenderingType;
 import cz.caver.gui.functions.Functions;
-import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import cz.caver.gui.utilities.RenameDialog;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.TunnelRenderingType;
@@ -32,7 +31,6 @@ import cz.caver.tunnelgraph.tunnels.GraphTunnelListener;
 import cz.caver.tunnelgraph.tunnels.TunnelGraphController;
 import cz.visitlab.gui.controls.VisibilityDataPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
-import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import cz.visitlab.gui.utilities.GUIUtils;
 import java.awt.event.MouseEvent;
 import java.io.File;
@@ -47,7 +45,6 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.vecmath.Vector4f;
 import lombok.NonNull;
 import org.openide.util.Lookup;
-import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
@@ -66,11 +63,13 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      */
     protected TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
     /**
-     * The instance of the render manager. Note that the listener registration is left to the child classes.
+     * The instance of the render manager. Note that the listener registration
+     * is left to the child classes.
      */
     protected RenderManager renderManager = Lookup.getDefault().lookup(RenderManager.class);
     /**
-     * The instance of the graph controller. JB: I believe that we do not need the old graph listener anymore
+     * The instance of the graph controller. JB: I believe that we do not need
+     * the old graph listener anymore
      */
     //protected final GraphController graphController = Lookup.getDefault().lookup(GraphController.class);
     /**
@@ -81,10 +80,11 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      * The parent tunnel result panel.
      */
     protected final TunnelResultPanel parentTunnelResultPanel;
+
     /**
      * The label controlling the depiction of the tunnel graph.
      */
-    protected final SwitchableActionButton graphSwitch;
+    //protected final SwitchableActionButton graphSwitch;
 
 //==============================================================================
 // Constructors
@@ -120,13 +120,12 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
         });
 
         // graphSwitch
-        graphSwitch = registerSwitchableActionButton(
-                "", "Hide graph", GUIUtils.getIcon("/resources/graph_on.png"),
-                "", "Show graph", GUIUtils.getIcon("/resources/graph_off.png"),
-                ControlsLocation.RIGHT_CONTROLLS_START, this::openGraph
+        /*        graphSwitch = registerSwitchableActionButton(
+        "", "Hide graph", GUIUtils.getIcon("/resources/graph_on.png"),
+        "", "Show graph", GUIUtils.getIcon("/resources/graph_off.png"),
+        ControlsLocation.RIGHT_CONTROLLS_START, this::openGraph
         );
-        graphSwitch.updateState(false);
-
+        graphSwitch.updateState(false);*/
         // colorSwitch
         registerColorActionButton("Set color for " + tunnel.toString(), "Color", ControlsLocation.RIGHT_CONTROLLS_START, Lookup.getDefault().lookup(TunnelColorController.class),
                 () -> {
@@ -255,8 +254,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the corresponding tunnel (and potentially some other tunnels) will be deactivated according to the
-     * specified rules.
+     * When invoked the corresponding tunnel (and potentially some other
+     * tunnels) will be deactivated according to the specified rules.
      */
     @Override
     public void activateImpl(ActivationRules rules) {
@@ -282,8 +281,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the corresponding tunnel (and potentially some other tunnels) will be deactivated according to the
-     * specified rules.
+     * When invoked the corresponding tunnel (and potentially some other
+     * tunnels) will be deactivated according to the specified rules.
      */
     @Override
     public void deactivateImpl(DeactivationRules rules) {
@@ -306,7 +305,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the visibility of the tunnel corresponding to this panel will be updated.
+     * When invoked the visibility of the tunnel corresponding to this panel
+     * will be updated.
      */
     @Override
     protected void visibleSwitchMousePressed() {
@@ -328,85 +328,85 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      *
      * @return {@code true} if the graph is on; {@code false} otherwise
      */
-    public boolean isGraphOn() {
-        return graphSwitch.getState();
-    }
-
+    /*    public boolean isGraphOn() {
+    return graphSwitch.getState();
+    }*/
 //==============================================================================
 // Methods (UI Actions)
 //==============================================================================    
     /**
      * Invoked when a user clicks on the {@link #graphSwitch}.
      * <p>
-     * When invoked the method adds the corresponding tunnel or all active tunnels to the graph.
+     * When invoked the method adds the corresponding tunnel or all active
+     * tunnels to the graph.
      */
-    protected void openGraph() {
-        boolean state = graphSwitch.getState();
-        if (tunnelController.isActive(controlledDataItem)) {
-            StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
-            Tunnel foreignTunnel = null;
-            for (Tunnel t : tunnelController.getActiveDataItems()) {
-                if (t.getStructure() == controlledDataItem.getStructure()) {
-                    TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
-                    tp.showGraph(state);
-                } else {
-                    foreignTunnel = t;
-                }
-            }
-            if (foreignTunnel != null) {
-                TunnelPanel ftp = tc.getStructurePanel(foreignTunnel.getStructure()).getTunnelResultPanel(foreignTunnel.getTunnelResult()).getTunnelPanel(foreignTunnel);
-                ftp.showGraph(state);
-            }
-        } else {
-            this.showGraph(state);
-        }
+    /*    protected void openGraph() {
+    boolean state = graphSwitch.getState();
+    if (tunnelController.isActive(controlledDataItem)) {
+    StructureTopComponent tc = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
+    Tunnel foreignTunnel = null;
+    for (Tunnel t : tunnelController.getActiveDataItems()) {
+    if (t.getStructure() == controlledDataItem.getStructure()) {
+    TunnelPanel tp = tc.getStructurePanel(t.getStructure()).getTunnelResultPanel(t.getTunnelResult()).getTunnelPanel(t);
+    tp.showGraph(state);
+    } else {
+    foreignTunnel = t;
     }
-
+    }
+    if (foreignTunnel != null) {
+    TunnelPanel ftp = tc.getStructurePanel(foreignTunnel.getStructure()).getTunnelResultPanel(foreignTunnel.getTunnelResult()).getTunnelPanel(foreignTunnel);
+    ftp.showGraph(state);
+    }
+    } else {
+    this.showGraph(state);
+    }
+    }*/
     /**
      * Shows or hides the graph for a tunnel corresponding to this panel.
      *
-     * @param visibility if {@code true} the graph will be shown, if {@code false} the graph will be hidden
+     * @param visibility if {@code true} the graph will be shown, if
+     * {@code false} the graph will be hidden
      *
      * @return {@code true} if the action succeeded; {@code false} otherwise
      */
-    public boolean showGraph(boolean visibility) {
-        if (!prepareGraph()) {
-            return false;
-        }
-        // If graph wasn't already active and we want it to be, send request.
-        if (!graphSwitch.getState() && visibility) {
-            if (tunnelGraphController != null) {
-                // TODO ensure call on EDT, remove invoke
-                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    TopComponent tgtc = WindowManager.getDefault().findTopComponent("TunnelGraphTopComponent");
-                    if (!tgtc.isOpened()) {
-                        tgtc.open();
-                    }
-                    tgtc.requestActive();
-                });
-            }
-        }
-
-        if (visibility) {
-            if (tunnelGraphController != null) {
-                tunnelGraphController.addTunnel(controlledDataItem.getStructure(), controlledDataItem);
-            }
-            // JB: we do not need the old graph listener anymore
-            //graphController.addTunnel(tunnel);
-        } else {
-            if (tunnelGraphController != null) {
-                tunnelGraphController.removeTunnel(controlledDataItem);
-            }
-            // JB: we do not need the old graph listener anymore
-            //graphController.removeTunnel(tunnel);
-        }
-        parentTunnelResultPanel.updateGraphUI();
-        return true;
+    /*public boolean showGraph(boolean visibility) {
+    if (!prepareGraph()) {
+    return false;
     }
-
+    // If graph wasn't already active and we want it to be, send request.
+    if (!graphSwitch.getState() && visibility) {
+    if (tunnelGraphController != null) {
+    // TODO ensure call on EDT, remove invoke
+    WindowManager.getDefault().invokeWhenUIReady(() -> {
+    TopComponent tgtc = WindowManager.getDefault().findTopComponent("TunnelGraphTopComponent");
+    if (!tgtc.isOpened()) {
+    tgtc.open();
+    }
+    tgtc.requestActive();
+    });
+    }
+    }
+    
+    if (visibility) {
+    if (tunnelGraphController != null) {
+    tunnelGraphController.addTunnel(controlledDataItem.getStructure(), controlledDataItem);
+    }
+    // JB: we do not need the old graph listener anymore
+    //graphController.addTunnel(tunnel);
+    } else {
+    if (tunnelGraphController != null) {
+    tunnelGraphController.removeTunnel(controlledDataItem);
+    }
+    // JB: we do not need the old graph listener anymore
+    //graphController.removeTunnel(tunnel);
+    }
+    parentTunnelResultPanel.updateGraphUI();
+    return true;
+    }*/
     /**
-     * Check whether the new tunnel belongs to same structure as the ones already in graph and if not a message dialog
-     * suggesting to use Freeze is depicted.
+     * Check whether the new tunnel belongs to same structure as the ones
+     * already in graph and if not a message dialog suggesting to use Freeze is
+     * depicted.
      *
      * @return {@code true} if the check succeeds; {@code false} otherwise
      */
@@ -422,8 +422,9 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     }
 
     /**
-     * Applies a specified color either to the tunnel corresponding to this panel or to all active data items if the
-     * tunnel corresponding to this panel is also active
+     * Applies a specified color either to the tunnel corresponding to this
+     * panel or to all active data items if the tunnel corresponding to this
+     * panel is also active
      *
      * @param color the color that will be applied
      */
@@ -436,7 +437,7 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * Applies a specified color to the corresponding tunnel.
      *
-     * @param color  the color that will be applied
+     * @param color the color that will be applied
      * @param tunnel the tunnel to which the color will be applied
      */
     protected void applyColorImpl(Color color, Tunnel tunnel) {
@@ -593,8 +594,8 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked the panel will be activated or deactivated depending on the current state of the corresponding
-     * tunnel.
+     * When invoked the panel will be activated or deactivated depending on the
+     * current state of the corresponding tunnel.
      */
     @Override
     public void activeTunnelsChanged(TunnelEvent e) {
@@ -661,9 +662,9 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      */
     @Override
     public void tunnelAdded(GraphTunnelEvent event) {
-        if (event.getTunnel() == controlledDataItem) {
-            graphSwitch.updateState(true);
-        }
+        /*        if (event.getTunnel() == controlledDataItem) {
+        graphSwitch.updateState(true);
+        }*/
     }
 
     /**
@@ -673,9 +674,9 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
      */
     @Override
     public void tunnelRemoved(GraphTunnelEvent event) {
-        if (event.getTunnel() == controlledDataItem) {
-            graphSwitch.updateState(false);
-        }
+        /*        if (event.getTunnel() == controlledDataItem) {
+        graphSwitch.updateState(false);
+        }*/
     }
 
     /**

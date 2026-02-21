@@ -70,7 +70,7 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
     /**
      * The label controlling the depiction of the tunnel graphs.
      */
-    protected final SwitchableActionButton graphSwitch;
+    //protected final SwitchableActionButton graphSwitch;
     /**
      * The parent structure panel.
      */
@@ -107,12 +107,12 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
         });
 
         // graphSwitch
-        graphSwitch = registerSwitchableActionButton(
-                "", "Hide graph", GUIUtils.getIcon("/resources/graph_on.png"),
-                "", "Show graph", GUIUtils.getIcon("/resources/graph_off.png"),
-                ControlsLocation.RIGHT_CONTROLLS_START, this::updateChildGraphs
+        /*graphSwitch = registerSwitchableActionButton(
+        "", "Hide graph", GUIUtils.getIcon("/resources/graph_on.png"),
+        "", "Show graph", GUIUtils.getIcon("/resources/graph_off.png"),
+        ControlsLocation.RIGHT_CONTROLLS_START, this::updateChildGraphs
         );
-        graphSwitch.updateState(false);
+        graphSwitch.updateState(false);*/
 
         // color settings
         registerActionButton("", "Color", GUIUtils.getIcon("/resources/colors.png"), ControlsLocation.RIGHT_CONTROLLS_START, this::showColorChooser);
@@ -356,16 +356,16 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
     /**
      * Updates the {@link #graphSwitch} based on the number of currently depicted graphs in the result.
      */
-    public void updateGraphUI() {
-        boolean allGraphs = true;
-        for (TunnelPanel tp : tunnelPanels.values()) {
-            if (!tp.isGraphOn()) {
-                allGraphs = false;
-                break;
-            }
-        }
-        graphSwitch.updateState(allGraphs);
+    /*    public void updateGraphUI() {
+    boolean allGraphs = true;
+    for (TunnelPanel tp : tunnelPanels.values()) {
+    if (!tp.isGraphOn()) {
+    allGraphs = false;
+    break;
     }
+    }
+    graphSwitch.updateState(allGraphs);
+    }*/
 
 //==============================================================================
 // Methods (UI Actions)
@@ -466,23 +466,6 @@ public class TunnelResultPanel extends FoldableDataPanel<TunnelResult> implement
                 }
             } else {
                 stc.addBottlenecksStatisticsPanel(parentStructurePanel.getStructure(), controlledDataItem);
-            }
-        }
-    }
-
-    /**
-     * Invoked when a user clicks on the {@link #graphSwitch}.
-     * <p>
-     * When invoked it propagates the current state of the {@link #graphSwitch} to the child panels.
-     */
-    private void updateChildGraphs() {
-        boolean status = graphSwitch.getState(); // graphSwitch.getState() will be changed during the execution
-        for (AbstractDataPanel<?> panel : panels) {
-            if (panel instanceof TunnelPanel) {
-                TunnelPanel tunnelPanel = (TunnelPanel) panel;
-                if (!tunnelPanel.showGraph(status)) {
-                    break; // if one tunnel failed, others will as well
-                }
             }
         }
     }

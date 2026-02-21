@@ -38579,8 +38579,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.info("Waiting for " + loadPromises.size() + " SNMV loading promise(s) to complete for " + structure.getName());
 
-            if (!snmvLatch.await(120, TimeUnit.SECONDS)) {
-                throw new IOException("SNMV loading timed out after 120 seconds for structure: " + structure.getName()
+            if (!snmvLatch.await(480, TimeUnit.SECONDS)) {
+                throw new IOException("SNMV loading timed out after 480 seconds for structure: " + structure.getName()
                         + ". This may indicate a deadlock in the loading pipeline.");
             }
 
@@ -38651,7 +38651,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (isDisplayTunnel) {
                         LOG_NMA.info("Setting SNMV dataset as displayed for display tunnel: " + tunnel.getName());
 
-                        if (getSelectedStructure().equals(structure)) {
+                        Structure selectedStruct = getSelectedStructure();
+                        if (selectedStruct != null && selectedStruct.equals(structure)) {
                             setDataset(NMADataType.NMA, loadedDataset);
                             setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                             enableSingleNMACursors();
@@ -42005,7 +42006,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private Map<Tunnel, TunnelTrajectoryProvenance> getTunnelTrajectoryProvenanceMap() {
         return tunnelTrajectoryProvenanceMap;
     }
-    
+
     /**
      * Returns the provenance of the tunnel's current trajectory state.
      */
