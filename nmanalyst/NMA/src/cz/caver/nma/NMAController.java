@@ -989,7 +989,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private Map<Structure, List<String>> returnAlignment = new HashMap<>();
 
-    private Map<Tunnel, Boolean> tunnelsComputedByModeTrajMap = new HashMap<>();
+    /**
+     * Tracks the provenance of a tunnel's current snapshot state. Used to
+     * determine whether overwriting is safe without user confirmation.
+     */
+    public enum TunnelTrajectoryProvenance {
+        /**
+         * No trajectory state set by our tool. The tunnel's snapshots come from
+         * external sources (Caver3 import, workspace load, user file). If
+         * snapshotCount > 1, user confirmation is required before overwriting.
+         */
+        NONE,
+        /**
+         * Our tool placed copies of the tunnel's original geometry at the
+         * undeformed structure frames (midpoint + mirror). These are identical
+         * copies with no scientific content beyond the original — safe to
+         * overwrite.
+         */
+        PLACED_AT_UNDEFORMED,
+        COMPUTED_BY_MODE_TRAJ
+    }
+
+    private final Map<Tunnel, TunnelTrajectoryProvenance> tunnelTrajectoryProvenanceMap = new ConcurrentHashMap<>();
 
     private Pair<Integer, Integer> structuresMinAndMaxResSeq = null;
 
@@ -4262,13 +4283,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (latestResult != null) {
                 for (Tunnel otherTunnel : latestResult.getTunnels()) {
                     if (otherTunnel.equals(activeTunnel)) {
-                        continue; // Already trajectory-computed above
-                    }
-                    if (getIsTunnelComputedByModeTraj(otherTunnel)) {
-                        continue; // Already has its own trajectory from a previous computation
+                        continue;
                     }
 
-                    placeStaticTunnelOnUndeformedFrames(otherTunnel, modeTraj);
+                    TunnelTrajectoryProvenance prov = getTunnelTrajectoryProvenance(otherTunnel);
+
+                    if (prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ) {
+                        // Fully computed trajectory — preserve it
+                        LOG_NMA.debug("recenterTunnelTrajectory: Keeping fully computed trajectory for "
+                                + otherTunnel.getName());
+                        continue;
+                    }
+
+                    // NONE and PLACED_AT_UNDEFORMED both get (re)placed.
+                    // NONE with 1 snapshot: fresh tunnel → place at undeformed frames
+                    // NONE with N snapshots: imported tunnel → placeStatic will skip (snapCount != 1)
+                    // PLACED_AT_UNDEFORMED: re-place with possibly updated trajectory parameters
+                    if (otherTunnel.getTunnelSnapshotCount() == 1
+                            || prov == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED) {
+                        placeStaticTunnelOnUndeformedFrames(otherTunnel, modeTraj);
+                    } else {
+                        LOG_NMA.info("recenterTunnelTrajectory: Tunnel " + otherTunnel.getName()
+                                + " has " + otherTunnel.getTunnelSnapshotCount()
+                                + " imported snapshots (provenance=" + prov + "). Leaving as-is.");
+                    }
                 }
             }
         }
@@ -4367,7 +4405,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
                 resolveTunnelLoadedFrames(tunnel);
                 activeInitialTunnelSnapshotIdMapByTunnel.put(tunnel, fwdMid);
-                setTunnelComputedByModeTraj(tunnel, false); // NOT trajectory-computed — just placed
+                setTunnelTrajectoryProvenance(tunnel, TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED); // NOT trajectory-computed — just placed
                 LOG_NMA.info("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
                         + " placed with " + tunnel.getTunnelSnapshotCount()
                         + " snapshot(s) at undeformed frames. Mid ID set to " + fwdMid);
@@ -17020,7 +17058,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (tunnelController.getActiveTunnelResults().isEmpty()) {
             if (removedResult != null) {
                 for (Tunnel tunn : removedResult.getTunnels()) {
-                    getTunnelsComputedByModeTrajMap().keySet().removeIf(k -> k.equals(tunn));
+                    getTunnelTrajectoryProvenanceMap().keySet().removeIf(k -> k.equals(tunn));
                 }
             }
         }
@@ -41964,12 +42002,67 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    public Map<Tunnel, Boolean> getTunnelsComputedByModeTrajMap() {
-        return tunnelsComputedByModeTrajMap;
+    private Map<Tunnel, TunnelTrajectoryProvenance> getTunnelTrajectoryProvenanceMap() {
+        return tunnelTrajectoryProvenanceMap;
+    }
+    
+    /**
+     * Returns the provenance of the tunnel's current trajectory state.
+     */
+    public TunnelTrajectoryProvenance getTunnelTrajectoryProvenance(Tunnel tunnel) {
+        if (tunnel == null) {
+            return TunnelTrajectoryProvenance.NONE;
+        }
+        return tunnelTrajectoryProvenanceMap.getOrDefault(tunnel, TunnelTrajectoryProvenance.NONE);
     }
 
-    public Boolean getIsTunnelComputedByModeTraj(Tunnel tunnel) {
-        return tunnelsComputedByModeTrajMap.get(tunnel);
+    /**
+     * Sets the provenance of the tunnel's current trajectory state.
+     */
+    public void setTunnelTrajectoryProvenance(Tunnel tunnel, TunnelTrajectoryProvenance provenance) {
+        if (tunnel == null) {
+            return;
+        }
+        tunnelTrajectoryProvenanceMap.put(tunnel, provenance);
+        LOG_NMA.debug("setTunnelTrajectoryProvenance: " + tunnel.getName() + " → " + provenance);
+    }
+
+    /**
+     * Backward-compatible wrapper. Maps: true → COMPUTED_BY_MODE_TRAJ false →
+     * NONE
+     *
+     * Callers that need PLACED_AT_UNDEFORMED should use
+     * setTunnelTrajectoryProvenance directly.
+     */
+    public void setTunnelComputedByModeTraj(Tunnel tunnel, boolean computed) {
+        if (tunnel == null) {
+            return;
+        }
+        TunnelTrajectoryProvenance provenance = computed
+                ? TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ
+                : TunnelTrajectoryProvenance.NONE;
+        tunnelTrajectoryProvenanceMap.put(tunnel, provenance);
+    }
+
+    /**
+     * Backward-compatible wrapper. Returns true only for COMPUTED_BY_MODE_TRAJ.
+     */
+    public boolean getIsTunnelComputedByModeTraj(Tunnel tunnel) {
+        if (tunnel == null) {
+            return false;
+        }
+        return getTunnelTrajectoryProvenance(tunnel) == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ;
+    }
+
+    /**
+     * Returns true if the tunnel's snapshot state was produced by our tool
+     * (either placed at undeformed frames or fully trajectory-computed). Safe
+     * to overwrite without user confirmation.
+     */
+    public boolean isTunnelStateOwnedByUs(Tunnel tunnel) {
+        TunnelTrajectoryProvenance prov = getTunnelTrajectoryProvenance(tunnel);
+        return prov == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
+                || prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ;
     }
 
     public boolean getIsFromWorkspaceVolatile() {
@@ -41986,15 +42079,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void setGlobalLoadingFromWorkspace(boolean loading) {
         this.isGlobalLoadingFromWorkspace = loading;
-    }
-
-    public void setTunnelComputedByModeTraj(Tunnel tunnel, boolean isTunnelComputedByModeTraj) {
-        this.tunnelsComputedByModeTrajMap.put(tunnel, isTunnelComputedByModeTraj);
-    }
-
-    public void toggleTunnelsComputedByModeTraj(Tunnel tunnel) {
-        Boolean isTunnelComputedByModeTraj = this.tunnelsComputedByModeTrajMap.get(tunnel);
-        this.tunnelsComputedByModeTrajMap.put(tunnel, !isTunnelComputedByModeTraj);
     }
 
     public Map<CorrelationDataset, NMAResult> getDatasetCorrelationNMAResultMap() {

@@ -669,9 +669,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
-        java.awt.GridBagConstraints gridBagConstraints;
 
-        computeTrajButton = new javax.swing.JButton();
         jScrollPane4 = new javax.swing.JScrollPane();
         nmaComputationPanel = new javax.swing.JPanel();
         nmaGetPanel = new javax.swing.JPanel();
@@ -750,15 +748,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         testListSelSelectionPanel = new javax.swing.JPanel();
         jScrollPane7 = new javax.swing.JScrollPane();
         testListSel = new javax.swing.JList<>();
-
-        computeTrajButton.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
-        org.openide.awt.Mnemonics.setLocalizedText(computeTrajButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computeTrajButton.text")); // NOI18N
-        computeTrajButton.setPreferredSize(new java.awt.Dimension(200, 23));
-        computeTrajButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                computeTrajButtonActionPerformed(evt);
-            }
-        });
 
         setMinimumSize(new java.awt.Dimension(450, 0));
         setPreferredSize(new java.awt.Dimension(460, 846));
@@ -1641,7 +1630,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(260, 260, 260)
                 .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 134, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(431, Short.MAX_VALUE))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
 
         jScrollPane4.setViewportView(nmaComputationPanel);
@@ -1664,58 +1653,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         advancedSettings = advancedSettingsCheckBox.isSelected();
         SwingUtilities.invokeLater(() -> this.refresh(false));
     }//GEN-LAST:event_advancedSettingsCheckBoxActionPerformed
-
-    private void computeTrajButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeTrajButtonActionPerformed
-        // disable all GUI components
-        setGUIEnabled(false, false, false);
-        Structure struct = nmaController.getSelectedStructure();
-        // stops the animation playback if played?
-        if (struct.isDynamic()) {
-            DynamicsController.getDefault().setStructure(struct);
-            DynamicsController.getDefault().stop();
-        }
-
-        // disable structure removal when a computation is being performed.
-        StructureTopComponent stp
-                = (StructureTopComponent) WindowManager.getDefault().findTopComponent(StructureTopComponent.UNIQUE_ID);
-        if (stp != null) {
-            stp.getStructurePanel(struct).setCloseEnabled(false);
-        }
-
-        // Gather modeTrajectory object state
-        this.testModeTrajectory();
-
-        if ((nmaController.getActiveTunnelByStruct(struct) != null && nmaController.getActiveTunnelByStruct(struct).getStructure().equals(struct))
-                || (nmaController.isTrajToAllTunnels() && !tunnelController.getActiveTunnelResults().isEmpty())) {
-            if (!nmaController.getIsTunnelComputedByModeTraj(nmaController.getActiveTunnelByStruct(struct))
-                    && nmaController.getActiveTunnelByStruct(struct).getTunnelSnapshotCount() > 1 // && (!tunnelsComputedForModeComp.equals(nmaController.getActiveCombinationByStruct(structure)) 
-                    // && !nmaController.getActiveCombinationByStruct(structure).getNmaSet().isEmpty())
-                    // || !tunnelsComputedForMode.equals(nmaController.getActiveModeByStruct(structure)))
-                    ) {
-
-                int reply = JOptionPane.showConfirmDialog(null, "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
-                        + "<br />   - It is not going to be in sync with the calculating structure deformation <br />"
-                        + "<br />Your tunnel trajectory is going to be recomputed from the available snapshot(s). Would you like to continue?<br />"
-                        + "</body></html>", "NMA Trajectory Computation for structure %s", JOptionPane.YES_NO_OPTION);
-                if (reply == JOptionPane.NO_OPTION) {
-                    return;
-                }
-            }
-        }
-
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override
-            public void run() {
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
-
-                structureController.lockStructureWrite(getSelectedStructure());
-
-                computeTrajetory();
-            }
-        });
-
-
-    }//GEN-LAST:event_computeTrajButtonActionPerformed
 
     private void nmaSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSliderStateChanged
         this.amplitude.setText(String.format("%d", this.getAmplitudeSliderValue()));
@@ -4329,7 +4266,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JList<String> chainList;
     private javax.swing.JLabel comparativeFeedbackLabel;
     private javax.swing.JButton computeModes;
-    private javax.swing.JButton computeTrajButton;
     private javax.swing.JButton computeTrajectoryJButton;
     private javax.swing.JLabel computedForChainsjLabel;
     private javax.swing.JToggleButton correlationStrategyButton1;
@@ -4466,20 +4402,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             } else {
                 log.debug("  activeTunnel is not null, checking tunnel computation state");
 
-                // ============ NEW: Additional null safety for getIsTunnelComputedByModeTraj ============
-                boolean isTunnelComputed;
-                try {
-                    isTunnelComputed = nmaController.getIsTunnelComputedByModeTraj(activeTunnel);
-                } catch (NullPointerException e) {
-                    log.warn("NPE in getIsTunnelComputedByModeTraj for tunnel " + activeTunnel.getName()
-                            + " - treating as not computed", e);
-                    isTunnelComputed = false;
-                }
-
                 int tunnelSnapshotCount = activeTunnel.getTunnelSnapshotCount();
-                log.debug("  isTunnelComputed: " + isTunnelComputed + ", snapshotCount: " + tunnelSnapshotCount);
+                boolean ownedByUs = nmaController.isTunnelStateOwnedByUs(activeTunnel);
+                log.debug("  ownedByUs: " + ownedByUs + ", snapshotCount: " + tunnelSnapshotCount
+                        + ", provenance: " + nmaController.getTunnelTrajectoryProvenance(activeTunnel));
 
-                if (!isTunnelComputed && tunnelSnapshotCount > 1) {
+                if (!ownedByUs && tunnelSnapshotCount > 1) {
 
                     int reply = JOptionPane.showConfirmDialog(null,
                             "<html><body>The tunnel trajectory is conflicting:<br />   - It was imported on a different structure trajectory<br />"
@@ -4488,7 +4416,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             + "</body></html>", "NMA Trajectory Computation for structure " + struct.getName(), JOptionPane.YES_NO_OPTION);
 
                     if (reply == JOptionPane.NO_OPTION) {
-                        setGUIEnabled(true, false, false); // Re-enable UI if user cancels
+                        setGUIEnabled(true, false, false);
                         return;
                     }
                 }
