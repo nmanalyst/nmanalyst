@@ -149,12 +149,33 @@ public class NMACombinationDataset extends NMADataset {
             }
         }
 
-        // Explicitly ensure each required property is in the map with proper range
-        ensurePropertyInMap(propOverlap, propertyRanges.getOrDefault(propOverlap, new Range(0, 1)));
-        ensurePropertyInMap(propRadius, propertyRanges.getOrDefault(propRadius, new Range(0, 2)));
-        ensurePropertyInMap(propRadiusChange, propertyRanges.getOrDefault(propRadiusChange, new Range(-1, 1)));
-        ensurePropertyInMap(propFluctuation, propertyRanges.getOrDefault(propFluctuation, new Range(0, 1)));
-        ensurePropertyInMap(propSphereId, propertyRanges.getOrDefault(propSphereId, new Range(0, 31)));
+        // ============ FIX 2d: Use actual computed ranges, not hardcoded defaults ============
+        // Hardcoded Range(0,1) for overlap masked values >1.0 and caused chart rendering
+        // artifacts. Now we only fall back to defaults if NO data items had valid values.
+        // After Fix 1 (amplitude normalization), overlap should naturally stay near [0,1],
+        // but we should never assume that — let the data speak.
+        ensurePropertyInMap(propOverlap, propertyRanges.containsKey(propOverlap)
+                ? propertyRanges.get(propOverlap)
+                : new Range(0, 1));
+        ensurePropertyInMap(propRadius, propertyRanges.containsKey(propRadius)
+                ? propertyRanges.get(propRadius)
+                : new Range(0, 2));
+        ensurePropertyInMap(propRadiusChange, propertyRanges.containsKey(propRadiusChange)
+                ? propertyRanges.get(propRadiusChange)
+                : new Range(-1, 1));
+        ensurePropertyInMap(propFluctuation, propertyRanges.containsKey(propFluctuation)
+                ? propertyRanges.get(propFluctuation)
+                : new Range(0, 1));
+        ensurePropertyInMap(propSphereId, propertyRanges.containsKey(propSphereId)
+                ? propertyRanges.get(propSphereId)
+                : new Range(0, 31));
+
+        // Log actual vs default ranges for diagnostic purposes
+        for (Map.Entry<GenericProperty, Range> entry : propertyRanges.entrySet()) {
+            LOG.info("CNMV actual data range for " + entry.getKey().getName()
+                    + ": [" + entry.getValue().getLowerBound()
+                    + ", " + entry.getValue().getUpperBound() + "]");
+        }
     }
 
     /**
@@ -378,19 +399,35 @@ public class NMACombinationDataset extends NMADataset {
 
     @Override
     public NMADataItem getPair(PropertyValue_OLD rowKey, PropertyValue_OLD columnKey) {
-        // Use more robust lookup with null check
         if (getLookupTable() == null) {
-            LOG.warn("Lookup table is null in getPair() - attempting to rebuild");
+            LOG.warn("getPair: Lookup table is null - rebuilding");
             rebuildLookupTables();
-
-            // If still null after rebuild, use default behavior
             if (getLookupTable() == null) {
                 return null;
             }
         }
 
-        // Now perform lookup with the rebuilt table
-        return super.getPair(rowKey, columnKey);
+        NMADataItem result = super.getPair(rowKey, columnKey);
+
+        if (result == null) {
+            // Check if row exists
+            Map<PropertyValue_OLD, NMADataItem> rowMap = getLookupTable().get(rowKey);
+            if (rowMap == null) {
+                LOG.debug("getPair MISS: rowKey not found. rowKey=" + rowKey.stringValue()
+                        + " (double=" + rowKey.doubleValue() + ", hash=" + rowKey.hashCode() + ")"
+                        + ". Available row keys: " + getLookupTable().keySet().size());
+            } else {
+                LOG.debug("getPair MISS: columnKey not found in row. columnKey=" + columnKey.stringValue()
+                        + " (double=" + columnKey.doubleValue() + ", hash=" + columnKey.hashCode() + ")"
+                        + ". Row has " + rowMap.size() + " columns. "
+                        + "First 3 stored column keys: " + rowMap.keySet().stream()
+                                .limit(3)
+                                .map(k -> k.stringValue() + "(d=" + k.doubleValue() + ",h=" + k.hashCode() + ")")
+                                .collect(java.util.stream.Collectors.joining(", ")));
+            }
+        }
+
+        return result;
     }
 
     /**

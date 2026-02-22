@@ -1411,7 +1411,7 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                                                 @Override
                                                 public void actionPerformed(ActionEvent e) {
                                                     NMAController.getDefault().setActiveCombinationByStruct(nma.getNmas().getNMAResult().getStructure(), comb.getKey(), true, false);
-                                                    NMAController.getDefault().computeCompositionChart_Auto(nma.getNmas().getNMAResult().getStructure());
+                                                    //NMAController.getDefault().computeCompositionChart_Auto(nma.getNmas().getNMAResult().getStructure());
                                                 }
                                             });
                                             dataSpecificMenuItems.add(menuItem);

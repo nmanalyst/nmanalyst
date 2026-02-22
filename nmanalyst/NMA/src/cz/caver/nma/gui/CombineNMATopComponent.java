@@ -213,11 +213,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
         nmaController.testModeExploration(selectedStructure, true);
 
-        /*Tunnel tunnelFromComp = null;
-        SingleNMATopComponent snmvTp = (SingleNMATopComponent) WindowManager.getDefault().findTopComponent("SingleNMATopComponent");
-        if (snmvTp != null) {
-        tunnelFromComp = (Tunnel) snmvTp.getTunnelComboBoxModel().getSelectedItem();
-        }*/
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
         if (nmaResult.isPresent()) {
             nmaController.computeCompositionChart_2(nmaResult.get(),

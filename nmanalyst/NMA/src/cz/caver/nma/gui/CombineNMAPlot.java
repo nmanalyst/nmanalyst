@@ -116,7 +116,6 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
      * Updates the property cache with enhanced error handling and color mapping
      */
     private void updatePropertyCache() {
-        // We need to cast the generic dataset to our specific type
         NMADataset datasetNMA = null;
         try {
             if (dataset instanceof NMADataset) {
@@ -134,7 +133,6 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         }
 
         try {
-            // Get current Z property
             GenericProperty zProperty = datasetNMA.getZProperty();
             if (zProperty == null) {
                 cachedPropertyID = NMAPropertyID.SPHERE_OVERLAP;
@@ -142,44 +140,57 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
                 return;
             }
 
-            // Only recalculate if property has changed
-            if (zProperty != cachedZProperty) {
-                cachedZProperty = zProperty;
+            // ============ FIX: Always recompute — removed "zProperty != cachedZProperty" guard ============
+            // The old guard used reference equality: since getZProperty() returns a singleton
+            // GenericProperty from PropertyController, the reference never changes even when
+            // the underlying dataset (and its data range) is completely different.
+            // This caused the range from the FIRST dataset to persist forever, making
+            // getCachedItemColor() produce Color.GRAY for values outside the stale range.
+            // The method is already throttled to 500ms by the caller, so always recomputing is safe.
+            cachedZProperty = zProperty;
+            cachedPropertyID = getPropIDFromProperty(zProperty);
 
-                // Map to property ID using controller instead of string matching
-                cachedPropertyID = getPropIDFromProperty(zProperty);
-
-                // Get range with enhanced error handling
-                try {
-                    // Try to get range from dataset
-                    if (zProperty instanceof QuantitativeProperty_OLD) {
-                        Range range = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<?>) zProperty, true);
-                        if (range != null && range.getLength() > 0) {
-                            cachedRange = range;
-                        } else {
-                            cachedRange = getItemSampledRange(datasetNMA, zProperty);
-                        }
+            try {
+                if (zProperty instanceof QuantitativeProperty_OLD) {
+                    Range range = datasetNMA.getPropertyValuesRange((QuantitativeProperty_OLD<?>) zProperty, true);
+                    if (range != null && range.getLength() > 0) {
+                        cachedRange = range;
                     } else {
-                        cachedRange = new Range(0, 1);
+                        cachedRange = getItemSampledRange(datasetNMA, zProperty);
                     }
-                } catch (Exception ex) {
-                    LOG.debug("Error getting range: " + ex.getMessage());
-                    cachedRange = getItemSampledRange(datasetNMA, zProperty);
+                } else {
+                    cachedRange = new Range(0, 1);
                 }
-
-                LOG.info("Updated property cache: " + zProperty.getName()
-                        + " -> ID: " + cachedPropertyID
-                        + ", Range: " + cachedRange.getLowerBound() + " to " + cachedRange.getUpperBound());
+            } catch (Exception ex) {
+                LOG.debug("Error getting range: " + ex.getMessage());
+                cachedRange = getItemSampledRange(datasetNMA, zProperty);
             }
+
+            LOG.info("Updated property cache: " + zProperty.getName()
+                    + " -> ID: " + cachedPropertyID
+                    + ", Range: " + cachedRange.getLowerBound() + " to " + cachedRange.getUpperBound());
+
         } catch (Exception ex) {
-            // If anything fails, use safe defaults
             LOG.warn("Error updating property cache: " + ex.getMessage());
             cachedPropertyID = NMAPropertyID.SPHERE_OVERLAP;
             cachedRange = new Range(0, 1);
         }
     }
 
-        /**
+    /**
+     * Resets all rendering caches. Call before forceChartRedraw when the
+     * underlying dataset has been replaced (not just modified).
+     */
+    public void resetRenderingState() {
+        cachedPropertyID = null;
+        cachedRange = null;
+        cachedZProperty = null;
+        firstRender = true;
+        lastPropertyUpdateTime = 0;
+        colorErrorCount = 0;
+    }
+
+    /**
      * Returns a data item shape with proper border rendering for NMA matrix
      * cells. Optimized for performance with cached property information.
      *
@@ -200,7 +211,7 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         // Create shape only with essential settings
         return new SimpleDataItemNMAShape(item, area, cellColor, true);
     }
-    
+
     /**
      * Gets cell color with additional fallback mechanisms
      */
@@ -334,79 +345,97 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             return;
         }
 
+        // ============ FIX: Sync plot's dataset reference with controller's current dataset ============
+        // The plot's 'dataset' field (inherited from AbstractVisPlot) is set at construction time.
+        // When the controller replaces the dataset (e.g., mode selection change), the plot's field
+        // becomes stale. This causes updatePropertyCache() to read ranges from the old (cleared)
+        // dataset, and getCachedItemColor() to use wrong ranges → grey cells.
+        if (datasetNMA instanceof IMatrixDataset && datasetNMA != this.dataset) {
+            LOG.info("CNMV draw: Syncing plot dataset reference (old items="
+                    + (this.dataset != null ? this.dataset.getDataItems().size() : "null")
+                    + ", new items=" + datasetNMA.getDataItems().size() + ")");
+
+            // Unregister from old dataset
+            if (this.dataset instanceof NMACombinationDataset) {
+                ((NMACombinationDataset) this.dataset).removeChangeListener(this);
+            }
+
+            // Update reference
+            this.dataset = (IMatrixDataset) datasetNMA;
+
+            // Register as listener on new dataset
+            if (datasetNMA instanceof NMACombinationDataset) {
+                ((NMACombinationDataset) datasetNMA).addChangeListener(this);
+            }
+
+            // Invalidate all caches — range, property, and firstRender flag
+            cachedPropertyID = null;
+            cachedRange = null;
+            cachedZProperty = null;
+            firstRender = true;
+            lastPropertyUpdateTime = 0;
+            colorErrorCount = 0;
+        }
+
         // Ensure dataset has required properties
         if (datasetNMA instanceof NMACombinationDataset) {
-            NMACombinationDataset combDataset = (NMACombinationDataset) datasetNMA;
-            if (!combDataset.validateAndRepair()) {
-                LOG.info("Dataset was repaired during draw");
-            }
 
-            // Force direct property value update for first rendering
-            if (firstRender) {
-                try {
-                    combDataset.forcePropertyValueUpdate();
-                } catch (Exception ex) {
-                    LOG.warn("Error forcing property values: " + ex.getMessage());
-                }
-                firstRender = false;
-            }
-        }
+            // Update property cache at beginning of draw
+            updatePropertyCache();
 
-        // Update property cache at beginning of draw
-        updatePropertyCache();
+            double maxSpheres = 1d;
+            double maxModes = nmaController.getCombineNMAPlotMaxModes();
 
-        double maxSpheres = 1d;
-        double maxModes = nmaController.getCombineNMAPlotMaxModes();
+            try {
+                QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
 
-        try {
-            QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
-
-            if (isPropertyAvailableInDataset(datasetNMA, propertySpheres)) {
-                try {
-                    Range range = datasetNMA.getPropertyValuesRange(propertySpheres, false);
-                    if (range != null) {
-                        maxSpheres = range.getUpperBound() + 1d;
+                if (isPropertyAvailableInDataset(datasetNMA, propertySpheres)) {
+                    try {
+                        Range range = datasetNMA.getPropertyValuesRange(propertySpheres, false);
+                        if (range != null) {
+                            maxSpheres = range.getUpperBound() + 1d;
+                        }
+                    } catch (Exception ex) {
+                        LOG.debug("Error getting sphere range: " + ex.getMessage());
                     }
-                } catch (Exception ex) {
-                    LOG.debug("Error getting sphere range: " + ex.getMessage());
+                } else {
+                    LOG.debug("No items with SPHERE_ID property found, using default value");
                 }
-            } else {
-                LOG.debug("No items with SPHERE_ID property found, using default value");
+            } catch (Exception ex) {
+                LOG.warn("Error getting property ranges: " + ex.getMessage());
             }
-        } catch (Exception ex) {
-            LOG.warn("Error getting property ranges: " + ex.getMessage());
+
+            double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
+            double LEGEND_WIDTH = area.getWidth() - x;
+            Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
+
+            // Recompute area for cursor drawing
+            Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
+                    TOP_AXIS_SIZE + 2 * 5 + area.getY(),
+                    BLOCK_WIDTH * maxModes + area.getX() - 2,
+                    BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
+
+            rightLabelSphereArea.setRect(cursorArea);
+
+            Rectangle2D dataArea = cursorArea;
+            cursorsPlotArea.setRect(dataArea);
+
+            // Try to use standard drawing mechanism
+            try {
+                super.draw(g2d, area);
+            } catch (Exception ex) {
+                LOG.warn("Error in super.draw: " + ex.getMessage());
+            }
+
+            areaOffsetX = area.getX();
+            areaOffsetY = area.getY();
+
+            cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
+            cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
+
+            // Draw cursors efficiently
+            drawCursors(g2d);
         }
-
-        double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
-        double LEGEND_WIDTH = area.getWidth() - x;
-        Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
-
-        // Recompute area for cursor drawing
-        Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
-                TOP_AXIS_SIZE + 2 * 5 + area.getY(),
-                BLOCK_WIDTH * maxModes + area.getX() - 2,
-                BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
-
-        rightLabelSphereArea.setRect(cursorArea);
-
-        Rectangle2D dataArea = cursorArea;
-        cursorsPlotArea.setRect(dataArea);
-
-        // Try to use standard drawing mechanism
-        try {
-            super.draw(g2d, area);
-        } catch (Exception ex) {
-            LOG.warn("Error in super.draw: " + ex.getMessage());
-        }
-
-        areaOffsetX = area.getX();
-        areaOffsetY = area.getY();
-
-        cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
-        cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
-
-        // Draw cursors efficiently
-        drawCursors(g2d);
     }
 
     /**
