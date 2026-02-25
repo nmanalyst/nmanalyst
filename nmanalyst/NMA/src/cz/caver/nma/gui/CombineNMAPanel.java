@@ -55,48 +55,48 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
     public void mouseClicked(MouseEvent event) {
         super.mouseClicked(event);
 
-        // Gets coordinates.
+        /*// Gets coordinates.
         double mouseX = event.getX();
         double mouseY = event.getY();
-
+        
         CombineNMAPlot plot = (CombineNMAPlot) getChart().getPlot();
         int modifiers = event.getModifiers();
-
-//        NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
+        
+        //        NMADataset nmaDataset = nmaController.getDataset(NMADataType.NMA);
         if (!plot.getShapes().isEmpty()) {
-//            plot.getDataset().setNotify(false);
-            plot.getShapes().stream()
-                    .filter((shape) -> ((modifiers & shape.getSelectionMask()) == shape.getSelectionMask() && shape.contains(mouseX, mouseY)))
-                    .forEach((shape) -> {
-                        if (shape.getDataItem() instanceof DefaultStringDataItem
-                                && !(shape instanceof SimpleDataItemCombineNMALabelShape)) {
-                            DefaultStringDataItem tempItem = (DefaultStringDataItem) shape.getDataItem();
-                            if (tempItem.isSelected()) {
-                                nmaController.addActiveSphereId(Double.parseDouble(tempItem.getName()));
-                            } else if (!tempItem.isSelected()) {
-                                nmaController.removeActiveSphereId(Double.parseDouble(tempItem.getName()));
-                            }
-                            if (nmaController.getDataset(NMADataType.NMA) != null) {
-                                WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
-                                SingleNMATopComponent tc = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
-                                SingleNMAPlot singlePlot = (SingleNMAPlot) tc.getSingleNMAPanel2().getChart().getPlot();
-                                singlePlot.getShapes().stream().forEach((AbstractDataItemShape combShape) -> {
-                                    if (combShape.getDataItem() instanceof DefaultStringDataItem) {
-                                        DefaultStringDataItem tempCombItem = (DefaultStringDataItem) combShape.getDataItem();
-                                        if (tempCombItem.getName().equals(tempItem.getName())) {
-                                            if (!tempCombItem.isSelected()) {
-                                                tempCombItem.setSelection(true);
-                                            } else {
-                                                tempCombItem.setSelection(false);
-                                            }
-                                        }
-                                    }
-                                });
-                                nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
-                            }
-                        }
-                    });
+        //            plot.getDataset().setNotify(false);
+        plot.getShapes().stream()
+        .filter((shape) -> ((modifiers & shape.getSelectionMask()) == shape.getSelectionMask() && shape.contains(mouseX, mouseY)))
+        .forEach((shape) -> {
+        if (shape.getDataItem() instanceof DefaultStringDataItem
+        && !(shape instanceof SimpleDataItemCombineNMALabelShape)) {
+        DefaultStringDataItem tempItem = (DefaultStringDataItem) shape.getDataItem();
+        if (tempItem.isSelected()) {
+        nmaController.addActiveSphereId(Double.parseDouble(tempItem.getName()));
+        } else if (!tempItem.isSelected()) {
+        nmaController.removeActiveSphereId(Double.parseDouble(tempItem.getName()));
         }
+        if (nmaController.getDataset(NMADataType.NMA) != null) {
+        WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+        SingleNMATopComponent tc = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
+        SingleNMAPlot singlePlot = (SingleNMAPlot) tc.getSingleNMAPanel2().getChart().getPlot();
+        singlePlot.getShapes().stream().forEach((AbstractDataItemShape combShape) -> {
+        if (combShape.getDataItem() instanceof DefaultStringDataItem) {
+        DefaultStringDataItem tempCombItem = (DefaultStringDataItem) combShape.getDataItem();
+        if (tempCombItem.getName().equals(tempItem.getName())) {
+        if (!tempCombItem.isSelected()) {
+        tempCombItem.setSelection(true);
+        } else {
+        tempCombItem.setSelection(false);
+        }
+        }
+        }
+        });
+        nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+        }
+        }
+        });
+        }*/
     }
 
     @Override

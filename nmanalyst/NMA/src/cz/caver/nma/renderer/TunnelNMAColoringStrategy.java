@@ -6,6 +6,7 @@ import com.caversoft.color.ColorProfile;
 import com.caversoft.color.Colorable;
 import com.caversoft.color.ColoringType;
 import com.caversoft.core.math.geometry.Vertex;
+import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.color.strategy.AbstractTunnelColoringStrategy;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.nma.NMAController;
@@ -21,6 +22,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import javax.vecmath.Vector4f;
+import org.jfree.data.Range;
 
 /**
  * Strategy for tunnel sphere coloring
@@ -50,45 +52,126 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
     @Override
     public Color getColor(Vector4f sphere, Tunnel tunnel, ColorProfile colorProfile) {
         int keyframe = tunnel.getStructure().getCurrentKeyframe();
-
         NMAController nmaController = NMAController.getDefault();
 
+        // Find sphere index
         int index = -1;
+        int idx = 0;
         for (Vector4f s : tunnel.getTunnelSnapshotById(keyframe).getSpheres()) {
-            index++;
             if (sphere.equals(s)) {
+                index = idx;
                 break;
             }
+            idx++;
+        }
+        if (index < 0) {
+            return Color.DEFAULT_COLOR;
         }
 
-        NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
-        if (dataset != null) {
-            NMACombination combination = nmaController.getActiveCombinationByStruct(tunnel.getStructure());
-            if (combination != null) {
-                if (combination.getActiveModeCombinationCount() > 0) {
-                    // last clicked?
-                    NMA nma = (NMA) combination.getNmaSet().toArray()[combination.getNmaSet().size() - 1];
-                    NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.getNumber()));
-                    if (item != null) {
-                        GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
-                        return item.getColor(selGenericProperty,
-                                dataset.getPropertyValuesRange(PropertyController_OLD.getDefault()
-                                        .getIdentifier(selGenericProperty), false));
-                    }
-                    // After active mode / active combination rework
-                } else if (nmaController.getActiveModeByStruct(tunnel.getStructure()) != null) {
-                    NMA nma = nmaController.getActiveModeByStruct(tunnel.getStructure());
-                    NMADataItem item = dataset.getPair(new PropertyValue_OLD(index), new PropertyValue_OLD(nma.getNumber()));
-                    if (item != null) {
-                        GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(nmaController.getSelectedStructure());
-                        return item.getColor(selGenericProperty,
-                                dataset.getPropertyValuesRange(PropertyController_OLD.getDefault()
-                                        .getIdentifier(selGenericProperty), false));
+        Structure struct = tunnel.getStructure();
+        NMACombination combination = nmaController.getActiveCombinationByStruct(struct);
+
+        // ============ Combined mode path — always use overlay ============
+        if (combination != null && combination.getActiveModeCombinationCount() > 0) {
+            Map<Integer, NMADataItem> overlay = nmaController.getComboOverlayForTunnel(struct, tunnel);
+            if (overlay != null && overlay.containsKey(index)) {
+                NMADataItem item = overlay.get(index);
+                GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(
+                        nmaController.getSelectedStructure());
+                if (selProp == null) {
+                    selProp = nmaController.getSelGenericPropByStruct(
+                            nmaController.getSelectedStructure());
+                }
+                Range range = nmaController.getComboOverlayRange();
+                if (item != null && selProp != null && range != null) {
+                    try {
+                        return item.getColor(selProp, range);
+                    } catch (Exception ex) {
+                        return Color.DEFAULT_COLOR;
                     }
                 }
             }
+            // Overlay not ready yet — will repaint when async computation completes
+            return Color.DEFAULT_COLOR;
         }
+
+        // ============ Single mode path ============
+        NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
+        if (dataset != null) {
+            NMA activeMode = nmaController.getActiveModeByStruct(struct);
+            if (activeMode != null) {
+                NMADataItem item = dataset.getPair(
+                        new PropertyValue_OLD((double) index),
+                        new PropertyValue_OLD((double) activeMode.getNumber()));
+                if (item != null) {
+                    GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(
+                            nmaController.getSelectedStructure());
+                    return item.getColor(selGenericProperty,
+                            dataset.getPropertyValuesRange(
+                                    PropertyController_OLD.getDefault()
+                                            .getIdentifier(selGenericProperty), false));
+                }
+            }
+        }
+
         return Color.DEFAULT_COLOR;
+    }
+
+    /**
+     * Gets the color for a sphere from the CNMV dataset by finding the maximum
+     * property value across all phase combinations. This shows the worst-case
+     * deformation at each sphere position.
+     */
+    private Color getCombinedColor(NMADataset combDataset, int sphereIndex,
+            NMAController nmaController) {
+        PropertyValue_OLD rowKey = new PropertyValue_OLD((double) sphereIndex);
+
+        GenericProperty selGenericProperty = nmaController.getSelGenericPropCombinedByStruct(
+                nmaController.getSelectedStructure());
+        if (selGenericProperty == null) {
+            return Color.DEFAULT_COLOR;
+        }
+
+        // Find the item with the maximum property value for this sphere
+        // across all phase combinations
+        Map<PropertyValue_OLD, NMADataItem> rowMap = combDataset.getLookupTable() != null
+                ? combDataset.getLookupTable().get(rowKey)
+                : null;
+
+        if (rowMap == null || rowMap.isEmpty()) {
+            return Color.DEFAULT_COLOR;
+        }
+
+        NMADataItem maxItem = null;
+        double maxValue = Double.NEGATIVE_INFINITY;
+
+        for (NMADataItem item : rowMap.values()) {
+            if (item != null) {
+                try {
+                    double value = item.getPropertyValue(selGenericProperty).doubleValue();
+                    if (!Double.isNaN(value) && !Double.isInfinite(value) && value > maxValue) {
+                        maxValue = value;
+                        maxItem = item;
+                    }
+                } catch (Exception ex) {
+                    // Skip problematic items
+                }
+            }
+        }
+
+        if (maxItem == null) {
+            return Color.DEFAULT_COLOR;
+        }
+
+        // Use the same color mapping as the rest of the codebase
+        try {
+            return maxItem.getColor(selGenericProperty,
+                    combDataset.getPropertyValuesRange(
+                            PropertyController_OLD.getDefault().getIdentifier(selGenericProperty),
+                            false));
+        } catch (Exception ex) {
+            return Color.DEFAULT_COLOR;
+        }
     }
 
     /**

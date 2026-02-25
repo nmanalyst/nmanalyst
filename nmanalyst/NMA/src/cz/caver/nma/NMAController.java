@@ -329,6 +329,7 @@ import cz.caver.nma.gui.CombineNMAPlot;
 import cz.caver.nma.gui.correlation.CorrelationDatasetValidator;
 import cz.caver.nma.gui.fluctuation.FluctuationPanel;
 import cz.caver.nma.util.ChainKeyHelper;
+import java.util.ConcurrentModificationException;
 import java.util.function.Predicate;
 import org.openide.DialogDisplayer;
 
@@ -3284,17 +3285,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         g2d.setComposite(AlphaComposite.Clear);
         g2d.fillRect(0, 0, buffer.getWidth(null), buffer.getHeight(null));
         g2d.setComposite(AlphaComposite.SrcOver);
-    }
-
-    /**
-     * Helper method to get CorrelationPlot from TopComponent
-     */
-    private CorrelationPlot getCorrelationPlotFromTopComponent(CorrelationTopComponent ctc) {
-        if (ctc == null) {
-            return null;
-        }
-        CorrelationPanel cPanel = ctc.getCorrelationPanel1();
-        return cPanel != null ? cPanel.getPlotFromPanel() : null;
     }
 
     /**
@@ -8031,6 +8021,426 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             computationRegistry.unregister(handle);
         });
+    }
+
+    // ============ Lightweight combo overlay for 3D tunnel coloring ============
+    // Computed async when active combination changes, before user clicks "Compute Combined Mode Chart"
+    private final ConcurrentHashMap<String, Map<Integer, NMADataItem>> comboOverlayCache = new ConcurrentHashMap<>();
+    private final Set<String> pendingComboOverlays = ConcurrentHashMap.newKeySet();
+    private volatile Range comboOverlayRange = null;
+
+    // ============ Phase-aware overlay for 3D tunnel coloring ============
+    // Tracks whether the user selected a specific phase combination from the CNMV chart header
+    // null = use all-positive phases (default when selecting modes from SNMV/main GUI)
+    // non-null = use these specific phases (set when clicking a CNMV column header)
+    private volatile NMACombination activeCnmvPhaseSelection = null;
+
+    /**
+     * Returns the currently active CNMV phase selection, or null if the user
+     * hasn't selected a specific CNMV column header.
+     */
+    public NMACombination getActiveCnmvPhaseSelection() {
+        return activeCnmvPhaseSelection;
+    }
+
+    /**
+     * Sets a specific phase combination from a CNMV column header click. This
+     * causes the 3D tunnel coloring to reflect these exact phases.
+     */
+    public void setActiveCnmvPhaseSelection(NMACombination comb) {
+        LOG_NMA.info("CNMV phase selection set: " + (comb != null ? comb.getPhases() : "null"));
+        this.activeCnmvPhaseSelection = comb;
+        invalidateComboOverlay();
+    }
+
+    /**
+     * Clears the CNMV phase selection, reverting to all-positive phases. Called
+     * when the user changes the active combination from SNMV/main GUI.
+     */
+    public void clearActiveCnmvPhaseSelection() {
+        if (activeCnmvPhaseSelection != null) {
+            LOG_NMA.info("CNMV phase selection cleared — reverting to all-positive phases");
+            activeCnmvPhaseSelection = null;
+            invalidateComboOverlay();
+        }
+    }
+
+    /**
+     * Returns cached per-sphere NMADataItems for the active combination.
+     * Returns null if not yet computed — computation is triggered
+     * automatically.
+     */
+    public Map<Integer, NMADataItem> getComboOverlayForTunnel(Structure struct, Tunnel tunnel) {
+        if (struct == null || tunnel == null) {
+            return null;
+        }
+
+        NMACombination activeComb = getActiveCombinationByStruct(struct);
+        if (activeComb == null || activeComb.getNmaSet().size() < 2) {
+            return null;
+        }
+
+        String key = buildComboOverlayKey(struct, tunnel, activeComb);
+        if (key == null) {
+            return null;  // ModeExploration not ready yet
+        }
+
+        Map<Integer, NMADataItem> cached = comboOverlayCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+
+        // Trigger async computation (returns null this frame, available on next repaint)
+        triggerComboOverlayComputation(struct, tunnel, key);
+        return null;
+    }
+
+    /**
+     * Returns the data range for the current combo overlay, or null if not
+     * computed.
+     */
+    public Range getComboOverlayRange() {
+        return comboOverlayRange;
+    }
+
+    /**
+     * Invalidate combo overlay cache. Call when active combination changes.
+     */
+    public void invalidateComboOverlay() {
+        comboOverlayCache.clear();
+        comboOverlayRange = null;
+        pendingComboOverlays.clear();
+        LOG_NMA.info("Combo overlay cache invalidated");
+    }
+
+    private String buildComboOverlayKey(Structure structure, Tunnel tunnel, NMACombination comb) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(System.identityHashCode(structure)).append("_")
+                .append(tunnel.getInternalId()).append("_");
+
+        List<NMA> modeSnapshot;
+        try {
+            modeSnapshot = new ArrayList<>(comb.getNmaSet());
+        } catch (ConcurrentModificationException ex) {
+            LOG_NMA.debug("ConcurrentModification in buildComboOverlayKey - retry later");
+            return null;
+        }
+
+        for (NMA nma : modeSnapshot) {
+            sb.append(nma.getNumber()).append(",");
+        }
+
+        // ============ Include phase info in key ============
+        NMACombination phaseSelection = activeCnmvPhaseSelection;
+        if (phaseSelection != null && phaseSelection.getPhases() != null
+                && !phaseSelection.getPhases().isEmpty()) {
+            sb.append("ph=");
+            for (Float phase : phaseSelection.getPhases()) {
+                sb.append(phase > 0 ? "+" : "-");
+            }
+        } else {
+            sb.append("ph=allpos");
+        }
+
+        // Get amplitude
+        double amplitude;
+        Optional<ModeExploration> combinedOpt = getLatestModeExploration(structure, tunnel, true);
+        if (combinedOpt.isPresent()) {
+            amplitude = combinedOpt.get().getAmplitude();
+        } else {
+            Optional<ModeExploration> singleOpt = getLatestModeExploration(structure, tunnel, false);
+            if (singleOpt.isPresent()) {
+                amplitude = singleOpt.get().getAmplitude();
+            } else {
+                amplitude = getAmplitude2SliderValue();
+            }
+        }
+
+        sb.append("_a=").append(amplitude);
+        return sb.toString();
+    }
+
+    private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key) {
+        if (!pendingComboOverlays.add(key)) {
+            return;
+        }
+
+        // ============ FIX: Wait for any active trajectory computation to finish first ============
+        // The overlay shares sphereAtomMap/sphereDispMap with trajectory computation.
+        // If a trajectory task is running, wait for it instead of using a brittle timer.
+        CompletableFuture<?> activeTask = activeTrajectoryTasks.get(struct);
+        if (activeTask != null && !activeTask.isDone()) {
+            LOG_NMA.info("Combo overlay: waiting for active trajectory computation to finish");
+            activeTask.whenComplete((r, t) -> {
+                // Trajectory done — now safe to compute overlay
+                pendingComboOverlays.remove(key);
+                triggerComboOverlayComputation(struct, tunnel, key);
+            });
+            return;
+        }
+
+        LOG_NMA.info("Triggering lightweight combo overlay computation for key: " + key);
+
+        Thread overlayThread = new Thread(() -> {
+            try {
+                // Double-check: if a trajectory started between our check and thread start
+                if (computationInProgress.contains(struct)) {
+                    LOG_NMA.info("Combo overlay: trajectory started concurrently, deferring");
+                    pendingComboOverlays.remove(key);
+                    // The next render frame will re-trigger via getComboOverlayForTunnel
+                    return;
+                }
+
+                Map<Integer, NMADataItem> result = computeComboOverlaySync(struct, tunnel);
+
+                if (result == null || result.isEmpty()) {
+                    LOG_NMA.warn("Combo overlay: empty result");
+                    return;
+                }
+
+                // ============ Success path ============
+                comboOverlayCache.put(key, result);
+
+                GenericProperty prop = getSelGenericPropCombinedByStruct(struct);
+                if (prop == null) {
+                    prop = getSelGenericPropByStruct(struct);
+                }
+
+                Range effectiveRange = null;
+
+                NMACombination currentPhaseSelection = activeCnmvPhaseSelection;
+                if (currentPhaseSelection != null) {
+                    NMADataset combDataset = getDataset(NMADataType.COMBINE);
+                    if (combDataset != null && !combDataset.getDataItems().isEmpty() && prop != null) {
+                        try {
+                            Range globalRange = combDataset.getPropertyValuesRange(
+                                    PropertyController_OLD.getDefault().getIdentifier(prop), false);
+                            if (globalRange != null && globalRange.getLength() > 0) {
+                                effectiveRange = globalRange;
+                                LOG_NMA.info("Combo overlay: using CNMV global range ["
+                                        + globalRange.getLowerBound() + ", "
+                                        + globalRange.getUpperBound() + "] (CNMV phase selected)");
+                            }
+                        } catch (Exception ex) {
+                            LOG_NMA.debug("Could not get CNMV global range: " + ex.getMessage());
+                        }
+                    }
+                }
+
+                if (effectiveRange == null) {
+                    double min = Double.MAX_VALUE, max = Double.MIN_VALUE;
+                    for (NMADataItem item : result.values()) {
+                        try {
+                            double val = item.getPropertyValue(prop).doubleValue();
+                            if (!Double.isNaN(val) && !Double.isInfinite(val)) {
+                                min = Math.min(min, val);
+                                max = Math.max(max, val);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (min < max) {
+                        effectiveRange = new Range(min, max);
+                        LOG_NMA.info("Combo overlay: using self-computed range ["
+                                + min + ", " + max + "] (own mode combination)");
+                    }
+                }
+
+                if (effectiveRange != null) {
+                    comboOverlayRange = effectiveRange;
+                }
+
+                LOG_NMA.info("Combo overlay computed: " + result.size()
+                        + " spheres, effective range ["
+                        + (comboOverlayRange != null ? comboOverlayRange.getLowerBound() : "?")
+                        + ", "
+                        + (comboOverlayRange != null ? comboOverlayRange.getUpperBound() : "?")
+                        + "]");
+
+                SwingUtilities.invokeLater(() -> {
+                    try {
+                        if (struct.equals(getSelectedStructure())
+                                && tunnel.equals(getActiveTunnelByStruct(struct))) {
+                            tunnelColorController.fireColoringChanged();
+                        }
+                    } catch (Exception ex) {
+                        LOG_NMA.debug("Could not trigger repaint after overlay: " + ex.getMessage());
+                    }
+                });
+
+            } catch (Exception ex) {
+                LOG_NMA.warn("Combo overlay computation failed: " + ex.getMessage());
+            } finally {
+                pendingComboOverlays.remove(key);
+            }
+        }, "ComboOverlay-" + struct.getName());
+        overlayThread.setDaemon(true);
+        overlayThread.start();
+    }
+
+    /**
+     * Computes per-sphere NMADataItems for the active combination with
+     * all-positive phases (the "default" or "constructive" combination). Reuses
+     * the same pipeline as computeCompositionChart_2 but for a single phase
+     * combination only.
+     */
+    private Map<Integer, NMADataItem> computeComboOverlaySync(Structure struct, Tunnel tunnel) {
+        try {
+            // ============ Get or create ModeExploration robustly ============
+            // Try combined first, then SNMV, then create a minimal one
+            ModeExploration modeExpl = null;
+            Optional<ModeExploration> combinedOpt = getLatestModeExploration(struct, tunnel, true);
+            if (combinedOpt.isPresent()) {
+                modeExpl = combinedOpt.get();
+            } else {
+                Optional<ModeExploration> singleOpt = getLatestModeExploration(struct, tunnel, false);
+                if (singleOpt.isPresent()) {
+                    modeExpl = singleOpt.get();
+                } else {
+                    // No ModeExploration exists yet — try to create one
+                    modeExpl = getOrCreateModeExploration(struct, true);
+                }
+            }
+
+            if (modeExpl == null) {
+                LOG_NMA.warn("Combo overlay: cannot obtain ModeExploration for " + struct.getName());
+                return null;
+            }
+
+            // ============ Ensure amplitude is set ============
+            if (modeExpl.getAmplitude() == 0) {
+                modeExpl.setAmplitude(getAmplitude2SliderValue());
+                LOG_NMA.info("Combo overlay: using slider amplitude " + modeExpl.getAmplitude());
+            }
+
+            NMACombination activeComb = getActiveCombinationByStruct(struct);
+            if (activeComb == null) {
+                return null;
+            }
+
+            Set<NMA> modes;
+            try {
+                modes = new LinkedHashSet<>(activeComb.getNmaSet());
+            } catch (ConcurrentModificationException ex) {
+                LOG_NMA.debug("ConcurrentModification in computeComboOverlaySync");
+                return null;
+            }
+            int N = modes.size();
+            /*if (N < 2 || N > 6) {
+            return null;
+            }*/
+
+            // ============ Amplitude normalization ============
+            float amplitude = (float) modeExpl.getAmplitude();
+            float scaledAmplitude = (float) (amplitude / Math.sqrt(N));
+
+            // ============ Get tunnel-lining residues ============
+            LiningResidues liningResidues = new LiningResidues();
+            int refSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel());
+            Set<Residue> residues;
+            try {
+                residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, refSnapshotId);
+            } catch (NullPointerException npe) {
+                LOG_NMA.warn("Combo overlay: lining residues error");
+                return null;
+            }
+            if (residues == null || residues.isEmpty()) {
+                return null;
+            }
+
+            // ============ Build atom maps (same as CNMV computation) ============
+            HashMap<Atom, Vector3f> tempTunnelAtomMap = new HashMap<>();
+            int initialSnapId = getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure());
+            for (Residue res : residues) {
+                if (res.isAminoAcid()) {
+                    List<Atom> allResAtoms = getIsStructAlternateMap().get(struct) != null
+                            && getIsStructAlternateMap().get(struct)
+                            ? new ArrayList<>(res.getAllAtoms())
+                            : new ArrayList<>(res.getAtoms());
+                    for (Atom at : allResAtoms) {
+                        if (getAtomIsAlternateLocationMatching(at)) {
+                            tempTunnelAtomMap.put(at, at.getPosition(initialSnapId));
+                        }
+                    }
+                }
+            }
+
+            List<Atom> calphaAtoms = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
+
+            AtomPositions ap = struct.getAtomPositions();
+            final List<Vector3f> positions;
+            if (initialSnapId < ap.getSnapshotCount()) {
+                positions = new ArrayList<>(ap.getSnapshot(initialSnapId));
+            } else {
+                positions = new ArrayList<>(0);
+            }
+
+            // ============ Phase-aware coefficients ============
+            List<NMA> modeList = new ArrayList<>(modes);
+            List<Float> coefficients = new ArrayList<>();
+
+            NMACombination phaseSelection = activeCnmvPhaseSelection;
+            if (phaseSelection != null
+                    && phaseSelection.getPhases() != null
+                    && phaseSelection.getPhases().size() == N) {
+                // Use specific phases from CNMV column header selection
+                LOG_NMA.info("Combo overlay: using CNMV phases " + phaseSelection.getPhases());
+                for (int i = 0; i < N; i++) {
+                    float phaseSign = Math.signum(phaseSelection.getPhases().get(i));
+                    coefficients.add(phaseSign * scaledAmplitude);
+                }
+            } else {
+                // Default: all-positive phases
+                LOG_NMA.info("Combo overlay: using all-positive phases");
+                for (int i = 0; i < N; i++) {
+                    coefficients.add(scaledAmplitude);
+                }
+            }
+
+            Map<Atom, Vector3f> snapMap = computeCombination(modeList, calphaAtoms, coefficients, modeExpl);
+            if (snapMap == null || snapMap.isEmpty()) {
+                return null;
+            }
+
+            // Clear shared maps before use (same as CNMV loop fix)
+            clearSphereComputationMaps();
+
+            ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, snapMap, false);
+
+            // ============ Get reference spheres ============
+            TunnelSnapshot refSnapshot = tunnel.getTunnelSnapshotById(refSnapshotId);
+            if (refSnapshot == null || refSnapshot.getSpheres() == null) {
+                return null;
+            }
+            List<Vector4f> refSpheres = refSnapshot.getSpheres();
+
+            // ============ Create NMADataItem per sphere ============
+            NMACombination singleComb = new NMACombination(
+                    generateNMACombinationId(), struct,
+                    new LinkedHashSet<>(modes), java.awt.Color.CYAN);
+            singleComb.setPhases(coefficients);
+
+            Map<Integer, NMADataItem> result = new HashMap<>();
+            for (int i = 0; i < refSpheres.size(); i++) {
+                Vector4f sphere = refSpheres.get(i);
+                try {
+                    NMADataItem item = createNMADataItem(struct, modeExpl, sphere,
+                            sphereVecList, snapMap, positions, singleComb, scaledAmplitude);
+                    if (item != null) {
+                        result.put(i, item);
+                    }
+                } catch (ArrayIndexOutOfBoundsException ex) {
+                    LOG_NMA.debug("Combo overlay: skipping sphere " + i
+                            + " (concurrent map access - will resolve on next computation)");
+                }
+            }
+
+            return result;
+
+        } catch (Exception ex) {
+            LOG_NMA.error("Combo overlay computation error: " + ex.getMessage(), ex);
+            return null;
+        }
     }
 
     /**
@@ -23086,6 +23496,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             removeModeInActiveModeStructMap(struct, true);
 
             if (fireEvent) {
+                // Added overlay possibility on tunnelColoringStrategy
+                clearActiveCnmvPhaseSelection();  // This also calls invalidateComboOverlay() internally
+
                 fireActiveNMACombinationsChangedEvent(struct, nmaCombination, isFromWorkspace);
             }
         }
@@ -23794,6 +24207,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 // Fire event if required
                 if (isActiveNmaCombinationChangedFired) {
+                    // Added overlay possibility on tunnelColoringStrategy
+                    clearActiveCnmvPhaseSelection();  // This also calls invalidateComboOverlay() internally
+
                     fireActiveNMACombinationsChangedEvent(struct, null, false); // Pass null to indicate no active combination
                 }
 
@@ -25399,6 +25815,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public Map<Vector4f, List<Atom>> getSphereAtomMap() {
         return sphereAtomMap;
+    }
+
+    /**
+     * Clears transient sphere computation maps. Call before each independent
+     * sphere computation to prevent stale data. NOT safe to call during
+     * parallel SNMV computation.
+     */
+    public void clearSphereComputationMaps() {
+        sphereAtomMap.clear();
+        sphereDispMap.clear();
     }
 
     public Map<Vector4f, Set<Residue>> getSphereResidueMap(Structure struct) {

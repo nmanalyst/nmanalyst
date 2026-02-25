@@ -188,9 +188,14 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                         }
                     }
 
-                    // Set active combination
-                    nmaController.setActiveCombinationByStruct(
-                            nmaController.getSelectedStructure(), currentNmaComb, true, false);
+                    // REMOVED: Don't set phase selection here — it triggers overlay
+                    // computation that races with trajectory. Moved to whenComplete above
+                    // ============ FIX: Track CNMV phase selection for 3D coloring ============
+                    // If this NMACombination has phases set (i.e., it came from a CNMV column header),
+                    // store it so the 3D tunnel overlay uses these exact phases.
+                    if (currentNmaComb.getPhases() != null && !currentNmaComb.getPhases().isEmpty()) {
+                        nmaController.setActiveCnmvPhaseSelection(currentNmaComb);
+                    }
 
                     // Stop animation if playing
                     if (structureController.getFirstActiveDataItem().isDynamic()) {
@@ -224,6 +229,18 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                                                     structureController.getFirstActiveDataItem()).setCloseEnabled(true);
                                         }
                                     });
+
+                                    // ============ FIX: Trigger overlay AFTER trajectory is done ============
+                                    // The overlay uses shared sphereAtomMap/sphereDispMap which are
+                                    // also used by the trajectory computation. Setting the phase
+                                    // selection here ensures the overlay only starts when shared
+                                    // maps are no longer in use.
+                                    if (t == null) { // Only if trajectory succeeded
+                                        if (currentNmaComb.getPhases() != null
+                                                && !currentNmaComb.getPhases().isEmpty()) {
+                                            nmaController.setActiveCnmvPhaseSelection(currentNmaComb);
+                                        }
+                                    }
                                 });
                     } catch (Exception ex) {
                         Exceptions.printStackTrace(ex);
@@ -255,6 +272,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     nmaController.setActiveCombinationByStruct(
                             nmaController.getSelectedStructure(), null, true, false);
+                    nmaController.clearActiveCnmvPhaseSelection();
                 }
             }
         });
