@@ -58,6 +58,8 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
     private GenericProperty cachedZProperty = null;
     private long lastPropertyUpdateTime = 0;
 
+    private double maxModes = 0;
+
     /**
      * Constructs a new combine mode plot
      *
@@ -71,6 +73,8 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         if (dataset instanceof NMACombinationDataset) {
             dataset.addChangeListener(this);
         }
+
+        maxModes = nmaController.getCombineNMAPlotMaxModes();
     }
 
     /**
@@ -384,7 +388,14 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             updatePropertyCache();
 
             double maxSpheres = 1d;
-            double maxModes = nmaController.getCombineNMAPlotMaxModes();
+
+            // ============ FIX: Update maxModes when dataset changes ============
+            // Can't cache at construction time because CNMV may not exist yet,
+            // and the column count changes with different mode selections.
+            double currentMaxModes = nmaController.getCombineNMAPlotMaxModes();
+            if (currentMaxModes != maxModes) {
+                maxModes = currentMaxModes;
+            }
 
             try {
                 QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
@@ -405,14 +416,14 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
                 LOG.warn("Error getting property ranges: " + ex.getMessage());
             }
 
-            double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
+            double x = area.getX() + currentMaxModes * BLOCK_WIDTH + 40;
             double LEGEND_WIDTH = area.getWidth() - x;
             Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
 
             // Recompute area for cursor drawing
             Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
                     TOP_AXIS_SIZE + 2 * 5 + area.getY(),
-                    BLOCK_WIDTH * maxModes + area.getX() - 2,
+                    BLOCK_WIDTH * currentMaxModes + area.getX() - 2,
                     BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
 
             rightLabelSphereArea.setRect(cursorArea);

@@ -20,6 +20,8 @@ import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import javax.vecmath.Vector4f;
 import org.jfree.data.Range;
@@ -71,8 +73,45 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
         Structure struct = tunnel.getStructure();
         NMACombination combination = nmaController.getActiveCombinationByStruct(struct);
 
-        // ============ Combined mode path — always use overlay ============
+        // ============ Combined mode path ============
         if (combination != null && combination.getActiveModeCombinationCount() > 0) {
+            NMACombination phaseSelection = nmaController.getActiveCnmvPhaseSelection();
+
+            // ============ Priority 1: Direct CNMV dataset lookup (exact values) ============
+            // When user clicked a CNMV column header AND the CNMV dataset exists,
+            // read directly from the dataset. This guarantees the 3D sphere color
+            // is IDENTICAL to the chart cell color — including boundary spheres
+            // that the lightweight overlay may skip.
+            if (phaseSelection != null) {
+                NMADataset combDataset = nmaController.getDataset(NMADataType.COMBINE);
+                if (combDataset != null && !combDataset.getDataItems().isEmpty()) {
+                    PropertyValue_OLD rowKey = new PropertyValue_OLD((double) index);
+                    PropertyValue_OLD columnKey = buildCnmvColumnKey(phaseSelection);
+                    if (columnKey != null) {
+                        NMADataItem item = combDataset.getPair(rowKey, columnKey);
+                        if (item != null) {
+                            GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(
+                                    nmaController.getSelectedStructure());
+                            if (selProp != null) {
+                                try {
+                                    return item.getColor(selProp,
+                                            combDataset.getPropertyValuesRange(
+                                                    PropertyController_OLD.getDefault()
+                                                            .getIdentifier(selProp), false));
+                                } catch (Exception ex) {
+                                    // Fall through to overlay
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ Priority 2: Lightweight overlay ============
+            // Used in ALL other combo cases:
+            // - Modes selected from SNMV/GUI (CNMV not yet computed)
+            // - CNMV header clicked but dataset lookup failed for some reason
+            // - Phase selection active but CNMV dataset doesn't exist
             Map<Integer, NMADataItem> overlay = nmaController.getComboOverlayForTunnel(struct, tunnel);
             if (overlay != null && overlay.containsKey(index)) {
                 NMADataItem item = overlay.get(index);
@@ -91,7 +130,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                     }
                 }
             }
-            // Overlay not ready yet — will repaint when async computation completes
+
             return Color.DEFAULT_COLOR;
         }
 
@@ -118,59 +157,27 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
     }
 
     /**
-     * Gets the color for a sphere from the CNMV dataset by finding the maximum
-     * property value across all phase combinations. This shows the worst-case
-     * deformation at each sphere position.
+     * Builds the CNMV dataset column key from an NMACombination's modes and
+     * phases. Must match the key format used by the CNMV dataset (e.g., "[13,
+     * -14, 15]").
      */
-    private Color getCombinedColor(NMADataset combDataset, int sphereIndex,
-            NMAController nmaController) {
-        PropertyValue_OLD rowKey = new PropertyValue_OLD((double) sphereIndex);
-
-        GenericProperty selGenericProperty = nmaController.getSelGenericPropCombinedByStruct(
-                nmaController.getSelectedStructure());
-        if (selGenericProperty == null) {
-            return Color.DEFAULT_COLOR;
-        }
-
-        // Find the item with the maximum property value for this sphere
-        // across all phase combinations
-        Map<PropertyValue_OLD, NMADataItem> rowMap = combDataset.getLookupTable() != null
-                ? combDataset.getLookupTable().get(rowKey)
-                : null;
-
-        if (rowMap == null || rowMap.isEmpty()) {
-            return Color.DEFAULT_COLOR;
-        }
-
-        NMADataItem maxItem = null;
-        double maxValue = Double.NEGATIVE_INFINITY;
-
-        for (NMADataItem item : rowMap.values()) {
-            if (item != null) {
-                try {
-                    double value = item.getPropertyValue(selGenericProperty).doubleValue();
-                    if (!Double.isNaN(value) && !Double.isInfinite(value) && value > maxValue) {
-                        maxValue = value;
-                        maxItem = item;
-                    }
-                } catch (Exception ex) {
-                    // Skip problematic items
+    private PropertyValue_OLD buildCnmvColumnKey(NMACombination comb) {
+        try {
+            List<Integer> returnList = new java.util.ArrayList<>();
+            Iterator<NMA> modeIt = comb.getNmaSet().iterator();
+            Iterator<Float> phaseIt = comb.getPhases().iterator();
+            while (modeIt.hasNext() && phaseIt.hasNext()) {
+                int modeNum = modeIt.next().getNumber() + 1;
+                float phase = phaseIt.next();
+                if (Math.signum(phase) == -1) {
+                    returnList.add(-1 * modeNum);
+                } else {
+                    returnList.add(modeNum);
                 }
             }
-        }
-
-        if (maxItem == null) {
-            return Color.DEFAULT_COLOR;
-        }
-
-        // Use the same color mapping as the rest of the codebase
-        try {
-            return maxItem.getColor(selGenericProperty,
-                    combDataset.getPropertyValuesRange(
-                            PropertyController_OLD.getDefault().getIdentifier(selGenericProperty),
-                            false));
+            return new PropertyValue_OLD(returnList.toString());
         } catch (Exception ex) {
-            return Color.DEFAULT_COLOR;
+            return null;
         }
     }
 

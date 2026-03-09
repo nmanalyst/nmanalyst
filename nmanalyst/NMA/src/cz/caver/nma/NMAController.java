@@ -1943,6 +1943,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
                     });
 
+                    // ============ FIX: Track active trajectory modes with phase signs ============
+                    NMACombination trajComb = getActiveCombinationByStruct(structure);
+                    if (trajComb != null) {
+                        NMACombination phaseSource = activeCnmvPhaseSelection;
+                        List<Integer> modeNumbers = new ArrayList<>();
+
+                        if (phaseSource != null
+                                && phaseSource.getPhases() != null
+                                && !phaseSource.getPhases().isEmpty()
+                                && phaseSource.getNmaSet().size() == trajComb.getNmaSet().size()) {
+                            // CNMV header click: include phase signs
+                            Iterator<NMA> modeIt = trajComb.getNmaSet().iterator();
+                            Iterator<Float> phaseIt = phaseSource.getPhases().iterator();
+                            while (modeIt.hasNext() && phaseIt.hasNext()) {
+                                int modeNum = modeIt.next().getNumber() + 1;
+                                float phase = phaseIt.next();
+                                modeNumbers.add(Math.signum(phase) == -1 ? -modeNum : modeNum);
+                            }
+                        } else {
+                            // SNMV/GUI: unsigned mode numbers
+                            for (NMA nma : trajComb.getNmaSet()) {
+                                modeNumbers.add(nma.getNumber() + 1);
+                            }
+                        }
+                        setActiveTrajectoryModes(structure, modeNumbers);
+                    }
+
                     // Complete the task
                     currentTask.complete(null);
                     LOG_NMA.info("Chart-based trajectory computation completed successfully");
@@ -4481,7 +4508,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             ModeTrajectory modeTraj, Consumer<Integer> progress)
             throws InterruptedException, IOException, IncompleteDataException, Exception {
 
-        // Support for cancellation
         if (Thread.interrupted()) {
             throw new InterruptedException();
         }
@@ -4499,13 +4525,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             nmaResult.get().getNMAs().loadMassesDataFromFile();
         }
 
-        // Use the lock but don't modify structure directly
         structureController.lockStructureWrite(structure);
         try {
-            // Compute trajectory but don't apply changes directly
-            // Instead, collect results to be applied on EDT
+            NMACombination activeComb = getActiveCombinationByStruct(getSelectedStructure());
+
+            // ============ FIX: Apply CNMV phases to active combination before trajectory ============
+            // CNMV header clicks set activeCnmvPhaseSelection but do NOT update the active 
+            // combination (setActiveCombinationByStruct is never called from CNMV headers).
+            // The active combination therefore always has empty phases.
+            // Copy the CNMV phases onto it so compTrajectoryUnified reads them correctly.
+            NMACombination phaseSource = activeCnmvPhaseSelection;
+            if (phaseSource != null
+                    && phaseSource.getPhases() != null
+                    && !phaseSource.getPhases().isEmpty()
+                    && phaseSource.getNmaSet().size() == activeComb.getNmaSet().size()) {
+                activeComb.setPhases(phaseSource.getPhases());
+                LOG_NMA.info("computeCombineFromChart: applied CNMV phases "
+                        + phaseSource.getPhases() + " to active combination");
+            } else {
+                LOG_NMA.info("computeCombineFromChart: no CNMV phases, "
+                        + (activeComb.getPhases().isEmpty() ? "unsigned" : "phases=" + activeComb.getPhases()));
+            }
+
             return modeTraj.compTrajectoryUnified(
-                    getActiveCombinationByStruct(getSelectedStructure()).getNmaSet(),
+                    activeComb.getNmaSet(),
                     progress);
         } catch (Exception ex) {
             LOG_NMA.error("Error in chart-based trajectory computation", ex);
@@ -24176,25 +24219,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         if (getDataset(NMADataType.NMA) != null) {
             getDataset(NMADataType.NMA).repaintJFreeChart();
-        }
-    }
-
-    public void removeModeInActiveCombination(Structure struct, List<NMA> nmaList) {
-        NMACombination activeCombination = getActiveCombinationByStruct(struct);
-        if (activeCombination == null) {
-            return;
-        }
-
-        synchronized (activeCombination) {
-            if (activeCombination.getNmaSet().containsAll(nmaList)) {
-                activeCombination.getNmaSet().removeAll(nmaList);
-            }
-
-            fireActiveNMACombinationsChangedEvent(struct, activeCombination, false);
-
-            if (getDataset(NMADataType.NMA) != null) {
-                getDataset(NMADataType.NMA).repaintJFreeChart();
-            }
         }
     }
 

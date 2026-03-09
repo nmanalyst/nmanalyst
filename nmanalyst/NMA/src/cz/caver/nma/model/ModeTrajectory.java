@@ -612,6 +612,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
 
+        // ============ DEBUG: Log what combination and phases we're computing with ============
+        NMACombination activeComb = nmaController.getActiveCombinationByStruct(this.structure);
+        if (activeComb != null) {
+            log.info("compTrajectoryUnified: activeComb ID=" + activeComb.getInternalId()
+                    + ", modes=" + activeComb.getNmaSet().size()
+                    + ", phases=" + activeComb.getPhases()
+                    + ", phases empty=" + activeComb.getPhases().isEmpty());
+        } else {
+            log.info("compTrajectoryUnified: activeComb is NULL");
+        }
+
         // ============ Context validation at entry point ============
         if (!isContextValidForNMAList(nmaList)) {
             throw new IllegalStateException(
@@ -684,11 +695,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             if (nmaController.getActiveCombinationByStruct(this.structure) != null) {
                 if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
+                    log.info("compTrajectoryUnified: phases EMPTY — using unsigned coefficients");
                     for (NMA nm : nmaList) {
                         divCpt = divCpt + (coeff / nmaList.size());
                         coeffFloatList.add((float) divCpt);
                     }
                 } else {
+                    if (Math.abs(coeff - coeffArray[0]) < 1e-10) {  // Log only for first coeff
+                        log.info("compTrajectoryUnified: Using phases from activeComb: "
+                                + nmaController.getActiveCombinationByStruct(this.structure).getPhases()
+                                + " for coeff=" + coeff);
+                    }
                     for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
                         divCpt = divCpt + (coeff / nmaList.size());
                         if (Math.signum(phase) == -1) {
