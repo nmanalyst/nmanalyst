@@ -39,7 +39,6 @@ public class MultiSelectComboBox extends JComboBox<String> implements Serializab
     }
 
     public void setItems(List<String> items) {
-        System.out.println("setItems called with items: " + items);
         this.items = items;
         selectedItems.clear();
 

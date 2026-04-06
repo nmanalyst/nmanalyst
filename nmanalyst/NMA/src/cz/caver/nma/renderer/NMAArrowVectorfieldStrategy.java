@@ -46,6 +46,12 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
 
     int arrowSegments = 10;
 
+    /**
+     * Controls the diameter of the arrow head cones (1.0 = original, lower =
+     * thinner).
+     */
+    private float arrowHeadDiameterScale = 0.45f;
+
     private static final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
 
     public NMAArrowVectorfieldStrategy() {
@@ -90,7 +96,6 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
             atomRadiusScale = 1.0f;// TODO FIX
 
             //gl.glDisable(GL.GL_CULL_FACE);
-
             prepareRendering(gl);
 
             Camera camera = Lookup.getDefault().lookup(DisplayManager.class).getCamera(DisplayType.DEFAULT);
@@ -145,7 +150,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
                     mvp.glTranslatef(atomPosition.x, atomPosition.y, atomPosition.z);
                     float angle = direction.angle(arrow);
                     mvp.glRotatef((float) (angle * 180 / Math.PI), cross.x, cross.y, cross.z);
-                    mvp.glScalef(scale, scale, scale);
+                    mvp.glScalef(scale, scale * arrowHeadDiameterScale, scale * arrowHeadDiameterScale);
 
                     mvp.multPMvMatrixf(mvpData, 0);
                     mvp.glPopMatrix();
@@ -208,6 +213,19 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
         } else {
             return null;
         }
+    }
+
+    public float getArrowHeadDiameterScale() {
+        return arrowHeadDiameterScale;
+    }
+
+    /**
+     * Sets the arrow head diameter scale.
+     *
+     * @param scale value between 0.1 and 1.0 (1.0 = original size)
+     */
+    public void setArrowHeadDiameterScale(float scale) {
+        this.arrowHeadDiameterScale = Math.max(0.1f, Math.min(1.0f, scale));
     }
 
 }

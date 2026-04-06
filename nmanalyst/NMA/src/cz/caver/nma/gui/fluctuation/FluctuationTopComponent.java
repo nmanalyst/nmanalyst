@@ -35,10 +35,9 @@ import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.BasicStroke;
-import java.awt.BorderLayout;
-import java.awt.Component;
+import java.awt.Color;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
+import java.awt.Insets;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
@@ -56,14 +55,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JLabel;
+import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
+import javax.swing.border.Border;
 import javax.swing.event.ChangeListener;
 import org.jfree.chart.renderer.xy.XYLineAndShapeRenderer;
 import org.jfree.data.xy.XYSeries;
@@ -147,33 +144,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     private static final Log LOG = new Log(FluctuationTopComponent.class);
 
-    private boolean sliderPanelReorganized = false;
+    private static final Color TOGGLE_SELECTED_BG = new Color(0xB8CCE4);
+    private static final Color TOGGLE_SELECTED_BORDER_COLOR = new Color(0x4A7DAF);
 
-    private enum SliderLayout {
-        HORIZONTAL_NORMAL,
-        HORIZONTAL_COMPACT,
-        VERTICAL,
-        ULTRA_COMPACT
-    }
-
-    private SliderLayout currentSliderLayout = SliderLayout.HORIZONTAL_NORMAL;
-    private boolean isResizing = false;
-    private Timer resizeTimer;
-    private Component lastFocusOwner = null;
-
-    private Timer revalidateTimer;
-    private int lastProcessedWidth = -1;
-    private boolean needsRevalidate = false;
-    private boolean isAdjustingLayout = false;
-
-    // Pre-built layout panels for instant switching
-    private String currentLayoutMode = "horizontal";
-
-    private volatile boolean isAdjustingComponents = false;
-    private volatile long lastResizeTime = 0;
-    private static final int RESIZE_THROTTLE_MS = 10; // Minimal throttling for smooth resizing
-    private volatile int targetWidth = -1;
-    private Timer smoothResizeTimer;
+    /**
+     * Tracks the last slider width we applied, to avoid redundant
+     * revalidations.
+     */
+    private int lastAppliedSliderWidth = -1;
 
     //==============================================================================
 // Constructors
@@ -210,6 +188,24 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         workspaceController.addWorkspaceStateListener(this);
 
         fluctuationPanel1.recomputeDataset(false);
+
+        styleToggleButton(comparativeToggleButton);
+        styleToggleButton(structuralAlignmentToggleButton);
+
+        // Static tooltips
+        newSelectionButton.setToolTipText(
+                "Create a new global residue selection with a new color. "
+                + "Subsequent residue picks will be added to this selection.");
+        multiSelectComboBox1.setToolTipText(
+                "Select which protein chains to include in the fluctuation profile. "
+                + "Multiple chains can be selected.");
+        modeRangeSlider.setToolTipText(
+                "Drag to select the normal mode interval used to sum fluctuations across all structures.");
+        modeRangeLowerSpinner.setToolTipText("Lower bound of the normal mode range.");
+        modeRangeUpperSpinner.setToolTipText("Upper bound of the normal mode range.");
+        structuralAlignmentToggleButton.setToolTipText(
+                "When active, the X-axis uses alignment-based residue numbering "
+                + "instead of per-structure residue IDs.");
 
         SwingUtilities.invokeLater(() -> {
             Structure structure = getSelectedStructure();
@@ -248,9 +244,50 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             setGUIEnabled(true);
         });
 
+        modeRangeLowerSpinner.setModel(new SpinnerNumberModel(7, 7, 106, 1));
+        modeRangeUpperSpinner.setModel(new SpinnerNumberModel(33, 7, 106, 1));
+
         initializeSpinners();
 
         initResponsiveLayout();
+    }
+
+    private void styleToggleButton(javax.swing.JToggleButton button) {
+        // Capture real platform defaults once.
+        final Border originalBorder = button.getBorder();
+        final Color originalBackground = button.getBackground();
+        final boolean originalOpaque = button.isOpaque();
+        final boolean originalContentAreaFilled = button.isContentAreaFilled();
+
+        // Build a selected border matching the original's total insets.
+        final Insets originalInsets = (originalBorder != null)
+                ? originalBorder.getBorderInsets(button)
+                : new Insets(4, 8, 4, 8);
+
+        final int borderWidth = 2;
+        final Border selectedBorder = BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TOGGLE_SELECTED_BORDER_COLOR, borderWidth),
+                BorderFactory.createEmptyBorder(
+                        Math.max(0, originalInsets.top - borderWidth),
+                        Math.max(0, originalInsets.left - borderWidth),
+                        Math.max(0, originalInsets.bottom - borderWidth),
+                        Math.max(0, originalInsets.right - borderWidth)
+                )
+        );
+
+        button.addItemListener(e -> {
+            if (button.isSelected()) {
+                button.setBorder(selectedBorder);
+                button.setBackground(TOGGLE_SELECTED_BG);
+                button.setOpaque(true);
+                button.setContentAreaFilled(true);
+            } else {
+                button.setBorder(originalBorder);
+                button.setBackground(originalBackground);
+                button.setOpaque(originalOpaque);
+                button.setContentAreaFilled(originalContentAreaFilled);
+            }
+        });
     }
 
     // Depending on the mode, returns the available chain identifiers.
@@ -346,9 +383,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             initializeGUIFromData(selectedStructure);
         }
 
-        SwingUtilities.invokeLater(() -> {
-            adjustLayoutForSize();
-        });
+        SwingUtilities.invokeLater(this::adjustSliderWidth);
     }
 
     /**
@@ -618,28 +653,23 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // In comparative mode, get chains from all structures
         if (nmaController.isComparativeModeFlucts) {
             List<Structure> structures = structureController.getStructures();
-            System.out.println("Number of structures: " + structures.size());
 
             List<String> allChains = structures.stream()
                     .flatMap(struct -> struct.getChains().stream())
                     .map(Chain::getIdentifier)
                     .distinct()
                     .collect(Collectors.toList());
-            System.out.println("All chain identifiers before filtering: " + allChains);
 
             List<String> filteredChains = allChains.stream()
                     .filter(c -> {
                         boolean hasComputedModes = structures.stream()
                                 .anyMatch(s -> {
                                     List<String> computedChains = nmaController.getTempComputedForChainListByStruct(s);
-                                    System.out.println("Structure " + s.getName() + " computed chains: " + computedChains);
                                     return computedChains != null && computedChains.contains(c);
                                 });
-                        System.out.println("Chain " + c + " has computed modes: " + hasComputedModes);
                         return hasComputedModes;
                     })
                     .collect(Collectors.toList());
-            System.out.println("Filtered chains: " + filteredChains);
             return filteredChains;
         }
 
@@ -869,6 +899,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     }
 
     private void comparativeToggleButtonAction(boolean isSelected) {
+        // Reset so adjustSliderWidth() recalculates after mode change.
+        lastAppliedSliderWidth = -1;
+
         // Set the flag at the START of the entire operation
         nmaController.setComparativeModeTransitionFlag(true);
         try {
@@ -899,7 +932,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             });
             setGUIEnabled(true);
 
-            SwingUtilities.invokeLater(() -> adjustLayoutForSize());
+            SwingUtilities.invokeLater(this::adjustSliderWidth);
         } finally {
             // Clear the flag at the END of the entire operation
             nmaController.setComparativeModeTransitionFlag(false);
@@ -1081,10 +1114,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         allStructModeSelPanelLayout.setHorizontalGroup(
             allStructModeSelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, allStructModeSelPanelLayout.createSequentialGroup()
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addContainerGap()
                 .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 226, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(modeRangeSlider, javax.swing.GroupLayout.DEFAULT_SIZE, 63, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap())
@@ -1113,8 +1146,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(multiSelectComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 146, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
-                .addComponent(allStructModeSelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(allStructModeSelPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGap(18, 18, 18)
                 .addComponent(alignStructuresJButton)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(structuralAlignmentToggleButton)
@@ -1137,7 +1170,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                             .addComponent(jLabel1)))
                     .addComponent(allStructModeSelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 56, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 385, Short.MAX_VALUE))
+                .addComponent(fluctuationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 338, Short.MAX_VALUE))
         );
 
         allStructModeSelPanel.getAccessibleContext().setAccessibleName(org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class, "FluctuationTopComponent.allStructModeSelPanel.AccessibleContext.accessibleName")); // NOI18N
@@ -1146,7 +1179,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     private void newSelectionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_newSelectionButtonActionPerformed
         List<GlobalSelection> activeSelections = selectionController.getActiveSelections();
-        if (activeSelections == null && activeSelections.isEmpty()) {
+        if (activeSelections == null || activeSelections.isEmpty()) {
             return;
         }
 
@@ -1591,8 +1624,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // window title with current structure is cleared
         setWindowTitle(null);
 
-        // comparativeMode
-        allStructModeSelPanel.setVisible(comparativeMode);
+        // Visibility of slider panel contents is managed by adjustSliderWidth().
+        // Trigger a layout update to sync the panel state.
+        adjustSliderWidth();
 
         setGUIEnabled(false);
 
@@ -1612,6 +1646,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 newSelectionButton.setEnabled(false);
             }
             return;
+        }
+
+        if (alignStructuresJButton.isEnabled()) {
+            alignStructuresJButton.setToolTipText(
+                    "Run MUSTANG structural alignment on the selected structures.");
+        } else {
+            alignStructuresJButton.setToolTipText(
+                    "Requires at least two selected structures.");
         }
 
         // Update other controls
@@ -1640,15 +1682,20 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     || (isAnyFluctuationComputed)))
                     || (comparativeToggleButton.isSelected() && activeStructure != null));
 
+            if (comparativeToggleButton.isEnabled()) {
+                comparativeToggleButton.setToolTipText(
+                        "Overlay fluctuation profiles for all computed structures on a single chart.");
+            } else {
+                comparativeToggleButton.setToolTipText(
+                        "Requires multiple structures with computed fluctuations.");
+            }
+
             alignStructuresJButton.setEnabled(
                     multipleSlectedStructures && nmaController.isAlignmentButtonActivable()
             );
 
-            newSelectionButton.setEnabled(
-                    selectionController.getSelections().size() >= 1
-            //&& structureController.getStructureCount() >= 1
-            //&& fluctuationPanel1.globalSelection == null
-            );
+            List<GlobalSelection> activeForEnable = selectionController.getActiveSelections();
+            newSelectionButton.setEnabled(activeForEnable != null && !activeForEnable.isEmpty());
         }
 
         List<String> availableChains = getAvailableChains();
@@ -2140,14 +2187,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             onChainSelectionChanged(validSelections);
 
             // FIX: Remove focus from the combo box to prevent blue highlight
+            /*SwingUtilities.invokeLater(() -> {
+            multiSelectComboBox1.setFocusable(false);
             SwingUtilities.invokeLater(() -> {
-                multiSelectComboBox1.setFocusable(false);
-                SwingUtilities.invokeLater(() -> {
-                    multiSelectComboBox1.setFocusable(true);
-                });
-                // Transfer focus to the fluctuation panel
-                fluctuationPanel1.requestFocusInWindow();
+            multiSelectComboBox1.setFocusable(true);
             });
+            // Transfer focus to the fluctuation panel
+            fluctuationPanel1.requestFocusInWindow();
+            });*/
         }
     }
 
@@ -2178,514 +2225,157 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             onChainSelectionChanged(validSelections);
 
             // FIX: Remove focus from the combo box to prevent blue highlight
+            /*SwingUtilities.invokeLater(() -> {
+            multiSelectComboBox1.setFocusable(false);
             SwingUtilities.invokeLater(() -> {
-                multiSelectComboBox1.setFocusable(false);
-                SwingUtilities.invokeLater(() -> {
-                    multiSelectComboBox1.setFocusable(true);
-                });
-                // Transfer focus to the fluctuation panel
-                fluctuationPanel1.requestFocusInWindow();
+            multiSelectComboBox1.setFocusable(true);
             });
+            // Transfer focus to the fluctuation panel
+            fluctuationPanel1.requestFocusInWindow();
+            });*/
         }
     }
 
-    // Main resize handler
-    private void adjustLayoutForSize() {
-        // Don't use the isResizing flag to block - instead, use time-based throttling
-        long currentTime = System.currentTimeMillis();
-
-        // Store the target width for processing
-        targetWidth = this.getWidth();
-
-        // If we're already processing or it's too soon, just update the target
-        if (currentTime - lastResizeTime < RESIZE_THROTTLE_MS) {
-            // Schedule a deferred update to catch the final size
-            scheduleSmoothResize();
-            return;
-        }
-
-        lastResizeTime = currentTime;
-
-        // Process the resize immediately on the EDT
-        if (SwingUtilities.isEventDispatchThread()) {
-            performSmoothLayoutAdjustment();
-        } else {
-            SwingUtilities.invokeLater(this::performSmoothLayoutAdjustment);
-        }
-    }
-
-// New method for smooth timer-based updates
-    private void scheduleSmoothResize() {
-        if (smoothResizeTimer != null) {
-            smoothResizeTimer.stop();
-        }
-
-        smoothResizeTimer = new Timer(RESIZE_THROTTLE_MS, e -> {
-            if (targetWidth > 0 && targetWidth < Integer.MAX_VALUE) {
-                performSmoothLayoutAdjustment();
-            }
-        });
-        smoothResizeTimer.setRepeats(false);
-        smoothResizeTimer.start();
-    }
-
-// Replace performLayoutAdjustment() with this improved version
-    private void performSmoothLayoutAdjustment() {
-        int width = targetWidth > 0 ? targetWidth : this.getWidth();
-
-        // Only check for invalid widths
-        if (width <= 0 || width >= Integer.MAX_VALUE) {
-            return;
-        }
-
-        // Don't block concurrent adjustments - use a flag just for state tracking
-        if (isAdjustingComponents) {
-            // Schedule another attempt shortly
-            scheduleSmoothResize();
-            return;
-        }
-
-        isAdjustingComponents = true;
-
-        try {
-            boolean isComparativeMode = comparativeToggleButton != null
-                    && comparativeToggleButton.isSelected();
-
-            if (!isComparativeMode) {
-                handleNonComparativeResizeImproved(width);
-            } else {
-                handleComparativeResizeImproved(width);
-            }
-
-        } catch (Exception e) {
-            e.printStackTrace();
-        } finally {
-            isAdjustingComponents = false;
-        }
-    }
-
-// Improved comparative resize handler without focus juggling
-    private void handleComparativeResizeImproved(int width) {
-        if (allStructModeSelPanel == null) {
-            return;
-        }
-
-        // Make sure panel is visible
-        if (!allStructModeSelPanel.isVisible()) {
-            allStructModeSelPanel.setVisible(true);
-        }
-
-        // Calculate available space
-        int fixedControlsWidth = calculateFixedControlsWidth();
-        int availableForSlider = width - fixedControlsWidth - 50;
-
-        // Determine if we need to change layout mode (with hysteresis)
-        SliderLayout targetLayout = determineLayoutWithHysteresis(availableForSlider);
-
-        // Batch all component updates together
-        boolean layoutChanged = false;
-
-        if (targetLayout != currentSliderLayout) {
-            switchToLayoutImproved(targetLayout, availableForSlider);
-            currentSliderLayout = targetLayout;
-            layoutChanged = true;
-        } else {
-            // Continuously adjust size within current layout
-            adjustSizeWithinCurrentLayoutImproved(availableForSlider);
-        }
-
-        // Adjust combo box size
-        adjustComboBoxDynamicallyImproved(width, availableForSlider);
-
-        // Single revalidation at the end
-        if (layoutChanged) {
-            SwingUtilities.invokeLater(() -> {
-                allStructModeSelPanel.revalidate();
-                allStructModeSelPanel.repaint();
-            });
-        }
-    }
-
-// Improved non-comparative resize handler
-    private void handleNonComparativeResizeImproved(int width) {
-        if (allStructModeSelPanel != null) {
-            allStructModeSelPanel.setVisible(false);
-        }
-
-        currentSliderLayout = SliderLayout.HORIZONTAL_NORMAL;
-
-        // Dynamic combo box sizing for non-comparative mode
-        int comboWidth;
-        if (width > 900) {
-            comboWidth = 200;
-        } else if (width > 700) {
-            comboWidth = 160;
-        } else if (width > 500) {
-            comboWidth = 130;
-        } else {
-            comboWidth = 100;
-        }
-
-        setComboBoxWidthImproved(comboWidth);
-    }
-
-// Improved combo box width setter without focus juggling
-    private void setComboBoxWidthImproved(int width) {
-        if (multiSelectComboBox1 != null) {
-            Dimension size = new Dimension(width, multiSelectComboBox1.getPreferredSize().height);
-
-            // Update all size constraints at once
-            multiSelectComboBox1.setPreferredSize(size);
-            multiSelectComboBox1.setMaximumSize(size);
-            multiSelectComboBox1.setMinimumSize(new Dimension(60, size.height));
-
-            // Don't manipulate focus during resize
-        }
-    }
-
-// Improved size adjustment within current layout
-    private void adjustSizeWithinCurrentLayoutImproved(int availableWidth) {
-        if (allStructModeSelPanel == null || modeRangeSlider == null) {
-            return;
-        }
-
-        Dimension sliderSize = null;
-        Dimension panelSize = null;
-
-        switch (currentSliderLayout) {
-            case HORIZONTAL_NORMAL:
-                int sliderWidth = Math.min(400, Math.max(200, availableWidth - 120));
-                sliderSize = new Dimension(sliderWidth, 25);
-                panelSize = new Dimension(sliderWidth + 120, 35);
-                break;
-
-            case HORIZONTAL_COMPACT:
-                sliderWidth = Math.min(200, Math.max(120, availableWidth - 100));
-                sliderSize = new Dimension(sliderWidth, 22);
-                panelSize = new Dimension(sliderWidth + 100, 30);
-                break;
-
-            case VERTICAL:
-                sliderWidth = Math.min(180, Math.max(100, availableWidth - 20));
-                sliderSize = new Dimension(sliderWidth, 20);
-                panelSize = new Dimension(Math.max(160, sliderWidth + 20), 50);
-                break;
-
-            case ULTRA_COMPACT:
-                sliderWidth = Math.min(120, Math.max(80, availableWidth - 30));
-                sliderSize = new Dimension(sliderWidth, 18);
-                panelSize = new Dimension(Math.max(130, sliderWidth + 30), 45);
-                break;
-        }
-
-        // Apply sizes if calculated
-        if (sliderSize != null && panelSize != null) {
-            modeRangeSlider.setPreferredSize(sliderSize);
-            modeRangeSlider.setMaximumSize(new Dimension(sliderSize.width + 50, sliderSize.height));
-
-            allStructModeSelPanel.setPreferredSize(panelSize);
-            allStructModeSelPanel.setMaximumSize(new Dimension(panelSize.width + 50, panelSize.height));
-        }
-    }
-
-// Improved layout switching without excessive revalidation
-    private void switchToLayoutImproved(SliderLayout layout, int availableWidth) {
-        switch (layout) {
-            case HORIZONTAL_NORMAL:
-                useHorizontalSliderLayoutImproved(availableWidth);
-                break;
-            case HORIZONTAL_COMPACT:
-                useCompactSliderLayoutImproved(availableWidth);
-                break;
-            case VERTICAL:
-                useVerticalSliderLayoutImproved(availableWidth);
-                break;
-            case ULTRA_COMPACT:
-                useUltraCompactLayoutImproved(availableWidth);
-                break;
-        }
-    }
-
-// Improved horizontal layout setup
-    private void useHorizontalSliderLayoutImproved(int availableWidth) {
-        if (allStructModeSelPanel == null) {
-            return;
-        }
-
-        allStructModeSelPanel.removeAll();
-        allStructModeSelPanel.setLayout(new BoxLayout(allStructModeSelPanel, BoxLayout.X_AXIS));
-
-        int sliderWidth = Math.min(400, Math.max(200, availableWidth - 120));
-
-        // Set component sizes
-        modeRangeLowerSpinner.setPreferredSize(new Dimension(50, 25));
-        modeRangeUpperSpinner.setPreferredSize(new Dimension(50, 25));
-        modeRangeSlider.setPreferredSize(new Dimension(sliderWidth, 25));
-
-        // Add components
-        allStructModeSelPanel.add(Box.createHorizontalStrut(5));
-        allStructModeSelPanel.add(modeRangeLowerSpinner);
-        allStructModeSelPanel.add(Box.createHorizontalStrut(5));
-        allStructModeSelPanel.add(modeRangeSlider);
-        allStructModeSelPanel.add(Box.createHorizontalStrut(5));
-        allStructModeSelPanel.add(modeRangeUpperSpinner);
-
-        // Set panel size
-        int panelWidth = sliderWidth + 120;
-        allStructModeSelPanel.setPreferredSize(new Dimension(panelWidth, 35));
-        allStructModeSelPanel.setMaximumSize(new Dimension(panelWidth + 50, 35));
-    }
-
-    private void adjustComboBoxDynamicallyImproved(int totalWidth, int availableForSlider) {
-        if (multiSelectComboBox1 == null) {
-            return;
-        }
-
-        int comboWidth;
-        if (currentSliderLayout == SliderLayout.ULTRA_COMPACT) {
-            comboWidth = 80;
-        } else if (currentSliderLayout == SliderLayout.VERTICAL) {
-            comboWidth = Math.min(120, Math.max(80, availableForSlider / 2));
-        } else if (currentSliderLayout == SliderLayout.HORIZONTAL_COMPACT) {
-            comboWidth = Math.min(140, Math.max(100, totalWidth / 5));
-        } else {
-            // HORIZONTAL_NORMAL
-            if (totalWidth > 1000) {
-                comboWidth = 200;
-            } else if (totalWidth > 800) {
-                comboWidth = 170;
-            } else if (totalWidth > 600) {
-                comboWidth = 140;
-            } else {
-                comboWidth = 120;
-            }
-        }
-
-        setComboBoxWidthImproved(comboWidth);
-    }
-
-// Update the ComponentListener in initResponsiveLayout()
     private void initResponsiveLayout() {
         this.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
-                // Direct call without the problematic isResizing check
-                adjustLayoutForSize();
+                adjustSliderWidth();
             }
 
             @Override
             public void componentShown(ComponentEvent e) {
-                adjustLayoutForSize();
+                adjustSliderWidth();
             }
         });
-
-        // Clean up any existing timers when closing
-        this.addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentHidden(ComponentEvent e) {
-                cleanupTimers();
-            }
-        });
-
-        if (comparativeToggleButton != null) {
-            comparativeToggleButton.addActionListener(e -> {
-                SwingUtilities.invokeLater(() -> {
-                    currentSliderLayout = SliderLayout.HORIZONTAL_NORMAL;
-                    adjustLayoutForSize();
-                });
-            });
-        }
 
         // Initial layout adjustment
-        SwingUtilities.invokeLater(this::adjustLayoutForSize);
+        SwingUtilities.invokeLater(this::adjustSliderWidth);
     }
 
-// Helper method to clean up timers
-    private void cleanupTimers() {
-        if (resizeTimer != null) {
-            resizeTimer.stop();
-            resizeTimer = null;
+    /**
+     * Adjusts the slider's preferred width based on the current component
+     * width. This is the sole entry point for responsive slider sizing -- no
+     * layout managers are swapped, no components are removed/re-added. We
+     * simply update the preferred width and let the existing GroupLayout do its
+     * job.
+     */
+    private void adjustSliderWidth() {
+        int totalWidth = this.getWidth();
+        if (totalWidth <= 0) {
+            return;
         }
-        if (smoothResizeTimer != null) {
-            smoothResizeTimer.stop();
-            smoothResizeTimer = null;
+
+        boolean isComparative = comparativeToggleButton != null
+                && comparativeToggleButton.isSelected();
+
+// In non-comparative mode, keep the panel in the layout as a spacer
+        // but hide its contents and border.
+        if (!isComparative) {
+            if (modeRangeSlider.isVisible()) {
+                modeRangeLowerSpinner.setVisible(false);
+                modeRangeSlider.setVisible(false);
+                modeRangeUpperSpinner.setVisible(false);
+                allStructModeSelPanel.setBorder(null);
+                allStructModeSelPanel.setVisible(true);
+                allStructModeSelPanel.repaint();
+            }
+            adjustComboBoxWidth(totalWidth);
+            return;
         }
+
+        // In comparative mode, ensure everything is visible with its titled border.
+        if (!modeRangeSlider.isVisible()) {
+            modeRangeLowerSpinner.setVisible(true);
+            modeRangeSlider.setVisible(true);
+            modeRangeUpperSpinner.setVisible(true);
+            allStructModeSelPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(
+                    org.openide.util.NbBundle.getMessage(FluctuationTopComponent.class,
+                            "FluctuationTopComponent.allStructModeSelPanel.border.title")));
+            allStructModeSelPanel.setVisible(true);
+        }
+
+        // Calculate space consumed by all fixed-width controls in the toolbar row.
+        int fixedWidth = estimateFixedControlsWidth();
+
+        // Remaining space for the slider panel (subtract margins/gaps).
+        int available = totalWidth - fixedWidth - 80;
+
+        // Clamp to a sensible range.
+        int sliderWidth = Math.max(100, Math.min(450, available));
+
+        // Skip if nothing changed -- avoids redundant revalidation.
+        if (sliderWidth == lastAppliedSliderWidth) {
+            adjustComboBoxWidth(totalWidth);
+            return;
+        }
+        lastAppliedSliderWidth = sliderWidth;
+
+        // Update the slider's preferred size.  GroupLayout queries this on
+        // revalidate() and will resize the slider track accordingly.
+        Dimension sliderPref = modeRangeSlider.getPreferredSize();
+        modeRangeSlider.setPreferredSize(new Dimension(sliderWidth, sliderPref.height));
+
+        // Also update the panel's preferred size so GroupLayout gives it enough room.
+        // The 130 accounts for the two spinners (~50px each) plus internal gaps.
+        int panelWidth = sliderWidth + 130;
+        Dimension panelPref = allStructModeSelPanel.getPreferredSize();
+        allStructModeSelPanel.setPreferredSize(new Dimension(panelWidth, panelPref.height));
+
+        adjustComboBoxWidth(totalWidth);
+
+        allStructModeSelPanel.revalidate();
+        allStructModeSelPanel.repaint();
     }
 
-// Override componentClosed to ensure cleanup
+    /**
+     * Dynamically sizes the chain-selection combo box based on total width.
+     */
+    private void adjustComboBoxWidth(int totalWidth) {
+        if (multiSelectComboBox1 == null) {
+            return;
+        }
+        int comboWidth;
+        if (totalWidth > 900) {
+            comboWidth = 200;
+        } else if (totalWidth > 700) {
+            comboWidth = 160;
+        } else if (totalWidth > 500) {
+            comboWidth = 130;
+        } else {
+            comboWidth = 100;
+        }
+        Dimension size = new Dimension(comboWidth, multiSelectComboBox1.getPreferredSize().height);
+        multiSelectComboBox1.setPreferredSize(size);
+        multiSelectComboBox1.setMaximumSize(size);
+        multiSelectComboBox1.setMinimumSize(new Dimension(60, size.height));
+    }
+
+    /**
+     * Estimates the total width consumed by all fixed-size controls in the
+     * toolbar row (buttons, label, combo box).
+     */
+    private int estimateFixedControlsWidth() {
+        int width = 0;
+        javax.swing.JComponent[] controls = {
+            newSelectionButton, jLabel1, multiSelectComboBox1,
+            alignStructuresJButton, structuralAlignmentToggleButton,
+            comparativeToggleButton
+        };
+        for (javax.swing.JComponent c : controls) {
+            if (c != null && c.isShowing()) {
+                int w = c.getWidth();
+                width += (w > 0) ? w : c.getPreferredSize().width;
+            }
+        }
+        // Account for gaps between components.
+        width += 60;
+        return width;
+    }
+
     @Override
     protected void componentClosed() {
         super.componentClosed();
-        cleanupTimers();
-    }
-
-// Simplified versions of the other layout methods
-    private void useCompactSliderLayoutImproved(int availableWidth) {
-        if (allStructModeSelPanel == null) {
-            return;
-        }
-
-        allStructModeSelPanel.removeAll();
-        allStructModeSelPanel.setLayout(new BoxLayout(allStructModeSelPanel, BoxLayout.X_AXIS));
-
-        int sliderWidth = Math.min(200, Math.max(120, availableWidth - 100));
-
-        modeRangeLowerSpinner.setPreferredSize(new Dimension(45, 22));
-        modeRangeUpperSpinner.setPreferredSize(new Dimension(45, 22));
-        modeRangeSlider.setPreferredSize(new Dimension(sliderWidth, 22));
-
-        allStructModeSelPanel.add(Box.createHorizontalStrut(3));
-        allStructModeSelPanel.add(modeRangeLowerSpinner);
-        allStructModeSelPanel.add(Box.createHorizontalStrut(3));
-        allStructModeSelPanel.add(modeRangeSlider);
-        allStructModeSelPanel.add(Box.createHorizontalStrut(3));
-        allStructModeSelPanel.add(modeRangeUpperSpinner);
-
-        int panelWidth = sliderWidth + 100;
-        allStructModeSelPanel.setPreferredSize(new Dimension(panelWidth, 30));
-        allStructModeSelPanel.setMaximumSize(new Dimension(panelWidth + 30, 30));
-    }
-
-    private void useVerticalSliderLayoutImproved(int availableWidth) {
-        if (allStructModeSelPanel == null) {
-            return;
-        }
-
-        allStructModeSelPanel.removeAll();
-        allStructModeSelPanel.setLayout(new BorderLayout(2, 2));
-
-        JPanel spinnerPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 3, 0));
-        spinnerPanel.setOpaque(false);
-
-        int sliderWidth = Math.min(180, Math.max(100, availableWidth - 20));
-
-        modeRangeLowerSpinner.setPreferredSize(new Dimension(45, 20));
-        modeRangeUpperSpinner.setPreferredSize(new Dimension(45, 20));
-        modeRangeSlider.setPreferredSize(new Dimension(sliderWidth, 20));
-
-        spinnerPanel.add(modeRangeLowerSpinner);
-        spinnerPanel.add(new JLabel("-"));
-        spinnerPanel.add(modeRangeUpperSpinner);
-
-        allStructModeSelPanel.add(spinnerPanel, BorderLayout.NORTH);
-        allStructModeSelPanel.add(modeRangeSlider, BorderLayout.CENTER);
-
-        int panelWidth = Math.max(160, sliderWidth + 20);
-        allStructModeSelPanel.setPreferredSize(new Dimension(panelWidth, 50));
-        allStructModeSelPanel.setMaximumSize(new Dimension(panelWidth + 20, 50));
-    }
-
-    private void useUltraCompactLayoutImproved(int availableWidth) {
-        if (allStructModeSelPanel == null) {
-            return;
-        }
-
-        allStructModeSelPanel.removeAll();
-        allStructModeSelPanel.setLayout(new BorderLayout(1, 1));
-
-        JPanel topPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 2, 0));
-        topPanel.setOpaque(false);
-
-        int sliderWidth = Math.min(120, Math.max(80, availableWidth - 30));
-
-        modeRangeLowerSpinner.setPreferredSize(new Dimension(40, 18));
-        modeRangeUpperSpinner.setPreferredSize(new Dimension(40, 18));
-        modeRangeSlider.setPreferredSize(new Dimension(sliderWidth, 18));
-
-        JLabel miniLabel = new JLabel("M:");
-        miniLabel.setFont(miniLabel.getFont().deriveFont(10f));
-        topPanel.add(miniLabel);
-        topPanel.add(modeRangeLowerSpinner);
-        topPanel.add(modeRangeUpperSpinner);
-
-        allStructModeSelPanel.add(topPanel, BorderLayout.NORTH);
-        allStructModeSelPanel.add(modeRangeSlider, BorderLayout.CENTER);
-
-        int panelWidth = Math.max(130, sliderWidth + 30);
-        allStructModeSelPanel.setPreferredSize(new Dimension(panelWidth, 45));
-        allStructModeSelPanel.setMaximumSize(new Dimension(panelWidth + 20, 45));
-    }
-
-    private SliderLayout determineLayoutWithHysteresis(int availableWidth) {
-        switch (currentSliderLayout) {
-            case HORIZONTAL_NORMAL:
-                if (availableWidth < 350) {
-                    return SliderLayout.HORIZONTAL_COMPACT;
-                }
-                return SliderLayout.HORIZONTAL_NORMAL;
-
-            case HORIZONTAL_COMPACT:
-                if (availableWidth > 420) {
-                    return SliderLayout.HORIZONTAL_NORMAL;
-                } else if (availableWidth < 220) {
-                    return SliderLayout.VERTICAL;
-                }
-                return SliderLayout.HORIZONTAL_COMPACT;
-
-            case VERTICAL:
-                if (availableWidth > 280) {
-                    return SliderLayout.HORIZONTAL_COMPACT;
-                } else if (availableWidth < 120) {
-                    return SliderLayout.ULTRA_COMPACT;
-                }
-                return SliderLayout.VERTICAL;
-
-            case ULTRA_COMPACT:
-                if (availableWidth > 180) {
-                    return SliderLayout.VERTICAL;
-                }
-                return SliderLayout.ULTRA_COMPACT;
-
-            default:
-                if (availableWidth > 380) {
-                    return SliderLayout.HORIZONTAL_NORMAL;
-                } else if (availableWidth > 250) {
-                    return SliderLayout.HORIZONTAL_COMPACT;
-                } else if (availableWidth > 150) {
-                    return SliderLayout.VERTICAL;
-                } else {
-                    return SliderLayout.ULTRA_COMPACT;
-                }
-        }
-    }
-
-    private int calculateFixedControlsWidth() {
-        int width = 0;
-
-        if (newSelectionButton != null && newSelectionButton.isShowing()) {
-            width += newSelectionButton.getWidth() > 0
-                    ? newSelectionButton.getWidth()
-                    : newSelectionButton.getPreferredSize().width;
-        }
-        if (jLabel1 != null && jLabel1.isShowing()) {
-            width += jLabel1.getWidth() > 0
-                    ? jLabel1.getWidth() + 20
-                    : jLabel1.getPreferredSize().width + 20;
-        }
-        if (multiSelectComboBox1 != null && multiSelectComboBox1.isShowing()) {
-            width += multiSelectComboBox1.getWidth() > 0
-                    ? multiSelectComboBox1.getWidth()
-                    : multiSelectComboBox1.getPreferredSize().width;
-        }
-        if (alignStructuresJButton != null && alignStructuresJButton.isShowing()) {
-            width += alignStructuresJButton.getWidth() > 0
-                    ? alignStructuresJButton.getWidth()
-                    : alignStructuresJButton.getPreferredSize().width;
-        }
-        if (structuralAlignmentToggleButton != null && structuralAlignmentToggleButton.isShowing()) {
-            width += structuralAlignmentToggleButton.getWidth() > 0
-                    ? structuralAlignmentToggleButton.getWidth()
-                    : structuralAlignmentToggleButton.getPreferredSize().width;
-        }
-        if (comparativeToggleButton != null && comparativeToggleButton.isShowing()) {
-            width += comparativeToggleButton.getWidth() > 0
-                    ? comparativeToggleButton.getWidth()
-                    : comparativeToggleButton.getPreferredSize().width;
-        }
-
-        width += 60;
-
-        return width;
     }
 
     public JSpinner getModeRangeLowerSpinner() {
@@ -2712,7 +2402,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     public void setVisible(boolean visible) {
         super.setVisible(visible);
         if (visible) {
-            SwingUtilities.invokeLater(() -> adjustLayoutForSize());
+            SwingUtilities.invokeLater(this::adjustSliderWidth);
         }
     }
 
@@ -2720,9 +2410,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     @Override
     public void open() {
         super.open();
-        SwingUtilities.invokeLater(() -> {
-            adjustLayoutForSize();
-        });
+        SwingUtilities.invokeLater(this::adjustSliderWidth);
     }
 
     @Override
@@ -2952,9 +2640,14 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                             false // Don't update source structure again
                     );
 
-                    // Small delay to ensure all state updates have propagated through listeners
-                    // This is necessary because some listeners may update asynchronously
-                    Thread.sleep(10);
+                    // TODO: Replace with proper synchronization (CountDownLatch or CompletableFuture
+                    // from propagateModePatternsInComparativeMode) when timing is stabilized.
+                    if (!SwingUtilities.isEventDispatchThread()) {
+                        Thread.sleep(10);
+                    } else {
+                        LOG.warn("Thread.sleep(10) skipped on EDT in activeNMACombinationsChanged. "
+                                + "Review synchronization.");
+                    }
 
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
