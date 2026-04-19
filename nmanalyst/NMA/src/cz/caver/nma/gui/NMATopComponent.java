@@ -93,7 +93,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.DefaultListSelectionModel;
@@ -121,8 +120,6 @@ import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
-import org.openide.DialogDisplayer;
-import org.openide.NotifyDescriptor;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -179,11 +176,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     protected HashMap<Structure, Integer> maxModeValueByStruct = new HashMap<>();
 
     /**
-     * The default model for selection combo box *
-     */
-    public final DefaultComboBoxModel<GlobalSelection> selectionComboBoxModel = new DefaultComboBoxModel<>();
-
-    /**
      * Flag indicating workspace is loading.
      */
     private boolean loading = false;
@@ -205,6 +197,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private volatile boolean isUpdatingFromOtherComponent = false;
 
+    private volatile boolean panelBusy = false;
+
+    private javax.swing.border.Border jPanel11OriginalBorder;
+
     // Flags to prevent cyclical updates
     private boolean isUpdatingFromSpinner = false;
     private boolean isUpdatingFromSlider = false;
@@ -217,6 +213,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private ScheduledExecutorService debounceExecutor;
     private ScheduledFuture<?> pendingTrajectoryTask;
     private final long DEBOUNCE_DELAY_MS = 300; // Delay before executing the last actio
+
+    private static final Color TOGGLE_SELECTED_BG = new Color(0xB8CCE4);
+    private static final Color TOGGLE_SELECTED_BORDER_COLOR = new Color(0x4A7DAF);
 
     /**
      * Tracks structure panels that have been disabled for computation
@@ -429,13 +428,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
-        modeInfoLabel.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mouseEntered(MouseEvent e) {
-                updateModeInfoTooltip();
-            }
-        });
-
         testListSelSelectionListener = new ListSelectionListener() {
             @Override
             public void valueChanged(ListSelectionEvent evt) {
@@ -480,6 +472,42 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // Other cleanup code
         super.componentClosed();
+    }
+
+    private void styleToggleButton(javax.swing.JToggleButton button) {
+        final javax.swing.border.Border originalBorder = button.getBorder();
+        final Color originalBackground = button.getBackground();
+        final boolean originalOpaque = button.isOpaque();
+        final boolean originalContentAreaFilled = button.isContentAreaFilled();
+
+        final java.awt.Insets originalInsets = (originalBorder != null)
+                ? originalBorder.getBorderInsets(button)
+                : new java.awt.Insets(4, 8, 4, 8);
+
+        final int borderWidth = 2;
+        final javax.swing.border.Border selectedBorder = javax.swing.BorderFactory.createCompoundBorder(
+                javax.swing.BorderFactory.createLineBorder(TOGGLE_SELECTED_BORDER_COLOR, borderWidth),
+                javax.swing.BorderFactory.createEmptyBorder(
+                        Math.max(0, originalInsets.top - borderWidth),
+                        Math.max(0, originalInsets.left - borderWidth),
+                        Math.max(0, originalInsets.bottom - borderWidth),
+                        Math.max(0, originalInsets.right - borderWidth)
+                )
+        );
+
+        button.addItemListener(e -> {
+            if (button.isSelected()) {
+                button.setBorder(selectedBorder);
+                button.setBackground(TOGGLE_SELECTED_BG);
+                button.setOpaque(true);
+                button.setContentAreaFilled(true);
+            } else {
+                button.setBorder(originalBorder);
+                button.setBackground(originalBackground);
+                button.setOpaque(originalOpaque);
+                button.setContentAreaFilled(originalContentAreaFilled);
+            }
+        });
     }
 
     public boolean isHandlingCombinationChange() {
@@ -595,6 +623,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void init() {
+        // Pin scrollable content to top — prevents stretching to fill viewport
+        javax.swing.JPanel scrollWrapper = new javax.swing.JPanel(new java.awt.BorderLayout());
+        scrollWrapper.add(nmaComputationPanel, java.awt.BorderLayout.NORTH);
+        jScrollPane4.setViewportView(scrollWrapper);
+
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
         structureController.addStructureModificationListener(this);
@@ -604,7 +637,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         tunnelController.addTunnelEventListener(this);
         workspaceController.addWorkspaceStateListener(this);
 
-        initNumberSpinner(vertexThresholdSpinner, 0.0, 100.0, 0.4);
+        //initNumberSpinner(vertexThresholdSpinner, 0.0, 100.0, 0.4);
         initNumberSpinner(correlationsSpinnerPos1, 95.0, 100.0, 95.0);
         initNumberSpinner(correlationsSpinnerNeg1, 95.0, 100.0, 95.0);
 
@@ -612,12 +645,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         initTextLabel(maxModeSlider1, "max");
 
-        jPanel1.setVisible(false);
-
         comparativeFeedbackLabel.setForeground(Color.RED); // use a distinct color
         comparativeFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
         comparativeFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
         comparativeFeedbackLabel.setVisible(false); // hidden by default
+        jPanel11OriginalBorder = jPanel11.getBorder();
+        jPanel11.setBorder(null); // hide border when empty
 
         discontinuousFeedbackLabel.setForeground(Color.BLUE); // use a distinct color
         discontinuousFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
@@ -628,6 +661,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         //initialize the chain selection component
         initializeChainSelectionComponent();
+
+        // Apply dual-cue styling to toggle buttons
+        styleToggleButton(jToggleFluctuation);
+        styleToggleButton(jToggleVectors);
+        styleToggleButton(jToggleCorrButton1);
+
+        isTrajMinimized.setVisible(false);
     }
 
     private void initializeSpinners() {
@@ -674,6 +714,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaComputationPanel = new javax.swing.JPanel();
         nmaGetPanel = new javax.swing.JPanel();
         jPanel5 = new javax.swing.JPanel();
+        computedForChainsjLabel = new javax.swing.JLabel();
         importButton = new javax.swing.JButton();
         computeModes = new javax.swing.JButton();
         modeWizardButton = new javax.swing.JButton();
@@ -687,8 +728,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jLabel3 = new javax.swing.JLabel();
         jScrollPane5 = new javax.swing.JScrollPane();
         chainCompSelList = new javax.swing.JList<>();
-        jPanel12 = new javax.swing.JPanel();
-        computedForChainsjLabel = new javax.swing.JLabel();
         advancedSettingsCheckBox = new javax.swing.JCheckBox();
         jPanel11 = new javax.swing.JPanel();
         comparativeFeedbackLabel = new javax.swing.JLabel();
@@ -713,7 +752,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jToggleFluctuation = new javax.swing.JToggleButton();
         jToggleVectors = new javax.swing.JToggleButton();
         nmaVisualizationPanel1 = new javax.swing.JPanel();
-        correlationStrategyButton1 = new javax.swing.JToggleButton();
+        jToggleCorrButton1 = new javax.swing.JToggleButton();
         jPanel4 = new javax.swing.JPanel();
         jPanel9 = new javax.swing.JPanel();
         jLabel12 = new javax.swing.JLabel();
@@ -727,45 +766,27 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jLabel18 = new javax.swing.JLabel();
         jLabel17 = new javax.swing.JLabel();
         jLabel16 = new javax.swing.JLabel();
-        jToggleCorrButton1 = new javax.swing.JToggleButton();
-        jPanel1 = new javax.swing.JPanel();
-        VoronoiButton = new javax.swing.JButton();
-        isWholeSetRadioButton = new javax.swing.JRadioButton();
-        isMassWeightedRadioButton = new javax.swing.JRadioButton();
-        isRawModesRadioButton = new javax.swing.JRadioButton();
-        isOnlyCalphasRadioButton = new javax.swing.JRadioButton();
-        isNmVecNormalizedRadioButton = new javax.swing.JRadioButton();
-        selectionComboBox = new javax.swing.JComboBox<>();
-        ClearVoronoiButton = new javax.swing.JButton();
-        solutionComboBox = new javax.swing.JComboBox<>();
-        jLabel2 = new javax.swing.JLabel();
-        vertexThresholdSpinner = new javax.swing.JSpinner();
-        snapshotChoiceJLabel = new javax.swing.JLabel();
-        firstSnapshotJSpinner = new javax.swing.JSpinner();
-        secondSnapshotJSpinner = new javax.swing.JSpinner();
-        motionButton = new javax.swing.JButton();
-        isAChainFilterRadioButton = new javax.swing.JRadioButton();
         testListSelSelectionPanel = new javax.swing.JPanel();
         jScrollPane7 = new javax.swing.JScrollPane();
         testListSel = new javax.swing.JList<>();
 
         setMinimumSize(new java.awt.Dimension(450, 0));
-        setPreferredSize(new java.awt.Dimension(460, 846));
+        setPreferredSize(new java.awt.Dimension(520, 986));
 
-        jScrollPane4.setPreferredSize(new java.awt.Dimension(460, 846));
+        jScrollPane4.setPreferredSize(new java.awt.Dimension(520, 986));
 
-        nmaComputationPanel.setPreferredSize(new java.awt.Dimension(458, 844));
+        nmaComputationPanel.setPreferredSize(new java.awt.Dimension(518, 986));
 
-        nmaGetPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaGetPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11), new java.awt.Color(0, 102, 255))); // NOI18N
-        nmaGetPanel.setPreferredSize(new java.awt.Dimension(458, 46));
+        nmaGetPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaGetPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
 
-        jPanel5.setBorder(new javax.swing.border.SoftBevelBorder(javax.swing.border.BevelBorder.RAISED));
-        jPanel5.setPreferredSize(new java.awt.Dimension(458, 205));
+        computedForChainsjLabel.setBackground(new java.awt.Color(204, 204, 204));
+        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForChainsjLabel.text")); // NOI18N
+        computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(importButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.importButton.text")); // NOI18N
-        importButton.setMaximumSize(new java.awt.Dimension(119, 23));
-        importButton.setMinimumSize(new java.awt.Dimension(119, 23));
-        importButton.setPreferredSize(new java.awt.Dimension(200, 23));
+        importButton.setMaximumSize(null);
+        importButton.setMinimumSize(null);
+        importButton.setPreferredSize(null);
         importButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 importButtonActionPerformed(evt);
@@ -774,7 +795,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         computeModes.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
         org.openide.awt.Mnemonics.setLocalizedText(computeModes, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computeModes.text")); // NOI18N
-        computeModes.setPreferredSize(new java.awt.Dimension(200, 23));
+        computeModes.setMaximumSize(null);
+        computeModes.setMinimumSize(null);
+        computeModes.setPreferredSize(null);
         computeModes.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 computeModesActionPerformed(evt);
@@ -782,7 +805,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
 
         org.openide.awt.Mnemonics.setLocalizedText(modeWizardButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeWizardButton.text")); // NOI18N
-        modeWizardButton.setPreferredSize(new java.awt.Dimension(200, 23));
+        modeWizardButton.setMaximumSize(null);
+        modeWizardButton.setMinimumSize(null);
+        modeWizardButton.setPreferredSize(null);
         modeWizardButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 modeWizardButtonActionPerformed(evt);
@@ -794,6 +819,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         modeRangeSlider.setMaximum(106);
         modeRangeSlider.setMinimum(7);
         modeRangeSlider.setLowerValue(7);
+        modeRangeSlider.setMinimumSize(new java.awt.Dimension(150, 16));
+        modeRangeSlider.setPreferredSize(new java.awt.Dimension(238, 16));
         modeRangeSlider.setUpperValue(33);
         modeRangeSlider.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
@@ -829,41 +856,38 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel3Layout.setHorizontalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel3Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addGap(23, 23, 23)
-                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 238, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                    .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addComponent(jLabel8, javax.swing.GroupLayout.PREFERRED_SIZE, 19, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(44, 44, 44)
-                        .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(38, 38, 38)))
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(maxModeSlider1)
                     .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addGap(24, 24, 24)
-                        .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addComponent(jLabel8)
+                        .addGap(37, 37, 37)
+                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(maxModeSlider1)
+                        .addGap(63, 63, 63))
+                    .addGroup(jPanel3Layout.createSequentialGroup()
+                        .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(124, 124, 124)
+                        .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)))
+                .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel3Layout.setVerticalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel3Layout.createSequentialGroup()
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(jLabel8)
+                        .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 25, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(maxModeSlider1))
                     .addGroup(jPanel3Layout.createSequentialGroup()
                         .addContainerGap()
-                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 25, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jLabel8)
-                    .addComponent(maxModeSlider1)
+                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(34, 34, 34))
+                .addContainerGap())
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel3.text")); // NOI18N
@@ -876,68 +900,52 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
         jScrollPane5.setViewportView(chainCompSelList);
 
-        jPanel12.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel12.border.title"))); // NOI18N
-
-        computedForChainsjLabel.setBackground(new java.awt.Color(204, 204, 204));
-        org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForChainsjLabel.text")); // NOI18N
-        computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
-
-        javax.swing.GroupLayout jPanel12Layout = new javax.swing.GroupLayout(jPanel12);
-        jPanel12.setLayout(jPanel12Layout);
-        jPanel12Layout.setHorizontalGroup(
-            jPanel12Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel12Layout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 76, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-        );
-        jPanel12Layout.setVerticalGroup(
-            jPanel12Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE)
-        );
-
         javax.swing.GroupLayout jPanel5Layout = new javax.swing.GroupLayout(jPanel5);
         jPanel5.setLayout(jPanel5Layout);
         jPanel5Layout.setHorizontalGroup(
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel5Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGap(10, 10, 10)
+                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                     .addGroup(jPanel5Layout.createSequentialGroup()
-                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                            .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 1, Short.MAX_VALUE)
-                            .addComponent(jLabel3, javax.swing.GroupLayout.DEFAULT_SIZE, 107, Short.MAX_VALUE))
-                        .addGap(8, 8, 8)
-                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                            .addComponent(jScrollPane5, javax.swing.GroupLayout.DEFAULT_SIZE, 85, Short.MAX_VALUE)
-                            .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 1, Short.MAX_VALUE))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                            .addComponent(computeModes, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                            .addComponent(jPanel12, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)))
-                    .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addComponent(jPanel3, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addContainerGap())
+                    .addGroup(jPanel5Layout.createSequentialGroup()
+                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addGroup(jPanel5Layout.createSequentialGroup()
+                                .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 107, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addGap(8, 8, 8)
+                                .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addGroup(jPanel5Layout.createSequentialGroup()
+                                .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, 105, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                                .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 100, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(computeModes, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, 160, Short.MAX_VALUE)))))
         );
+
+        jPanel5Layout.linkSize(javax.swing.SwingConstants.HORIZONTAL, new java.awt.Component[] {importButton, modeWizardButton});
+
         jPanel5Layout.setVerticalGroup(
             jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel5Layout.createSequentialGroup()
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGap(11, 11, 11)
                 .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel5Layout.createSequentialGroup()
-                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                            .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 23, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGap(21, 21, 21))
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel5Layout.createSequentialGroup()
-                        .addComponent(jPanel12, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)))
-                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(jLabel3)
-                    .addComponent(computeModes, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 47, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(18, 18, 18)
-                .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(47, 47, 47))
+                    .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addGroup(jPanel5Layout.createSequentialGroup()
+                        .addGap(12, 12, 12)
+                        .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 26, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addGap(6, 6, 6)
+                .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 77, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jScrollPane5, javax.swing.GroupLayout.PREFERRED_SIZE, 77, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(computeModes, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jPanel3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap())
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(advancedSettingsCheckBox, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.advancedSettingsCheckBox.text")); // NOI18N
@@ -948,7 +956,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         });
 
         jPanel11.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel11.border.title"))); // NOI18N
-        jPanel11.setPreferredSize(new java.awt.Dimension(330, 45));
 
         comparativeFeedbackLabel.setBackground(new java.awt.Color(255, 153, 153));
         org.openide.awt.Mnemonics.setLocalizedText(comparativeFeedbackLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.comparativeFeedbackLabel.text")); // NOI18N
@@ -959,7 +966,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jPanel11Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel11Layout.createSequentialGroup()
                 .addComponent(comparativeFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 268, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(0, 50, Short.MAX_VALUE))
+                .addGap(0, 0, Short.MAX_VALUE))
         );
         jPanel11Layout.setVerticalGroup(
             jPanel11Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -970,13 +977,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaGetPanel.setLayout(nmaGetPanelLayout);
         nmaGetPanelLayout.setHorizontalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, 905, Short.MAX_VALUE)
             .addGroup(nmaGetPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(advancedSettingsCheckBox)
-                .addGap(12, 12, 12)
-                .addComponent(jPanel11, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addGroup(nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(nmaGetPanelLayout.createSequentialGroup()
+                        .addContainerGap()
+                        .addComponent(advancedSettingsCheckBox)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(jPanel11, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addComponent(jPanel5, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap())
         );
         nmaGetPanelLayout.setVerticalGroup(
             nmaGetPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -985,19 +994,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(advancedSettingsCheckBox, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addComponent(jPanel11, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jPanel5, javax.swing.GroupLayout.PREFERRED_SIZE, 218, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(24, 24, 24))
+                .addComponent(jPanel5, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap())
         );
 
         nmaTrajectoryPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaTrajectoryPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
-        nmaTrajectoryPanel.setPreferredSize(new java.awt.Dimension(458, 205));
-
-        jPanel8.setBorder(new javax.swing.border.SoftBevelBorder(javax.swing.border.BevelBorder.RAISED));
 
         jPanel6.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel6.border.title"))); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jButton1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jButton1.text")); // NOI18N
-        jButton1.setPreferredSize(new java.awt.Dimension(200, 23));
+        jButton1.setMaximumSize(null);
+        jButton1.setMinimumSize(null);
+        jButton1.setPreferredSize(null);
         jButton1.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 jButton1ActionPerformed(evt);
@@ -1028,7 +1036,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addComponent(trajToAllTunnelsCheckBox)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(37, Short.MAX_VALUE))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
 
         jPanel7.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel7.border.title"))); // NOI18N
@@ -1050,15 +1058,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jPanel7Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel7Layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 85, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 100, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel7Layout.setVerticalGroup(
             jPanel7Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel7Layout.createSequentialGroup()
+            .addGroup(jPanel7Layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
-                .addContainerGap())
+                .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(isTrajMinimized, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isTrajMinimized.text")); // NOI18N
@@ -1078,8 +1086,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaSlider.setMinimum(1);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
+        nmaSlider.setMinimumSize(new java.awt.Dimension(120, 25));
         nmaSlider.setName("Amplitude"); // NOI18N
-        nmaSlider.setPreferredSize(new java.awt.Dimension(200, 25));
+        nmaSlider.setPreferredSize(null);
+        nmaSlider.setRequestFocusEnabled(false);
         nmaSlider.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
                 nmaSliderStateChanged(evt);
@@ -1093,6 +1103,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         modeInfoLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.modeInfoLabel.toolTipText")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(computeTrajectoryJButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computeTrajectoryJButton.text")); // NOI18N
+        computeTrajectoryJButton.setMaximumSize(null);
+        computeTrajectoryJButton.setMinimumSize(new java.awt.Dimension(150, 23));
+        computeTrajectoryJButton.setPreferredSize(null);
         computeTrajectoryJButton.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 computeTrajectoryJButtonActionPerformed(evt);
@@ -1104,61 +1117,67 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel8Layout.setHorizontalGroup(
             jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel8Layout.createSequentialGroup()
-                .addGap(6, 6, 6)
-                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel8Layout.createSequentialGroup()
+                        .addGap(6, 6, 6)
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addComponent(isTrajMinimized, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                            .addComponent(computeTrajectoryJButton, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                        .addGap(47, 47, 47)
-                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                            .addComponent(computeTrajectoryJButton, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                            .addComponent(jPanel7, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(amplitudeLabel)
+                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel8Layout.createSequentialGroup()
-                                .addComponent(jLabel5, javax.swing.GroupLayout.PREFERRED_SIZE, 8, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addGap(4, 4, 4)
-                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addComponent(jLabel5, javax.swing.GroupLayout.PREFERRED_SIZE, 11, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 115, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(amplitude))
                             .addGroup(jPanel8Layout.createSequentialGroup()
-                                .addComponent(amplitudeLabel)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                                .addComponent(amplitude)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                        .addGap(4, 4, 4)
-                        .addComponent(jLabel6))
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel8Layout.createSequentialGroup()
-                        .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addComponent(jLabel6)))
+                        .addGap(30, 30, 30)
+                        .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(jPanel8Layout.createSequentialGroup()
+                        .addGap(191, 191, 191)
                         .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap())
         );
         jPanel8Layout.setVerticalGroup(
             jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel8Layout.createSequentialGroup()
-                .addContainerGap()
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel8Layout.createSequentialGroup()
+                        .addContainerGap()
                         .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel8Layout.createSequentialGroup()
-                                .addGap(1, 1, 1)
-                                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                    .addComponent(amplitudeLabel)
-                                    .addComponent(computeTrajectoryJButton)
-                                    .addComponent(amplitude)))
-                            .addComponent(modeInfoLabel, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                .addComponent(amplitude)
+                                .addGap(39, 39, 39))
                             .addGroup(jPanel8Layout.createSequentialGroup()
-                                .addGap(4, 4, 4)
-                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 31, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addComponent(jLabel5)
-                            .addComponent(jLabel6)))
+                                .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
+                                .addGap(30, 30, 30))
+                            .addGroup(jPanel8Layout.createSequentialGroup()
+                                .addComponent(jLabel5, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                                .addGap(35, 35, 35))))
                     .addGroup(jPanel8Layout.createSequentialGroup()
-                        .addGap(25, 25, 25)
-                        .addComponent(isTrajMinimized)))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(jPanel8Layout.createSequentialGroup()
+                                .addGap(32, 32, 32)
+                                .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                                    .addComponent(isTrajMinimized)
+                                    .addComponent(amplitudeLabel)
+                                    .addComponent(jLabel6)))
+                            .addGroup(jPanel8Layout.createSequentialGroup()
+                                .addGap(11, 11, 11)
+                                .addComponent(computeTrajectoryJButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addGroup(jPanel8Layout.createSequentialGroup()
+                                .addGap(20, 20, 20)
+                                .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addGap(9, 9, 9)))
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                     .addComponent(jPanel6, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addComponent(jPanel7, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                .addGap(4, 4, 4))
+                .addContainerGap())
         );
 
         javax.swing.GroupLayout nmaTrajectoryPanelLayout = new javax.swing.GroupLayout(nmaTrajectoryPanel);
@@ -1170,71 +1189,61 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaTrajectoryPanelLayout.setVerticalGroup(
             nmaTrajectoryPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTrajectoryPanelLayout.createSequentialGroup()
-                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(0, 0, Short.MAX_VALUE))
+                .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, 198, Short.MAX_VALUE)
+                .addContainerGap())
         );
 
         nmaNMAPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaNMAPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
-        nmaNMAPanel.setPreferredSize(new java.awt.Dimension(452, 515));
 
         nmaVisualizationPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel.border.title"))); // NOI18N
         nmaVisualizationPanel.setPreferredSize(new java.awt.Dimension(440, 81));
 
         org.openide.awt.Mnemonics.setLocalizedText(jToggleFluctuation, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jToggleFluctuation.text")); // NOI18N
+        jToggleFluctuation.setMaximumSize(new java.awt.Dimension(90, 23));
+        jToggleFluctuation.setMinimumSize(new java.awt.Dimension(90, 23));
         jToggleFluctuation.setPreferredSize(new java.awt.Dimension(200, 23));
         jToggleFluctuation.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 jToggleFluctuationActionPerformed(evt);
             }
         });
+        nmaVisualizationPanel.add(jToggleFluctuation);
 
         org.openide.awt.Mnemonics.setLocalizedText(jToggleVectors, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jToggleVectors.text")); // NOI18N
+        jToggleVectors.setMaximumSize(new java.awt.Dimension(90, 23));
+        jToggleVectors.setMinimumSize(new java.awt.Dimension(90, 23));
         jToggleVectors.setPreferredSize(new java.awt.Dimension(200, 23));
         jToggleVectors.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 jToggleVectorsActionPerformed(evt);
             }
         });
-
-        javax.swing.GroupLayout nmaVisualizationPanelLayout = new javax.swing.GroupLayout(nmaVisualizationPanel);
-        nmaVisualizationPanel.setLayout(nmaVisualizationPanelLayout);
-        nmaVisualizationPanelLayout.setHorizontalGroup(
-            nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(nmaVisualizationPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(jToggleFluctuation, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(jToggleVectors, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap())
-        );
-        nmaVisualizationPanelLayout.setVerticalGroup(
-            nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(nmaVisualizationPanelLayout.createSequentialGroup()
-                .addGap(5, 5, 5)
-                .addGroup(nmaVisualizationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(jToggleVectors, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jToggleFluctuation, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-        );
+        nmaVisualizationPanel.add(jToggleVectors);
 
         nmaVisualizationPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel1.border.title"))); // NOI18N
         nmaVisualizationPanel1.setPreferredSize(new java.awt.Dimension(440, 81));
 
-        org.openide.awt.Mnemonics.setLocalizedText(correlationStrategyButton1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.correlationStrategyButton1.text")); // NOI18N
-        correlationStrategyButton1.setPreferredSize(new java.awt.Dimension(200, 23));
+        org.openide.awt.Mnemonics.setLocalizedText(jToggleCorrButton1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jToggleCorrButton1.text")); // NOI18N
+        jToggleCorrButton1.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jToggleCorrButton1ActionPerformed(evt);
+            }
+        });
 
         jPanel4.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel4.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
 
         jPanel9.setBackground(new java.awt.Color(255, 51, 51));
+        jPanel9.setRequestFocusEnabled(false);
 
         javax.swing.GroupLayout jPanel9Layout = new javax.swing.GroupLayout(jPanel9);
         jPanel9.setLayout(jPanel9Layout);
         jPanel9Layout.setHorizontalGroup(
             jPanel9Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 29, Short.MAX_VALUE)
+            .addGap(0, 28, Short.MAX_VALUE)
         );
         jPanel9Layout.setVerticalGroup(
             jPanel9Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 29, Short.MAX_VALUE)
+            .addGap(0, 16, Short.MAX_VALUE)
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel12, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel12.text")); // NOI18N
@@ -1263,11 +1272,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel2.setLayout(jPanel2Layout);
         jPanel2Layout.setHorizontalGroup(
             jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 29, Short.MAX_VALUE)
+            .addGap(0, 28, Short.MAX_VALUE)
         );
         jPanel2Layout.setVerticalGroup(
             jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 29, Short.MAX_VALUE)
+            .addGap(0, 16, Short.MAX_VALUE)
         );
 
         jPanel10.setBackground(new java.awt.Color(51, 51, 255));
@@ -1276,16 +1285,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel10.setLayout(jPanel10Layout);
         jPanel10Layout.setHorizontalGroup(
             jPanel10Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 29, Short.MAX_VALUE)
+            .addGap(0, 28, Short.MAX_VALUE)
         );
         jPanel10Layout.setVerticalGroup(
             jPanel10Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 29, Short.MAX_VALUE)
+            .addGap(0, 16, Short.MAX_VALUE)
         );
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel18, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel18.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel17, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel17.text")); // NOI18N
+        jLabel17.setPreferredSize(new java.awt.Dimension(15, 17));
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel16, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel16.text")); // NOI18N
 
@@ -1294,287 +1304,101 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel4Layout.setHorizontalGroup(
             jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel4Layout.createSequentialGroup()
-                .addContainerGap()
                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel4Layout.createSequentialGroup()
-                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jLabel12)
-                            .addComponent(jLabel14)
-                            .addGroup(jPanel4Layout.createSequentialGroup()
-                                .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                                .addComponent(jLabel13)))
-                        .addGap(94, 94, 94)
-                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jPanel9, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGap(10, 10, 10)
-                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jLabel16, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(jLabel17, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                    .addGroup(jPanel4Layout.createSequentialGroup()
+                        .addContainerGap()
+                        .addComponent(jLabel12)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(jLabel13))
+                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel4Layout.createSequentialGroup()
+                        .addComponent(jLabel14)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(correlationsSpinnerNeg1, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(jLabel15)
-                        .addGap(94, 94, 94)
-                        .addComponent(jPanel10, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(10, 10, 10)
-                        .addComponent(jLabel18, javax.swing.GroupLayout.PREFERRED_SIZE, 32, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(233, Short.MAX_VALUE))
+                        .addComponent(jLabel15)))
+                .addGap(18, 18, 18)
+                .addComponent(jPanel9, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jLabel16)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jLabel17, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jPanel10, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(jLabel18)
+                .addContainerGap(48, Short.MAX_VALUE))
         );
+
+        jPanel4Layout.linkSize(javax.swing.SwingConstants.HORIZONTAL, new java.awt.Component[] {jLabel16, jLabel17, jLabel18});
+
         jPanel4Layout.setVerticalGroup(
             jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel4Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel4Layout.createSequentialGroup()
-                        .addComponent(jLabel12)
-                        .addGap(6, 6, 6)
-                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                            .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(jLabel13))
-                        .addGap(17, 17, 17)
-                        .addComponent(jLabel14))
-                    .addGroup(jPanel4Layout.createSequentialGroup()
-                        .addComponent(jPanel9, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(6, 6, 6)
-                        .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(jPanel4Layout.createSequentialGroup()
-                        .addComponent(jLabel16, javax.swing.GroupLayout.PREFERRED_SIZE, 29, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(15, 15, 15)
-                        .addComponent(jLabel17, javax.swing.GroupLayout.PREFERRED_SIZE, 20, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.CENTER)
+                    .addComponent(jLabel12)
+                    .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel13)
+                    .addComponent(jPanel9, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel16)
+                    .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel17, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(jPanel10, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jLabel18, javax.swing.GroupLayout.PREFERRED_SIZE, 29, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addGroup(jPanel4Layout.createSequentialGroup()
-                        .addGap(6, 6, 6)
-                        .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jLabel15)
-                            .addComponent(correlationsSpinnerNeg1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))))
-                .addContainerGap(21, Short.MAX_VALUE))
+                    .addComponent(jLabel18))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.CENTER)
+                    .addComponent(jLabel14)
+                    .addComponent(correlationsSpinnerNeg1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel15)))
         );
 
-        org.openide.awt.Mnemonics.setLocalizedText(jToggleCorrButton1, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jToggleCorrButton1.text")); // NOI18N
-        jToggleCorrButton1.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                jToggleCorrButton1ActionPerformed(evt);
-            }
-        });
+        jPanel4Layout.linkSize(javax.swing.SwingConstants.VERTICAL, new java.awt.Component[] {jLabel16, jLabel17, jLabel18});
 
         javax.swing.GroupLayout nmaVisualizationPanel1Layout = new javax.swing.GroupLayout(nmaVisualizationPanel1);
         nmaVisualizationPanel1.setLayout(nmaVisualizationPanel1Layout);
         nmaVisualizationPanel1Layout.setHorizontalGroup(
             nmaVisualizationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaVisualizationPanel1Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(nmaVisualizationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jPanel4, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addGroup(nmaVisualizationPanel1Layout.createSequentialGroup()
-                        .addComponent(jToggleCorrButton1)
-                        .addGap(18, 18, 18)
-                        .addComponent(correlationStrategyButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 109, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addContainerGap(127, Short.MAX_VALUE))
+                .addComponent(jToggleCorrButton1)
+                .addGap(0, 0, Short.MAX_VALUE))
+            .addGroup(nmaVisualizationPanel1Layout.createSequentialGroup()
+                .addComponent(jPanel4, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addContainerGap())
         );
         nmaVisualizationPanel1Layout.setVerticalGroup(
             nmaVisualizationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaVisualizationPanel1Layout.createSequentialGroup()
-                .addGap(15, 15, 15)
-                .addGroup(nmaVisualizationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(correlationStrategyButton1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jToggleCorrButton1))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jPanel4, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(19, 19, 19))
+                .addContainerGap()
+                .addComponent(jToggleCorrButton1)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jPanel4, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addContainerGap())
         );
 
         javax.swing.GroupLayout nmaNMAPanelLayout = new javax.swing.GroupLayout(nmaNMAPanel);
         nmaNMAPanel.setLayout(nmaNMAPanelLayout);
         nmaNMAPanelLayout.setHorizontalGroup(
             nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 722, Short.MAX_VALUE)
-            .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 722, Short.MAX_VALUE)
+            .addGroup(nmaNMAPanelLayout.createSequentialGroup()
+                .addGroup(nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
+                    .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 487, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addContainerGap())
         );
         nmaNMAPanelLayout.setVerticalGroup(
             nmaNMAPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaNMAPanelLayout.createSequentialGroup()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(nmaVisualizationPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 62, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 229, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addComponent(nmaVisualizationPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 153, javax.swing.GroupLayout.PREFERRED_SIZE))
         );
 
         nmaVisualizationPanel.getAccessibleContext().setAccessibleName(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaVisualizationPanel.AccessibleContext.accessibleName")); // NOI18N
-
-        jPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel1.border.title"))); // NOI18N
-        jPanel1.setPreferredSize(new java.awt.Dimension(440, 200));
-
-        org.openide.awt.Mnemonics.setLocalizedText(VoronoiButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.VoronoiButton.text")); // NOI18N
-        VoronoiButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                VoronoiButtonActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(isWholeSetRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isWholeSetRadioButton.text")); // NOI18N
-        isWholeSetRadioButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                isWholeSetRadioButtonActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(isMassWeightedRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isMassWeightedRadioButton.text")); // NOI18N
-
-        org.openide.awt.Mnemonics.setLocalizedText(isRawModesRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isRawModesRadioButton.text")); // NOI18N
-        isRawModesRadioButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                isRawModesRadioButtonActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(isOnlyCalphasRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isOnlyCalphasRadioButton.text")); // NOI18N
-        isOnlyCalphasRadioButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                isOnlyCalphasRadioButtonActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(isNmVecNormalizedRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isNmVecNormalizedRadioButton.text")); // NOI18N
-        isNmVecNormalizedRadioButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                isNmVecNormalizedRadioButtonActionPerformed(evt);
-            }
-        });
-
-        selectionComboBox.setModel(selectionComboBoxModel);
-        selectionComboBox.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                selectionComboBoxActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(ClearVoronoiButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.ClearVoronoiButton.text")); // NOI18N
-        ClearVoronoiButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                ClearVoronoiButtonActionPerformed(evt);
-            }
-        });
-
-        solutionComboBox.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Solution 1: Avg + Vd corr", "Solution 2: VdVert closest to 3", "Solution 3: VdVert closest to 3, Avg 2,1", "Solution 4: Sol1 + Thresh + Vis", "Solution 6: Threshold Proj" }));
-        solutionComboBox.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                solutionComboBoxActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(jLabel2, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel2.text")); // NOI18N
-
-        vertexThresholdSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
-            public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                vertexThresholdSpinnerStateChanged(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(snapshotChoiceJLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.snapshotChoiceJLabel.text")); // NOI18N
-
-        firstSnapshotJSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
-            public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                firstSnapshotJSpinnerStateChanged(evt);
-            }
-        });
-
-        secondSnapshotJSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
-            public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                secondSnapshotJSpinnerStateChanged(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(motionButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.motionButton.text")); // NOI18N
-        motionButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                motionButtonActionPerformed(evt);
-            }
-        });
-
-        org.openide.awt.Mnemonics.setLocalizedText(isAChainFilterRadioButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.isAChainFilterRadioButton.text")); // NOI18N
-        isAChainFilterRadioButton.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                isAChainFilterRadioButtonActionPerformed(evt);
-            }
-        });
-
-        javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
-        jPanel1.setLayout(jPanel1Layout);
-        jPanel1Layout.setHorizontalGroup(
-            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(snapshotChoiceJLabel)
-                        .addGap(18, 18, 18)
-                        .addComponent(ClearVoronoiButton)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(jLabel2))
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addGap(17, 17, 17)
-                        .addComponent(motionButton)
-                        .addGap(18, 18, 18)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(isNmVecNormalizedRadioButton)
-                            .addComponent(isAChainFilterRadioButton))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 213, Short.MAX_VALUE)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(isOnlyCalphasRadioButton)
-                            .addComponent(isWholeSetRadioButton)
-                            .addComponent(isRawModesRadioButton)
-                            .addComponent(isMassWeightedRadioButton))))
-                .addGap(179, 179, 179))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addComponent(solutionComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(secondSnapshotJSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(selectionComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 86, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(firstSnapshotJSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(vertexThresholdSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addComponent(VoronoiButton))
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-        );
-        jPanel1Layout.setVerticalGroup(
-            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(solutionComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(secondSnapshotJSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(selectionComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(firstSnapshotJSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(vertexThresholdSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(VoronoiButton)
-                    .addComponent(isMassWeightedRadioButton, javax.swing.GroupLayout.Alignment.TRAILING))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(snapshotChoiceJLabel)
-                    .addComponent(ClearVoronoiButton)
-                    .addComponent(jLabel2)
-                    .addComponent(isWholeSetRadioButton))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(motionButton)
-                        .addComponent(isNmVecNormalizedRadioButton))
-                    .addComponent(isRawModesRadioButton))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(isAChainFilterRadioButton)
-                    .addComponent(isOnlyCalphasRadioButton))
-                .addGap(9, 9, 9))
-        );
 
         testListSelSelectionPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.testListSelSelectionPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
 
@@ -1586,16 +1410,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         testListSelSelectionPanelLayout.setHorizontalGroup(
             testListSelSelectionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(testListSelSelectionPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 103, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(34, Short.MAX_VALUE))
+                .addComponent(jScrollPane7)
+                .addContainerGap())
         );
         testListSelSelectionPanelLayout.setVerticalGroup(
             testListSelSelectionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(testListSelSelectionPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 249, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(38, Short.MAX_VALUE))
+                .addComponent(jScrollPane7, javax.swing.GroupLayout.PREFERRED_SIZE, 120, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(0, 7, Short.MAX_VALUE))
         );
 
         javax.swing.GroupLayout nmaComputationPanelLayout = new javax.swing.GroupLayout(nmaComputationPanel);
@@ -1603,34 +1425,24 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaComputationPanelLayout.setHorizontalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 917, Short.MAX_VALUE)
-                .addGap(2, 2, 2))
-            .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.DEFAULT_SIZE, 919, Short.MAX_VALUE)
-            .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                        .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 744, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(0, 0, Short.MAX_VALUE))
-                    .addGroup(nmaComputationPanelLayout.createSequentialGroup()
-                        .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 734, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
+                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(nmaGetPanel, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                 .addContainerGap())
         );
         nmaComputationPanelLayout.setVerticalGroup(
             nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, nmaComputationPanelLayout.createSequentialGroup()
-                .addComponent(nmaGetPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 300, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(nmaGetPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 317, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(1, 1, 1)
+                .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(nmaTrajectoryPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 232, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addGroup(nmaComputationPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addComponent(testListSelSelectionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, 321, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(260, 260, 260)
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 134, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addComponent(nmaNMAPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(19, Short.MAX_VALUE))
         );
 
         jScrollPane4.setViewportView(nmaComputationPanel);
@@ -1639,9 +1451,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         this.setLayout(layout);
         layout.setHorizontalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(layout.createSequentialGroup()
-                .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, 918, Short.MAX_VALUE)
-                .addGap(2, 2, 2))
+            .addComponent(jScrollPane4, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
         );
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -1657,73 +1467,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void nmaSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSliderStateChanged
         this.amplitude.setText(String.format("%d", this.getAmplitudeSliderValue()));
     }//GEN-LAST:event_nmaSliderStateChanged
-
-    private void VoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_VoronoiButtonActionPerformed
-        Tunnel tunnel = nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure());
-
-        nmaController.clearVoronoiBuffers();
-        GlobalSelection sel = (GlobalSelection) selectionComboBox.getSelectedItem();
-        nmaController.computeVoronoiDiagram(getSelectedStructure(), new ArrayList<>(sel.getAtoms()));
-        nmaController.visualizeVoronoiDiagram(getSelectedStructure(), getSelectedStructure().getCurrentKeyframe());
-    }//GEN-LAST:event_VoronoiButtonActionPerformed
-
-    private void isWholeSetRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isWholeSetRadioButtonActionPerformed
-        nmaController.setIsWholeSet(isWholeSetRadioButton.isSelected());
-    }//GEN-LAST:event_isWholeSetRadioButtonActionPerformed
-
-    private void isRawModesRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isRawModesRadioButtonActionPerformed
-        nmaController.setIsRawModes(isRawModesRadioButton.isSelected());
-    }//GEN-LAST:event_isRawModesRadioButtonActionPerformed
-
-    private void isOnlyCalphasRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isOnlyCalphasRadioButtonActionPerformed
-        nmaController.setIsOnlyCalphas(isOnlyCalphasRadioButton.isSelected());
-    }//GEN-LAST:event_isOnlyCalphasRadioButtonActionPerformed
-
-    private void isNmVecNormalizedRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isNmVecNormalizedRadioButtonActionPerformed
-        nmaController.setIsNmVecNormalized(isNmVecNormalizedRadioButton.isSelected());
-    }//GEN-LAST:event_isNmVecNormalizedRadioButtonActionPerformed
-
-    private void selectionComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_selectionComboBoxActionPerformed
-        // TODO add your handling code here:
-    }//GEN-LAST:event_selectionComboBoxActionPerformed
-
-    private void ClearVoronoiButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ClearVoronoiButtonActionPerformed
-        nmaController.clearVoronoiDiagram(getSelectedStructure(), getSelectedStructure().getCurrentKeyframe());
-    }//GEN-LAST:event_ClearVoronoiButtonActionPerformed
-
-    private void solutionComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_solutionComboBoxActionPerformed
-        nmaController.setActiveTunnelSolution(solutionComboBox.getSelectedItem());
-    }//GEN-LAST:event_solutionComboBoxActionPerformed
-
-    private void vertexThresholdSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_vertexThresholdSpinnerStateChanged
-        nmaController.setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
-    }//GEN-LAST:event_vertexThresholdSpinnerStateChanged
-
-    private void firstSnapshotJSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_firstSnapshotJSpinnerStateChanged
-        nmaController.setFirstSnapshotForComparison((Integer) firstSnapshotJSpinner.getValue());
-    }//GEN-LAST:event_firstSnapshotJSpinnerStateChanged
-
-    private void secondSnapshotJSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_secondSnapshotJSpinnerStateChanged
-        nmaController.setSecondSnapshotForComparison((Integer) secondSnapshotJSpinner.getValue());
-    }//GEN-LAST:event_secondSnapshotJSpinnerStateChanged
-
-    private void motionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_motionButtonActionPerformed
-        if (!nmaController.getVoronoiSpheresSnapMap().isEmpty()) {
-            nmaController.setEmptyVoronoiSpheresSnapMap();
-        }
-
-        nmaController.motionModelling();
-
-        //renderManager.activateStructureRenderingType(WaterArrowsRenderingType.WATER_ARROW_3D);
-        renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI_VERTICES);
-        renderManager.activateStructureRenderingType(NMARenderingType.NMA_VORONOI);
-        renderManager.refresh();
-        RenderingRefresher.requestRefresh();
-    }//GEN-LAST:event_motionButtonActionPerformed
-
-    private void isAChainFilterRadioButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_isAChainFilterRadioButtonActionPerformed
-        nmaController.setIsAChainFilter(isAChainFilterRadioButton.isSelected());
-    }//GEN-LAST:event_isAChainFilterRadioButtonActionPerformed
 
     private void trajToAllTunnelsCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_trajToAllTunnelsCheckBoxActionPerformed
         nmaController.setTrajToAllTunnels(trajToAllTunnelsCheckBox.isSelected());
@@ -2345,20 +2088,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        // Check if auto-computation is in progress
-        if (autoFluctuationInProgress) {
-            NotifyDescriptor.Message msg = new NotifyDescriptor.Message(
-                    "Automatic fluctuation computation is in progress.\n"
-                    + "Please wait for it to complete before manual toggling.",
-                    NotifyDescriptor.INFORMATION_MESSAGE
-            );
-            DialogDisplayer.getDefault().notify(msg);
-
-            // Reset toggle to previous state
-            jToggleFluctuation.setSelected(!jToggleFluctuation.isSelected());
-            return;
-        }
-
         // Get all selected structures
         Set<Structure> selectedStructures = getSelectedStructuresFromFirst();
         if (selectedStructures == null || selectedStructures.isEmpty()) {
@@ -2425,6 +2154,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
 
                 // Disable GUI components during computation
+                panelBusy = true;
                 setGUIEnabled(false, false, false);
 
                 // Lock structures needing computation
@@ -2583,7 +2313,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         List<String> chainCompSelListContent = Collections.list(chainCompSelListModel.elements());
 
         // Debug the state
-        System.out.println("Chain selection handler called with: "
+        log.debug("Chain selection handler called with: "
                 + Arrays.toString(selectedIndices) + " for " + structures.size() + " structures");
 
         // Early return if nothing is selected
@@ -2622,7 +2352,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             nmaController.setActiveSelectedChainCompSelListIndicesByStruct(struct, applicableIndices, true);
 
             // Debug log
-            System.out.println("Updated structure " + struct.getName()
+            log.debug("Updated structure " + struct.getName()
                     + " with " + applicableIndices.size() + " selected chains: "
                     + applicableIndices.stream()
                             .map(i -> chainCompSelListModel.getElementAt(i))
@@ -3013,7 +2743,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 cancelFluctuationComputation(structure);
             }
 
-            // Give computations time to actually cancel - THIS IS OFF EDT
+            // TODO: Replace with a proper cancellation-acknowledgment mechanism.
+            // This sleep gives in-progress async computations a brief window to respond
+            // to cancellation before new computations are launched. Safe to call here
+            // because this method runs off-EDT (via CompletableFuture.runAsync).
             try {
                 Thread.sleep(100);
             } catch (InterruptedException e) {
@@ -3054,6 +2787,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // Set flag to prevent manual fluctuation toggle during auto-computation
             autoFluctuationInProgress = AUTO_COMPUTE_FLUCTUATIONS;
+            // Re-run canonical enablement refresh to pick up the new flag
+            setModeVisualizationGUIEnabled(!panelBusy);
 
             // Phase 3: Process structures (cache check and filtering)
             processStructuresForCacheAndFiltering();
@@ -3792,10 +3527,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             jToggleVectorsAction(selectedStructure, newState);
         } catch (Exception e) {
-            throw new RuntimeException(e.getMessage());
+            throw new RuntimeException(e);
         } finally {
             structureController.unlockStructureWrite(selectedStructure);
-            setGUIEnabled(true, true, true);
+            if (!panelBusy) {
+                setGUIEnabled(true, true, true);
+            }
         }
     }//GEN-LAST:event_jToggleVectorsActionPerformed
 
@@ -3843,7 +3580,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             wasAdjusting = isAdjusting;
         } finally {
-            isUpdatingFromSpinner = false;
             isUpdatingFromSlider = false;
         }
     }//GEN-LAST:event_modeRangeSliderStateChanged
@@ -3882,6 +3618,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void computeModesActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeModesActionPerformed
         // Disable all GUI components immediately (matches original behavior)
+        panelBusy = true;
         setGUIEnabled(false, false, false);
 
         HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
@@ -3918,6 +3655,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
 
             // disable all GUI components
+            panelBusy = true;
             setGUIEnabled(false, false, false);
 
             // Invoke the computation
@@ -4055,6 +3793,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Only proceed with computation if there are structures that need it
             if (!structuresNeedingComputation.isEmpty()) {
                 // Disable UI elements during computation
+                panelBusy = true;
                 setGUIEnabled(false, false, false);
 
                 // Add a progress listener for status bar updates
@@ -4211,9 +3950,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         pendingTrajectoryTask.cancel(false);
                     }
 
+                    panelBusy = true;
                     setGUIEnabled(false, false, false);
-                    final AtomicBoolean actionExecuted = new AtomicBoolean(false);
 
+                    final AtomicBoolean actionExecuted = new AtomicBoolean(false);
                     pendingTrajectoryTask = debounceExecutor.schedule(() -> {
                         if (actionExecuted.compareAndSet(false, true)) {
                             log.info("Executing deferred trajectory computation");
@@ -4238,9 +3978,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             pendingTrajectoryTask.cancel(false);
         }
 
+        panelBusy = true;
         setGUIEnabled(false, false, false);
-        final AtomicBoolean actionExecuted = new AtomicBoolean(false);
 
+        final AtomicBoolean actionExecuted = new AtomicBoolean(false);
         pendingTrajectoryTask = debounceExecutor.schedule(() -> {
             if (actionExecuted.compareAndSet(false, true)) {
                 log.info("Executing debounced trajectory computation");
@@ -4257,8 +3998,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_computeTrajectoryJButtonActionPerformed
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JButton ClearVoronoiButton;
-    private javax.swing.JButton VoronoiButton;
     private javax.swing.JCheckBox advancedSettingsCheckBox;
     private javax.swing.JLabel amplitude;
     private javax.swing.JLabel amplitudeLabel;
@@ -4268,19 +4007,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JButton computeModes;
     private javax.swing.JButton computeTrajectoryJButton;
     private javax.swing.JLabel computedForChainsjLabel;
-    private javax.swing.JToggleButton correlationStrategyButton1;
     private javax.swing.JSpinner correlationsSpinnerNeg1;
     private javax.swing.JSpinner correlationsSpinnerPos1;
     private javax.swing.JLabel discontinuousFeedbackLabel;
-    private javax.swing.JSpinner firstSnapshotJSpinner;
     private javax.swing.JButton importButton;
-    private javax.swing.JRadioButton isAChainFilterRadioButton;
-    private javax.swing.JRadioButton isMassWeightedRadioButton;
-    private javax.swing.JRadioButton isNmVecNormalizedRadioButton;
-    private javax.swing.JRadioButton isOnlyCalphasRadioButton;
-    private javax.swing.JRadioButton isRawModesRadioButton;
     private javax.swing.JCheckBox isTrajMinimized;
-    private javax.swing.JRadioButton isWholeSetRadioButton;
     private javax.swing.JButton jButton1;
     private javax.swing.JLabel jLabel12;
     private javax.swing.JLabel jLabel13;
@@ -4289,15 +4020,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel jLabel16;
     private javax.swing.JLabel jLabel17;
     private javax.swing.JLabel jLabel18;
-    private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JLabel jLabel5;
     private javax.swing.JLabel jLabel6;
     private javax.swing.JLabel jLabel8;
-    private javax.swing.JPanel jPanel1;
     private javax.swing.JPanel jPanel10;
     private javax.swing.JPanel jPanel11;
-    private javax.swing.JPanel jPanel12;
     private javax.swing.JPanel jPanel2;
     private javax.swing.JPanel jPanel3;
     private javax.swing.JPanel jPanel4;
@@ -4319,7 +4047,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private cz.caver.gui.rangeslider.RangeSlider modeRangeSlider;
     private javax.swing.JSpinner modeRangeUpperSpinner;
     private javax.swing.JButton modeWizardButton;
-    private javax.swing.JButton motionButton;
     private javax.swing.JPanel nmaComputationPanel;
     private javax.swing.JPanel nmaGetPanel;
     private javax.swing.JPanel nmaNMAPanel;
@@ -4327,14 +4054,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JPanel nmaTrajectoryPanel;
     private javax.swing.JPanel nmaVisualizationPanel;
     private javax.swing.JPanel nmaVisualizationPanel1;
-    private javax.swing.JSpinner secondSnapshotJSpinner;
-    private javax.swing.JComboBox<GlobalSelection> selectionComboBox;
-    private javax.swing.JLabel snapshotChoiceJLabel;
-    private javax.swing.JComboBox<String> solutionComboBox;
     private javax.swing.JList<NMA> testListSel;
     private javax.swing.JPanel testListSelSelectionPanel;
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
-    private javax.swing.JSpinner vertexThresholdSpinner;
     // End of variables declaration//GEN-END:variables
 
     /**
@@ -4429,7 +4151,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.EventQueue.invokeLater(new Runnable() {
             @Override
             public void run() {
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
+                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(struct);
 
                 // Wait for the future to be completed        
                 nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
@@ -4440,7 +4162,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 });
 
-                structureController.lockStructureWrite(getSelectedStructure());
+                structureController.lockStructureWrite(struct);
                 computeTrajetory(); // Call our optimized method
             }
         });
@@ -4584,7 +4306,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 updateTestListSel(structure, false);
 
                 refreshComboBoxes(structure, true);
-                setGUIEnabled(true, true, false);
+                if (!panelBusy) {
+                    setGUIEnabled(true, true, false);
+                }
             });
 
             // 8) If your design requires other parts of the code to know about the new combination,
@@ -4800,11 +4524,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * applied.
      */
     public void updateComparativeFeedback(String message) {
+        jPanel11.setBorder(jPanel11OriginalBorder);
         comparativeFeedbackLabel.setText(message);
         comparativeFeedbackLabel.setVisible(true);
 
         // Use a Swing Timer to hide the message after 8 seconds.
-        Timer timer = new Timer(8000, e -> comparativeFeedbackLabel.setVisible(false));
+        Timer timer = new Timer(8000, e -> {
+            comparativeFeedbackLabel.setVisible(false);
+            jPanel11.setBorder(null);
+        });
         timer.setRepeats(false);
         timer.start();
     }
@@ -5103,7 +4831,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
         // Refresh combo boxes to update other UI components.
         refreshComboBoxes(structure, true);
-        setGUIEnabled(true, true, false);
+        if (!panelBusy) {
+            setGUIEnabled(true, true, false);
+        }
 
         log.info("EXIT setNmaListSelWholeRangeAsync");
     }
@@ -5358,7 +5088,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             if (shouldRefresh) {
                 // Start the actual refresh process
-                refreshSelectionComboBox();
 
                 if (refreshNma) {
                     List<Integer> selectedChainIndices = getSelectedChainIndices(structureToUse);
@@ -5403,13 +5132,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 refreshChainListAndChainCompSelListContent(structure, true);
             }
         }
-    }
-
-    private void refreshSelectionComboBox() {
-        if (selectionComboBoxModel.getSize() > 0) {
-            selectionComboBoxModel.removeAllElements();
-        }
-        selectionController.getActiveSelections().forEach(selectionComboBoxModel::addElement);
     }
 
     private List<Integer> getSelectedChainIndices(Structure structure) {
@@ -5465,6 +5187,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void updateComputedForChainsLabel(Structure structure, List<Integer> selectedChainIndices) {
         if (structure == null) {
+            computedForChainsjLabel.setText("");
             return;
         }
 
@@ -5491,7 +5214,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         computedForChainList.forEach(s -> sb.append(s).append(", "));
         sb.setLength(sb.length() - 2);
-        computedForChainsjLabel.setText(sb.toString());
+        computedForChainsjLabel.setText("Computed for: " + sb.toString());
 
         updateChainSelectionFromComputedForChainList(structure, computedForChainList, selectedChainIndices);
     }
@@ -6028,9 +5751,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         setWindowTitle(structure.getName());
         setComputationEnabled(true, nmaController.getActiveChainCompSelectionByStruct(structure) != null
                 && !nmaController.getActiveChainCompSelectionByStruct(structure).isEmpty());
-
-        Lookup.getDefault().lookup(NMAController.class
-        ).setVertexThreshold(getPreciseDoubleValue(vertexThresholdSpinner));
     }
 
     /**
@@ -6102,7 +5822,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaNMAPanel.setVisible(advancedSettings);
 
         revalidate();
-        setGUIEnabled(true, false, excludeTrajButton);
+        if (!panelBusy) {
+            setGUIEnabled(true, false, excludeTrajButton);
+        }
     }
 
     /**
@@ -6111,13 +5833,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @param enabled
      */
     public void setGUIEnabled(boolean enabled, boolean isImportExcluded, boolean isTrajectoryExcluded) {
+        // panelBusy is set to true only by computation-start call sites, not here.
+        // Clearing it here when enabled=true allows completion paths to thaw the panel.
+        if (enabled) {
+            panelBusy = false;
+        }
+
         Structure selectedStructure = getSelectedStructure();
+
+        // Layout toggle — always enabled except during computation freeze
+        advancedSettingsCheckBox.setEnabled(!panelBusy);
 
         setModeSelectionGUIEnabled(enabled);
 
         if (!isTrajectoryExcluded) {
             nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                setTrajectoryGUIEnabled(selectedStructure);
+                setTrajectoryGUIEnabled(enabled, selectedStructure);
             });
         }
 
@@ -6178,7 +5909,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             chainCompSelListValueChanged(event);
 
             // Debug output
-            System.out.println("Forced chain selection registration: "
+            log.debug("Forced chain selection registration: "
                     + Arrays.toString(chainCompSelList.getSelectedIndices()));
         } finally {
             isUpdatingList = oldUpdatingValue;
@@ -6187,13 +5918,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public void setComputationEnabled(boolean enabled, boolean isAtLeastOneActiveChainCompSelected) {
         if (importButton != null && modeWizardButton != null && computeModes != null) {
-            modeWizardButton.setEnabled(enabled);
+            if (!enabled) {
+                importButton.setEnabled(false);
+                chainCompSelList.setEnabled(false);
+                modeWizardButton.setEnabled(false);
+                computeModes.setEnabled(false);
+
+                if (panelBusy) {
+                    computeModes.setToolTipText("Panel is busy \u2014 please wait for the current operation to complete.");
+                } else {
+                    computeModes.setToolTipText("Select at least one chain for computation.");
+                }
+                return;
+            }
+            modeWizardButton.setEnabled(true);
             nmaController.getAsyncStateHandler().waitForState().thenRun(() -> {
-                boolean isMultipleStructures = getSelectedStructuresFromFirst() != null && getSelectedStructuresFromFirst().size() > 1;
-                importButton.setEnabled(enabled || isMultipleStructures);
-                chainCompSelList.setEnabled(enabled || isMultipleStructures);
-                computeModes.setEnabled(enabled
-                        && isAtLeastOneActiveChainCompSelected);
+                importButton.setEnabled(getSelectedStructure() != null);
+                chainCompSelList.setEnabled(true);
+                computeModes.setEnabled(isAtLeastOneActiveChainCompSelected);
+
+                if (computeModes.isEnabled()) {
+                    computeModes.setToolTipText("Compute normal modes for the selected chain(s).");
+                } else {
+                    computeModes.setToolTipText("Select at least one chain for computation.");
+                }
             });
         }
     }
@@ -6205,16 +5953,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         // Update Fluctuation Toggle State
-        boolean allFluctuationsActive = selectedStructures.stream()
-                .allMatch(structure -> nmaController.getFluctuationBooleanStructMap()
+        boolean anyFluctuationsActive = selectedStructures.stream()
+                .anyMatch(structure -> nmaController.getFluctuationBooleanStructMap()
                 .getOrDefault(structure, false));
-        jToggleFluctuation.setSelected(allFluctuationsActive);
+        jToggleFluctuation.setSelected(anyFluctuationsActive);
 
         // Update Vectors Toggle State
-        boolean allVectorsActive = selectedStructures.stream()
-                .allMatch(structure -> nmaController.getVectorFieldBooleanStructMap()
+        boolean anyVectorsActive = selectedStructures.stream()
+                .anyMatch(structure -> nmaController.getVectorFieldBooleanStructMap()
                 .getOrDefault(structure, false));
-        jToggleVectors.setSelected(allVectorsActive);
+        jToggleVectors.setSelected(anyVectorsActive);
     }
 
     private void setModeVisualizationGUIEnabled(boolean enabled) {
@@ -6224,20 +5972,38 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
+        if (!enabled) {
+            jToggleFluctuation.setEnabled(false);
+            jToggleVectors.setEnabled(false);
+            jToggleCorrButton1.setEnabled(false);
+            correlationsSpinnerPos1.setEnabled(false);
+            correlationsSpinnerNeg1.setEnabled(false);
+
+            jToggleFluctuation.setToolTipText("Requires computed normal modes for at least one selected structure.");
+            jToggleVectors.setToolTipText("Requires a single active mode (not a combination) and computed normal modes.");
+
+            return;
+        }
+
         HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
         if (selectedStructures == null || selectedStructures.isEmpty()) {
             // Explicitly disable all components when no structures are selected
             jToggleFluctuation.setEnabled(false);
             jToggleVectors.setEnabled(false);
             jButton1.setEnabled(false);
-            //jToggleCorrButton1.setEnabled(false);
+            jToggleCorrButton1.setEnabled(false);
             correlationsSpinnerPos1.setEnabled(false);
             correlationsSpinnerNeg1.setEnabled(false);
+
+            jToggleFluctuation.setToolTipText("Requires computed normal modes for at least one selected structure.");
+            jToggleVectors.setToolTipText("Requires a single active mode (not a combination) and computed normal modes.");
+
             return;
         }
 
         // Cache the controller to avoid repeated lookups
-        NMAController controller = Lookup.getDefault().lookup(NMAController.class);
+        NMAController controller = Lookup.getDefault().lookup(NMAController.class
+        );
         if (controller == null) {
             jToggleFluctuation.setEnabled(false);
             jToggleVectors.setEnabled(false);
@@ -6270,7 +6036,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 });
 
         // Enable/disable GUI components based on computed conditions
-        jToggleFluctuation.setEnabled(hasNMAResults);
+        jToggleFluctuation.setEnabled(!autoFluctuationInProgress && hasNMAResults);
 
         // ========== UPDATED: Only enable vectors for single mode (not combination) ==========
         jToggleVectors.setEnabled(
@@ -6284,80 +6050,124 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             updateToggleButtonsState();
         }
 
-        // Check for active tunnels
+        // Check for active tunnels — jButton1 enablement is handled by setTrajectoryGUIEnabled()
         boolean hasActiveTunnel = selectedStructures.stream()
                 .anyMatch(structure -> controller.getActiveTunnelByStruct(structure) != null);
-        jButton1.setEnabled(hasNMAResults && hasActiveTunnel);
 
         // Check for correlation maps
         boolean hasCorrMap = selectedStructures.stream()
                 .anyMatch(structure -> controller.getCorrMapByStruct(structure) != null);
 
+        jToggleCorrButton1.setEnabled(hasNMAResults);
         correlationsSpinnerPos1.setEnabled(hasNMAResults);
         correlationsSpinnerNeg1.setEnabled(hasNMAResults);
+
+        if (jToggleFluctuation.isEnabled()) {
+            jToggleFluctuation.setToolTipText("Toggle fluctuation coloring on the 3D structure.");
+        } else if (autoFluctuationInProgress) {
+            jToggleFluctuation.setToolTipText("Automatic fluctuation computation in progress. Please wait.");
+        } else {
+            jToggleFluctuation.setToolTipText("Requires computed normal modes for at least one selected structure.");
+        }
+
+        if (jToggleVectors.isEnabled()) {
+            jToggleVectors.setToolTipText("Toggle displacement vector arrows on the 3D structure.");
+        } else {
+            jToggleVectors.setToolTipText("Requires a single active mode (not a combination) and computed normal modes.");
+        }
+
+        if (jButton1.isEnabled()) {
+            jButton1.setToolTipText("Select residues lining the active tunnel.");
+        } else {
+            jButton1.setToolTipText("Requires an active tunnel and computed normal modes for the selected structure.");
+        }
     }
 
-    private void setTrajectoryGUIEnabled(Structure selectedStructure) {
+    private void setTrajectoryGUIEnabled(boolean enabled, Structure selectedStructure) {
+        if (computeTrajectoryJButton == null || nmaSlider == null || chainList == null || amplitude == null) {
+            return;
+        }
+
+        if (!enabled || selectedStructure == null) {
+            computeTrajectoryJButton.setEnabled(false);
+            nmaSlider.setEnabled(false);
+            chainList.setEnabled(false);
+            amplitude.setEnabled(false);
+            isTrajMinimized.setEnabled(false);
+            trajToAllTunnelsCheckBox.setEnabled(false);
+            jButton1.setEnabled(false);
+
+            computeTrajectoryJButton.setToolTipText("Requires an active mode or combination and at least one active chain.");
+
+            return;
+        }
+
         /**
          * If the "Advanced" checkbox is not activated, nmaListSel is actually
          * considered empty
          */
-        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
-        if (computeTrajectoryJButton != null && nmaSlider != null && chainList != null && amplitude != null) {
-            Boolean nmaListSelModelNotEmpty = true;
-            if (advancedSettingsCheckBox.isEnabled() && advancedSettingsCheckBox.isSelected()) {
-                nmaListSelModelNotEmpty = testListSel.getSelectedIndices().length != 0;
-            }
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
 
-            nmaSlider.setEnabled((Lookup.getDefault().lookup(NMAController.class
-            ).getActiveCombinationByStruct(selectedStructure) != null
-                    || Lookup.getDefault().lookup(NMAController.class
-                    ).getActiveModeByStruct(selectedStructure) != null)
-                    && nmaListSelModelNotEmpty
-            );
-            computeTrajectoryJButton.setEnabled((Lookup.getDefault().lookup(NMAController.class
-            ).getActiveCombinationByStruct(selectedStructure) != null
-                    || Lookup.getDefault().lookup(NMAController.class
-                    ).getActiveModeByStruct(selectedStructure) != null)
-                    && nmaListSelModelNotEmpty
-                    && nmaController.getActiveChainListByStruct(selectedStructure) != null && !nmaController.getActiveChainListByStruct(selectedStructure).isEmpty()
-            );
-            trajToAllTunnelsCheckBox.setEnabled((Lookup.getDefault().lookup(NMAController.class
-            ).getActiveCombinationByStruct(selectedStructure) != null
-                    || Lookup.getDefault().lookup(NMAController.class
-                    ).getActiveModeByStruct(selectedStructure) != null)
-                    && nmaListSelModelNotEmpty
-                    && nmaController.getActiveTunnelByStruct(selectedStructure) != null);
-            isTrajMinimized.setEnabled((Lookup.getDefault().lookup(NMAController.class
-            ).getActiveCombinationByStruct(selectedStructure) != null
-                    || Lookup.getDefault().lookup(NMAController.class
-                    ).getActiveModeByStruct(selectedStructure) != null)
-                    && nmaListSelModelNotEmpty
-            );
-            isTrajMinimized.setEnabled(false);
-            chainList.setEnabled(nmaResult != null && nmaResult.isPresent());
-            amplitude.setEnabled((Lookup.getDefault().lookup(NMAController.class).getActiveCombinationByStruct(selectedStructure) != null
-                    || Lookup.getDefault().lookup(NMAController.class).getActiveModeByStruct(selectedStructure) != null)
-                    && nmaListSelModelNotEmpty
-            );
-            jButton1.setEnabled(Lookup.getDefault().lookup(NMAController.class
-            ).getActiveTunnelByStruct(selectedStructure) != null);
+        Boolean nmaListSelModelNotEmpty = true;
+        if (advancedSettingsCheckBox.isEnabled() && advancedSettingsCheckBox.isSelected()) {
+            nmaListSelModelNotEmpty = testListSel.getSelectedIndices().length != 0;
+        }
+
+        boolean hasActiveSelection = nmaController.getActiveCombinationByStruct(selectedStructure) != null
+                || nmaController.getActiveModeByStruct(selectedStructure) != null;
+
+        nmaSlider.setEnabled(hasActiveSelection && nmaListSelModelNotEmpty);
+
+        computeTrajectoryJButton.setEnabled(hasActiveSelection
+                && nmaListSelModelNotEmpty
+                && nmaController.getActiveChainListByStruct(selectedStructure) != null
+                && !nmaController.getActiveChainListByStruct(selectedStructure).isEmpty());
+
+        trajToAllTunnelsCheckBox.setEnabled(hasActiveSelection
+                && nmaListSelModelNotEmpty
+                && nmaController.getActiveTunnelByStruct(selectedStructure) != null);
+
+        isTrajMinimized.setEnabled(hasActiveSelection && nmaListSelModelNotEmpty);
+        isTrajMinimized.setEnabled(false);
+
+        chainList.setEnabled(nmaResult != null && nmaResult.isPresent());
+
+        amplitude.setEnabled(hasActiveSelection && nmaListSelModelNotEmpty);
+
+        jButton1.setEnabled(nmaResult != null && nmaResult.isPresent()
+                && nmaController.getActiveTunnelByStruct(selectedStructure) != null);
+
+        if (computeTrajectoryJButton.isEnabled()) {
+            computeTrajectoryJButton.setToolTipText("Compute a trajectory along the selected mode(s) at the current amplitude.");
+        } else {
+            computeTrajectoryJButton.setToolTipText("Requires an active mode or combination and at least one active chain.");
         }
     }
 
     private void setModeSelectionGUIEnabled(boolean enabled) {
+        if (testListSel == null) {
+            return;
+        }
+
+        if (!enabled) {
+            withTestListSelListenerDisabled(() -> {
+                testListSel.setEnabled(false);
+            });
+            modeRangeSlider.setEnabled(false);
+            modeRangeLowerSpinner.setEnabled(false);
+            modeRangeUpperSpinner.setEnabled(false);
+            return;
+        }
+
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(getSelectedStructure());
 
-        if (testListSel != null) {
-            withTestListSelListenerDisabled(() -> {
-                testListSel.setEnabled(nmaResult.isPresent());
-            });
+        withTestListSelListenerDisabled(() -> {
+            testListSel.setEnabled(nmaResult.isPresent());
+        });
 
-            modeRangeSlider.setEnabled(nmaResult.isPresent());
-
-            modeRangeLowerSpinner.setEnabled(nmaResult.isPresent());
-            modeRangeUpperSpinner.setEnabled(nmaResult.isPresent());
-        }
+        modeRangeSlider.setEnabled(nmaResult.isPresent());
+        modeRangeLowerSpinner.setEnabled(nmaResult.isPresent());
+        modeRangeUpperSpinner.setEnabled(nmaResult.isPresent());
     }
 
     public ModeTrajectory testModeTrajectory() {
@@ -6402,19 +6212,23 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     public JRadioButton getIsMassWeightedRadioButton() {
-        return isMassWeightedRadioButton;
+        //return isMassWeightedRadioButton;
+        return null;
     }
 
     public JRadioButton getIsNmVecNormalizedRadioButton() {
-        return isNmVecNormalizedRadioButton;
+        //return isNmVecNormalizedRadioButton;
+        return null;
     }
 
     public JRadioButton getIsRawModesRadioButton() {
-        return isRawModesRadioButton;
+        //return isRawModesRadioButton;
+        return null;
     }
 
     public JRadioButton getIsWholeSetRadioButton() {
-        return isWholeSetRadioButton;
+        //return isWholeSetRadioButton;
+        return null;
     }
 
     public JList<String> getChainList() {
@@ -6422,7 +6236,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     public JRadioButton getIsOnlyCalphasRadioButton() {
-        return isOnlyCalphasRadioButton;
+        //return isOnlyCalphasRadioButton;
+        return null;
     }
 
     public JPanel getNmaComputationPanel() {
@@ -7083,7 +6898,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Selection of Mode(s) in nmaListSel
             // Active single mode
             if (testListSel.getSelectedValuesList().size() == 1) {
-                NMA value = (NMA) testListSelModel.getElementAt(0);
+                NMA value = testListSel.getSelectedValuesList().get(0);
                 if (!nmaController.isActiveByStruct(struct, value)) {
                     // This call has a GUI State update
                     nmaController.setTestListSelIndexMapByStruct(struct, selectedIndexfromGUINmaListSel);
