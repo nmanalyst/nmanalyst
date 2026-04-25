@@ -26,7 +26,6 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.Shape;
-import java.awt.geom.Area;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
@@ -495,37 +494,34 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
         cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
 
-        g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g2d.setColor(Color.black);
+        //g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        //g2d.setColor(Color.black);
 
         // === Save the current clip for cursor drawing ===
-        Shape originalClip = g2d.getClip();
-
+        /*        Shape originalClip = g2d.getClip();
+        
         // === Create intersection clip with the actual data area ===
         if (cursorsPlotArea != null && !cursorsPlotArea.isEmpty()) {
-            Rectangle2D safeDrawingArea = new Rectangle2D.Double(
-                    cursorsPlotArea.getX(),
-                    cursorsPlotArea.getY(),
-                    cursorsPlotArea.getWidth(),
-                    cursorsPlotArea.getHeight()
-            );
-
-            // If there's an existing clip, intersect with it
-            if (originalClip != null) {
-                Area clipArea = new Area(originalClip);
-                clipArea.intersect(new Area(safeDrawingArea));
-                g2d.setClip(clipArea);
-            } else {
-                g2d.setClip(safeDrawingArea);
-            }
+        Rectangle2D safeDrawingArea = new Rectangle2D.Double(
+        cursorsPlotArea.getX(),
+        cursorsPlotArea.getY(),
+        cursorsPlotArea.getWidth(),
+        cursorsPlotArea.getHeight()
+        );
+        
+        // If there's an existing clip, intersect with it
+        if (originalClip != null) {
+        Area clipArea = new Area(originalClip);
+        clipArea.intersect(new Area(safeDrawingArea));
+        g2d.setClip(clipArea);
+        } else {
+        g2d.setClip(safeDrawingArea);
         }
-
+        }*/
         // Draw cursors with the restricted clip
-        drawCursors(g2d);
-
+        //drawCursors(g2d);
         // === Restore original clip ===
-        g2d.setClip(originalClip);
-
+        //g2d.setClip(originalClip);
         // === NOTIFY PARENT PANEL THAT RENDERING IS COMPLETE ===
         if (parentPanel != null) {
             parentPanel.notifyRenderingComplete(cursorsPlotArea);
@@ -538,86 +534,86 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     /**
      * Optimized cursor drawing
      */
-    private void drawCursors(Graphics2D g2d) {
-        // Don't draw if we don't have valid plot area
-        if (cursorsPlotArea == null || cursorsPlotArea.isEmpty()) {
-            return;
-        }
-
-        // === Get the actual bounds we can draw in ===
-        Rectangle2D drawingBounds = cursorsPlotArea;
-        Shape currentClip = g2d.getClip();
-        if (currentClip != null) {
-            // Use intersection of current clip and cursors plot area
-            Rectangle2D clipBounds = currentClip.getBounds2D();
-            drawingBounds = cursorsPlotArea.createIntersection(clipBounds);
-        }
-
-        // Don't proceed if drawing bounds are invalid
-        if (drawingBounds.isEmpty() || drawingBounds.getWidth() <= 0 || drawingBounds.getHeight() <= 0) {
-            return;
-        }
-
-        // Set graphics state
-        g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g2d.setColor(Color.black);
-
-        // === Calculate exact boundaries ===
-        double minX = drawingBounds.getX();
-        double maxX = drawingBounds.getX() + drawingBounds.getWidth();
-        double minY = drawingBounds.getY();
-        double maxY = drawingBounds.getY() + drawingBounds.getHeight();
-
-        // === CRITICAL: Only draw lines that are completely within bounds ===
-        // Vertical cursors
-        double leftCursorX = cursorVertLeft.getValue();
-        double rightCursorX = cursorVertRight.getValue();
-
-        // Only draw left cursor if it's within bounds
-        if (leftCursorX >= minX && leftCursorX <= maxX && leftCursorX > 0) {
-            // Ensure line doesn't extend beyond bounds
-            double lineTop = Math.max(minY, cursorsPlotArea.getY());
-            double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
-
-            if (lineTop < lineBottom) {
-                g2d.draw(new Line2D.Double(leftCursorX, lineTop, leftCursorX, lineBottom));
-            }
-        }
-
-        // Only draw right cursor if it's within bounds
-        if (rightCursorX >= minX && rightCursorX <= maxX && rightCursorX > 0) {
-            double lineTop = Math.max(minY, cursorsPlotArea.getY());
-            double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
-
-            if (lineTop < lineBottom) {
-                g2d.draw(new Line2D.Double(rightCursorX, lineTop, rightCursorX, lineBottom));
-            }
-        }
-
-        // Horizontal cursors
-        double topCursorY = cursorHorizontalDown.getValue();
-        double bottomCursorY = cursorHorizontalUp.getValue();
-
-        // Only draw top cursor if it's within bounds
-        if (topCursorY >= minY && topCursorY <= maxY && topCursorY > 0) {
-            double lineLeft = Math.max(minX, cursorsPlotArea.getX());
-            double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
-
-            if (lineLeft < lineRight) {
-                g2d.draw(new Line2D.Double(lineLeft, topCursorY, lineRight, topCursorY));
-            }
-        }
-
-        // Only draw bottom cursor if it's within bounds
-        if (bottomCursorY >= minY && bottomCursorY <= maxY && bottomCursorY > 0) {
-            double lineLeft = Math.max(minX, cursorsPlotArea.getX());
-            double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
-
-            if (lineLeft < lineRight) {
-                g2d.draw(new Line2D.Double(lineLeft, bottomCursorY, lineRight, bottomCursorY));
-            }
-        }
+    /*private void drawCursors(Graphics2D g2d) {
+    // Don't draw if we don't have valid plot area
+    if (cursorsPlotArea == null || cursorsPlotArea.isEmpty()) {
+    return;
     }
+    
+    // === Get the actual bounds we can draw in ===
+    Rectangle2D drawingBounds = cursorsPlotArea;
+    Shape currentClip = g2d.getClip();
+    if (currentClip != null) {
+    // Use intersection of current clip and cursors plot area
+    Rectangle2D clipBounds = currentClip.getBounds2D();
+    drawingBounds = cursorsPlotArea.createIntersection(clipBounds);
+    }
+    
+    // Don't proceed if drawing bounds are invalid
+    if (drawingBounds.isEmpty() || drawingBounds.getWidth() <= 0 || drawingBounds.getHeight() <= 0) {
+    return;
+    }
+    
+    // Set graphics state
+    g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    g2d.setColor(Color.black);
+    
+    // === Calculate exact boundaries ===
+    double minX = drawingBounds.getX();
+    double maxX = drawingBounds.getX() + drawingBounds.getWidth();
+    double minY = drawingBounds.getY();
+    double maxY = drawingBounds.getY() + drawingBounds.getHeight();
+    
+    // === CRITICAL: Only draw lines that are completely within bounds ===
+    // Vertical cursors
+    double leftCursorX = cursorVertLeft.getValue();
+    double rightCursorX = cursorVertRight.getValue();
+    
+    // Only draw left cursor if it's within bounds
+    if (leftCursorX >= minX && leftCursorX <= maxX && leftCursorX > 0) {
+    // Ensure line doesn't extend beyond bounds
+    double lineTop = Math.max(minY, cursorsPlotArea.getY());
+    double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
+    
+    if (lineTop < lineBottom) {
+    g2d.draw(new Line2D.Double(leftCursorX, lineTop, leftCursorX, lineBottom));
+    }
+    }
+    
+    // Only draw right cursor if it's within bounds
+    if (rightCursorX >= minX && rightCursorX <= maxX && rightCursorX > 0) {
+    double lineTop = Math.max(minY, cursorsPlotArea.getY());
+    double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
+    
+    if (lineTop < lineBottom) {
+    g2d.draw(new Line2D.Double(rightCursorX, lineTop, rightCursorX, lineBottom));
+    }
+    }
+    
+    // Horizontal cursors
+    double topCursorY = cursorHorizontalDown.getValue();
+    double bottomCursorY = cursorHorizontalUp.getValue();
+    
+    // Only draw top cursor if it's within bounds
+    if (topCursorY >= minY && topCursorY <= maxY && topCursorY > 0) {
+    double lineLeft = Math.max(minX, cursorsPlotArea.getX());
+    double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
+    
+    if (lineLeft < lineRight) {
+    g2d.draw(new Line2D.Double(lineLeft, topCursorY, lineRight, topCursorY));
+    }
+    }
+    
+    // Only draw bottom cursor if it's within bounds
+    if (bottomCursorY >= minY && bottomCursorY <= maxY && bottomCursorY > 0) {
+    double lineLeft = Math.max(minX, cursorsPlotArea.getX());
+    double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
+    
+    if (lineLeft < lineRight) {
+    g2d.draw(new Line2D.Double(lineLeft, bottomCursorY, lineRight, bottomCursorY));
+    }
+    }
+    }*/
 
     // === Method to update rightLabelSphereArea with bounds awareness ===
     public void updateRightLabelSphereArea(Rectangle2D effectiveBounds) {
