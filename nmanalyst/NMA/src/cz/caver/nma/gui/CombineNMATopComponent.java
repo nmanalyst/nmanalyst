@@ -17,6 +17,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.IDataType;
@@ -102,8 +103,37 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         tunnelController.addTunnelEventListener(this);
         nmaController.registerListener(this);
         workspaceController.addWorkspaceStateListener(this);
+
+        java.awt.Container p = combineNMAPanel1.getParent();
+        System.out.println("CNMV parent = " + (p != null ? p.getClass().getName() : "null"));
+        System.out.println("CNMV parent layout = " + (p != null && p.getLayout() != null ? p.getLayout().getClass().getName() : "null"));
+        System.out.println("CNMV parent's parent = " + (p != null && p.getParent() != null ? p.getParent().getClass().getName() : "null"));
     }
 
+    public void updateCombinationReadout() {
+        if (combinationReadoutLabel == null) {
+            return;
+        }
+        String text = " Combination: — ";
+        if (combineNMAPanel1 != null
+                && combineNMAPanel1.getChart() != null
+                && combineNMAPanel1.getChart().getPlot() instanceof CombineNMAPlot) {
+            CombineNMAPlot plot = (CombineNMAPlot) combineNMAPanel1.getChart().getPlot();
+            NMACombination combo = plot.getHoveredCombination();
+            if (combo == null) {
+                combo = plot.findSelectedCombination();
+            }
+            if (combo != null) {
+                text = " Combination: " + plot.formatCombination(combo) + " ";
+            }
+        }
+        final String finalText = text;
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            combinationReadoutLabel.setText(finalText);
+        } else {
+            javax.swing.SwingUtilities.invokeLater(() -> combinationReadoutLabel.setText(finalText));
+        }
+    }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
@@ -112,6 +142,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         combinedChartComboBox = new javax.swing.JComboBox<>();
         compositionButton = new javax.swing.JButton();
         tunnelPropertyCombinedLabel = new javax.swing.JLabel();
+        detailedHeadersCheckBox = new javax.swing.JCheckBox();
+        combinationReadoutLabel = new javax.swing.JLabel();
         combineNMAPanel1 = new cz.caver.nma.gui.CombineNMAPanel();
 
         setMaximumSize(new java.awt.Dimension(360, 2147483647));
@@ -135,27 +167,47 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
         org.openide.awt.Mnemonics.setLocalizedText(tunnelPropertyCombinedLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.tunnelPropertyCombinedLabel.text")); // NOI18N
 
+        org.openide.awt.Mnemonics.setLocalizedText(detailedHeadersCheckBox, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.detailedHeadersCheckBox.text")); // NOI18N
+        detailedHeadersCheckBox.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                detailedHeadersCheckBoxActionPerformed(evt);
+            }
+        });
+
+        org.openide.awt.Mnemonics.setLocalizedText(combinationReadoutLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.combinationReadoutLabel.text")); // NOI18N
+
         javax.swing.GroupLayout nmaTunnelPanelLayout = new javax.swing.GroupLayout(nmaTunnelPanel);
         nmaTunnelPanel.setLayout(nmaTunnelPanelLayout);
         nmaTunnelPanelLayout.setHorizontalGroup(
             nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                .addComponent(tunnelPropertyCombinedLabel)
-                .addGap(10, 10, 10)
-                .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 106, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(18, 18, 18)
-                .addComponent(compositionButton)
-                .addContainerGap(234, Short.MAX_VALUE))
+                .addContainerGap()
+                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(tunnelPropertyCombinedLabel)
+                        .addGap(10, 10, 10)
+                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(compositionButton)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 33, Short.MAX_VALUE)
+                        .addComponent(detailedHeadersCheckBox))
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 254, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(0, 0, Short.MAX_VALUE)))
+                .addContainerGap())
         );
         nmaTunnelPanelLayout.setVerticalGroup(
             nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addGap(4, 4, 4)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(tunnelPropertyCombinedLabel)
-                    .addComponent(compositionButton))
-                .addGap(5, 5, 5))
+                    .addComponent(detailedHeadersCheckBox)
+                    .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(tunnelPropertyCombinedLabel)
+                        .addComponent(compositionButton)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(combinationReadoutLabel))
         );
 
         combineNMAPanel1.setBackground(new java.awt.Color(1, 240, 240));
@@ -168,7 +220,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         );
         combineNMAPanel1Layout.setVerticalGroup(
             combineNMAPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 264, Short.MAX_VALUE)
+            .addGap(0, 431, Short.MAX_VALUE)
         );
 
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
@@ -178,7 +230,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
                 .addGap(5, 5, 5)
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addComponent(combineNMAPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 729, Short.MAX_VALUE)
+                    .addComponent(combineNMAPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                 .addGap(5, 5, 5))
         );
@@ -188,8 +240,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 .addContainerGap()
                 .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(combineNMAPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 264, Short.MAX_VALUE)
-                .addContainerGap())
+                .addComponent(combineNMAPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
     }// </editor-fold>//GEN-END:initComponents
 
@@ -225,10 +276,22 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         }
     }//GEN-LAST:event_compositionButtonActionPerformed
 
+    private void detailedHeadersCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_detailedHeadersCheckBoxActionPerformed
+        if (combineNMAPanel1 == null
+                || combineNMAPanel1.getChart() == null
+                || !(combineNMAPanel1.getChart().getPlot() instanceof CombineNMAPlot)) {
+            return;
+        }
+        CombineNMAPlot plot = (CombineNMAPlot) combineNMAPanel1.getChart().getPlot();
+        plot.setDetailedHeaders(detailedHeadersCheckBox.isSelected());
+    }//GEN-LAST:event_detailedHeadersCheckBoxActionPerformed
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JLabel combinationReadoutLabel;
     private cz.caver.nma.gui.CombineNMAPanel combineNMAPanel1;
     private javax.swing.JComboBox<GenericProperty> combinedChartComboBox;
     private javax.swing.JButton compositionButton;
+    private javax.swing.JCheckBox detailedHeadersCheckBox;
     private javax.swing.JPanel nmaTunnelPanel;
     private javax.swing.JLabel tunnelPropertyCombinedLabel;
     // End of variables declaration//GEN-END:variables
@@ -505,6 +568,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void nmaBatchProcessingComplete() {
-        
+
     }
 }

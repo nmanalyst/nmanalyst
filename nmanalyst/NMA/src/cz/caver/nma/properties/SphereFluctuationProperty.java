@@ -11,7 +11,7 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 public class SphereFluctuationProperty extends QuantitativeProperty_OLD<INMADataItem> {
 
     public SphereFluctuationProperty() throws IllegalArgumentException {
-        super(new Color("#f7fcf0"), Color.WHITE, new Color("#084081"));
+        super(new Color("#FFFFFF"), new Color("#FFFFFF"), new Color("#A50F15"));
     }
 
     @Override

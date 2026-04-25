@@ -1,5 +1,6 @@
 package cz.caver.nma.model;
 
+import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.dynamics.DynamicsController;
@@ -32,6 +33,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
     private int internalId;
     private static List<NMACombination> selectedObj = new ArrayList<>();
     private Structure structure; // Added Structure attribute
+    private static final Log LOG_NMA = new Log(NMACombination.class);
 
     public NMACombination(int id, Structure structure, LinkedHashSet<NMA> nmaSet, Color color) {
         if (nmaSet == null || nmaSet.size() < 2) {
@@ -160,6 +162,40 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
         return Integer.compare(this.internalId, o.internalId);
     }
 
+    /**
+     * Returns a human-readable representation of this combination for tooltip
+     * display: the signed mode numbers in bracket form, e.g.
+     * {@code [13, -14, 15]}. Mode numbers are 1-indexed to match the
+     * user-facing convention used everywhere else in the UI (mode labels,
+     * readout label, NMA.name).
+     * <p>
+     * Overrides the default {@link DefaultDataItem_OLD#getToolTipText()} which
+     * would otherwise dump the item's raw property map — useful for debugging
+     * but not meaningful for end users hovering a column header.
+     */
+    @Override
+    public String getToolTipText() {
+        if (nmaSet == null || phases == null || nmaSet.isEmpty() || phases.isEmpty()) {
+            return super.getToolTipText();
+        }
+        StringBuilder sb = new StringBuilder("[");
+        java.util.Iterator<NMA> modeIt = nmaSet.iterator();
+        java.util.Iterator<Float> phaseIt = phases.iterator();
+        boolean first = true;
+        while (modeIt.hasNext() && phaseIt.hasNext()) {
+            if (!first) {
+                sb.append(", ");
+            }
+            int modeNumber = modeIt.next().getNumber() + 1;
+            Float phase = phaseIt.next();
+            boolean neg = phase != null && !Float.isNaN(phase) && phase < 0f;
+            sb.append(neg ? "-" : "").append(modeNumber);
+            first = false;
+        }
+        sb.append("]");
+        return sb.toString();
+    }
+
     @Override
     protected void onSelectionChanged() {
         super.onSelectionChanged();
@@ -197,9 +233,22 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                         nmaController.setActiveCnmvPhaseSelection(currentNmaComb);
                     }
 
-                    // Stop animation if playing
-                    if (structureController.getFirstActiveDataItem().isDynamic()) {
-                        DynamicsController.getDefault().stop();
+// Stop animation if playing. Guard against:
+//   - no active structure (NPE on .getFirstActiveDataItem())
+//   - DynamicsController in a state where .stop() trips on null internals
+//     when nothing is currently playing (pre-existing issue in the
+//     controller, surfaces when the user Ctrl+clicks a CNMV column
+//     before ever starting a trajectory).
+                    try {
+                        Structure active = structureController.getFirstActiveDataItem();
+                        if (active != null && active.isDynamic()) {
+                            DynamicsController.getDefault().stop();
+                        }
+                    } catch (NullPointerException npe) {
+                        // DynamicsController.stop() can throw if it's asked to stop when
+                        // nothing is running. Safe to swallow — the goal of the call was to
+                        // halt any active trajectory, and there isn't one.
+                        LOG_NMA.debug("Skipping trajectory stop — nothing to stop: " + npe.getMessage());
                     }
 
                     // Disable UI components during computation

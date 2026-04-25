@@ -518,6 +518,90 @@ public class NMACombinationDataset extends NMADataset {
     }
 
     /**
+     * {@inheritDoc}
+     * <p>
+     * Overridden to return column keys ordered by the binary value of each
+     * combination's phase pattern, so that the Combined NMA view renders its
+     * columns in a stable, meaningful order across runs.
+     * <p>
+     * The base implementation in {@link NMADataset} collects keys from a
+     * {@code HashSet} and sorts combinations by {@code doubleValue()}, which is
+     * not meaningful for the categorical string values produced by
+     * {@code ModePhaseProperty}. The result is an effectively random, unstable
+     * order.
+     * <p>
+     * Here we preserve the base implementation's key collection (so that
+     * visibility filtering and other dataset behaviour are unchanged) and only
+     * replace the ordering: keys are sorted by the binary-packed phase pattern
+     * of the {@link NMACombination} they represent, treating negative phases as
+     * 0 and positive phases as 1, with the most significant bit corresponding
+     * to the first mode in the combination's {@code NmaSet}.
+     * <p>
+     * Combinations whose {@link NMACombination} cannot be resolved (e.g. the
+     * active combination list has not yet been set for the current structure)
+     * fall back to the end of the returned list, preserving their relative
+     * order from {@code super.getColumnKeys()}. This mirrors the defensive
+     * behaviour of {@link #getColumnKeyDataItem} which also falls back to the
+     * superclass result when a combination can't be resolved.
+     *
+     * @return column keys ordered by binary phase value
+     */
+    @Override
+    public List<PropertyValue_OLD> getColumnKeys() {
+        List<PropertyValue_OLD> keys = super.getColumnKeys();
+        if (keys == null || keys.size() < 2) {
+            return keys;
+        }
+
+        // Sort by binary phase value. Unresolved combinations (null) sort last
+        // so they remain visible but grouped together.
+        keys.sort(Comparator.comparingInt((PropertyValue_OLD k) -> {
+            IDataItem_OLD item = getColumnKeyDataItem(k);
+            if (item instanceof NMACombination) {
+                return binaryPhaseValue((NMACombination) item);
+            }
+            return Integer.MAX_VALUE;
+        }));
+
+        return keys;
+    }
+
+    /**
+     * Packs an {@link NMACombination}'s phase pattern into an integer, MSB
+     * first. Negative phases map to bit 0, non-negative (zero or positive) to
+     * bit 1.
+     * <p>
+     * The method is tolerant of unusual states: a null combination or empty
+     * phase list returns {@code Integer.MAX_VALUE}, which places such entries
+     * at the end of any ascending sort. Phases beyond 32 modes are ignored —
+     * the combined chart is capped at 6 modes (64 combinations) elsewhere in
+     * the controller, so this limit is not a practical concern.
+     *
+     * @param combination the combination whose phases to pack; may be null
+     * @return the packed binary value, or {@code Integer.MAX_VALUE} on
+     * unresolved / missing input
+     */
+    private static int binaryPhaseValue(NMACombination combination) {
+        if (combination == null) {
+            return Integer.MAX_VALUE;
+        }
+        List<Float> phases = combination.getPhases();
+        if (phases == null || phases.isEmpty()) {
+            return Integer.MAX_VALUE;
+        }
+
+        int value = 0;
+        int limit = Math.min(phases.size(), 31);
+        for (int i = 0; i < limit; i++) {
+            Float phase = phases.get(i);
+            // Treat null or NaN phases as negative, for safety.
+            boolean isPositive = phase != null && !Float.isNaN(phase) && phase >= 0f;
+            value = (value << 1) | (isPositive ? 1 : 0);
+        }
+        return value;
+    }
+
+    /**
      * Add to NMACombinationDataset class Ensures all required properties have
      * valid values
      */
