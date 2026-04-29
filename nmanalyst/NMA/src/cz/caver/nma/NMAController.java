@@ -26462,21 +26462,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (dataset != null && !dataset.isEmpty()) {
             LOG_NMA.info("processDatasetType: Found dataset for " + dataType
                     + " with " + dataset.getDataItems().size() + " items");
-            // Apply the precisely found dataset
             applyDataset(dataType, dataset);
         } else {
             LOG_NMA.debug("processDatasetType: No dataset found via findDataset, falling back to applyDatasetForTunnelContext");
-            // Fallback to general dataset application
-            // Note: applyDatasetForTunnelContext handles BOTH single and combined mode internally,
-            // so we should only call it once with the appropriate isCombined flag
-            // But since this method is called separately for each type, we need a different approach
-
-            // For single mode, use the existing applyDatasetForTunnelContext logic
-            // For combined mode, we can skip since applyDatasetForTunnelContext handles both
+            // applyDatasetForTunnelContext processes BOTH SNMV and CNMV halves
+            // internally per call. We invoke it once when called from the SNMV pass;
+            // the CNMV pass relies on that side effect having already covered it.
+            // (Only invoke from the !isCombined branch to avoid double-processing.)
             if (!isCombined) {
                 applyDatasetForTunnelContext(structure, tunnel, false);
             }
-            // Combined mode is already handled by applyDatasetForTunnelContext when called for single mode
         }
     }
 
@@ -26493,7 +26488,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .isCombined(currentExploration.isIsCombined())
                 .chains(currentExploration.getChains());
 
-        // Set initial tunnel snapshot
         TunnelSnapshot initialSnapshot = targetTunnel.getTunnelSnapshotById(
                 getActiveInitialTunnelSnapshotIdByTunnel(targetTunnel));
 
@@ -26501,15 +26495,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             keyBuilder.currentInitialTunnelSnapshot(initialSnapshot);
         } else {
             LOG_NMA.warn("Could not find initial snapshot for tunnel: " + targetTunnel.getName());
-
-            // Fallback to current exploration's snapshot if tunnels match
             if (currentExploration.getTunnel() != null
                     && currentExploration.getTunnel().getInternalId() == targetTunnel.getInternalId()) {
                 keyBuilder.currentInitialTunnelSnapshot(currentExploration.getCurrentInitialTunnelSnapshot());
             }
         }
 
-        return new TunnelChartResult(keyBuilder.build());
+        // Use getTunnelChartResult so that for CNMV the active combination's mode
+        // indices are resolved into the cache key. The non-mode-aware constructor
+        // `new TunnelChartResult(modeExpl)` produces activeModes=[] which never
+        // matches a CNMV cache entry whose key carries the actual mode indices.
+        ModeExploration builtExploration = keyBuilder.build();
+        return getTunnelChartResult(builtExploration);
     }
 
     /**
@@ -29818,7 +29815,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 tunnelCount++;
                 Tunnel tunnel = tunnelChartResult.getTunnel();
-                String tunnelSuffix = "_tunnel_" + tunnel.getInternalId();
+                String tunnelSuffix = "_tunnel_" + tunnel.getId();
 
                 // Create unique filename per tunnel
                 String fileTypeKey = cleanStructureName + "_single-nma" + tunnelSuffix;
@@ -29922,7 +29919,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 tunnelCount++;
                 Tunnel tunnel = tunnelChartResult.getTunnel();
-                String tunnelSuffix = "_tunnel_" + tunnel.getInternalId();
+                String tunnelSuffix = "_tunnel_" + tunnel.getId();
 
                 String fileTypeKey = cleanStructureName + "_combine-nma" + tunnelSuffix;
                 if (processedFiles.contains(fileTypeKey)) {
@@ -30878,23 +30875,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // Get all the CombineNMAChart results
-        Set<CombineNMAChartResult> combineNMAChartResults = structureController.getStructures().stream()
-                .filter(s -> {
-                    // Get the ModeExploration from the TopComponent settings
-                    ModeExploration modeExpl = getOrCreateModeExploration(s, true);
-                    if (hasNMAResults(s) && modeExpl != null) {
-                        TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
+        // Collect ALL structures that have ANY CNMV datasets cached.
+        // Mirrors the SNMV collection pattern above.
+        Set<CombineNMAChartResult> combineNMAChartResults = new HashSet<>();
+        Set<Structure> structuresWithCnmvData = new HashSet<>();
 
-                        return combinationPrecomputedDatasets.keySet().contains(tunnelChartResultFromModeExpl);
-                    }
-                    return false;
-                })
-                .map(s -> {
-                    CombineNMAChartResult newCorrRes = new CombineNMAChartResult(generateCombineNMAChartResultId(), s);
-                    return newCorrRes;
-                })
-                .collect(Collectors.toSet());
+        for (TunnelChartResult cachedKey : chartCacheManager.getCnmvDatasetsMap().keySet()) {
+            Structure structure = cachedKey.getStructure();
+            if (hasNMAResults(structure) && !structuresWithCnmvData.contains(structure)) {
+                structuresWithCnmvData.add(structure);
+                combineNMAChartResults.add(new CombineNMAChartResult(
+                        generateCombineNMAChartResultId(), structure));
+                LOG_NMA.info("Added CombineNMAChartResult for structure: " + structure.getName());
+            }
+        }
 
         // Generate savable files of NMAResults and Corelations
         File tmpNMADataDir = workspaceController.createTempDirectory("data");
@@ -31157,36 +31151,34 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 ModeExploration modeExpl = getOrCreateModeExploration(structure, true);
                 TunnelChartResult tunnelChartResultFromModeExpl = getTunnelChartResult(modeExpl);
 
-                if (combinationPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
+                // Use chartCacheManager (single source of truth for CNMV cache),
+                // not combinationPrecomputedDatasets. This mirrors the SNMV block above.
+                if (chartCacheManager.getCnmvDatasetsMap().containsKey(tunnelChartResultFromModeExpl)) {
                     storableCombineNMAChart.activeTunnel = Optional.of(storableActiveTunnel);
                 }
 
                 // Stores all precomputed tunnels and their respective datasets.
                 Map<StorableTunnel, StorableDataset> datasets = new HashMap<>();
-                combinationPrecomputedDatasets.keySet().forEach((tunnelChartResult) -> {
+                chartCacheManager.getCnmvDatasetsMap().forEach((tunnelChartResult, nmaCombinationDataset) -> {
+                    StorableTunnel storableTunnel = context.getStorable(
+                            tunnelChartResult.getTunnel(), StorableTunnel.class);
 
-                    //========== StorableDataset ===============================
-                    StorableTunnel storableTunnel = context.getStorable(tunnelChartResult.getTunnel(), StorableTunnel.class
-                    );
-
-                    NMADataset nmaDataset = combinationPrecomputedDatasets.get(tunnelChartResult);
-
-                    StorableDataset storableDataset = new StorableDataset(nmaDataset, context);
+                    StorableDataset storableDataset = new StorableDataset(nmaCombinationDataset, context);
                     datasets.put(storableTunnel, storableDataset);
 
                     // add to save context
-                    context.addStorable(nmaDataset, storableDataset);
+                    context.addStorable(nmaCombinationDataset, storableDataset);
                 });
                 if (!datasets.isEmpty()) {
                     storableCombineNMAChart.datasets = datasets;
                 }
 
-                //========= StorableNMAChart File Save =========================
-                if (combinationPrecomputedDatasets.containsKey(tunnelChartResultFromModeExpl)) {
-
-                    Map<Structure, CombineNMAChartResult> combineNMAChartResultMap = getAllCombineNMAChartResults(combineNMAChartResults);
-
-                    storableCombineNMAChart.computationDirectory = combineNMAChartResultOutDirs.get(combineNMAChartResultMap.get(structure));
+                //========= StorableCombineNMAChart File Save ==================
+                if (chartCacheManager.getCnmvDatasetsMap().containsKey(tunnelChartResultFromModeExpl)) {
+                    Map<Structure, CombineNMAChartResult> combineNMAChartResultMap
+                            = getAllCombineNMAChartResults(combineNMAChartResults);
+                    storableCombineNMAChart.computationDirectory
+                            = combineNMAChartResultOutDirs.get(combineNMAChartResultMap.get(structure));
                 }
 
                 // ======== CombineNMATopComponent =============================
@@ -31201,8 +31193,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 storableSettings.cursorPosition = cursor.getValue();
                 });*/
                 // Use chartCacheManager for final check
-                if (storableNMAChart.activeTunnel.isPresent() && !storableNMAChart.datasets.isEmpty()) {
-                    storableNMAResultsAndActiveModes.nmaCharts.put(storableStructure, storableNMAChart);
+                if (storableCombineNMAChart.activeTunnel.isPresent()
+                        && !storableCombineNMAChart.datasets.isEmpty()) {
+                    storableNMAResultsAndActiveModes.combineNmaCharts.put(
+                            storableStructure, storableCombineNMAChart);
                 }
             }
 
@@ -31470,6 +31464,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.info("Successfully applied trajectory data (" + positions.getSnapshotCount()
                     + " snapshots) to: " + structureName);
+
+            // ============ FIX: Inform DynamicsController of the dynamic structure ============
+            // Mirror the post-trajectory-modification step from the runtime computeTraj path.
+            // Without this, DynamicsController.structure remains null after workspace load,
+            // and the first user interaction that calls DynamicsController.stop() — for
+            // example, clicking a CNMV column header which triggers NMACombination.
+            // onSelectionChanged → DynamicsController.getDefault().stop() — produces an
+            // NPE at DynamicsController.java:151 (structure.setCurrentFrame(0)).
+            SwingUtilities.invokeLater(() -> {
+                DynamicsController dynamicsController = Lookup.getDefault().lookup(DynamicsController.class);
+                if (dynamicsController != null && structure.isDynamic()) {
+                    LOG_NMA.info("Workspace load: updating DynamicsController with dynamic structure: "
+                            + structure.getName());
+                    dynamicsController.setStructure(structure);
+                } else {
+                    LOG_NMA.debug("Workspace load: skipping DynamicsController.setStructure for "
+                            + structure.getName() + " (controller="
+                            + (dynamicsController != null ? "present" : "null")
+                            + ", dynamic=" + (structure != null && structure.isDynamic()) + ")");
+                }
+            });
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Trajectory loading was interrupted", e);
@@ -37054,14 +37070,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         for (Map.Entry<StorableStructure, StorableNMAChart> entry : storableData.nmaCharts.entrySet()) {
             Structure structure = context.getObject(entry.getKey(), Structure.class);
             StorableNMAChart storableNMAChart = entry.getValue();
-            additionalDataPromises.add(processNMAChart(structure, storableNMAChart));
+            additionalDataPromises.add(processNMAChart(structure, storableNMAChart, context));
         }
 
         // Process Combine NMA charts
         for (Map.Entry<StorableStructure, StorableCombineNMAChart> entry : storableData.combineNmaCharts.entrySet()) {
             Structure structure = context.getObject(entry.getKey(), Structure.class);
             StorableCombineNMAChart storableCombineNMAChart = entry.getValue();
-            additionalDataPromises.add(processCombineNMAChart(structure, storableCombineNMAChart));
+            additionalDataPromises.add(
+                    processCombineNMAChart(structure, storableCombineNMAChart, context));
         }
 
         // Process correlations
@@ -38397,6 +38414,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (nma != null) {
                             setActiveModeByStruct(structure, nma, true);
                             structuresNeedingTestListSync.add(structure);
+
+                            /* User could compute a trajectory with combination A,
+                            then change the active combination to B without recomputing, then save.
+                            At runtime the tooltip would still show A (because nothing updates activeTrajectoryModes on combination change).
+                            On load, the snippet above would derive modes from B (the restored active combination), so the tooltip would now show B
+                            — a behavioral divergence between save and reload.
+                            Fixing that properly would mean persisting the trajectory mode list explicitly in the storable payload alongside the trajectory snapshots. */
+                            // Restore tooltip data: trajectory was computed with this single mode.
+                            setActiveTrajectoryModes(structure,
+                                    Collections.singletonList(nma.getNumber() + 1));
                         }
                     } else if (activeStorableCombination != null && !activeStorableCombination.nmaNumbers.isEmpty()) {
                         LinkedHashSet<NMA> recreatedNMAs = new LinkedHashSet<>();
@@ -38411,6 +38438,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // Remove any active mode
                         removeModeInActiveModeStructMap(structure, false);
                         structuresNeedingTestListSync.add(structure);
+
+                        // Restore tooltip data: trajectory was computed with this combination.
+                        List<Integer> modeNumbers = recreatedNMAs.stream()
+                                .map(nma -> nma.getNumber() + 1)
+                                .sorted()
+                                .collect(Collectors.toList());
+                        setActiveTrajectoryModes(structure, modeNumbers);
                     }
                 }
             }
@@ -38613,6 +38647,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     //});
                 }
                 LOG_NMA.info("=== End FluctuationTopComponent Slider Sync Debug ===");
+            }
+
+            // Re-assert per-NMA selection state from the active combination/mode for each
+// structure. At runtime, applyRuntimeSelectionLogic naturally fires a second
+// time from the coloring event chain; during workspace load that second pass
+// is lost because the coloring application is deferred. Without this, the
+// SNMV column headers show the average-overlap fill but never the dark-blue
+// "selected" band.
+            for (Structure structure : structuresNeedingTestListSync) {
+                NMACombination activeComb = getActiveCombinationByStruct(structure);
+                if (activeComb != null && activeComb.getNmaSet().size() > 1) {
+                    applyRuntimeSelectionLogic(structure, activeComb);
+                } else {
+                    NMA activeMode = getActiveModeByStruct(structure);
+                    if (activeMode != null && !activeMode.isSelected()) {
+                        toggleModeIfNotSelDeselectedWithoutSelEvent(activeMode, true);
+                    }
+                }
+            }
+            NMADataset nmaDataset = getDataset(NMADataType.NMA);
+            if (nmaDataset != null) {
+                nmaDataset.repaintJFreeChart();
             }
         });
     }
@@ -38824,12 +38880,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Completed deferred coloring for " + processed + " structures in " + duration + " ms");
     }
 
-    private Promise<Object> processNMAChart(Structure structure, StorableNMAChart storableNMAChart) {
-        // ============ Capture generation at start ============
+    private Promise<Object> processNMAChart(Structure structure,
+            StorableNMAChart storableNMAChart,
+            LoadContext loadContext) {
         final long capturedGeneration = computationRegistry.getCurrentGeneration();
 
         return computeAsyncTask("Processing NMA Chart for " + structure.getName(), () -> {
-            // ============ Generation and structure validation ============
+            // ── Generation and structure validation ─────────────────────────────
             if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
                 LOG_NMA.info("Skipping NMA chart processing - workspace generation changed from "
                         + capturedGeneration + " to " + computationRegistry.getCurrentGeneration()
@@ -38840,43 +38897,52 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("Starting to process NMA Chart for structure: " + structure.getName());
 
             if (!structureController.getStructures().contains(structure)) {
-                LOG_NMA.info("Structure " + structure.getName() + " no longer exists - skipping NMA chart processing");
+                LOG_NMA.info("Structure " + structure.getName()
+                        + " no longer exists - skipping NMA chart processing");
                 return Promises.success(null);
             }
 
             Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
             if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
-                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": NMAResult null or absent.");
+                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName()
+                        + ": NMAResult null or absent.");
                 throw new RuntimeException("NMAResult not available for " + structure.getName());
             }
 
-            LOG_NMA.debug("Identity Hashcode for retrieved nmaResult in processNMAChart: " + System.identityHashCode(nmaResultReturned.get()));
-            LOG_NMA.info("NMAResult confirmed for " + structure.getName() + ". Proceeding with NMA chart processing.");
+            LOG_NMA.debug("Identity Hashcode for retrieved nmaResult in processNMAChart: "
+                    + System.identityHashCode(nmaResultReturned.get()));
+            LOG_NMA.info("NMAResult confirmed for " + structure.getName()
+                    + ". Proceeding with NMA chart processing.");
 
             List<String> computedChains = waitForTempComputedForChains(structure);
             if (computedChains == null || computedChains.isEmpty()) {
-                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName() + ": No computed chains found.");
+                LOG_NMA.error("Cannot process NMA Chart for " + structure.getName()
+                        + ": No computed chains found.");
                 throw new RuntimeException("No computed chains found for structure: " + structure.getName());
             }
-            LOG_NMA.info("Computed chains found for NMA chart processing: " + String.join(", ", computedChains));
+            LOG_NMA.info("Computed chains found for NMA chart processing: "
+                    + String.join(", ", computedChains));
 
             if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
-                LOG_NMA.info("Skipping NMA chart (before ModeExploration) - workspace generation changed for: " + structure.getName());
+                LOG_NMA.info("Skipping NMA chart (before ModeExploration) - workspace generation changed for: "
+                        + structure.getName());
                 return Promises.success(null);
             }
 
-            // Find stored active tunnel (this will be the "displayed" one after loading)
-            Tunnel storedActiveTunnel = findStoredActiveTunnel(storableNMAChart, tunnelController.getTunnelResults());
-
+            // ── Resolve stored active tunnel (the one to display after load) ────
+            Tunnel storedActiveTunnel = findStoredActiveTunnel(
+                    storableNMAChart, tunnelController.getTunnelResults());
             if (storedActiveTunnel == null) {
-                LOG_NMA.warn("No stored active tunnel found for structure: " + structure.getName() + " - skipping NMA chart processing");
+                LOG_NMA.warn("No stored active tunnel found for structure: " + structure.getName()
+                        + " - skipping NMA chart processing");
                 return Promises.success(null);
             }
 
-            // Pre-populate activeTunnelByStruct
             if (getActiveTunnelByStruct(structure) == null) {
                 LOG_NMA.info("processNMAChart: Pre-populating activeTunnelByStruct from workspace data: "
-                        + storedActiveTunnel.getName() + " (ID:" + storedActiveTunnel.getInternalId()
+                        + storedActiveTunnel.getName()
+                        + " (CAVER id:" + storedActiveTunnel.getId()
+                        + ", internalId:" + storedActiveTunnel.getInternalId()
                         + ") for structure: " + structure.getName());
                 activeTunnelByStruct.put(structure, storedActiveTunnel);
             }
@@ -38884,204 +38950,282 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             updateChartSettings(storableNMAChart, structure);
 
             File computationDirectory = nmaResultReturned.get().getComputationDirectory();
-            LOG_NMA.info("Searching for NMA chart files in directory: "
+            LOG_NMA.info("SNMV computation directory: "
                     + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
-
             if (computationDirectory == null || !computationDirectory.exists()) {
-                LOG_NMA.error("Computation directory is null or does not exist for structure: " + structure.getName());
-                throw new RuntimeException("Computation directory missing or invalid for structure: " + structure.getName());
+                LOG_NMA.error("Computation directory is null or does not exist for structure: "
+                        + structure.getName());
+                throw new RuntimeException("Computation directory missing or invalid for structure: "
+                        + structure.getName());
             }
 
-            // ============ Build tunnel map for this structure ============
-            Map<Integer, Tunnel> availableTunnels = new HashMap<>();
-            for (TunnelResult tunnelResult : tunnelController.getTunnelResults()) {
-                Structure tunnelResultStructure = tunnelResult.getStructure();
-                if (tunnelResultStructure != null && tunnelResultStructure.equals(structure)) {
-                    for (Tunnel tunnel : tunnelResult.getTunnels()) {
-                        availableTunnels.put(tunnel.getInternalId(), tunnel);
-                    }
-                }
-            }
-            LOG_NMA.info("Found " + availableTunnels.size() + " tunnels for structure " + structure.getName());
+            // ════════════════════════════════════════════════════════════════════
+            // PRIMARY RESOLUTION: drive from the serialization graph.
+            //
+            // storableNMAChart.datasets is a Map<StorableTunnel, StorableDataset>
+            // populated by save(). LoadContext.getObject(StorableTunnel, Tunnel)
+            // gives us the freshly-loaded Tunnel for each saved entry — this is
+            // the same context binding LoaderController and TunnelController.load
+            // populated before NMAController.processAfterLoad ran. It survives:
+            //   - JVM-lifetime drift in tunnel.getInternalId()
+            //   - the dual ID-assignment paths in TunnelController.load (CAVER 3
+            //     reload vs WS-only reconstruction)
+            //   - user-initiated tunnel renames
+            //   - cluster-index gaps or any other on-disk filename quirks
+            // ════════════════════════════════════════════════════════════════════
+            Map<Tunnel, File> tunnelToSnmvFile = new LinkedHashMap<>();
+            Set<Tunnel> contextResolvedTunnels = new HashSet<>();
 
-            // ============ Find ALL tunnel-specific SNMV files ============
-            Map<Integer, File> snmvTunnelFiles;
-            try {
-                snmvTunnelFiles = findAllTunnelSpecificFiles("single-nma", computationDirectory);
-            } catch (IOException e) {
-                LOG_NMA.error("Error finding SNMV files: " + e.getMessage(), e);
-                snmvTunnelFiles = new HashMap<>();
-            }
-
-            LOG_NMA.info("Found " + snmvTunnelFiles.size() + " SNMV files for structure " + structure.getName());
-
-            // ============ BACKWARD COMPATIBILITY: If no tunnel-specific files, try legacy format ============
-            if (snmvTunnelFiles.isEmpty()) {
-                LOG_NMA.info("No tunnel-specific SNMV files found, trying legacy single-file format...");
-                try {
-                    File legacySnmvFile = getResultFileFromType("single-nma", computationDirectory);
-                    if (legacySnmvFile != null && legacySnmvFile.exists()) {
-                        // Use -1 as marker for legacy format
-                        snmvTunnelFiles.put(-1, legacySnmvFile);
-                        LOG_NMA.info("Found legacy SNMV file: " + legacySnmvFile.getAbsolutePath());
-                    }
-                } catch (IOException e) {
-                    LOG_NMA.warn("Error looking for legacy SNMV file: " + e.getMessage());
-                }
-            }
-
-            // ============ Determine the DISPLAY TUNNEL ============
-            // Priority 1: storedActiveTunnel if it has SNMV data
-            // Priority 2: First active tunnel that has SNMV data
-            // Priority 3: First tunnel that has SNMV data
-            // Priority 4: null (nothing to display)
-            Tunnel displayTunnel = null;
-
-            // Priority 1: Check if storedActiveTunnel has SNMV data
-            if (storedActiveTunnel != null) {
-                int storedTunnelId = storedActiveTunnel.getInternalId();
-                if (snmvTunnelFiles.containsKey(storedTunnelId) || snmvTunnelFiles.containsKey(-1)) {
-                    displayTunnel = storedActiveTunnel;
-                    LOG_NMA.info("Display tunnel (priority 1 - stored active): " + displayTunnel.getName()
-                            + " (ID:" + displayTunnel.getInternalId() + ")");
-                }
-            }
-
-            // Priority 2: Find first active tunnel with SNMV data
-            if (displayTunnel == null) {
-                for (Map.Entry<Integer, File> entry : snmvTunnelFiles.entrySet()) {
-                    int tunnelId = entry.getKey();
-                    if (tunnelId == -1) {
-                        continue; // Skip legacy marker for this check
-                    }
-                    Tunnel tunnel = availableTunnels.get(tunnelId);
-                    if (tunnel != null && tunnelController.isActive(tunnel)) {
-                        displayTunnel = tunnel;
-                        LOG_NMA.info("Display tunnel (priority 2 - active with SNMV): " + displayTunnel.getName()
-                                + " (ID:" + displayTunnel.getInternalId() + ")");
-                        break;
-                    }
-                }
-            }
-
-            // Priority 3: Fall back to first tunnel with SNMV data
-            if (displayTunnel == null && !snmvTunnelFiles.isEmpty()) {
-                for (Map.Entry<Integer, File> entry : snmvTunnelFiles.entrySet()) {
-                    int tunnelId = entry.getKey();
-                    Tunnel tunnel;
-                    if (tunnelId == -1) {
-                        // Legacy format - use storedActiveTunnel
-                        tunnel = storedActiveTunnel;
-                    } else {
-                        tunnel = availableTunnels.get(tunnelId);
-                    }
-                    if (tunnel != null) {
-                        displayTunnel = tunnel;
-                        LOG_NMA.info("Display tunnel (priority 3 - fallback): " + displayTunnel.getName()
-                                + " (ID:" + displayTunnel.getInternalId() + ")");
-                        break;
-                    }
-                }
-            }
-
-            final Tunnel finalDisplayTunnel = displayTunnel;
-            LOG_NMA.info("Final display tunnel: " + (finalDisplayTunnel != null
-                    ? finalDisplayTunnel.getName() + " (ID:" + finalDisplayTunnel.getInternalId() + ")"
-                    : "none"));
-
-            // ============ Load ALL SNMV files ============
-            List<Promise<Object>> loadPromises = new ArrayList<>();
-
-            for (Map.Entry<Integer, File> tunnelFileEntry : snmvTunnelFiles.entrySet()) {
-                int tunnelId = tunnelFileEntry.getKey();
-                File snmvFile = tunnelFileEntry.getValue();
-
-                // Determine the tunnel for this file
-                Tunnel targetTunnel;
-                if (tunnelId == -1) {
-                    // Legacy format marker - use stored active tunnel
-                    targetTunnel = storedActiveTunnel;
-                    LOG_NMA.info("Loading legacy SNMV file for tunnel: " + targetTunnel.getName());
-                } else {
-                    targetTunnel = availableTunnels.get(tunnelId);
-                    if (targetTunnel == null) {
-                        LOG_NMA.warn("Could not find tunnel with ID " + tunnelId + " - skipping SNMV file: " + snmvFile.getName());
+            if (storableNMAChart.datasets != null && !storableNMAChart.datasets.isEmpty()) {
+                for (StorableTunnel storableTunnel : storableNMAChart.datasets.keySet()) {
+                    if (storableTunnel == null) {
                         continue;
                     }
-                    LOG_NMA.info("Loading SNMV file for tunnel: " + targetTunnel.getName() + " (ID:" + tunnelId + ")");
+                    Tunnel resolved = loadContext.getObject(storableTunnel, Tunnel.class);
+                    if (resolved == null) {
+                        LOG_NMA.warn("LoadContext could not resolve StorableTunnel '"
+                                + storableTunnel.name + "' (saved id=" + storableTunnel.id
+                                + ") to a loaded Tunnel — saved SNMV dataset will be skipped");
+                        continue;
+                    }
+                    File snmvFile = locateSnmvFileForTunnel(structure, resolved, computationDirectory);
+                    if (snmvFile == null || !snmvFile.exists()) {
+                        LOG_NMA.warn("SNMV binary file not found on disk for resolved tunnel "
+                                + resolved.getName() + " (CAVER id=" + resolved.getId()
+                                + ") in directory " + computationDirectory.getAbsolutePath());
+                        continue;
+                    }
+                    tunnelToSnmvFile.put(resolved, snmvFile);
+                    contextResolvedTunnels.add(resolved);
+                    LOG_NMA.info("Context-resolved SNMV: tunnel '" + resolved.getName()
+                            + "' (CAVER id=" + resolved.getId() + ") -> " + snmvFile.getName());
+                }
+            } else {
+                LOG_NMA.info("StorableNMAChart.datasets is null or empty — falling through to "
+                        + "directory-scan fallback for legacy SNMV layout");
+            }
+
+            // ────────────────────────────────────────────────────────────────────
+            // FALLBACK: directory scan, used when the serialization graph yields
+            // nothing OR contains entries that fail to resolve. Two cases:
+            //   (a) Legacy single-file SNMV save (no _tunnel_<n> suffix) — the
+            //       file is associated with storedActiveTunnel by convention.
+            //   (b) Workspace from before the datasets-map convention, or a
+            //       partial save where only on-disk files survived.
+            // The fallback uses the existing findAllTunnelSpecificFiles helper.
+            // The integer parsed from the filename suffix is treated as opaque
+            // here — we match it against tunnel.getId() (CAVER 3 ID) because
+            // that's what survives save/load by design (StorableTunnel.id =
+            // tunnel.getId()), not against tunnel.getInternalId().
+            // ────────────────────────────────────────────────────────────────────
+            if (tunnelToSnmvFile.isEmpty()) {
+                LOG_NMA.info("No SNMV bindings from serialization graph — running fallback "
+                        + "directory scan in: " + computationDirectory.getAbsolutePath());
+
+                Map<Integer, File> snmvFilesBySuffix;
+                try {
+                    snmvFilesBySuffix = findAllTunnelSpecificFiles("single-nma", computationDirectory);
+                } catch (IOException e) {
+                    LOG_NMA.error("Error scanning for SNMV files: " + e.getMessage(), e);
+                    snmvFilesBySuffix = new HashMap<>();
                 }
 
-                // Create ModeExploration for this tunnel
+                // Legacy single-file case: associate with stored active tunnel
+                File legacyFile = snmvFilesBySuffix.remove(-1);
+                if (legacyFile == null) {
+                    // Older code path also called getResultFileFromType("single-nma", dir).
+                    // Replicate that for backward compatibility.
+                    try {
+                        File alt = getResultFileFromType("single-nma", computationDirectory);
+                        if (alt != null && alt.exists()) {
+                            legacyFile = alt;
+                        }
+                    } catch (IOException e) {
+                        LOG_NMA.warn("Error looking for legacy SNMV file: " + e.getMessage());
+                    }
+                }
+                if (legacyFile != null) {
+                    tunnelToSnmvFile.put(storedActiveTunnel, legacyFile);
+                    LOG_NMA.info("Legacy SNMV file bound to stored active tunnel '"
+                            + storedActiveTunnel.getName() + "': " + legacyFile.getName());
+                }
+
+                // Suffixed files: build a CAVER-id keyed tunnel index for matching
+                if (!snmvFilesBySuffix.isEmpty()) {
+                    Map<Integer, Tunnel> tunnelsByCaverId = buildTunnelsByCaverIdIndex(structure);
+                    LOG_NMA.info("Fallback indexed " + tunnelsByCaverId.size()
+                            + " tunnel(s) by CAVER 3 id for structure " + structure.getName());
+
+                    for (Map.Entry<Integer, File> entry : snmvFilesBySuffix.entrySet()) {
+                        int suffixId = entry.getKey();
+                        File snmvFile = entry.getValue();
+                        Tunnel match = tunnelsByCaverId.get(suffixId);
+                        if (match == null) {
+                            LOG_NMA.warn("Fallback: no tunnel with CAVER id " + suffixId
+                                    + " found for structure " + structure.getName()
+                                    + " — skipping orphan SNMV file " + snmvFile.getName());
+                            continue;
+                        }
+                        // Don't double-bind if the primary path already resolved this tunnel.
+                        if (contextResolvedTunnels.contains(match)) {
+                            continue;
+                        }
+                        tunnelToSnmvFile.put(match, snmvFile);
+                        LOG_NMA.info("Fallback-resolved SNMV: tunnel '" + match.getName()
+                                + "' (CAVER id=" + suffixId + ") -> " + snmvFile.getName());
+                    }
+                }
+            }
+
+            LOG_NMA.info("SNMV resolution complete for " + structure.getName()
+                    + ": " + tunnelToSnmvFile.size() + " tunnel/file binding(s)");
+
+            // ── Determine the DISPLAY TUNNEL ────────────────────────────────────
+            // Priority 1: storedActiveTunnel if bound
+            // Priority 2: any active tunnel that's bound
+            // Priority 3: first bound tunnel
+            // Priority 4: null (nothing to display)
+            Tunnel displayTunnel = null;
+            if (storedActiveTunnel != null && tunnelToSnmvFile.containsKey(storedActiveTunnel)) {
+                displayTunnel = storedActiveTunnel;
+                LOG_NMA.info("Display tunnel (priority 1 - stored active): "
+                        + displayTunnel.getName());
+            }
+            if (displayTunnel == null) {
+                for (Tunnel t : tunnelToSnmvFile.keySet()) {
+                    if (tunnelController.isActive(t)) {
+                        displayTunnel = t;
+                        LOG_NMA.info("Display tunnel (priority 2 - active with SNMV): "
+                                + displayTunnel.getName());
+                        break;
+                    }
+                }
+            }
+            if (displayTunnel == null && !tunnelToSnmvFile.isEmpty()) {
+                displayTunnel = tunnelToSnmvFile.keySet().iterator().next();
+                LOG_NMA.info("Display tunnel (priority 3 - fallback): " + displayTunnel.getName());
+            }
+            final Tunnel finalDisplayTunnel = displayTunnel;
+            LOG_NMA.info("Final display tunnel: "
+                    + (finalDisplayTunnel != null ? finalDisplayTunnel.getName() : "none"));
+
+            // ── Schedule the loads ──────────────────────────────────────────────
+            List<Promise<Object>> loadPromises = new ArrayList<>();
+            for (Map.Entry<Tunnel, File> e : tunnelToSnmvFile.entrySet()) {
+                Tunnel targetTunnel = e.getKey();
+                File snmvFile = e.getValue();
+
                 ModeExploration modeExpl = getOrCreateModeExploration(structure, targetTunnel, false);
                 if (modeExpl == null) {
-                    LOG_NMA.warn("Could not create ModeExploration for tunnel " + targetTunnel.getName() + " - skipping SNMV");
+                    LOG_NMA.warn("Could not create ModeExploration for tunnel "
+                            + targetTunnel.getName() + " - skipping SNMV");
                     continue;
                 }
+                TunnelChartResult tunnelChartResult
+                        = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
 
-                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
-
-                // Determine if this is the display tunnel
-                boolean isDisplayTunnel = (finalDisplayTunnel != null
-                        && targetTunnel.getInternalId() == finalDisplayTunnel.getInternalId());
-
+                boolean isDisplayTunnel = (finalDisplayTunnel != null && targetTunnel == finalDisplayTunnel);
                 LOG_NMA.info("SNMV load: tunnel=" + targetTunnel.getName()
                         + ", isDisplayTunnel=" + isDisplayTunnel);
 
-                Promise<Object> loadPromise = loadAndProcessSingleNMAFileMultiTunnel(
-                        snmvFile,
-                        structure,
-                        targetTunnel,
-                        modeExpl,
-                        storableNMAChart,
-                        tunnelChartResult,
-                        isDisplayTunnel,
-                        capturedGeneration
-                );
-
-                loadPromises.add(loadPromise);
+                loadPromises.add(loadAndProcessSingleNMAFileMultiTunnel(
+                        snmvFile, structure, targetTunnel, modeExpl,
+                        storableNMAChart, tunnelChartResult, isDisplayTunnel, capturedGeneration));
             }
 
-            LOG_NMA.info("Initiated loading of " + loadPromises.size() + " NMA datasets (SNMV) for structure: " + structure.getName());
+            LOG_NMA.info("Initiated loading of " + loadPromises.size()
+                    + " NMA datasets (SNMV) for structure: " + structure.getName());
 
-            // FIX: Block worker thread until all SNMV loading completes.
-            // Previously this returned Promises.all(loadPromises).thenApply(...)
-            // which created a nested Promise<Promise<Object>>. The outer
-            // computeAsyncTask promise completed immediately when this callable
-            // returned the inner Promise as a VALUE, without waiting for the
-            // SNMV loading to finish. This caused processAdditionalData to
-            // report "completed" while SNMV was still loading concurrently —
-            // leading to race conditions when trajectory computation started
-            // before SNMV loading had settled all tunnel/structure state.
+            // ── Block worker thread until all SNMV loading completes ────────────
+            // (unchanged from the existing fix that prevented nested-promise leak)
             final CountDownLatch snmvLatch = new CountDownLatch(1);
             final AtomicReference<Throwable> snmvError = new AtomicReference<>();
 
-            Promises.all(loadPromises)
-                    .whenComplete((results, ex) -> {
-                        if (ex != null) {
-                            snmvError.set(ex);
-                            LOG_NMA.error("Error loading SNMV datasets for " + structure.getName(), ex);
-                        } else {
-                            LOG_NMA.info("All NMA datasets (SNMV) loaded for structure: " + structure.getName());
-                        }
-                        snmvLatch.countDown();
-                    });
+            Promises.all(loadPromises).whenComplete((results, ex) -> {
+                if (ex != null) {
+                    snmvError.set(ex);
+                    LOG_NMA.error("Error loading SNMV datasets for " + structure.getName(), ex);
+                } else {
+                    LOG_NMA.info("All NMA datasets (SNMV) loaded for structure: "
+                            + structure.getName());
+                }
+                snmvLatch.countDown();
+            });
 
-            LOG_NMA.info("Waiting for " + loadPromises.size() + " SNMV loading promise(s) to complete for " + structure.getName());
+            LOG_NMA.info("Waiting for " + loadPromises.size()
+                    + " SNMV loading promise(s) to complete for " + structure.getName());
 
             if (!snmvLatch.await(480, TimeUnit.SECONDS)) {
-                throw new IOException("SNMV loading timed out after 480 seconds for structure: " + structure.getName()
-                        + ". This may indicate a deadlock in the loading pipeline.");
+                throw new IOException("SNMV loading timed out after 480 seconds for structure: "
+                        + structure.getName() + ". This may indicate a deadlock in the loading pipeline.");
             }
-
             if (snmvError.get() != null) {
                 Throwable cause = snmvError.get();
                 throw new IOException("SNMV loading failed for " + structure.getName()
                         + ": " + cause.getMessage(), cause);
             }
-
             return null;
-
         }).handle((result, ex) -> handleProcessingError(ex, "NMA Chart processing", structure.getName()));
+    }
+
+    /**
+     * Locates the on-disk SNMV binary file for a given tunnel within the
+     * structure's computation directory.
+     *
+     * The save-side filename convention is encoded by SingleNMAChartExport at
+     * save time. We try both candidates corresponding to the two integers a
+     * Tunnel exposes — CAVER 3 id (Tunnel.getId(), stable across save/load by
+     * design) and runtime internal id (Tunnel.getInternalId(), volatile). The
+     * CAVER-id candidate is tried first because that's what StorableTunnel
+     * persists; the internal-id candidate is a guard for the case where the
+     * save side was using getInternalId() (which would be a save-side bug, but
+     * we tolerate it here so a workspace saved with that bug can still load
+     * after the bug is fixed).
+     *
+     * Returns null if no candidate exists on disk; the caller logs.
+     */
+    private File locateSnmvFileForTunnel(Structure structure, Tunnel tunnel, File computationDirectory) {
+        if (tunnel == null || computationDirectory == null || !computationDirectory.isDirectory()) {
+            return null;
+        }
+        String prefix = structure.getName() + "_single-nma_tunnel_";
+        String suffix = ".dat";
+
+        File caverIdCandidate = new File(computationDirectory, prefix + tunnel.getId() + suffix);
+        if (caverIdCandidate.isFile()) {
+            return caverIdCandidate;
+        }
+        File internalIdCandidate = new File(computationDirectory, prefix + tunnel.getInternalId() + suffix);
+        if (internalIdCandidate.isFile()) {
+            LOG_NMA.warn("SNMV file found via internalId fallback for tunnel '" + tunnel.getName()
+                    + "' — this suggests the save side used getInternalId() instead of getId(); "
+                    + "a re-save of this workspace would migrate it to the stable convention");
+            return internalIdCandidate;
+        }
+        return null;
+    }
+
+    /**
+     * Builds a CAVER-3-id → Tunnel index for the given structure. Used by the
+     * directory-scan fallback path to resolve filename suffixes to tunnels
+     * without going through internalId (which drifts across loads).
+     */
+    private Map<Integer, Tunnel> buildTunnelsByCaverIdIndex(Structure structure) {
+        Map<Integer, Tunnel> byCaverId = new HashMap<>();
+        for (TunnelResult tr : tunnelController.getTunnelResults()) {
+            if (tr.getStructure() != null && tr.getStructure().equals(structure)) {
+                for (Tunnel t : tr.getTunnels()) {
+                    Tunnel existing = byCaverId.put(t.getId(), t);
+                    if (existing != null && existing != t) {
+                        // CAVER ids should be unique per structure; warn if not.
+                        LOG_NMA.warn("Multiple tunnels share CAVER id " + t.getId()
+                                + " for structure " + structure.getName()
+                                + " — fallback resolution may be ambiguous");
+                    }
+                }
+            }
+        }
+        return byCaverId;
     }
 
     /**
@@ -39176,189 +39320,314 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 });
     }
 
-    private Promise<Object> processCombineNMAChart(Structure structure, StorableCombineNMAChart storableCombineNMAChart) {
-        // ============ Capture generation at start ============
+    private Promise<Object> processCombineNMAChart(Structure structure,
+            StorableCombineNMAChart storableCombineNMAChart,
+            LoadContext loadContext) {
         final long capturedGeneration = computationRegistry.getCurrentGeneration();
 
         return computeAsyncTask("Processing Combine NMA Chart for " + structure.getName(), () -> {
-            // ============ Generation and structure validation ============
+            // ── Generation and structure validation ─────────────────────────────
             if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
-                LOG_NMA.info("Skipping CNMV chart processing - workspace generation changed for structure: " + structure.getName());
+                LOG_NMA.info("Skipping CNMV chart processing - workspace generation changed from "
+                        + capturedGeneration + " to " + computationRegistry.getCurrentGeneration()
+                        + " for structure: " + structure.getName());
                 return Promises.success(null);
             }
 
             LOG_NMA.info("Starting to process Combine NMA Chart for structure: " + structure.getName());
 
             if (!structureController.getStructures().contains(structure)) {
-                LOG_NMA.info("Structure " + structure.getName() + " no longer exists - skipping CNMV chart processing");
+                LOG_NMA.info("Structure " + structure.getName()
+                        + " no longer exists - skipping CNMV chart processing");
                 return Promises.success(null);
             }
 
             Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
             if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
-                LOG_NMA.error("Cannot process CNMV Chart for " + structure.getName() + ": NMAResult null or absent.");
+                LOG_NMA.error("Cannot process CNMV Chart for " + structure.getName()
+                        + ": NMAResult null or absent.");
                 throw new RuntimeException("NMAResult not available for " + structure.getName());
             }
 
-            // Find stored active tunnel
-            Tunnel storedActiveTunnel = findStoredActiveTunnel(storableCombineNMAChart, tunnelController.getTunnelResults());
+            LOG_NMA.debug("Identity Hashcode for retrieved nmaResult in processCombineNMAChart: "
+                    + System.identityHashCode(nmaResultReturned.get()));
 
-            if (storedActiveTunnel == null) {
-                LOG_NMA.warn("No stored active tunnel found for CNMV in structure: " + structure.getName() + " - skipping");
+            if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
+                LOG_NMA.info("Skipping CNMV chart (before ModeExploration) - workspace generation changed for: "
+                        + structure.getName());
                 return Promises.success(null);
+            }
+
+            // ── Resolve stored active tunnel (the one to display after load) ────
+            Tunnel storedActiveTunnel = findStoredActiveTunnel(
+                    storableCombineNMAChart, tunnelController.getTunnelResults());
+            if (storedActiveTunnel == null) {
+                LOG_NMA.warn("No stored active tunnel found for CNMV in structure: "
+                        + structure.getName() + " - skipping");
+                return Promises.success(null);
+            }
+
+            if (getActiveTunnelByStruct(structure) == null) {
+                LOG_NMA.info("processCombineNMAChart: Pre-populating activeTunnelByStruct from workspace data: "
+                        + storedActiveTunnel.getName()
+                        + " (CAVER id:" + storedActiveTunnel.getId()
+                        + ", internalId:" + storedActiveTunnel.getInternalId()
+                        + ") for structure: " + structure.getName());
+                activeTunnelByStruct.put(structure, storedActiveTunnel);
             }
 
             updateCombineChartSettings(storableCombineNMAChart, structure);
 
             File computationDirectory = nmaResultReturned.get().getComputationDirectory();
+            LOG_NMA.info("CNMV computation directory: "
+                    + (computationDirectory != null ? computationDirectory.getAbsolutePath() : "null"));
             if (computationDirectory == null || !computationDirectory.exists()) {
-                LOG_NMA.error("Computation directory is null or does not exist for structure: " + structure.getName());
-                throw new RuntimeException("Computation directory missing for structure: " + structure.getName());
+                LOG_NMA.error("Computation directory is null or does not exist for structure: "
+                        + structure.getName());
+                throw new RuntimeException("Computation directory missing for structure: "
+                        + structure.getName());
             }
 
-            // ============ Build tunnel map for this structure ============
-            Map<Integer, Tunnel> availableTunnels = new HashMap<>();
-            for (TunnelResult tunnelResult : tunnelController.getTunnelResults()) {
-                Structure tunnelResultStructure = tunnelResult.getStructure();
-                if (tunnelResultStructure != null && tunnelResultStructure.equals(structure)) {
-                    for (Tunnel tunnel : tunnelResult.getTunnels()) {
-                        availableTunnels.put(tunnel.getInternalId(), tunnel);
+            // ════════════════════════════════════════════════════════════════════
+            // PRIMARY RESOLUTION: drive from the serialization graph.
+            //
+            // storableCombineNMAChart.datasets is a Map<StorableTunnel, StorableDataset>
+            // populated by save(). LoadContext.getObject(StorableTunnel, Tunnel)
+            // gives us the freshly-loaded Tunnel for each saved entry — this is
+            // the same context binding LoaderController and TunnelController.load
+            // populated before NMAController.processAfterLoad ran. It survives:
+            //   - JVM-lifetime drift in tunnel.getInternalId()
+            //   - the dual ID-assignment paths in TunnelController.load (CAVER 3
+            //     reload vs WS-only reconstruction)
+            //   - user-initiated tunnel renames
+            //   - cluster-index gaps or any other on-disk filename quirks
+            // ════════════════════════════════════════════════════════════════════
+            Map<Tunnel, File> tunnelToCnmvFile = new LinkedHashMap<>();
+            Set<Tunnel> contextResolvedTunnels = new HashSet<>();
+
+            if (storableCombineNMAChart.datasets != null && !storableCombineNMAChart.datasets.isEmpty()) {
+                for (StorableTunnel storableTunnel : storableCombineNMAChart.datasets.keySet()) {
+                    if (storableTunnel == null) {
+                        continue;
                     }
+                    Tunnel resolved = loadContext.getObject(storableTunnel, Tunnel.class);
+                    if (resolved == null) {
+                        LOG_NMA.warn("LoadContext could not resolve StorableTunnel '"
+                                + storableTunnel.name + "' (saved id=" + storableTunnel.id
+                                + ") to a loaded Tunnel — saved CNMV dataset will be skipped");
+                        continue;
+                    }
+                    File cnmvFile = locateCnmvFileForTunnel(structure, resolved, computationDirectory);
+                    if (cnmvFile == null || !cnmvFile.exists()) {
+                        LOG_NMA.warn("CNMV binary file not found on disk for resolved tunnel "
+                                + resolved.getName() + " (CAVER id=" + resolved.getId()
+                                + ") in directory " + computationDirectory.getAbsolutePath());
+                        continue;
+                    }
+                    tunnelToCnmvFile.put(resolved, cnmvFile);
+                    contextResolvedTunnels.add(resolved);
+                    LOG_NMA.info("Context-resolved CNMV: tunnel '" + resolved.getName()
+                            + "' (CAVER id=" + resolved.getId() + ") -> " + cnmvFile.getName());
                 }
-            }
-            LOG_NMA.info("Found " + availableTunnels.size() + " tunnels for CNMV processing");
-
-            // ============ Find ALL tunnel-specific CNMV files ============
-            Map<Integer, File> cnmvTunnelFiles;
-            try {
-                cnmvTunnelFiles = findAllTunnelSpecificFiles("combine-nma", computationDirectory);
-            } catch (IOException e) {
-                LOG_NMA.error("Error finding CNMV files: " + e.getMessage(), e);
-                cnmvTunnelFiles = new HashMap<>();
+            } else {
+                LOG_NMA.info("StorableCombineNMAChart.datasets is null or empty — falling through to "
+                        + "directory-scan fallback for legacy CNMV layout");
             }
 
-            // ============ BACKWARD COMPATIBILITY: Try legacy format ============
-            if (cnmvTunnelFiles.isEmpty()) {
-                LOG_NMA.info("No tunnel-specific CNMV files found, trying legacy single-file format...");
+            // ────────────────────────────────────────────────────────────────────
+            // FALLBACK: directory scan, used when the serialization graph yields
+            // nothing OR contains entries that fail to resolve. Two cases:
+            //   (a) Legacy single-file CNMV save (no _tunnel_<n> suffix) — the
+            //       file is associated with storedActiveTunnel by convention.
+            //   (b) Workspace from before the datasets-map convention, or a
+            //       partial save where only on-disk files survived.
+            // The fallback uses the existing findAllTunnelSpecificFiles helper.
+            // The integer parsed from the filename suffix is treated as opaque
+            // here — we match it against tunnel.getId() (CAVER 3 ID) because
+            // that's what survives save/load by design (StorableTunnel.id =
+            // tunnel.getId()), not against tunnel.getInternalId().
+            // ────────────────────────────────────────────────────────────────────
+            if (tunnelToCnmvFile.isEmpty()) {
+                LOG_NMA.info("No CNMV bindings from serialization graph — running fallback "
+                        + "directory scan in: " + computationDirectory.getAbsolutePath());
+
+                Map<Integer, File> cnmvFilesBySuffix;
                 try {
-                    File legacyCnmvFile = getResultFileFromType("combine-nma", computationDirectory);
-                    if (legacyCnmvFile != null && legacyCnmvFile.exists()) {
-                        cnmvTunnelFiles.put(-1, legacyCnmvFile);
-                        LOG_NMA.info("Found legacy CNMV file: " + legacyCnmvFile.getAbsolutePath());
-                    }
+                    cnmvFilesBySuffix = findAllTunnelSpecificFiles("combine-nma", computationDirectory);
                 } catch (IOException e) {
-                    LOG_NMA.warn("Error looking for legacy CNMV file: " + e.getMessage());
+                    LOG_NMA.error("Error scanning for CNMV files: " + e.getMessage(), e);
+                    cnmvFilesBySuffix = new HashMap<>();
+                }
+
+                // Legacy single-file case: associate with stored active tunnel
+                File legacyFile = cnmvFilesBySuffix.remove(-1);
+                if (legacyFile == null) {
+                    try {
+                        File alt = getResultFileFromType("combine-nma", computationDirectory);
+                        if (alt != null && alt.exists()) {
+                            legacyFile = alt;
+                        }
+                    } catch (IOException e) {
+                        LOG_NMA.warn("Error looking for legacy CNMV file: " + e.getMessage());
+                    }
+                }
+                if (legacyFile != null) {
+                    tunnelToCnmvFile.put(storedActiveTunnel, legacyFile);
+                    LOG_NMA.info("Legacy CNMV file bound to stored active tunnel '"
+                            + storedActiveTunnel.getName() + "': " + legacyFile.getName());
+                }
+
+                // Suffixed files: build a CAVER-id keyed tunnel index for matching
+                if (!cnmvFilesBySuffix.isEmpty()) {
+                    Map<Integer, Tunnel> tunnelsByCaverId = buildTunnelsByCaverIdIndex(structure);
+                    LOG_NMA.info("Fallback indexed " + tunnelsByCaverId.size()
+                            + " tunnel(s) by CAVER 3 id for structure " + structure.getName());
+
+                    for (Map.Entry<Integer, File> entry : cnmvFilesBySuffix.entrySet()) {
+                        int suffixId = entry.getKey();
+                        File cnmvFile = entry.getValue();
+                        Tunnel match = tunnelsByCaverId.get(suffixId);
+                        if (match == null) {
+                            LOG_NMA.warn("Fallback: no tunnel with CAVER id " + suffixId
+                                    + " found for structure " + structure.getName()
+                                    + " — skipping orphan CNMV file " + cnmvFile.getName());
+                            continue;
+                        }
+                        if (contextResolvedTunnels.contains(match)) {
+                            continue;
+                        }
+                        tunnelToCnmvFile.put(match, cnmvFile);
+                        LOG_NMA.info("Fallback-resolved CNMV: tunnel '" + match.getName()
+                                + "' (CAVER id=" + suffixId + ") -> " + cnmvFile.getName());
+                    }
                 }
             }
 
-            if (cnmvTunnelFiles.isEmpty()) {
-                LOG_NMA.info("No CNMV files found for structure: " + structure.getName());
+            LOG_NMA.info("CNMV resolution complete for " + structure.getName()
+                    + ": " + tunnelToCnmvFile.size() + " tunnel/file binding(s)");
+
+            if (tunnelToCnmvFile.isEmpty()) {
+                LOG_NMA.info("No CNMV files resolved for structure: " + structure.getName());
                 return Promises.success(null);
             }
 
-            LOG_NMA.info("Found " + cnmvTunnelFiles.size() + " CNMV files for structure " + structure.getName());
-
-            // ============ Determine the DISPLAY TUNNEL ============
+            // ── Determine the DISPLAY TUNNEL ────────────────────────────────────
+            // Priority 1: storedActiveTunnel if bound
+            // Priority 2: any active tunnel that's bound
+            // Priority 3: first bound tunnel
+            // Priority 4: null (nothing to display)
             Tunnel displayTunnel = null;
-
-            // Priority 1: storedActiveTunnel if it has CNMV data
-            if (storedActiveTunnel != null) {
-                int storedTunnelId = storedActiveTunnel.getInternalId();
-                if (cnmvTunnelFiles.containsKey(storedTunnelId) || cnmvTunnelFiles.containsKey(-1)) {
-                    displayTunnel = storedActiveTunnel;
-                    LOG_NMA.info("CNMV display tunnel (priority 1 - stored active): " + displayTunnel.getName());
-                }
+            if (storedActiveTunnel != null && tunnelToCnmvFile.containsKey(storedActiveTunnel)) {
+                displayTunnel = storedActiveTunnel;
+                LOG_NMA.info("CNMV display tunnel (priority 1 - stored active): "
+                        + displayTunnel.getName());
             }
-
-            // Priority 2: First active tunnel with CNMV data
             if (displayTunnel == null) {
-                for (Map.Entry<Integer, File> entry : cnmvTunnelFiles.entrySet()) {
-                    int tunnelId = entry.getKey();
-                    if (tunnelId == -1) {
-                        continue;
-                    }
-
-                    Tunnel tunnel = availableTunnels.get(tunnelId);
-                    if (tunnel != null && tunnelController.isActive(tunnel)) {
-                        displayTunnel = tunnel;
-                        LOG_NMA.info("CNMV display tunnel (priority 2 - active): " + displayTunnel.getName());
+                for (Tunnel t : tunnelToCnmvFile.keySet()) {
+                    if (tunnelController.isActive(t)) {
+                        displayTunnel = t;
+                        LOG_NMA.info("CNMV display tunnel (priority 2 - active with CNMV): "
+                                + displayTunnel.getName());
                         break;
                     }
                 }
             }
-
-            // Priority 3: Fallback to first tunnel with CNMV data
-            if (displayTunnel == null && !cnmvTunnelFiles.isEmpty()) {
-                for (Map.Entry<Integer, File> entry : cnmvTunnelFiles.entrySet()) {
-                    int tunnelId = entry.getKey();
-                    Tunnel tunnel = (tunnelId == -1) ? storedActiveTunnel : availableTunnels.get(tunnelId);
-                    if (tunnel != null) {
-                        displayTunnel = tunnel;
-                        LOG_NMA.info("CNMV display tunnel (priority 3 - fallback): " + displayTunnel.getName());
-                        break;
-                    }
-                }
+            if (displayTunnel == null && !tunnelToCnmvFile.isEmpty()) {
+                displayTunnel = tunnelToCnmvFile.keySet().iterator().next();
+                LOG_NMA.info("CNMV display tunnel (priority 3 - fallback): " + displayTunnel.getName());
             }
-
             final Tunnel finalDisplayTunnel = displayTunnel;
-            LOG_NMA.info("Final CNMV display tunnel: " + (finalDisplayTunnel != null
-                    ? finalDisplayTunnel.getName() : "none"));
+            LOG_NMA.info("Final CNMV display tunnel: "
+                    + (finalDisplayTunnel != null ? finalDisplayTunnel.getName() : "none"));
 
-            // ============ Load ALL CNMV files ============
+            // ── Schedule the loads ──────────────────────────────────────────────
             List<Promise<Object>> loadPromises = new ArrayList<>();
+            for (Map.Entry<Tunnel, File> e : tunnelToCnmvFile.entrySet()) {
+                Tunnel targetTunnel = e.getKey();
+                File cnmvFile = e.getValue();
 
-            for (Map.Entry<Integer, File> tunnelFileEntry : cnmvTunnelFiles.entrySet()) {
-                int tunnelId = tunnelFileEntry.getKey();
-                File cnmvFile = tunnelFileEntry.getValue();
-
-                Tunnel targetTunnel;
-                if (tunnelId == -1) {
-                    targetTunnel = storedActiveTunnel;
-                    LOG_NMA.info("Loading legacy CNMV file for tunnel: " + targetTunnel.getName());
-                } else {
-                    targetTunnel = availableTunnels.get(tunnelId);
-                    if (targetTunnel == null) {
-                        LOG_NMA.warn("Could not find tunnel with ID " + tunnelId + " - skipping CNMV file");
-                        continue;
-                    }
-                }
-
-                ModeExploration modeExpl = getOrCreateModeExploration(structure, targetTunnel, false);
+                // CNMV uses isCombined=true — this is the key difference from SNMV.
+                // The previous implementation passed false here, which silently
+                // routed CNMV loads through the SNMV cache map and bypassed the
+                // mode-aware cache key logic in getTunnelChartResult.
+                ModeExploration modeExpl = getOrCreateModeExploration(structure, targetTunnel, true);
                 if (modeExpl == null) {
-                    LOG_NMA.warn("Could not create ModeExploration for tunnel " + targetTunnel.getName());
+                    LOG_NMA.warn("Could not create ModeExploration for tunnel "
+                            + targetTunnel.getName() + " - skipping CNMV");
                     continue;
                 }
+                TunnelChartResult tunnelChartResult
+                        = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
 
-                TunnelChartResult tunnelChartResult = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+                boolean isDisplayTunnel = (finalDisplayTunnel != null && targetTunnel == finalDisplayTunnel);
+                LOG_NMA.info("CNMV load: tunnel=" + targetTunnel.getName()
+                        + ", isDisplayTunnel=" + isDisplayTunnel);
 
-                boolean isDisplayTunnel = (finalDisplayTunnel != null
-                        && targetTunnel.getInternalId() == finalDisplayTunnel.getInternalId());
-
-                LOG_NMA.info("CNMV load: tunnel=" + targetTunnel.getName() + ", isDisplayTunnel=" + isDisplayTunnel);
-
-                Promise<Object> loadPromise = loadAndProcessCombineNMAFileMultiTunnel(
-                        cnmvFile,
-                        structure,
-                        targetTunnel,
-                        modeExpl,
-                        storableCombineNMAChart,
-                        tunnelChartResult,
-                        isDisplayTunnel,
-                        capturedGeneration
-                );
-
-                loadPromises.add(loadPromise);
+                loadPromises.add(loadAndProcessCombineNMAFileMultiTunnel(
+                        cnmvFile, structure, targetTunnel, modeExpl,
+                        storableCombineNMAChart, tunnelChartResult, isDisplayTunnel, capturedGeneration));
             }
 
-            LOG_NMA.info("Initiated loading of " + loadPromises.size() + " CNMV datasets for structure: " + structure.getName());
+            LOG_NMA.info("Initiated loading of " + loadPromises.size()
+                    + " CNMV datasets for structure: " + structure.getName());
 
-            return Promises.all(loadPromises)
-                    .thenApply(results -> {
-                        LOG_NMA.info("All CNMV datasets loaded for structure: " + structure.getName());
-                        return null;
-                    });
+            // ── Block worker thread until all CNMV loading completes ────────────
+            // Mirrors the SNMV pattern. Returning Promises.all(loadPromises)
+            // directly from this Callable would create a Promise<Promise<Object>>
+            // and the outer computeAsyncTask would complete immediately, leaking
+            // concurrent CNMV loads into processAdditionalData's "completed" pass.
+            final CountDownLatch cnmvLatch = new CountDownLatch(1);
+            final AtomicReference<Throwable> cnmvError = new AtomicReference<>();
 
+            Promises.all(loadPromises).whenComplete((results, ex) -> {
+                if (ex != null) {
+                    cnmvError.set(ex);
+                    LOG_NMA.error("Error loading CNMV datasets for " + structure.getName(), ex);
+                } else {
+                    LOG_NMA.info("All CNMV datasets loaded for structure: " + structure.getName());
+                }
+                cnmvLatch.countDown();
+            });
+
+            LOG_NMA.info("Waiting for " + loadPromises.size()
+                    + " CNMV loading promise(s) to complete for " + structure.getName());
+
+            if (!cnmvLatch.await(480, TimeUnit.SECONDS)) {
+                throw new IOException("CNMV loading timed out after 480 seconds for structure: "
+                        + structure.getName() + ". This may indicate a deadlock in the loading pipeline.");
+            }
+            if (cnmvError.get() != null) {
+                Throwable cause = cnmvError.get();
+                throw new IOException("CNMV loading failed for " + structure.getName()
+                        + ": " + cause.getMessage(), cause);
+            }
+            return null;
         }).handle((result, ex) -> handleProcessingError(ex, "Combine NMA Chart processing", structure.getName()));
+    }
+
+    /**
+     * CNMV counterpart of {@link #locateSnmvFileForTunnel}. See that method's
+     * Javadoc for the rationale on the two-candidate lookup (CAVER-id primary,
+     * internal-id fallback with a save-side-bug warning).
+     */
+    private File locateCnmvFileForTunnel(Structure structure, Tunnel tunnel, File computationDirectory) {
+        if (tunnel == null || computationDirectory == null || !computationDirectory.isDirectory()) {
+            return null;
+        }
+        String prefix = structure.getName() + "_combine-nma_tunnel_";
+        String suffix = ".dat";
+
+        File caverIdCandidate = new File(computationDirectory, prefix + tunnel.getId() + suffix);
+        if (caverIdCandidate.isFile()) {
+            return caverIdCandidate;
+        }
+        File internalIdCandidate = new File(computationDirectory, prefix + tunnel.getInternalId() + suffix);
+        if (internalIdCandidate.isFile()) {
+            LOG_NMA.warn("CNMV file found via internalId fallback for tunnel '" + tunnel.getName()
+                    + "' — see locateSnmvFileForTunnel javadoc on save-side identifier convention");
+            return internalIdCandidate;
+        }
+        return null;
     }
 
     /**

@@ -233,12 +233,12 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                         nmaController.setActiveCnmvPhaseSelection(currentNmaComb);
                     }
 
-// Stop animation if playing. Guard against:
-//   - no active structure (NPE on .getFirstActiveDataItem())
-//   - DynamicsController in a state where .stop() trips on null internals
-//     when nothing is currently playing (pre-existing issue in the
-//     controller, surfaces when the user Ctrl+clicks a CNMV column
-//     before ever starting a trajectory).
+                    // Stop animation if playing. Guard against:
+                    //   - no active structure (NPE on .getFirstActiveDataItem())
+                    //   - DynamicsController in a state where .stop() trips on null internals
+                    //     when nothing is currently playing (pre-existing issue in the
+                    //     controller, surfaces when the user Ctrl+clicks a CNMV column
+                    //     before ever starting a trajectory).
                     try {
                         Structure active = structureController.getFirstActiveDataItem();
                         if (active != null && active.isDynamic()) {
