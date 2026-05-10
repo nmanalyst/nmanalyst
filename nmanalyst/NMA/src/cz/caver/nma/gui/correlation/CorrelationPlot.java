@@ -981,6 +981,44 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
+     * Rounds a step value up to a "nice" number suitable for axis tick
+     * intervals: 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, ... This keeps label
+     * spacing predictable and human-friendly across any window size.
+     *
+     * @param n minimum required step (in residue indices)
+     * @return the smallest nice number >= n, clamped to >= 1
+     */
+    private static int niceStep(int n) {
+        if (n <= 1) {
+            return 1;
+        }
+        if (n <= 2) {
+            return 2;
+        }
+        if (n <= 5) {
+            return 5;
+        }
+        int magnitude = 10;
+        while (true) {
+            if (n <= magnitude) {
+                return magnitude;
+            }
+            if (n <= 2 * magnitude) {
+                return 2 * magnitude;
+            }
+            if (n <= 5 * magnitude) {
+                return 5 * magnitude;
+            }
+            magnitude *= 10;
+            // Safety bound: residue counts are bounded in practice; this prevents
+            // any pathological infinite loop on unexpected input.
+            if (magnitude > 1_000_000) {
+                return magnitude;
+            }
+        }
+    }
+
+    /**
      * Enhanced drawHorizontalAxis with consistent styling and fixed separators
      */
     protected void drawHorizontalAxis(Graphics2D g2d, Rectangle2D axisArea, List<Residue> residues) {
@@ -1005,19 +1043,33 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // Calculate label spacing
         int totalResidues = residues.size();
-        double spacePerResidue = axisArea.getWidth() / totalResidues;
+        double spacePerResidue = axisArea.getWidth() / Math.max(1, totalResidues);
 
-        // Determine label frequency
-        int labelFrequency = 1;
-        if (spacePerResidue < 30) {
-            labelFrequency = 10;
-        } else if (spacePerResidue < 15) {
-            labelFrequency = 20;
-        } else if (spacePerResidue < 8) {
-            labelFrequency = 50;
-        } else if (spacePerResidue < 4) {
-            labelFrequency = 100;
+        // Determine label frequency from actual label widths so labels never overlap.
+        // X-axis labels are stacked horizontally, so the widest label is the constraint.
+        int maxLabelWidthPx = 0;
+        for (Residue r : residues) {
+            int w = fm.stringWidth(String.valueOf(r.getSequenceNumber()));
+            if (w > maxLabelWidthPx) {
+                maxLabelWidthPx = w;
+            }
         }
+        // Fallback if residues were empty (defensive — totalResidues > 0 here, but keep safe).
+        if (maxLabelWidthPx <= 0) {
+            maxLabelWidthPx = fm.stringWidth("000");
+        }
+        int labelPaddingPx = 6; // minimum gap between adjacent labels
+        int minPixelsPerLabel = maxLabelWidthPx + labelPaddingPx;
+        // Guard only against zero/negative space (fully collapsed chart). A 1.0 floor
+        // would clamp small-but-valid values up to 1, defeating the downsampling at
+        // high compression. We want any positive spacePerResidue to flow through.
+        int minStep;
+        if (spacePerResidue <= 0) {
+            minStep = totalResidues + 1; // effectively: render only the first label
+        } else {
+            minStep = (int) Math.ceil(minPixelsPerLabel / spacePerResidue);
+        }
+        int labelFrequency = niceStep(minStep);
 
         // Calculate chain boundaries FIRST
         Map<Chain, Integer> chainStartIndices = new LinkedHashMap<>();
@@ -1075,26 +1127,20 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
         }
 
-        // Draw chain separators AFTER labels to avoid overlap
+        // Draw chain separators as small ticks straddling the axis line.
+        // Keeping them short prevents overlap with the residue-number labels and
+        // the chain name boxes drawn below. The dashed line inside the data area
+        // (drawChainBoundariesInDataArea) already conveys boundary continuity.
         g2d.setStroke(new BasicStroke(2.0f));
+        g2d.setColor(new java.awt.Color(100, 100, 100));
+        final int sepHalfLengthX = 6;
         for (int i = 1; i < allChainsFiltered.size(); i++) {  // Start from 1 to skip first chain
             Chain chain = allChainsFiltered.get(i);
             int startIdx = chainStartIndices.get(chain);
             double chainStartX = axisArea.getX() + startIdx * spacePerResidue;
 
-            // Draw separator line WITHOUT the white rectangle that causes overlap
-            g2d.setColor(new java.awt.Color(100, 100, 100));
-            g2d.drawLine((int) chainStartX, (int) axisArea.getMinY() - 5,
-                    (int) chainStartX, (int) axisArea.getMaxY());
-
-            // Draw a thin vertical line instead of rectangle to avoid overlap
-            g2d.setStroke(new BasicStroke(1.0f));
-            g2d.setColor(new java.awt.Color(200, 200, 200));
-            g2d.drawLine((int) chainStartX - 1, (int) axisArea.getMinY(),
-                    (int) chainStartX - 1, (int) axisArea.getMaxY());
-            g2d.drawLine((int) chainStartX + 1, (int) axisArea.getMinY(),
-                    (int) chainStartX + 1, (int) axisArea.getMaxY());
-            g2d.setStroke(new BasicStroke(2.0f));
+            g2d.drawLine((int) chainStartX, (int) axisArea.getMinY() - sepHalfLengthX,
+                    (int) chainStartX, (int) axisArea.getMinY() + sepHalfLengthX);
         }
 
         // Draw chain labels with backgrounds
@@ -1163,19 +1209,25 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // Calculate label spacing
         int totalResidues = residues.size();
-        double spacePerResidue = axisArea.getHeight() / totalResidues;
+        double spacePerResidue = axisArea.getHeight() / Math.max(1, totalResidues);
 
-        // Determine label frequency
-        int labelFrequency = 1;
-        if (spacePerResidue < 30) {
-            labelFrequency = 10;
-        } else if (spacePerResidue < 15) {
-            labelFrequency = 20;
-        } else if (spacePerResidue < 8) {
-            labelFrequency = 50;
-        } else if (spacePerResidue < 4) {
-            labelFrequency = 100;
+        // Determine label frequency from actual label height so labels never overlap.
+        // Y-axis labels are stacked vertically, so the line height is the constraint
+        // (not the text width as on the X-axis).
+        int labelHeightPx = fm.getHeight();
+        int labelPaddingPx = 4; // minimum vertical gap between adjacent labels
+        int minPixelsPerLabel = labelHeightPx + labelPaddingPx;
+        // Guard only against zero/negative space (fully collapsed chart). A 1.0 floor
+        // would clamp small-but-valid values up to 1, defeating the downsampling at
+        // high compression — which is exactly the failure mode the y-axis hits when
+        // the window is squeezed vertically.
+        int minStep;
+        if (spacePerResidue <= 0) {
+            minStep = totalResidues + 1; // effectively: render only the first label
+        } else {
+            minStep = (int) Math.ceil(minPixelsPerLabel / spacePerResidue);
         }
+        int labelFrequency = niceStep(minStep);
 
         // Calculate chain boundaries
         Map<Chain, Integer> chainStartIndices = new LinkedHashMap<>();
@@ -1234,26 +1286,21 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
         }
 
-        // Draw chain separators LAST (after labels) to avoid overlap
+        // Draw chain separators as small ticks straddling the axis line.
+        // Keeping them short prevents overlap with residue-number labels (e.g. the "2"
+        // of Chain B which previously sat right under the long horizontal separator).
+        // The dashed line inside the data area (drawChainBoundariesInDataArea) already
+        // conveys boundary continuity across the matrix.
         g2d.setStroke(new BasicStroke(2.0f));
+        g2d.setColor(new java.awt.Color(100, 100, 100));
+        final int sepHalfLengthY = 6;
         for (int i = 1; i < allChainsFiltered.size(); i++) {  // Start from 1
             Chain chain = allChainsFiltered.get(i);
             int startIdx = chainStartIndices.get(chain);
             double chainStartY = axisArea.getMaxY() - startIdx * spacePerResidue;
 
-            // Draw separator line WITHOUT the white rectangle
-            g2d.setColor(new java.awt.Color(100, 100, 100));
-            g2d.drawLine((int) axisArea.getX(), (int) chainStartY,
-                    (int) axisLineX + 5, (int) chainStartY);
-
-            // Draw thin lines instead of rectangle
-            g2d.setStroke(new BasicStroke(1.0f));
-            g2d.setColor(new java.awt.Color(200, 200, 200));
-            g2d.drawLine((int) axisArea.getX(), (int) chainStartY - 1,
-                    (int) axisLineX, (int) chainStartY - 1);
-            g2d.drawLine((int) axisArea.getX(), (int) chainStartY + 1,
-                    (int) axisLineX, (int) chainStartY + 1);
-            g2d.setStroke(new BasicStroke(2.0f));
+            g2d.drawLine((int) axisLineX - sepHalfLengthY, (int) chainStartY,
+                    (int) axisLineX + sepHalfLengthY, (int) chainStartY);
         }
 
         // Update Y-axis position
