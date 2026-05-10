@@ -84,6 +84,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     List<String> skippedCoeffDetails = new ArrayList<>();
 
+    private static volatile boolean diag7Logged = false;
+
     protected ModeTrajectory(Builder<?> builder) {
         this.internalId = builder.internalId;
         this.structure = builder.structure;
@@ -612,6 +614,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
 
+        diag7Logged = false;  // Reset for this run
+
+        log.info("[JUMP_DIAG4] compTrajectoryUnified ENTRY: structure=" + structure.getName()
+                + " snapshotCount=" + structure.getSnapshotCount());
+        // And dump the first atom's current position to see if it's at reference or deformed
+        Atom firstAtom = structure.getAtoms().iterator().next();  // adjust to your API
+        log.info("[JUMP_DIAG4] First atom current position: " + firstAtom.getPosition());
+
         // ============ DEBUG: Log what combination and phases we're computing with ============
         NMACombination activeComb = nmaController.getActiveCombinationByStruct(this.structure);
         if (activeComb != null) {
@@ -648,6 +658,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // Ensure the proper main index is tracked in the NMAController
         nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
 
+        // === JUMP_DIAG4: What does the controller think the reference snapshot is? ===
+        int activeInitId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        log.info("[JUMP_DIAG4] After setActiveInitialStructureSnapshotIdFromModeTraj: "
+                + "activeInitialStructureSnapshotId = " + activeInitId
+                + " (expected 4 for 17-frame trajectory)"
+                + " | structure has " + this.structure.getAtomPositions().getSnapshotCount() + " snapshots");
+
         // Store the original positions if not already stored
         if (nmaController.getInitialPositionMapByStruct(this.structure,
                 nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure))
@@ -658,6 +675,38 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             nmaController.getInitialPositionMapByStruct(
                     this.structure,
                     nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
+        }
+
+        // === JUMP_DIAG5: What positions are actually in the initial position map? ===
+        Map<Atom, Vector3f> initPosMap = nmaController.getInitialPositionMapByStruct(
+                this.structure,
+                nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure))
+                .get(this.structure);
+        if (initPosMap != null && !initPosMap.isEmpty()) {
+            Object firstKey = initPosMap.keySet().iterator().next();
+            Object firstVal = initPosMap.get(firstKey);
+            log.info("[JUMP_DIAG5] Initial position map size=" + initPosMap.size()
+                    + ", first entry: key=" + firstKey + " pos=" + firstVal);
+        } else {
+            log.info("[JUMP_DIAG5] Initial position map is null or empty");
+        }
+
+        // === JUMP_DIAG6: Compare atom's current position to its stored reference ===
+        if (initPosMap != null && !initPosMap.isEmpty()) {
+            // Pick the same key whose entry was logged in DIAG5
+            Object referenceKey = initPosMap.keySet().iterator().next();
+            Object referencePos = initPosMap.get(referenceKey);
+
+            // Now find that same atom in allAtoms and read its CURRENT position
+            // The map keys appear to be Atom objects themselves (based on "269 OE1" formatting)
+            if (referenceKey instanceof Atom) {
+                Atom refAtom = (Atom) referenceKey;
+                log.info("[JUMP_DIAG6] Atom " + refAtom
+                        + " | current=" + refAtom.getPosition() // adjust API if needed
+                        + " | stored reference=" + referencePos);
+            } else {
+                log.info("[JUMP_DIAG6] Map key is not an Atom: type=" + referenceKey.getClass());
+            }
         }
 
         // FIX: Collections are populated ONLY for successful snapshots
@@ -1117,6 +1166,30 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     (basePos.y * 0.1f + displacement.y) / 0.1f,
                     (basePos.z * 0.1f + displacement.z) / 0.1f
             );
+
+            // === JUMP_DIAG7: log first atom of first coefficient call ===
+            if (!diag7Logged) {
+                diag7Logged = true;
+                StringBuilder modeVectorsStr = new StringBuilder("[");
+                for (int i = 0; i < modeVectors.size(); i++) {
+                    if (i > 0) {
+                        modeVectorsStr.append(", ");
+                    }
+                    NMA nma = nmaList.get(i);
+                    modeVectorsStr.append("mode#").append(nma.getNumber() + 1) // 1-indexed for readability
+                            .append("=").append(modeVectors.get(i));
+                }
+                modeVectorsStr.append("]");
+                log.info("[JUMP_DIAG7] coeffList=" + coeffList
+                        + " atom=" + atom
+                        + " originalPosFromMap=" + originalPos
+                        + " basePos=" + basePos
+                        + " modeVectors.size=" + modeVectors.size()
+                        + " modeVectors=" + modeVectorsStr
+                        + " displacement=" + displacement
+                        + " newPos=" + newPos);
+            }
+
             resultMap.put(atom, newPos);
         }
 
