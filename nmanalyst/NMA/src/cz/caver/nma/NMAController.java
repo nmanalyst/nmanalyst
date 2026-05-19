@@ -9276,12 +9276,57 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public TunnelChartResult getTunnelChartResultFromModeExplorationAttributes(ModeExploration modeTrajExploration) {
         Objects.requireNonNull(modeTrajExploration, "ModeExploration cannot be null");
-        LOG_NMA.debug(String.format("Getting TunnelChartResult for ModeExploration: id=%d, isCombined=%b, structure=%s",
-                modeTrajExploration.getInternalId(), modeTrajExploration.isIsCombined(), modeTrajExploration.getStructure().getName()));
+        LOG_NMA.debug(String.format(
+                "Getting TunnelChartResult for ModeExploration: id=%d, isCombined=%b, structure=%s",
+                modeTrajExploration.getInternalId(),
+                modeTrajExploration.isIsCombined(),
+                modeTrajExploration.getStructure().getName()));
 
-        TunnelChartResult newResult = new TunnelChartResult(modeTrajExploration);
+        // -------------------------------------------------------------------------
+        // Resolve activeModeIndices for CNMV; empty for SNMV.
+        //
+        // This mirrors the logic in getTunnelChartResult so that any path which
+        // computes a cache key for the COMBINE side -- including workspace-load
+        // cache writes via processCombineNMAChart -> loadAndProcessCombineNMA-
+        // FileMultiTunnel -- produces a key whose activeModeIndices matches what
+        // the runtime lookup will later request.
+        // -------------------------------------------------------------------------
+        SortedSet<Integer> activeModeIndices;
+        if (modeTrajExploration.isIsCombined()) {
+            Structure structure = modeTrajExploration.getStructure();
+            NMACombination activeCombination = (structure != null)
+                    ? getActiveCombinationByStruct(structure) : null;
 
-        // Use chartCacheManager for both SNMV and CNMV
+            if (activeCombination != null && activeCombination.getNmaSet() != null) {
+                activeModeIndices = activeCombination.getNmaSet().stream()
+                        // Same stable scientific-mode-number convention as
+                        // getTunnelChartResult uses; see that method for the
+                        // rationale on 1-based vs 0-based numbering.
+                        .map(NMA::getNumber)
+                        .collect(Collectors.toCollection(TreeSet::new));
+
+                LOG_NMA.debug("CNMV TCR key activeModeIndices: " + activeModeIndices
+                        + " (" + activeModeIndices.size() + " modes) for structure "
+                        + structure.getName());
+            } else {
+                // Fallback: no active combination resolved yet. Behaviour is the
+                // same as the pre-fix code (empty set). Logged at warn so this
+                // shows up if a future load path triggers it -- it would mean
+                // the same loader-vs-runtime key mismatch this fix targets is
+                // still reachable for that particular structure.
+                LOG_NMA.warn("CNMV TCR key requested but no active combination resolved for structure: "
+                        + (structure != null ? structure.getName() : "null")
+                        + " -- falling back to empty activeModeIndices");
+                activeModeIndices = Collections.emptySortedSet();
+            }
+        } else {
+            activeModeIndices = Collections.emptySortedSet();
+        }
+
+        TunnelChartResult newResult = new TunnelChartResult(modeTrajExploration, activeModeIndices);
+
+        // Use chartCacheManager for both SNMV and CNMV (unchanged behaviour
+        // below this line apart from `newResult` now being mode-aware).
         Map<TunnelChartResult, ?> relevantMap = modeTrajExploration.isIsCombined()
                 ? chartCacheManager.getCnmvDatasetsMap()
                 : chartCacheManager.getSnmvDatasetsMap();
@@ -9291,7 +9336,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .findFirst()
                 .orElse(newResult);
 
-        LOG_NMA.debug(String.format("TunnelChartResult: %s, found in existing map: %s", result, result != newResult));
+        LOG_NMA.debug(String.format("TunnelChartResult: %s, found in existing map: %s",
+                result, result != newResult));
         return result;
     }
 
@@ -37483,11 +37529,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Process Combine NMA charts
+        //
+        // CHANGED (v2): pass entry.getKey() as a third argument so
+        // processCombineNMAChart can look up the active combination directly
+        // from storableData.activeStorableCombinations without needing to
+        // re-resolve the StorableStructure via LoadContext (which returns
+        // null on the load side in this pipeline).
         for (Map.Entry<StorableStructure, StorableCombineNMAChart> entry : storableData.combineNmaCharts.entrySet()) {
-            Structure structure = context.getObject(entry.getKey(), Structure.class);
+            StorableStructure storableStructure = entry.getKey();
+            Structure structure = context.getObject(storableStructure, Structure.class);
             StorableCombineNMAChart storableCombineNMAChart = entry.getValue();
             additionalDataPromises.add(
-                    processCombineNMAChart(structure, storableCombineNMAChart, context));
+                    processCombineNMAChart(structure, storableStructure,
+                            storableCombineNMAChart, storableData, context));
         }
 
         // Process correlations
@@ -39730,7 +39784,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     private Promise<Object> processCombineNMAChart(Structure structure,
+            StorableStructure storableStructure,
             StorableCombineNMAChart storableCombineNMAChart,
+            StorableNMAResultsAndActiveModes storableData,
             LoadContext loadContext) {
         final long capturedGeneration = computationRegistry.getCurrentGeneration();
 
@@ -39766,6 +39822,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + structure.getName());
                 return Promises.success(null);
             }
+
+            // ════════════════════════════════════════════════════════════════════
+            // Resolve activeModeIndices for the CNMV cache key directly from the
+            // storable payload. The StorableStructure key was passed in from the
+            // call site, which already had it in hand from the entrySet
+            // iteration -- no LoadContext round-trip needed.
+            // ════════════════════════════════════════════════════════════════════
+            SortedSet<Integer> resolvedActiveModeIndices = Collections.emptySortedSet();
+
+            if (storableStructure == null) {
+                LOG_NMA.warn("processCombineNMAChart: storableStructure parameter is null for "
+                        + structure.getName() + " -- CNMV cache key will use empty activeModeIndices");
+            } else if (storableData == null || storableData.activeStorableCombinations == null) {
+                LOG_NMA.warn("processCombineNMAChart: storableData.activeStorableCombinations is null "
+                        + "for structure " + structure.getName()
+                        + " -- CNMV cache key will use empty activeModeIndices");
+            } else {
+                StorableNMACombination storableCombination
+                        = storableData.activeStorableCombinations.get(storableStructure);
+
+                if (storableCombination != null && storableCombination.nmaNumbers != null
+                        && !storableCombination.nmaNumbers.isEmpty()) {
+                    resolvedActiveModeIndices = new TreeSet<>(storableCombination.nmaNumbers);
+                    LOG_NMA.info("CNMV cache key activeModeIndices resolved from storable: "
+                            + resolvedActiveModeIndices + " (" + resolvedActiveModeIndices.size()
+                            + " modes) for structure " + structure.getName());
+                } else {
+                    LOG_NMA.info("processCombineNMAChart: no StorableNMACombination entry found for "
+                            + structure.getName() + " in activeStorableCombinations (map size: "
+                            + storableData.activeStorableCombinations.size() + ")"
+                            + " -- CNMV cache key will use empty activeModeIndices "
+                            + "(consistent with runtime lookup when no combination is active)");
+                }
+            }
+
+            final SortedSet<Integer> finalActiveModeIndices
+                    = Collections.unmodifiableSortedSet(resolvedActiveModeIndices);
 
             // ── Resolve stored active tunnel (the one to display after load) ────
             Tunnel storedActiveTunnel = findStoredActiveTunnel(
@@ -39843,19 +39936,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + "directory-scan fallback for legacy CNMV layout");
             }
 
-            // ────────────────────────────────────────────────────────────────────
-            // FALLBACK: directory scan, used when the serialization graph yields
-            // nothing OR contains entries that fail to resolve. Two cases:
-            //   (a) Legacy single-file CNMV save (no _tunnel_<n> suffix) — the
-            //       file is associated with storedActiveTunnel by convention.
-            //   (b) Workspace from before the datasets-map convention, or a
-            //       partial save where only on-disk files survived.
-            // The fallback uses the existing findAllTunnelSpecificFiles helper.
-            // The integer parsed from the filename suffix is treated as opaque
-            // here — we match it against tunnel.getId() (CAVER 3 ID) because
-            // that's what survives save/load by design (StorableTunnel.id =
-            // tunnel.getId()), not against tunnel.getInternalId().
-            // ────────────────────────────────────────────────────────────────────
             if (tunnelToCnmvFile.isEmpty()) {
                 LOG_NMA.info("No CNMV bindings from serialization graph — running fallback "
                         + "directory scan in: " + computationDirectory.getAbsolutePath());
@@ -39868,7 +39948,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     cnmvFilesBySuffix = new HashMap<>();
                 }
 
-                // Legacy single-file case: associate with stored active tunnel
                 File legacyFile = cnmvFilesBySuffix.remove(-1);
                 if (legacyFile == null) {
                     try {
@@ -39886,7 +39965,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + storedActiveTunnel.getName() + "': " + legacyFile.getName());
                 }
 
-                // Suffixed files: build a CAVER-id keyed tunnel index for matching
                 if (!cnmvFilesBySuffix.isEmpty()) {
                     Map<Integer, Tunnel> tunnelsByCaverId = buildTunnelsByCaverIdIndex(structure);
                     LOG_NMA.info("Fallback indexed " + tunnelsByCaverId.size()
@@ -39965,12 +40043,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + targetTunnel.getName() + " - skipping CNMV");
                     continue;
                 }
-                TunnelChartResult tunnelChartResult
-                        = getTunnelChartResultFromModeExplorationAttributes(modeExpl);
+
+                TunnelChartResult freshKey = new TunnelChartResult(modeExpl, finalActiveModeIndices);
+                TunnelChartResult tunnelChartResult = chartCacheManager.getCnmvDatasetsMap()
+                        .keySet().stream()
+                        .filter(existing -> existing.equals(freshKey))
+                        .findFirst()
+                        .orElse(freshKey);
 
                 boolean isDisplayTunnel = (finalDisplayTunnel != null && targetTunnel == finalDisplayTunnel);
                 LOG_NMA.info("CNMV load: tunnel=" + targetTunnel.getName()
-                        + ", isDisplayTunnel=" + isDisplayTunnel);
+                        + ", isDisplayTunnel=" + isDisplayTunnel
+                        + ", cacheKey activeModes=" + tunnelChartResult.getActiveModeIndices());
 
                 loadPromises.add(loadAndProcessCombineNMAFileMultiTunnel(
                         cnmvFile, structure, targetTunnel, modeExpl,
@@ -40083,11 +40167,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return null;
                 }
 
-                // Cache using chartCacheManager
+                // Cache using chartCacheManager. With the upstream fix in
+                // processCombineNMAChart, `tunnelChartResult` now carries the
+                // correct activeModeIndices, so this write hits the same key
+                // the runtime lookup will hit later.
                 chartCacheManager.putCNMVDataset(tunnelChartResult, nmaDatasetLoaded);
-                LOG_NMA.info("Cached CNMV dataset for tunnel: " + tunnel.getName());
+                LOG_NMA.info("Cached CNMV dataset for tunnel: " + tunnel.getName()
+                        + " under key with activeModes=" + tunnelChartResult.getActiveModeIndices());
 
-                // Only display if this is the display tunnel
                 if (isDisplayTunnel && getSelectedStructure().equals(structure)) {
                     LOG_NMA.info("Setting CNMV dataset as displayed for display tunnel: " + tunnel.getName());
                     setDataset(NMADataType.COMBINE, nmaDatasetLoaded);

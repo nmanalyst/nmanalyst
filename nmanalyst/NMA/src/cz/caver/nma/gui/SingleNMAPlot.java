@@ -19,14 +19,12 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
 import cz.visitlab.visualization.properties.IPropertyID;
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.Shape;
-import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.text.DecimalFormat;
 import java.util.Collection;
@@ -75,6 +73,41 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     // === Store reference to effective bounds ===
     private Rectangle2D effectivePlotBounds = null;
     private boolean boundsUpdateNeeded = true;
+
+    /**
+     * Tracks whether the most recent draw() actually rendered chart content.
+     * See {@link #hasValidPlotData()} for the full contract.
+     */
+    private volatile boolean plotHasValidData = false;
+
+    /**
+     * True while {@link #draw(Graphics2D, Rectangle2D)} is executing. Used by
+     * {@link #getDataItemShape(IDataItem_OLD, Rectangle2D)} to know when cell
+     * renders should be counted against the current frame.
+     */
+    private volatile boolean drawInProgress = false;
+
+    /**
+     * Becomes {@code true} the first time {@link #getDataItemShape} is invoked
+     * with a non-null item while {@link #drawInProgress} is {@code true}.
+     */
+    private volatile boolean cellsRenderedThisFrame = false;
+
+    /**
+     * [CURSOR-DEBUG] Running count of cells rendered in the current frame.
+     * Distinct from {@link #cellsRenderedThisFrame} (boolean) so the
+     * final-decision log can report the exact count. Reset alongside
+     * {@code cellsRenderedThisFrame} at the start of every draw().
+     */
+    private volatile int cellsRenderedCount = 0;
+
+    /**
+     * [CURSOR-DEBUG] Last logged value of {@code plotHasValidData} at the end
+     * of a draw cycle, used to suppress repeated identical "FINAL" logs.
+     * {@code null} means nothing has been logged yet, so the first frame always
+     * logs.
+     */
+    private Boolean lastDrawValidLogged = null;
 
     // Cache for property information to avoid recalculation
     private NMAPropertyID cachedPropertyID = null;
@@ -315,305 +348,222 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
-        if (nmaController.getSelectedStructure() == null) {
-            return;
-        }
+        // === Reset render-state contract for the cursor overlay ===
+        plotHasValidData = false;
+        cellsRenderedThisFrame = false;
+        cellsRenderedCount = 0;
+        cursorsPlotArea.setRect(0d, 0d, 0d, 0d);
 
-        // === NOTIFY PARENT PANEL THAT RENDERING IS STARTING ===
-        SingleNMAPanel parentPanel = getParentPanel();
-        if (parentPanel != null) {
-            parentPanel.notifyRenderingStarted();
-        } else {
-            LOG.debug("Parent panel is null at start of draw() - spatial indexing disabled");
-        }
-
-        NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
-        if (datasetNMA == null || datasetNMA.getDataItems().isEmpty()) {
-            drawEmptyDatasetMessage(g2d, area);
-            return;
-        }
-
-        // ============ FIX: Also check the inherited dataset field used by super.draw() ============
-        if (super.dataset == null) {
-            LOG.warn("Inherited dataset is null while NMA dataset exists - syncing");
-            // The plot's dataset reference is out of sync, draw empty for now
-            drawEmptyDatasetMessage(g2d, area);
-            if (parentPanel != null) {
-                parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
+        // Mark the draw cycle as active so getDataItemShape() knows that
+        // cell renders should now count toward cellsRenderedThisFrame.
+        drawInProgress = true;
+        try {
+            if (nmaController.getSelectedStructure() == null) {
+                return;
             }
-            return;
-        }
 
-        // Mark that bounds need updating
-        boundsUpdateNeeded = true;
+            // === NOTIFY PARENT PANEL THAT RENDERING IS STARTING ===
+            SingleNMAPanel parentPanel = getParentPanel();
+            if (parentPanel != null) {
+                parentPanel.notifyRenderingStarted();
+            } else {
+                LOG.debug("Parent panel is null at start of draw() - spatial indexing disabled");
+            }
 
-        if (datasetNMA.getDataItems() != null && !datasetNMA.getDataItems().isEmpty()) {
-            // Check if SPHERE_ID property is missing from datasetProperties
+            NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
+            if (datasetNMA == null || datasetNMA.getDataItems().isEmpty()) {
+                drawEmptyDatasetMessage(g2d, area);
+                if (parentPanel != null) {
+                    parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
+                }
+                return;
+            }
+
+            // ============ FIX: Also check the inherited dataset field used by super.draw() ============
+            if (super.dataset == null) {
+                LOG.warn("Inherited dataset is null while NMA dataset exists - syncing");
+                drawEmptyDatasetMessage(g2d, area);
+                if (parentPanel != null) {
+                    parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
+                }
+                return;
+            }
+
+            // [CURSOR-DEBUG] Dataset state at entry to the main render path.
+            // This is the critical visibility point: if you see this log when
+            // the chart is showing "no data" but no cells render, that proves
+            // the dataset claims to have items while no actual matrix cells
+            // exist -- exactly the case the cell counter is designed to catch.
+            LOG.info("[CURSOR-DEBUG] draw() entering main render path: "
+                    + "datasetNMA.getDataItems().size()=" + datasetNMA.getDataItems().size()
+                    + ", super.dataset!=null=" + (super.dataset != null));
+
+            // Mark that bounds need updating
+            boundsUpdateNeeded = true;
+
+            if (datasetNMA.getDataItems() != null && !datasetNMA.getDataItems().isEmpty()) {
+                // Check if SPHERE_ID property is missing from datasetProperties
+                try {
+                    datasetNMA.getPropertyValuesRange(
+                            PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.SPHERE_ID), false);
+                } catch (IllegalArgumentException ex) {
+                    // Property missing - force property update
+                    LOG.info("SPHERE_ID property missing - updating dataset properties");
+                    datasetNMA.ensureAllItemsHaveRequiredProperties();
+                    datasetNMA.updateDatasetProperties();
+                }
+            }
+
+            // ADDED: Check for null lookup table and rebuild if necessary
             try {
-                datasetNMA.getPropertyValuesRange(
-                        PropertyController_OLD.getDefault().getQuantitativeProperty(NMAPropertyID.SPHERE_ID), false);
-            } catch (IllegalArgumentException ex) {
-                // Property missing - force property update
-                LOG.info("SPHERE_ID property missing - updating dataset properties");
-                datasetNMA.ensureAllItemsHaveRequiredProperties();
-                datasetNMA.updateDatasetProperties();
-            }
-        }
-
-        // ADDED: Check for null lookup table and rebuild if necessary
-        try {
-            if (datasetNMA.isLookupTableRebuildNeeded()) {
-                LOG.info("Lookup table needs rebuild in draw() - rebuilding now");
-                try {
-                    datasetNMA.rebuildLookupTables();
-                } catch (RuntimeException ex) {
-                    // Handle sphere matching failures gracefully during rendering
-                    LOG.warn("Error rebuilding lookup table during rendering - sphere/tunnel mismatch likely: " + ex.getMessage());
-                    // Don't propagate - allow rendering to continue
-                    // The chart may show incomplete data but won't crash
-                }
-            }
-        } catch (RuntimeException ex) {
-            // Even isLookupTableRebuildNeeded() can fail if sphere matching throws
-            LOG.warn("Error checking lookup table validity: " + ex.getMessage());
-            // Continue with rendering - the chart will render with whatever state it has
-        }
-        // Update property cache at beginning of draw
-        updatePropertyCache();
-
-        double maxSpheres = 1d;
-        double maxModes = nmaController.getSingleNMAPlotMaxModes();
-
-        try {
-            QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres
-                    = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
-
-            if (isPropertyAvailableInDataset(datasetNMA, propertySpheres)) {
-                try {
-                    Range range = datasetNMA.getPropertyValuesRange(propertySpheres, false);
-                    if (range != null) {
-                        // ============ FIX: Validate the range ============
-                        double upperBound = range.getUpperBound();
-                        if (upperBound >= 0 && !Double.isNaN(upperBound) && !Double.isInfinite(upperBound)) {
-                            maxSpheres = upperBound + 1d;
-                        } else {
-                            LOG.warn("Invalid SPHERE_ID upper bound: " + upperBound + ", using fallback");
-                            // Fallback: try to count unique sphere IDs
-                            maxSpheres = countUniqueSphereIds(datasetNMA);
-                        }
+                if (datasetNMA.isLookupTableRebuildNeeded()) {
+                    LOG.info("Lookup table needs rebuild in draw() - rebuilding now");
+                    try {
+                        datasetNMA.rebuildLookupTables();
+                    } catch (RuntimeException ex) {
+                        LOG.warn("Error rebuilding lookup table during rendering - sphere/tunnel mismatch likely: " + ex.getMessage());
                     }
-                } catch (Exception ex) {
-                    LOG.debug("Error getting sphere range: " + ex.getMessage());
                 }
-            } else {
-                LOG.debug("No items with SPHERE_ID property found, using default value");
+            } catch (RuntimeException ex) {
+                LOG.warn("Error checking lookup table validity: " + ex.getMessage());
             }
-        } catch (Exception ex) {
-            LOG.warn("Error getting property ranges: " + ex.getMessage());
-        }
+            // Update property cache at beginning of draw
+            updatePropertyCache();
 
-        // ============ FIX: Validate maxSpheres before proceeding ============
-        if (maxSpheres <= 0 || Double.isNaN(maxSpheres) || Double.isInfinite(maxSpheres)) {
-            LOG.warn("Invalid maxSpheres value: " + maxSpheres + " - drawing empty message");
-            drawInvalidDataMessage(g2d, area, "Invalid sphere data - please recompute the chart");
+            double maxSpheres = 1d;
+            double maxModes = nmaController.getSingleNMAPlotMaxModes();
 
-            // Still notify parent panel
+            try {
+                QuantitativeProperty_OLD<IDataItem_OLD> propertySpheres
+                        = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_ID);
+
+                if (isPropertyAvailableInDataset(datasetNMA, propertySpheres)) {
+                    try {
+                        Range range = datasetNMA.getPropertyValuesRange(propertySpheres, false);
+                        if (range != null) {
+                            double upperBound = range.getUpperBound();
+                            if (upperBound >= 0 && !Double.isNaN(upperBound) && !Double.isInfinite(upperBound)) {
+                                maxSpheres = upperBound + 1d;
+                            } else {
+                                LOG.warn("Invalid SPHERE_ID upper bound: " + upperBound + ", using fallback");
+                                maxSpheres = countUniqueSphereIds(datasetNMA);
+                            }
+                        }
+                    } catch (Exception ex) {
+                        LOG.debug("Error getting sphere range: " + ex.getMessage());
+                    }
+                } else {
+                    LOG.debug("No items with SPHERE_ID property found, using default value");
+                }
+            } catch (Exception ex) {
+                LOG.warn("Error getting property ranges: " + ex.getMessage());
+            }
+
+            // ============ FIX: Validate maxSpheres before proceeding ============
+            if (maxSpheres <= 0 || Double.isNaN(maxSpheres) || Double.isInfinite(maxSpheres)) {
+                LOG.info("[CURSOR-DEBUG] draw() EARLY-RETURN: invalid maxSpheres value: " + maxSpheres);
+                drawInvalidDataMessage(g2d, area, "Invalid sphere data - please recompute the chart");
+
+                if (parentPanel != null) {
+                    parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
+                }
+                return;
+            }
+
+            double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
+            double LEGEND_WIDTH = area.getWidth() - x;
+            Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
+
+            // Recompute area for cursor drawing
+            Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
+                    TOP_AXIS_SIZE + 2 * 5 + area.getY(),
+                    BLOCK_WIDTH * maxModes + area.getX() - 2,
+                    BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
+
+            rightLabelSphereArea.setRect(cursorArea);
+
+            DecimalFormat formater = new DecimalFormat();
+            formater.setMaximumFractionDigits(0);
+            formater.setMinimumFractionDigits(0);
+            domainAxis.setNumberFormatOverride(formater);
+            rangeAxis.setNumberFormatOverride(formater);
+
+            domainAxis.setTickUnit(new NumberTickUnit(0));
+            rangeAxis.setTickUnit(new NumberTickUnit(0));
+
+            if (BLOCK_WIDTH > 0d) {
+                drawPropertyLegendSafely(g2d, legend, datasetNMA);
+
+                double domainLower = area.getX();
+                double domainUpper = BLOCK_WIDTH * maxModes + area.getX() - 2;
+
+                double rangeLower = TOP_AXIS_SIZE + 2 * 5 + area.getY();
+                double rangeUpper = BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2;
+
+                if (domainUpper > domainLower) {
+                    domainAxis.setRange(domainLower, domainUpper);
+                } else {
+                    LOG.warn("Invalid domain axis bounds: lower=" + domainLower + ", upper=" + domainUpper);
+                    domainAxis.setRange(domainLower, domainLower + 100);
+                }
+
+                if (rangeUpper > rangeLower) {
+                    rangeAxis.setRange(rangeLower, rangeUpper);
+                } else {
+                    LOG.warn("Invalid range axis bounds: lower=" + rangeLower + ", upper=" + rangeUpper);
+                    rangeAxis.setRange(rangeLower, rangeLower + 100);
+                }
+            }
+
+            Rectangle2D dataArea = cursorArea;
+            cursorsPlotArea.setRect(dataArea);
+
+            super.setIsNormalModeView(true);
+
+            boolean superDrawSucceeded = false;
+            try {
+                super.draw(g2d, area);
+                superDrawSucceeded = true;
+            } catch (Exception ex) {
+                LOG.warn("[CURSOR-DEBUG] super.draw threw: " + ex.getMessage());
+            }
+
+            areaOffsetX = area.getX();
+            areaOffsetY = area.getY();
+
+            cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
+            cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
+
+            // === Final validity decision ===
+            // Valid only when super.draw() did not throw AND at least one
+            // matrix cell was actually rendered via getDataItemShape.
+            plotHasValidData = superDrawSucceeded && cellsRenderedThisFrame;
+
+            // [CURSOR-DEBUG] Final-decision log. Repeats are suppressed by
+            // comparing against lastDrawValidLogged so the log only fires on
+            // state transitions plus the first frame.
+            if (lastDrawValidLogged == null || lastDrawValidLogged != plotHasValidData) {
+                LOG.info("[CURSOR-DEBUG] draw() FINAL: superDrawSucceeded=" + superDrawSucceeded
+                        + ", cellsRenderedCount=" + cellsRenderedCount
+                        + " -> plotHasValidData=" + plotHasValidData
+                        + " (cursorsPlotArea=" + cursorsPlotArea + ")");
+                lastDrawValidLogged = plotHasValidData;
+            } else {
+                LOG.debug("[CURSOR-DEBUG] draw() FINAL (unchanged): plotHasValidData=" + plotHasValidData
+                        + ", cellsRenderedCount=" + cellsRenderedCount);
+            }
+
+            // === NOTIFY PARENT PANEL THAT RENDERING IS COMPLETE ===
             if (parentPanel != null) {
-                parentPanel.notifyRenderingComplete(new Rectangle2D.Double());
-            }
-            return;
-        }
-
-        double x = area.getX() + maxModes * BLOCK_WIDTH + 40;
-        double LEGEND_WIDTH = area.getWidth() - x;
-        Rectangle2D legend = new Rectangle2D.Double(x, 10, LEGEND_WIDTH, 100);
-
-        // Recompute area for cursor drawing
-        Rectangle2D cursorArea = new Rectangle2D.Double(area.getX(),
-                TOP_AXIS_SIZE + 2 * 5 + area.getY(),
-                BLOCK_WIDTH * maxModes + area.getX() - 2,
-                BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2);
-
-        rightLabelSphereArea.setRect(cursorArea);
-
-        DecimalFormat formater = new DecimalFormat();
-        formater.setMaximumFractionDigits(0);
-        formater.setMinimumFractionDigits(0);
-        domainAxis.setNumberFormatOverride(formater);
-        rangeAxis.setNumberFormatOverride(formater);
-
-        domainAxis.setTickUnit(new NumberTickUnit(0));
-        rangeAxis.setTickUnit(new NumberTickUnit(0));
-
-        if (BLOCK_WIDTH > 0d) {
-            // Draw property legend safely
-            drawPropertyLegendSafely(g2d, legend, datasetNMA);
-
-            // Calculate range bounds with validation
-            double domainLower = area.getX();
-            double domainUpper = BLOCK_WIDTH * maxModes + area.getX() - 2;
-
-            double rangeLower = TOP_AXIS_SIZE + 2 * 5 + area.getY();
-            double rangeUpper = BLOCK_HEIGHT * maxSpheres + TOP_AXIS_SIZE + 2 * 5 + area.getY() - 2;
-
-            // Validate domain axis range
-            if (domainUpper > domainLower) {
-                domainAxis.setRange(domainLower, domainUpper);
+                parentPanel.notifyRenderingComplete(cursorsPlotArea);
+                LOG.debug("Spatial index populated during rendering");
             } else {
-                LOG.warn("Invalid domain axis bounds: lower=" + domainLower + ", upper=" + domainUpper
-                        + ". maxModes=" + maxModes + ", BLOCK_WIDTH=" + BLOCK_WIDTH);
-                // Use safe default - at minimum show something
-                domainAxis.setRange(domainLower, domainLower + 100);
+                LOG.debug("Parent panel is null at end of draw() - spatial index not populated");
             }
-
-            // Validate range axis range
-            if (rangeUpper > rangeLower) {
-                rangeAxis.setRange(rangeLower, rangeUpper);
-            } else {
-                LOG.warn("Invalid range axis bounds: lower=" + rangeLower + ", upper=" + rangeUpper
-                        + ". maxSpheres=" + maxSpheres + ", BLOCK_HEIGHT=" + BLOCK_HEIGHT);
-                // Use safe default - at minimum show something
-                rangeAxis.setRange(rangeLower, rangeLower + 100);
-            }
-        }
-
-        Rectangle2D dataArea = cursorArea;
-        cursorsPlotArea.setRect(dataArea);
-
-        super.setIsNormalModeView(true);
-
-        try {
-            super.draw(g2d, area);
-        } catch (Exception ex) {
-            LOG.warn("Error in super.draw: " + ex.getMessage());
-        }
-
-        areaOffsetX = area.getX();
-        areaOffsetY = area.getY();
-
-        cursorVertRight.setValue(cursorVertLeft.getValue() + BLOCK_WIDTH);
-        cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
-
-        //g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        //g2d.setColor(Color.black);
-
-        // === Save the current clip for cursor drawing ===
-        /*        Shape originalClip = g2d.getClip();
-        
-        // === Create intersection clip with the actual data area ===
-        if (cursorsPlotArea != null && !cursorsPlotArea.isEmpty()) {
-        Rectangle2D safeDrawingArea = new Rectangle2D.Double(
-        cursorsPlotArea.getX(),
-        cursorsPlotArea.getY(),
-        cursorsPlotArea.getWidth(),
-        cursorsPlotArea.getHeight()
-        );
-        
-        // If there's an existing clip, intersect with it
-        if (originalClip != null) {
-        Area clipArea = new Area(originalClip);
-        clipArea.intersect(new Area(safeDrawingArea));
-        g2d.setClip(clipArea);
-        } else {
-        g2d.setClip(safeDrawingArea);
-        }
-        }*/
-        // Draw cursors with the restricted clip
-        //drawCursors(g2d);
-        // === Restore original clip ===
-        //g2d.setClip(originalClip);
-        // === NOTIFY PARENT PANEL THAT RENDERING IS COMPLETE ===
-        if (parentPanel != null) {
-            parentPanel.notifyRenderingComplete(cursorsPlotArea);
-            LOG.debug("Spatial index populated during rendering");
-        } else {
-            LOG.debug("Parent panel is null at end of draw() - spatial index not populated");
+        } finally {
+            drawInProgress = false;
         }
     }
-
-    /**
-     * Optimized cursor drawing
-     */
-    /*private void drawCursors(Graphics2D g2d) {
-    // Don't draw if we don't have valid plot area
-    if (cursorsPlotArea == null || cursorsPlotArea.isEmpty()) {
-    return;
-    }
-    
-    // === Get the actual bounds we can draw in ===
-    Rectangle2D drawingBounds = cursorsPlotArea;
-    Shape currentClip = g2d.getClip();
-    if (currentClip != null) {
-    // Use intersection of current clip and cursors plot area
-    Rectangle2D clipBounds = currentClip.getBounds2D();
-    drawingBounds = cursorsPlotArea.createIntersection(clipBounds);
-    }
-    
-    // Don't proceed if drawing bounds are invalid
-    if (drawingBounds.isEmpty() || drawingBounds.getWidth() <= 0 || drawingBounds.getHeight() <= 0) {
-    return;
-    }
-    
-    // Set graphics state
-    g2d.setStroke(new BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-    g2d.setColor(Color.black);
-    
-    // === Calculate exact boundaries ===
-    double minX = drawingBounds.getX();
-    double maxX = drawingBounds.getX() + drawingBounds.getWidth();
-    double minY = drawingBounds.getY();
-    double maxY = drawingBounds.getY() + drawingBounds.getHeight();
-    
-    // === CRITICAL: Only draw lines that are completely within bounds ===
-    // Vertical cursors
-    double leftCursorX = cursorVertLeft.getValue();
-    double rightCursorX = cursorVertRight.getValue();
-    
-    // Only draw left cursor if it's within bounds
-    if (leftCursorX >= minX && leftCursorX <= maxX && leftCursorX > 0) {
-    // Ensure line doesn't extend beyond bounds
-    double lineTop = Math.max(minY, cursorsPlotArea.getY());
-    double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
-    
-    if (lineTop < lineBottom) {
-    g2d.draw(new Line2D.Double(leftCursorX, lineTop, leftCursorX, lineBottom));
-    }
-    }
-    
-    // Only draw right cursor if it's within bounds
-    if (rightCursorX >= minX && rightCursorX <= maxX && rightCursorX > 0) {
-    double lineTop = Math.max(minY, cursorsPlotArea.getY());
-    double lineBottom = Math.min(maxY, cursorsPlotArea.getY() + cursorsPlotArea.getHeight());
-    
-    if (lineTop < lineBottom) {
-    g2d.draw(new Line2D.Double(rightCursorX, lineTop, rightCursorX, lineBottom));
-    }
-    }
-    
-    // Horizontal cursors
-    double topCursorY = cursorHorizontalDown.getValue();
-    double bottomCursorY = cursorHorizontalUp.getValue();
-    
-    // Only draw top cursor if it's within bounds
-    if (topCursorY >= minY && topCursorY <= maxY && topCursorY > 0) {
-    double lineLeft = Math.max(minX, cursorsPlotArea.getX());
-    double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
-    
-    if (lineLeft < lineRight) {
-    g2d.draw(new Line2D.Double(lineLeft, topCursorY, lineRight, topCursorY));
-    }
-    }
-    
-    // Only draw bottom cursor if it's within bounds
-    if (bottomCursorY >= minY && bottomCursorY <= maxY && bottomCursorY > 0) {
-    double lineLeft = Math.max(minX, cursorsPlotArea.getX());
-    double lineRight = Math.min(maxX, cursorsPlotArea.getX() + cursorsPlotArea.getWidth());
-    
-    if (lineLeft < lineRight) {
-    g2d.draw(new Line2D.Double(lineLeft, bottomCursorY, lineRight, bottomCursorY));
-    }
-    }
-    }*/
 
     // === Method to update rightLabelSphereArea with bounds awareness ===
     public void updateRightLabelSphereArea(Rectangle2D effectiveBounds) {
@@ -629,8 +579,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         SimpleDataItemShape<? extends Shape> shape
                 = new SimpleDataItemNMALabelShape(item, area, new Color(224, 236, 244), true);
 
-        // === SPATIAL INDEX INTEGRATION ===
-        // Notify the parent panel about this mode header's location
         if (item != null && area != null) {
             SingleNMAPanel parentPanel = getParentPanel();
             if (parentPanel != null) {
@@ -652,20 +600,15 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         SimpleDataItemShape<? extends Shape> shape
                 = new SimpleDataItemSphereLabelShape(item, area, new Color(224, 236, 244), true);
 
-        // === SPATIAL INDEX INTEGRATION ===
-        // If this is a sphere label (DefaultStringDataItem), notify the parent panel
         if (item instanceof DefaultStringDataItem && area != null) {
             SingleNMAPanel parentPanel = getParentPanel();
             if (parentPanel != null) {
                 try {
-                    // Extract sphere index from the item
                     String sphereIdStr = ((DefaultStringDataItem) item).getName();
                     int sphereIndex = (int) Double.parseDouble(sphereIdStr);
 
-                    // Notify parent panel about this sphere header's location
                     parentPanel.notifySphereHeaderRendered(area, (DefaultStringDataItem) item, sphereIndex);
                 } catch (NumberFormatException ex) {
-                    // If not a numeric sphere ID, skip spatial indexing
                     LOG.debug("Non-numeric sphere ID, skipping spatial index: "
                             + ((DefaultStringDataItem) item).getName());
                 }
@@ -678,19 +621,29 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     /**
      * Returns a data item shape with proper border rendering for NMA matrix
      * cells. Optimized for performance with cached property information.
-     *
-     * @param item The data item to render
-     * @param area The area where the shape will be drawn
-     * @return A properly configured shape for the data item
      */
     @Override
     public SimpleDataItemShape<? extends Shape> getDataItemShape(IDataItem_OLD item, Rectangle2D area) {
-        // Use fast path for performance
         if (item == null || area == null) {
             return new SimpleDataItemNMAShape(item, area, Color.GRAY, true);
         }
 
-        // Get the color directly using cached property ID and range
+        // === Record that a real matrix cell is being rendered this frame ===
+        if (drawInProgress) {
+            cellsRenderedCount++;
+            if (!cellsRenderedThisFrame) {
+                cellsRenderedThisFrame = true;
+                // [CURSOR-DEBUG] Log only the first cell per frame to avoid
+                // flooding logs (a normal render may produce thousands of
+                // calls here). Includes the item's class so we can tell
+                // whether MatrixPlot is dispatching real NMA cell items or
+                // some kind of placeholder.
+                LOG.info("[CURSOR-DEBUG] getDataItemShape: FIRST cell rendered this frame"
+                        + ", item.class=" + item.getClass().getSimpleName()
+                        + ", area=" + area);
+            }
+        }
+
         Color cellColor = getCachedItemColor(item);
 
         if (cachedPropertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {
@@ -701,7 +654,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
         }
 
-        // Create shape only with essential settings
         return new SimpleDataItemNMAShape(item, area, cellColor, true);
     }
 
@@ -713,12 +665,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             return Color.GRAY;
         }
         try {
-            // This is the critical point: ensure updatePropertyCache() has been called
-            // for the *current* Z property for *this draw cycle*.
-            // The call at the start of SingleNMAPlot.draw() should handle this.
-
-            // If, for any reason, cachedPropertyID does not match the current dataset.getZProperty()'s ID,
-            // then the cache is stale. This check is more robust.
             GenericProperty currentZProp = dataset.getZProperty();
             IPropertyID currentZPropID = null;
             if (currentZProp != null) {
@@ -726,20 +672,16 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
 
             if (cachedPropertyID == null || cachedRange == null || cachedPropertyID != currentZPropID) {
-                // Cache is definitively stale or uninitialized for the current Z property.
-                // This might happen if draw() was called without updatePropertyCache() running first,
-                // or if Z property changed without updatePropertyCache fully refreshing.
                 LOG.warn("getCachedItemColor: Cache is stale or uninitialized for ZProperty "
                         + (currentZProp != null ? currentZProp.getName() : "null")
                         + ". Forcing cache update. CachedID: " + cachedPropertyID + ", CurrentID: " + currentZPropID);
-                updatePropertyCache(); // Force update based on currentZProp
-                lastPropertyUpdateTime = System.currentTimeMillis(); // Mark it as just updated
+                updatePropertyCache();
+                lastPropertyUpdateTime = System.currentTimeMillis();
             }
-            // Now, cachedPropertyID and cachedRange *must* be for the currentZProp.
             return item.getColor(cachedPropertyID, cachedRange).toColor();
         } catch (Exception ex) {
             LOG.error("Error in getCachedItemColor for item " + item.getDataItemID() + ": " + ex.getMessage(), ex);
-            return Color.MAGENTA; // Make errors visible
+            return Color.MAGENTA;
         }
     }
 
@@ -751,25 +693,21 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
         if (dataset == null) {
             LOG.debug("updatePropertyCache: Dataset is null.");
-            // Optionally reset cache to a default state or do nothing
-            if (cachedPropertyID != null || cachedRange != null) { // If cache was previously set
+            if (cachedPropertyID != null || cachedRange != null) {
                 cachedZProperty = null;
                 cachedPropertyID = null;
                 cachedRange = null;
-                fireChangeEvent(); // Notify that effective Z prop changed to "none"
+                fireChangeEvent();
             }
             return;
         }
 
         if (currentZPropertyFromDataset == null) {
             LOG.debug("updatePropertyCache: Current Z property from dataset is null. Defaulting to SPHERE_OVERLAP.");
-            // Default to SPHERE_OVERLAP if dataset has no Z property set (e.g. initial state)
             currentZPropertyFromDataset = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
-            // No, don't set dataset's Z prop here. Just use this as the target for the cache.
         }
 
         boolean zPropertyChanged = (cachedZProperty != currentZPropertyFromDataset);
-        // Also consider range stale if timer elapsed, even if Z prop is same
         boolean timerElapsed = (System.currentTimeMillis() - lastPropertyUpdateTime > 500);
 
         if (zPropertyChanged || (timerElapsed && cachedZProperty == currentZPropertyFromDataset)) {
@@ -780,8 +718,8 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                 LOG.info("updatePropertyCache: Timer refresh for ZProperty: " + currentZPropertyFromDataset.getName());
             }
 
-            cachedZProperty = currentZPropertyFromDataset; // Update the reference to the current Z property
-            cachedPropertyID = getPropIDFromProperty(cachedZProperty); // Your helper method
+            cachedZProperty = currentZPropertyFromDataset;
+            cachedPropertyID = getPropIDFromProperty(cachedZProperty);
 
             if (cachedZProperty instanceof QuantitativeProperty_OLD) {
                 try {
@@ -798,14 +736,12 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                         LOG.info("updatePropertyCache: Successfully got range for " + cachedZProperty.getName() + ": " + newRange);
                     }
 
-                    // Only fire change event if range actually changed, or if Z property changed
                     if (zPropertyChanged || !newRange.equals(cachedRange)) {
                         cachedRange = newRange;
                         LOG.info("updatePropertyCache: cachedRange updated to: " + cachedRange);
-                        if (!zPropertyChanged) { // If only range changed, not the zProp itself
+                        if (!zPropertyChanged) {
                             LOG.info("updatePropertyCache: Range changed for " + cachedZProperty.getName() + ". Firing change event.");
                         }
-                        // This fireChangeEvent() is important if either the Z prop OR its range changes
                         fireChangeEvent();
                     } else {
                         LOG.debug("updatePropertyCache: Range for " + cachedZProperty.getName() + " is unchanged: " + cachedRange);
@@ -815,63 +751,49 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                     LOG.error("updatePropertyCache: Exception getting property range for " + cachedZProperty.getName() + ". Defaulting. Error: " + ex.getMessage(), ex);
                     cachedRange = new Range(0, 1);
                     if (zPropertyChanged) {
-                        fireChangeEvent(); // Z prop changed, but range fetch failed
+                        fireChangeEvent();
                     }
                 }
-            } else { // Not a quantitative property
+            } else {
                 LOG.info("updatePropertyCache: ZProperty " + cachedZProperty.getName() + " is not quantitative. Setting default range.");
-                cachedRange = new Range(0, 1); // Default range for non-quantitative
+                cachedRange = new Range(0, 1);
                 if (zPropertyChanged) {
-                    fireChangeEvent(); // Z prop changed
+                    fireChangeEvent();
                 }
             }
             lastPropertyUpdateTime = System.currentTimeMillis();
-        } else {
-            // LOG.debug("updatePropertyCache: No change to ZProperty and timer not elapsed. Cache is current.");
         }
     }
 
     private NMAPropertyID getPropIDFromProperty(GenericProperty property) {
         if (property == null) {
-            // Default to SPHERE_OVERLAP if property is null, or handle as an error
             LOG.warn("getPropIDFromProperty: Received null property, defaulting to SPHERE_OVERLAP.");
             return NMAPropertyID.SPHERE_OVERLAP;
         }
 
         try {
-            // Attempt to get the IPropertyID using the PropertyController
-            // This is the most reliable way if the property is registered.
             IPropertyID propID = PropertyController_OLD.getDefault().getIdentifier(property);
 
-            // Check if the IPropertyID is an instance of your NMAPropertyID enum
             if (propID instanceof NMAPropertyID) {
                 return (NMAPropertyID) propID;
             } else {
-                // If it's not directly an NMAPropertyID (e.g., it's a more generic PropertyID),
-                // fall back to name-based matching. This can happen if properties are
-                // sometimes wrapped or if getIdentifier returns a different type.
                 LOG.warn("getPropIDFromProperty: Property " + property.getName()
                         + " (ID: " + propID + ") is not a direct NMAPropertyID instance. Falling back to name matching.");
             }
         } catch (IllegalStateException e) {
-            // This exception is thrown by PropertyController_OLD.getIdentifier if the property is not registered.
             LOG.warn("getPropIDFromProperty: Property " + property.getName()
                     + " is not registered in PropertyController. Falling back to name matching. Exception: " + e.getMessage());
         } catch (Exception e) {
-            // Catch any other unexpected errors during identifier lookup
             LOG.error("getPropIDFromProperty: Unexpected error getting identifier for " + property.getName()
                     + ". Falling back to name matching. Error: " + e.getMessage(), e);
         }
 
-        // Fallback to string matching if the direct IPropertyID lookup fails or isn't an NMAPropertyID
-        // This is similar to what was in your original updatePropertyCache
         String propertyName = property.getName();
         if (propertyName == null) {
             LOG.warn("getPropIDFromProperty: Property name is null after failed ID lookup, defaulting to SPHERE_OVERLAP.");
-            return NMAPropertyID.SPHERE_OVERLAP; // Should not happen if property itself is not null
+            return NMAPropertyID.SPHERE_OVERLAP;
         }
 
-        // Direct comparison based on your NMAPropertyID enum values
         if (propertyName.equals(PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP).getName())) {
             return NMAPropertyID.SPHERE_OVERLAP;
         }
@@ -889,7 +811,7 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         }
 
         LOG.warn("getPropIDFromProperty: Could not match property name '" + propertyName + "' to a known NMAPropertyID. Defaulting to SPHERE_OVERLAP.");
-        return NMAPropertyID.SPHERE_OVERLAP; // Default if no match
+        return NMAPropertyID.SPHERE_OVERLAP;
     }
 
     public double getBLOCK_WIDTH() {
@@ -909,8 +831,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     /**
      * Returns the domain axis.
-     *
-     * @return the domain axis
      */
     public NumberAxis getDomainAxis() {
         return domainAxis;
@@ -945,11 +865,15 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     }
 
     /**
+     * Indicates whether the plot currently holds valid, renderable chart
+     * content. Single source of truth for the cursor overlay.
+     */
+    public boolean hasValidPlotData() {
+        return plotHasValidData;
+    }
+
+    /**
      * Trims a rectangle to integer coordinates.
-     *
-     * @param rect the incoming rectangle.
-     *
-     * @return A rectangle with integer coordinates.
      */
     @Override
     protected Rectangle integerise(Rectangle2D rect) {
@@ -962,8 +886,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     /**
      * Gets the cached Z property for external checks
-     *
-     * @return The currently cached Z property
      */
     public GenericProperty getCachedZProperty() {
         return cachedZProperty;
@@ -977,9 +899,7 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         Structure structure = nmaController.getSelectedStructure() != null ? nmaController.getSelectedStructure()
                 : nmaController.getSelectedStructuresFromFirst().iterator().next();
 
-        // Clear any cached data
         if (items != null && !items.isEmpty()) {
-            // Force recalculation of ranges
             try {
                 GenericProperty selectedProperty = nmaController.getSelGenericPropByStruct(structure);
                 if (dataset != null && selectedProperty instanceof QuantitativeProperty_OLD) {
@@ -991,7 +911,6 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
         }
 
-        // Force redraw and notify
         SwingUtilities.invokeLater(() -> {
             LOG.info("Forcing redraw after dataset modification");
             fireChangeEvent();
@@ -1000,11 +919,9 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     @Override
     public void onDatasetItemsVisibilityModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        // Implementation if needed
     }
 
     @Override
     public void onDatasetItemsSelectionModified(IDataset<? extends IDataItem_OLD> dataset, Collection<? extends IDataItem_OLD> items) {
-        // Implementation if needed
     }
 }
