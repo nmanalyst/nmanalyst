@@ -33,6 +33,7 @@ import cz.caver.nma.SynchronizationManager;
 import static cz.caver.nma.gui.OpenModeFileWizardAction.showOpenWizard;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
+import cz.caver.nma.gui.swing.ColorSwatchIcon;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -668,6 +669,68 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         styleToggleButton(jToggleCorrButton1);
 
         isTrajMinimized.setVisible(false);
+
+        // V4-STEP-4: install painted color-swatch icons on the correlation legend.
+        applyCorrelationSwatchIcons();
+    }
+
+    /**
+     * Installs ColorSwatchIcon instances on the three correlation legend
+     * JLabels. Called once during initialization.
+     *
+     * Sizing notes:
+     *
+     * Java 8 Swing does not auto-scale fixed-pixel Icon instances on HiDPI
+     * displays. A swatch declared as 14 physical pixels stays 14 physical
+     * pixels at 100, 125, and 150 percent system scaling, even though the
+     * surrounding fonts scale up with the Look and Feel. This produces a
+     * visually shrunk swatch at higher scaling.
+     *
+     * The compromise used here is to derive the swatch size from the JLabel's
+     * own font size at construction time. The Look and Feel's font scaling
+     * cascades to the swatch automatically. The multiplier 1.1 is empirically
+     * chosen so that the swatch reads as slightly taller than the lowercase
+     * x-height, which gives a clean alignment with the legend text.
+     *
+     * If you need to override the size (for example to force a minimum 16-pixel
+     * swatch on low-DPI displays where the font is small), change the
+     * SWATCH_MULTIPLIER constant. A fixed override of, for example, 16, is
+     * applied by passing a literal int to the ColorSwatchIcon constructor.
+     */
+    private void applyCorrelationSwatchIcons() {
+        // V4-STEP-4: font-relative swatch sizing for LAF-aware scaling.
+        final float SWATCH_MULTIPLIER = 1.1f;
+        final int MIN_SWATCH_SIZE = 12; // floor for very small fonts
+
+        // Use swatchPositive's font as the reference. All three swatches share
+        // the same JLabel font in the standard form, so this gives a uniform size.
+        java.awt.Font referenceFont = swatchPositive.getFont();
+        int computedSize = Math.round(referenceFont.getSize2D() * SWATCH_MULTIPLIER);
+        int swatchSize = Math.max(MIN_SWATCH_SIZE, computedSize);
+
+        // Reuse the exact colors that were previously set as JPanel
+        // backgrounds. Keeping the literal RGB values preserves the existing
+        // legend semantics: red is +1 (positive correlation), white is 0
+        // (no correlation), blue is -1 (negative correlation).
+        final Color positiveColor = new Color(0xFF, 0x33, 0x33);
+        final Color neutralColor = new Color(0xFF, 0xFF, 0xFF);
+        final Color negativeColor = new Color(0x33, 0x33, 0xFF);
+
+        swatchPositive.setIcon(new ColorSwatchIcon(positiveColor, swatchSize));
+        swatchNeutral.setIcon(new ColorSwatchIcon(neutralColor, swatchSize));
+        swatchNegative.setIcon(new ColorSwatchIcon(negativeColor, swatchSize));
+
+        // Empty text so the icon is the only thing rendered.
+        swatchPositive.setText("");
+        swatchNeutral.setText("");
+        swatchNegative.setText("");
+
+        log.log(SeverityLevel.INFO,
+                "Correlation swatches installed: size= " + swatchSize + "px (font={1}pt), "
+                + "positive={2}, neutral={3}, negative={4}"
+                + +referenceFont.getSize2D()
+                + positiveColor.toString() + neutralColor.toString()
+                + negativeColor.toString());
     }
 
     private void initializeSpinners() {
@@ -757,15 +820,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaVisualizationPanel1 = new javax.swing.JPanel();
         jToggleCorrButton1 = new javax.swing.JToggleButton();
         jPanel4 = new javax.swing.JPanel();
-        jPanel9 = new javax.swing.JPanel();
+        swatchPositive = new javax.swing.JLabel();
         jLabel12 = new javax.swing.JLabel();
         correlationsSpinnerPos1 = new javax.swing.JSpinner();
         jLabel14 = new javax.swing.JLabel();
         correlationsSpinnerNeg1 = new javax.swing.JSpinner();
         jLabel15 = new javax.swing.JLabel();
         jLabel13 = new javax.swing.JLabel();
-        jPanel2 = new javax.swing.JPanel();
-        jPanel10 = new javax.swing.JPanel();
+        swatchNeutral = new javax.swing.JLabel();
+        swatchNegative = new javax.swing.JLabel();
         jLabel18 = new javax.swing.JLabel();
         jLabel17 = new javax.swing.JLabel();
         jLabel16 = new javax.swing.JLabel();
@@ -1230,21 +1293,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         jPanel4.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jPanel4.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
 
-        jPanel9.setBackground(new java.awt.Color(255, 51, 51));
-        jPanel9.setPreferredSize(new java.awt.Dimension(0, 0));
-        jPanel9.setRequestFocusEnabled(false);
-
-        javax.swing.GroupLayout jPanel9Layout = new javax.swing.GroupLayout(jPanel9);
-        jPanel9.setLayout(jPanel9Layout);
-        jPanel9Layout.setHorizontalGroup(
-            jPanel9Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 0, Short.MAX_VALUE)
-        );
-        jPanel9Layout.setVerticalGroup(
-            jPanel9Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 0, Short.MAX_VALUE)
-        );
-
         org.openide.awt.Mnemonics.setLocalizedText(jLabel12, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel12.text")); // NOI18N
 
         correlationsSpinnerPos1.addChangeListener(new javax.swing.event.ChangeListener() {
@@ -1264,32 +1312,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         org.openide.awt.Mnemonics.setLocalizedText(jLabel15, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel15.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel13, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel13.text")); // NOI18N
-
-        jPanel2.setBackground(new java.awt.Color(255, 255, 255));
-
-        javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
-        jPanel2.setLayout(jPanel2Layout);
-        jPanel2Layout.setHorizontalGroup(
-            jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 37, Short.MAX_VALUE)
-        );
-        jPanel2Layout.setVerticalGroup(
-            jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 16, Short.MAX_VALUE)
-        );
-
-        jPanel10.setBackground(new java.awt.Color(51, 51, 255));
-
-        javax.swing.GroupLayout jPanel10Layout = new javax.swing.GroupLayout(jPanel10);
-        jPanel10.setLayout(jPanel10Layout);
-        jPanel10Layout.setHorizontalGroup(
-            jPanel10Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 38, Short.MAX_VALUE)
-        );
-        jPanel10Layout.setVerticalGroup(
-            jPanel10Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 16, Short.MAX_VALUE)
-        );
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel18, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel18.text")); // NOI18N
 
@@ -1318,18 +1340,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(jLabel15)))
                 .addGap(18, 18, 18)
-                .addComponent(jPanel9, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(swatchPositive, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(jLabel16)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                .addComponent(jPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(swatchNeutral, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(jLabel17, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jPanel10, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(swatchNegative, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addComponent(jLabel18)
-                .addContainerGap(57, Short.MAX_VALUE))
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
 
         jPanel4Layout.linkSize(javax.swing.SwingConstants.HORIZONTAL, new java.awt.Component[] {jLabel16, jLabel17, jLabel18});
@@ -1342,11 +1364,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(jLabel12)
                     .addComponent(correlationsSpinnerPos1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(jLabel13)
-                    .addComponent(jPanel9, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(swatchPositive)
                     .addComponent(jLabel16)
-                    .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(swatchNeutral)
                     .addComponent(jLabel17, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jPanel10, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(swatchNegative)
                     .addComponent(jLabel18))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                 .addGroup(jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.CENTER)
@@ -4024,16 +4046,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel jLabel5;
     private javax.swing.JLabel jLabel6;
     private javax.swing.JLabel jLabel8;
-    private javax.swing.JPanel jPanel10;
     private javax.swing.JPanel jPanel11;
-    private javax.swing.JPanel jPanel2;
     private javax.swing.JPanel jPanel3;
     private javax.swing.JPanel jPanel4;
     private javax.swing.JPanel jPanel5;
     private javax.swing.JPanel jPanel6;
     private javax.swing.JPanel jPanel7;
     private javax.swing.JPanel jPanel8;
-    private javax.swing.JPanel jPanel9;
     private javax.swing.JScrollPane jScrollPane1;
     private javax.swing.JScrollPane jScrollPane4;
     private javax.swing.JScrollPane jScrollPane5;
@@ -4055,6 +4074,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JPanel nmaVisualizationPanel;
     private javax.swing.JPanel nmaVisualizationPanel1;
     private javax.swing.JLabel normalModeRangeHeader;
+    private javax.swing.JLabel swatchNegative;
+    private javax.swing.JLabel swatchNeutral;
+    private javax.swing.JLabel swatchPositive;
     private javax.swing.JList<NMA> testListSel;
     private javax.swing.JPanel testListSelSelectionPanel;
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
