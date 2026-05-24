@@ -658,16 +658,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel11OriginalBorder = jPanel11.getBorder();
         jPanel11.setBorder(null); // hide border when empty
 
-        // V4-STEP-5: collapse-and-clear pattern for the discontinuous-mode warning label.
-        // The label sits inside jPanel3 (Normal Mode Range) and previously reserved
-        // approximately 89 pixels of horizontal space even while invisible.
-        // The pattern: when the label is empty, setPreferredSize(0,0) collapses the
-        // layout slot. When a message arrives, setText first then setPreferredSize(null)
-        // restores natural sizing computed from the new text content.
-        //discontinuousFeedbackLabel.setForeground(Color.BLUE);
-        //discontinuousFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
-        //discontinuousFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
         collapseDiscontinuousFeedbackLabel();
+
+        // V6-STEP-6: initialize the computed-for indicator to hidden until a
+        // chain is computed.
+        updateComputedForIndicator(null);
 
         debounceExecutor = Executors.newSingleThreadScheduledExecutor();
 
@@ -683,6 +678,35 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // V4-STEP-4: install painted color-swatch icons on the correlation legend.
         applyCorrelationSwatchIcons();
+    }
+
+    /**
+     * Updates the "computed for" indicator with the supplied chain identifier
+     * or list of identifiers.
+     *
+     * Pass null or an empty string to hide both the static "Computed for:"
+     * descriptor and the dynamic value (empty / no-result state).
+     *
+     * For a real chain value, pass either a single chain id like "B" or a
+     * comma-joined list like "A, B". The helper does not prepend "Computed
+     * for:" to the supplied string; that descriptor lives in
+     * computedForStaticLabel.
+     *
+     * If future code needs an error state ("Not computed", etc.), extend this
+     * helper with a status enum rather than passing the error message as the
+     * chain id (it would render in bold under the dynamic-value styling).
+     */
+    private void updateComputedForIndicator(String chainId) { // V6-STEP-6
+        boolean hasValue = (chainId != null && !chainId.isEmpty());
+        if (hasValue) {
+            computedForStaticLabel.setVisible(true);
+            computedForChainsjLabel.setVisible(true);
+            computedForChainsjLabel.setText(chainId);
+        } else {
+            computedForStaticLabel.setVisible(false);
+            computedForChainsjLabel.setVisible(false);
+            computedForChainsjLabel.setText("");
+        }
     }
 
     /**
@@ -820,6 +844,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         nmaGetPanel = new javax.swing.JPanel();
         jPanel5 = new javax.swing.JPanel();
         computedForChainsjLabel = new javax.swing.JLabel();
+        computedForStaticLabel = new javax.swing.JLabel();
         importButton = new javax.swing.JButton();
         computeModes = new javax.swing.JButton();
         modeWizardButton = new javax.swing.JButton();
@@ -882,9 +907,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         nmaGetPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(null, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaGetPanel.border.title"), javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION, javax.swing.border.TitledBorder.DEFAULT_POSITION, new java.awt.Font("Tahoma", 1, 11))); // NOI18N
 
-        computedForChainsjLabel.setBackground(new java.awt.Color(204, 204, 204));
+        computedForChainsjLabel.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
         org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForChainsjLabel.text")); // NOI18N
         computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
+
+        computedForStaticLabel.setForeground(new java.awt.Color(102, 102, 102));
+        org.openide.awt.Mnemonics.setLocalizedText(computedForStaticLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.computedForStaticLabel.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(importButton, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.importButton.text")); // NOI18N
         importButton.setMaximumSize(null);
@@ -1033,8 +1061,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, 100, javax.swing.GroupLayout.PREFERRED_SIZE)))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(computeModes, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, 160, Short.MAX_VALUE)))))
+                            .addComponent(computeModes, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel5Layout.createSequentialGroup()
+                                .addComponent(computedForStaticLabel)
+                                .addGap(4, 4, 4)
+                                .addComponent(computedForChainsjLabel))))))
         );
 
         jPanel5Layout.linkSize(javax.swing.SwingConstants.HORIZONTAL, new java.awt.Component[] {importButton, modeWizardButton});
@@ -1047,8 +1078,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(importButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(modeWizardButton, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addGroup(jPanel5Layout.createSequentialGroup()
-                        .addGap(12, 12, 12)
-                        .addComponent(computedForChainsjLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 26, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addGap(4, 4, 4)
+                        .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(computedForStaticLabel)
+                            .addComponent(computedForChainsjLabel))))
                 .addGap(6, 6, 6)
                 .addGroup(jPanel5Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 77, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -1137,7 +1170,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel6Layout.setHorizontalGroup(
             jPanel6Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel6Layout.createSequentialGroup()
-                .addContainerGap(141, Short.MAX_VALUE)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(jPanel6Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(trajToAllTunnelsCheckBox)
                     .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
@@ -4072,6 +4105,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JButton computeModes;
     private javax.swing.JButton computeTrajectoryJButton;
     private javax.swing.JLabel computedForChainsjLabel;
+    private javax.swing.JLabel computedForStaticLabel;
     private javax.swing.JSpinner correlationsSpinnerNeg1;
     private javax.swing.JSpinner correlationsSpinnerPos1;
     private javax.swing.JLabel discontinuousFeedbackLabel;
@@ -5189,7 +5223,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         if (nmaController.getPreviousStructure() == null || nmaController.hasGuiStateChangedForStruct(nmaController.getPreviousStructure())) {
             chainCompSelListModel.removeAllElements();
-            computedForChainsjLabel.setText("");
+            updateComputedForIndicator(null);
         }
 
         // Handle the case when the TopComponent is opened after structure loading
@@ -5254,7 +5288,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void updateComputedForChainsLabel(Structure structure, List<Integer> selectedChainIndices) {
         if (structure == null) {
-            computedForChainsjLabel.setText("");
+            updateComputedForIndicator(null);
             return;
         }
 
@@ -5268,20 +5302,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (!nmaResult.isPresent()) {
-            computedForChainsjLabel.setText("");
+            updateComputedForIndicator(null);
             return;
         }
 
         StringBuilder sb = new StringBuilder();
         List<String> computedForChainList = nmaResult.get().getNMAs().getComputedForChainList();
         if (computedForChainList.isEmpty()) {
-            computedForChainsjLabel.setText("");
+            updateComputedForIndicator(null);
             return;
         }
 
         computedForChainList.forEach(s -> sb.append(s).append(", "));
         sb.setLength(sb.length() - 2);
-        computedForChainsjLabel.setText("Computed for: " + sb.toString());
+        updateComputedForIndicator(sb.toString());
 
         updateChainSelectionFromComputedForChainList(structure, computedForChainList, selectedChainIndices);
     }
