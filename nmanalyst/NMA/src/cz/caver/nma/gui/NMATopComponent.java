@@ -646,6 +646,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         initTextLabel(maxModeSlider1, "max");
 
+        // V6-STEP-5: tell GroupLayout to reserve the warning row's slot even when
+        // the label is invisible, so toggling visibility does not shift the layout.
+        ((javax.swing.GroupLayout) jPanel3.getLayout())
+                .setHonorsVisibility(discontinuousFeedbackLabel, false);
+
         comparativeFeedbackLabel.setForeground(Color.RED); // use a distinct color
         comparativeFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
         comparativeFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
@@ -653,10 +658,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel11OriginalBorder = jPanel11.getBorder();
         jPanel11.setBorder(null); // hide border when empty
 
-        discontinuousFeedbackLabel.setForeground(Color.BLUE); // use a distinct color
-        discontinuousFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
-        discontinuousFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
-        discontinuousFeedbackLabel.setVisible(false); // hidden by default
+        // V4-STEP-5: collapse-and-clear pattern for the discontinuous-mode warning label.
+        // The label sits inside jPanel3 (Normal Mode Range) and previously reserved
+        // approximately 89 pixels of horizontal space even while invisible.
+        // The pattern: when the label is empty, setPreferredSize(0,0) collapses the
+        // layout slot. When a message arrives, setText first then setPreferredSize(null)
+        // restores natural sizing computed from the new text content.
+        //discontinuousFeedbackLabel.setForeground(Color.BLUE);
+        //discontinuousFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
+        //discontinuousFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
+        collapseDiscontinuousFeedbackLabel();
 
         debounceExecutor = Executors.newSingleThreadScheduledExecutor();
 
@@ -672,6 +683,37 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         // V4-STEP-4: install painted color-swatch icons on the correlation legend.
         applyCorrelationSwatchIcons();
+    }
+
+    /**
+     * Hides the discontinuous-mode feedback label WITHOUT collapsing its layout
+     * slot. The slot was reserved at init time via
+     * GroupLayout.setHonorsVisibility(label, false), so toggling visibility
+     * here changes only whether the text renders, not the layout.
+     */
+    private void collapseDiscontinuousFeedbackLabel() { // V6-STEP-5
+        discontinuousFeedbackLabel.setVisible(false);
+        // Deliberately do NOT clear the text: the slot's vertical size is
+        // derived from the label's preferred height, which depends on its
+        // text content. Clearing the text would shrink the slot even with
+        // setHonorsVisibility=false (which only ignores visibility changes,
+        // not preferred-size changes triggered by setText).
+    }
+
+    /**
+     * Shows the discontinuous-mode feedback label with the supplied message.
+     * The layout slot is permanently reserved (via setHonorsVisibility at
+     * init); this method only updates text and visibility.
+     *
+     * @param message the warning text; pass null or empty to hide instead
+     */
+    private void expandDiscontinuousFeedbackLabel(String message) { // V6-STEP-5
+        if (message == null || message.isEmpty()) {
+            collapseDiscontinuousFeedbackLabel();
+            return;
+        }
+        discontinuousFeedbackLabel.setText(message);
+        discontinuousFeedbackLabel.setVisible(true);
     }
 
     /**
@@ -910,6 +952,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
         });
 
+        discontinuousFeedbackLabel.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
+        discontinuousFeedbackLabel.setForeground(new java.awt.Color(138, 109, 11));
         org.openide.awt.Mnemonics.setLocalizedText(discontinuousFeedbackLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.discontinuousFeedbackLabel.text")); // NOI18N
 
         javax.swing.GroupLayout jPanel3Layout = new javax.swing.GroupLayout(jPanel3);
@@ -917,21 +961,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         jPanel3Layout.setHorizontalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel3Layout.createSequentialGroup()
-                .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addComponent(jLabel8)
-                        .addGap(37, 37, 37)
-                        .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(maxModeSlider1))
-                    .addGroup(jPanel3Layout.createSequentialGroup()
-                        .addContainerGap()
-                        .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGap(63, 63, 63)
-                .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 89, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addComponent(jLabel8)
+                .addGap(37, 37, 37)
+                .addComponent(modeRangeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addComponent(maxModeSlider1))
+            .addGroup(jPanel3Layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+            .addGroup(jPanel3Layout.createSequentialGroup()
+                .addGap(8, 8, 8)
+                .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel3Layout.setVerticalGroup(
             jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -939,7 +981,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                         .addComponent(jLabel8)
-                        .addComponent(discontinuousFeedbackLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 25, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addComponent(maxModeSlider1))
                     .addGroup(jPanel3Layout.createSequentialGroup()
                         .addContainerGap()
@@ -948,6 +989,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGroup(jPanel3Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(modeRangeLowerSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(modeRangeUpperSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(discontinuousFeedbackLabel)
                 .addContainerGap())
         );
 
@@ -4562,15 +4605,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     public void updateDiscontinuousComparativeFeedback(String message, boolean visible) {
-        discontinuousFeedbackLabel.setText(message);
-        discontinuousFeedbackLabel.setVisible(visible);
+        if (visible) {
+            expandDiscontinuousFeedbackLabel(message);
+        } else {
+            collapseDiscontinuousFeedbackLabel();
+        }
     }
 
     public void callDiscontinuousCombinationMessage(NMACombination combination) {
         if (nmaController.isDiscontinuousCombinationNmaSet(combination.getNmaSet())) {
             updateDiscontinuousComparativeFeedback("Discontinuous", true);
         } else {
-            discontinuousFeedbackLabel.setVisible(false);
+            collapseDiscontinuousFeedbackLabel();
         }
     }
 
@@ -6385,7 +6431,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setGUIEnabled(false, true, false);
             refresh(false);
 
-            discontinuousFeedbackLabel.setVisible(false);
+            collapseDiscontinuousFeedbackLabel();
 
             // Check for multiple structures still selected
             HashSet<Structure> remainingStructures = getSelectedStructuresFromFirst();
@@ -6532,7 +6578,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Then update the vector field rendering state
             jToggleVectorsAction(structure, nmaController.getVectorFieldBooleanStructMap().getOrDefault(structure, false));
 
-            discontinuousFeedbackLabel.setVisible(false);
+            collapseDiscontinuousFeedbackLabel();
         });
     }
 
