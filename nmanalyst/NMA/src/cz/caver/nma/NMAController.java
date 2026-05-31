@@ -614,6 +614,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private volatile boolean isComparativeModeTransition = false;
 
+    private boolean coloringByEnhance = false;
+
+    public enum HeaderColorMode {
+        NONE,
+        AVG_OVERLAP,
+        ENHANCE
+    }
+
+    private HeaderColorMode headerColorMode = HeaderColorMode.NONE;
+
     // Load once at startup
     static {
         CompletableFuture.runAsync(() -> preloadMassData());
@@ -26467,6 +26477,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Returns the stored single-mode ModeExploration for a structure, if any,
+     * independent of which tunnel is currently active. Returns null if none.
+     */
+    public ModeExploration getSingleModeExplorationForStructure(Structure structure) {
+        if (structure == null) {
+            return null;
+        }
+        Map<Integer, ModeExploration> tunnelMap = singleModeExplorationByStructAndTunnel.get(structure);
+        if (tunnelMap == null || tunnelMap.isEmpty()) {
+            return null;
+        }
+        return tunnelMap.values().iterator().next();
+    }
+    
+    /**
      * Gets the ModeExploration for a specific structure and tunnel. Returns
      * null if not found.
      */
@@ -42926,14 +42951,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setColoringByAverageOverlap(boolean selected) {
-        coloringByAverageOveralp = selected;
-        if (getDataset(NMADataType.NMA) != null) {
-            getDataset(NMADataType.NMA).repaintJFreeChart();
-        }
+        setHeaderColorMode(selected ? HeaderColorMode.AVG_OVERLAP : HeaderColorMode.NONE);
     }
 
     public Boolean getColoringByAverageOverlap() {
         return coloringByAverageOveralp;
+    }
+
+    public void setColoringByEnhance(boolean selected) {
+        setHeaderColorMode(selected ? HeaderColorMode.ENHANCE : HeaderColorMode.NONE);
+    }
+
+    public boolean getColoringByEnhance() {
+        return coloringByEnhance;
+    }
+
+    public boolean isColoringByEnhance() {
+        return coloringByEnhance;
     }
 
     public boolean isSorting() {
@@ -42946,6 +42980,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public boolean isColoringByAverageOveralp() {
         return coloringByAverageOveralp;
+    }
+
+    public void setHeaderColorMode(HeaderColorMode mode) {
+        headerColorMode = (mode == null) ? HeaderColorMode.NONE : mode;
+        coloringByAverageOveralp = (headerColorMode == HeaderColorMode.AVG_OVERLAP);
+        coloringByEnhance = (headerColorMode == HeaderColorMode.ENHANCE);
+        if (getDataset(NMADataType.NMA) != null) {
+            getDataset(NMADataType.NMA).repaintJFreeChart();
+        }
+    }
+
+    public HeaderColorMode getHeaderColorMode() {
+        return headerColorMode;
     }
 
     public void storeSingleMatrixPlotSize(double height, double width) {

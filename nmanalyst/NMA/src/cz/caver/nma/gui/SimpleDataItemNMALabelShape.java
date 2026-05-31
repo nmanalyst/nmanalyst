@@ -28,10 +28,17 @@ public class SimpleDataItemNMALabelShape extends RectangularDataItemShape {
     public void drawImpl(Graphics2D g2d) {
 
         LinkedHashMap<NMA, Double> map = null;
-        if (nmaController.isColoringByAverageOveralp()) {
-            map = nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure());
-        } else {
-            map = nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure());
+        switch (nmaController.getHeaderColorMode()) {
+            case AVG_OVERLAP:
+                map = nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure());
+                break;
+            case ENHANCE:
+                map = nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure());
+                break;
+            case NONE:
+            default:
+                map = null;
+                break;
         }
 
         Color color = new Color(240, 240, 240);
@@ -57,17 +64,6 @@ public class SimpleDataItemNMALabelShape extends RectangularDataItemShape {
 
         }
 
-        /*if (!nmaController.getNmaCombinationMap().isEmpty()) {
-            int cpty = 10;
-            for (Entry<NMACombination, Double> entryComb : nmaController.getNmaCombinationMap().entrySet()) {
-                if (entryComb.getKey().getNmalist().contains(getDataItem())) {
-                    g2d.setColor(entryComb.getKey().getColor());
-                    g2d.drawRect((int) shape.getX(), (int) shape.getHeight() - cpty, (int) shape.getWidth(), 10);
-                    g2d.fillRect((int) shape.getX(), (int) shape.getHeight() - cpty, (int) shape.getWidth(), 10);
-                    cpty += 10;
-                }
-            }
-        }*/
         g2d.setColor(color.toColor());
 
         g2d.fill(shape);
@@ -76,13 +72,9 @@ public class SimpleDataItemNMALabelShape extends RectangularDataItemShape {
             g2d.setColor(Color.BLUE.toColor());
             g2d.fill(new Rectangle2D.Double(shape.getX(), shape.getY(), shape.getWidth(), 5));
 
-//            g2d.setStroke(new BasicStroke(2));
             g2d.setColor(Color.BLACK.toColor());
             g2d.draw(new Rectangle2D.Double(shape.getX(), shape.getY(), shape.getWidth(), shape.getHeight() - 1));
         }
-
-        //g2d.drawRect((int) shape.getX(), (int) shape.getHeight() - 20, (int) shape.getWidth(), 20);
-        // g2d.fillRect((int) shape.getX(), (int) shape.getHeight() - 20, (int) shape.getWidth(), 20);
     }
 
 }

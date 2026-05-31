@@ -414,7 +414,9 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
             @Override
             public void hierarchyChanged(HierarchyEvent e) {
                 if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0
-                        && isShowing() && !processedInitialLayout) {
+                        && isShowing() && !processedInitialLayout
+                        && !java.beans.Beans.isDesignTime()
+                        && nmaController != null) {
                     setupCursorOverlay();
                     processedInitialLayout = true;
                 }
