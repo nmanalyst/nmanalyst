@@ -1,5 +1,7 @@
 package cz.caver.nma.computation;
 
+import cz.caver.nma.model.ModeTrajectory;
+
 /**
  * Configuration settings for the mode combination suggestion computation.
  *
@@ -59,6 +61,13 @@ public class SuggestionSettings {
     }
 
     // ==================== Default Values ====================
+    public static final int DEFAULT_NEIGHBOR_SPAN = ModeTrajectory.DEFAULT_NEIGHBOR_SPAN; // 2
+    private final int neighborSpan;
+
+    public int getNeighborSpan() {
+        return neighborSpan;
+    }
+
     /**
      * Default algorithm mode.
      */
@@ -98,6 +107,7 @@ public class SuggestionSettings {
         this.sphereCoverageThreshold = builder.sphereCoverageThreshold;
         this.suspiciousThreshold = builder.suspiciousThreshold;
         this.reliabilityThreshold = builder.reliabilityThreshold;
+        this.neighborSpan = builder.neighborSpan;
     }
 
     // ==================== Accessors ====================
@@ -199,6 +209,7 @@ public class SuggestionSettings {
         private double sphereCoverageThreshold = DEFAULT_SPHERE_COVERAGE_THRESHOLD;
         private double suspiciousThreshold = DEFAULT_SUSPICIOUS_THRESHOLD;
         private double reliabilityThreshold = DEFAULT_RELIABILITY_THRESHOLD;
+        private int neighborSpan = DEFAULT_NEIGHBOR_SPAN;
 
         public Builder algorithmMode(AlgorithmMode mode) {
             this.algorithmMode = mode != null ? mode : DEFAULT_ALGORITHM_MODE;
@@ -222,6 +233,12 @@ public class SuggestionSettings {
 
         public Builder reliabilityThreshold(double threshold) {
             this.reliabilityThreshold = clamp(threshold, 0.7, 0.95);
+            return this;
+        }
+
+        public Builder neighborSpan(int span) {
+            this.neighborSpan = Math.max(ModeTrajectory.MIN_NEIGHBOR_SPAN,
+                    Math.min(ModeTrajectory.MAX_NEIGHBOR_SPAN, span));
             return this;
         }
 

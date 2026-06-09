@@ -26,6 +26,7 @@ import cz.caver.nma.SuggestionResult;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.SuggestionSettingsManager;
 import cz.caver.nma.model.ModeExploration;
+import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.renderer.NMAActiveChainListener;
@@ -607,6 +608,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             LOG_NMA.debug("Suggestion settings dialog cancelled for " + selectedStructure.getName());
             return;
         }
+
+        // Apply the staged window to the static the backend reconstruction reads.
+        ModeTrajectory.setKabschNeighborSpan(settings.getNeighborSpan());
 
         // Store settings for next time
         SuggestionSettingsManager.getInstance().setSettings(selectedStructure, settings);

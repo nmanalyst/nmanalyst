@@ -273,6 +273,101 @@ public class KabschAlignment {
         return new KabschAlignment(rotationMatrix, centroidP_A, centroidQ_A, rmsd);
     }
 
+    /**
+     * Diagnostic: relative gap between the two most-positive eigenvalues of the
+     * 4×4 profit matrix N, (λ1 − λ2)/|λ1|. Small ⇒ the optimal rotation axis is
+     * ill-determined (near-collinear window) — the Kabsch analogue of the
+     * Kearsley K-matrix degeneracy check. Scale-invariant, so no coordinate
+     * scaling is applied. Additive: does not affect the alignment path.
+     */
+    public static double eigenGapRatio(double[][] sourcePoints, double[][] targetPoints, double[] masses) {
+        int n = sourcePoints.length;
+        if (n < 3 || targetPoints.length != n) {
+            return 0.0;
+        }
+
+        double[] weights;
+        if (masses != null) {
+            weights = normalizeMasses(masses);
+        } else {
+            weights = new double[n];
+            for (int i = 0; i < n; i++) {
+                weights[i] = 1.0 / n;
+            }
+        }
+
+        Vector3f[] src = new Vector3f[n];
+        Vector3f[] tgt = new Vector3f[n];
+        for (int i = 0; i < n; i++) {
+            src[i] = new Vector3f((float) sourcePoints[i][0], (float) sourcePoints[i][1], (float) sourcePoints[i][2]);
+            tgt[i] = new Vector3f((float) targetPoints[i][0], (float) targetPoints[i][1], (float) targetPoints[i][2]);
+        }
+
+        Vector3f cP = computeWeightedCentroid(src, weights);
+        Vector3f cQ = computeWeightedCentroid(tgt, weights);
+
+        // Cross-covariance M (mirrors alignWeighted's M build, unscaled)
+        double[][] M = new double[3][3];
+        for (int i = 0; i < n; i++) {
+            double w = weights[i];
+            double px = src[i].x - cP.x, py = src[i].y - cP.y, pz = src[i].z - cP.z;
+            double qx = tgt[i].x - cQ.x, qy = tgt[i].y - cQ.y, qz = tgt[i].z - cQ.z;
+            M[0][0] += w * px * qx;
+            M[0][1] += w * px * qy;
+            M[0][2] += w * px * qz;
+            M[1][0] += w * py * qx;
+            M[1][1] += w * py * qy;
+            M[1][2] += w * py * qz;
+            M[2][0] += w * pz * qx;
+            M[2][1] += w * pz * qy;
+            M[2][2] += w * pz * qz;
+        }
+
+        double Sxx = M[0][0], Sxy = M[0][1], Sxz = M[0][2];
+        double Syx = M[1][0], Syy = M[1][1], Syz = M[1][2];
+        double Szx = M[2][0], Szy = M[2][1], Szz = M[2][2];
+
+        double[][] N = new double[4][4];
+        N[0][0] = Sxx + Syy + Szz;
+        N[0][1] = Syz - Szy;
+        N[0][2] = Szx - Sxz;
+        N[0][3] = Sxy - Syx;
+        N[1][0] = N[0][1];
+        N[1][1] = Sxx - Syy - Szz;
+        N[1][2] = Sxy + Syx;
+        N[1][3] = Szx + Sxz;
+        N[2][0] = N[0][2];
+        N[2][1] = N[1][2];
+        N[2][2] = -Sxx + Syy - Szz;
+        N[2][3] = Syz + Szy;
+        N[3][0] = N[0][3];
+        N[3][1] = N[1][3];
+        N[3][2] = N[2][3];
+        N[3][3] = -Sxx - Syy + Szz;
+
+        double[] v1 = largestEigenvector4x4(N);
+        double l1 = computeRayleighQuotient(N, v1);
+
+        // Deflate N by λ1·v1·v1ᵀ, then find the most-positive eigenvalue of the remainder
+        double[][] N2 = new double[4][4];
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                N2[i][j] = N[i][j] - l1 * v1[i] * v1[j];
+            }
+        }
+        double[][] seeds = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}, {1, 1, 1, 1}};
+        double l2 = Double.NEGATIVE_INFINITY;
+        for (double[] seed : seeds) {
+            double[] v = powerIteration(N2, seed, 100, 1e-12);
+            l2 = Math.max(l2, computeRayleighQuotient(N2, v));
+        }
+
+        if (Math.abs(l1) < 1e-12) {
+            return 0.0;
+        }
+        return (l1 - l2) / Math.abs(l1);
+    }
+
     // ==================== Transformation Methods ====================
     /**
      * Transforms a point from source space to target space. Transformation: q =

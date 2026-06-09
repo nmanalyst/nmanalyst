@@ -2213,14 +2213,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (activeNma != null) {
                             LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
                             result = modeTraj.compTrajectoryUnified(
-                                    new HashSet<>(Arrays.asList(activeNma)), this::progress);
+                                    new LinkedHashSet<>(Arrays.asList(activeNma)), this::progress);   // was new HashSet<>
                             LOG_NMA.info("Single mode trajectory computation completed");
                             setActiveTrajectoryModes(struct, Arrays.asList(activeNma.getNumber() + 1));
                         } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
                             LOG_NMA.info("Computing trajectory for combined modes");
                             result = modeTraj.compTrajectoryUnified(
-                                    new HashSet<>(activeCombination.getNmaSet()), this::progress);
-                            LOG_NMA.info("Combined modes trajectory computation completed");
+                                    new LinkedHashSet<>(activeCombination.getNmaSet()), this::progress);   // was new HashSet<>
                             List<Integer> listActiveModeNumbers = activeCombination.getNmaSet().stream()
                                     .map(m -> m.getNumber() + 1).collect(Collectors.toList());
                             setActiveTrajectoryModes(struct, listActiveModeNumbers);
@@ -4981,6 +4980,62 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         baseMaps.add(new HashMap<>());
         LinkedList<Entry<NMA, List<Float>>> pairs = new LinkedList<>(map.entrySet());
         return Combinations2(baseMaps, pairs);
+    }
+
+    public Boolean isThermalAmplitudeWeighting() {
+        return true;
+    }
+
+    /**
+     * Per-mode thermal weights for COMBINED chart paths (CNMV).
+     *
+     * <p>
+     * Shape is 1/f_k (Gō's theorem: RMS amplitude ∝ 1/√λ), but normalized so Σ
+     * w_k² = N rather than max = 1. This preserves the total deformation-energy
+     * budget that the existing amplitude/√N global scaling assumes, so the
+     * squared overlap metric stays within [0,1]. Distinct from ModeTrajectory's
+     * computeThermalWeights (which uses max = 1.0 for animation).</p>
+     */
+    private Map<NMA, Float> computeThermalWeightsEnergyNormalized(List<NMA> modes) {
+        Map<NMA, Float> w = new HashMap<>(modes.size() * 2);
+        if (modes.isEmpty()) {
+            return w;
+        }
+
+        // Raw 1/√λ per mode (= 1/ω ∝ 1/f)
+        double[] raw = new double[modes.size()];
+        double sumSq = 0.0;
+        boolean anyValid = false;
+        for (int i = 0; i < modes.size(); i++) {
+            double lambda = modeEigenvalue(modes.get(i));
+            if (lambda > 0) {
+                raw[i] = 1.0 / Math.sqrt(lambda);
+                anyValid = true;
+            } else {
+                raw[i] = 1.0;            // fallback for non-positive eigenvalue
+            }
+            sumSq += raw[i] * raw[i];
+        }
+
+        if (!anyValid || sumSq <= 0) {
+            LOG_NMA.warn("computeThermalWeightsEnergyNormalized: no usable eigenvalues — "
+                    + "falling back to uniform weights (all 1.0)");
+            for (NMA m : modes) {
+                w.put(m, 1f);
+            }
+            return w;
+        }
+
+        // Scale so Σ w_k² = N  ⇒  factor = √(N / Σ raw²)
+        double factor = Math.sqrt(modes.size() / sumSq);
+        for (int i = 0; i < modes.size(); i++) {
+            w.put(modes.get(i), (float) (raw[i] * factor));
+        }
+        return w;
+    }
+
+    private double modeEigenvalue(NMA m) {
+        return m.getNmas().getEigenvalues().get(m.getNumber());
     }
 
     public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
@@ -8544,26 +8599,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 positions = new ArrayList<>(0);
             }
 
-            // ============ Phase-aware coefficients ============
+            // ============ Phase-aware, thermally-weighted coefficients ============
             List<NMA> modeList = new ArrayList<>(modes);
+            final Map<NMA, Float> overlayWeights = computeThermalWeightsEnergyNormalized(modeList);
             List<Float> coefficients = new ArrayList<>();
 
             NMACombination phaseSelection = activeCnmvPhaseSelection;
-            if (phaseSelection != null
+            boolean usingExplicitPhases = phaseSelection != null
                     && phaseSelection.getPhases() != null
-                    && phaseSelection.getPhases().size() == N) {
-                // Use specific phases from CNMV column header selection
+                    && phaseSelection.getPhases().size() == N;
+
+            if (usingExplicitPhases) {
                 LOG_NMA.info("Combo overlay: using CNMV phases " + phaseSelection.getPhases());
-                for (int i = 0; i < N; i++) {
-                    float phaseSign = Math.signum(phaseSelection.getPhases().get(i));
-                    coefficients.add(phaseSign * scaledAmplitude);
-                }
             } else {
-                // Default: all-positive phases
                 LOG_NMA.info("Combo overlay: using all-positive phases");
+            }
+
+            for (int i = 0; i < N; i++) {
+                NMA nm = modeList.get(i);
+                float w = overlayWeights.getOrDefault(nm, 1f);
+                float phaseSign = usingExplicitPhases
+                        ? Math.signum(phaseSelection.getPhases().get(i))
+                        : 1f;
+                coefficients.add(phaseSign * scaledAmplitude * w);
+            }
+
+            if (usingExplicitPhases) {
+                StringBuilder verify = new StringBuilder("[");
                 for (int i = 0; i < N; i++) {
-                    coefficients.add(scaledAmplitude);
+                    if (i > 0) {
+                        verify.append(", ");
+                    }
+                    float s = Math.signum(phaseSelection.getPhases().get(i));
+                    verify.append(s < 0 ? "-" : "").append(modeList.get(i).getNumber() + 1);
                 }
+                verify.append("]");
+                LOG_NMA.error("Combo overlay sign/mode order = " + verify
+                        + "  (must match the selected CNMV column tooltip)");
             }
 
             Map<Atom, Vector3f> snapMap = computeCombination(modeList, calphaAtoms, coefficients, modeExpl);
@@ -8912,7 +8984,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     int combinedModeCount = getActiveCombinationByStruct(struct).getNmaSet().size();
                     float amplitude = (float) finalModeExpl.getAmplitude();
                     float scaledAmplitude = (float) (amplitude / Math.sqrt(combinedModeCount));
-                    Float[] coeffArrayInit = new Float[]{scaledAmplitude, -scaledAmplitude};
+
                     LOG_NMA.info("CNMV amplitude scaling: raw=" + amplitude
                             + ", modes=" + combinedModeCount
                             + ", scaled=" + scaledAmplitude + " (1/√" + combinedModeCount + ")");
@@ -8940,9 +9012,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
 
+                    // Adding the thermal weights in the normal mode combination
+                    final Map<NMA, Float> cnmvWeights = computeThermalWeightsEnergyNormalized(
+                            new ArrayList<>(getActiveCombinationByStruct(struct).getNmaSet()));
+
                     HashMap<NMA, List<Float>> input = new HashMap<>();
                     for (NMA nm : getActiveCombinationByStruct(struct).getNmaSet()) {
-                        input.put(nm, Arrays.asList(coeffArrayInit));
+                        float w = cnmvWeights.getOrDefault(nm, 1f);
+                        input.put(nm, Arrays.asList(scaledAmplitude * w, -scaledAmplitude * w));
                     }
                     List<HashMap<NMA, Float>> out = Combinations(input);
 
@@ -13416,6 +13493,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return currSnap;
     }
 
+    @Deprecated  // Kearsley quaternion path, retired in favour of rebuildSCKabsch. No live caller.
     public void addTunnelForSnapWithCompSphereLocal(Structure struct, AtomicInteger i, AtomicInteger snapId1, float amplitude,
             ModeTrajectory modeTraj, NMAs nma_s, Tunnel tunnel, List<Vector3f> positions, HashMap<Atom, Vector3f> posInitMap, HashMap<Atom, Vector3f> posInitTunnel) throws IncompleteDataException {
         // Add TunnelSnapshot at amplitude 0 for mode 7
@@ -26490,7 +26568,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         return tunnelMap.values().iterator().next();
     }
-    
+
     /**
      * Gets the ModeExploration for a specific structure and tunnel. Returns
      * null if not found.
@@ -43095,6 +43173,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return true;
     }
 
+    @Deprecated
     public boolean isScRebuildReworkedKonradQuaternion() {
         return true;
     }

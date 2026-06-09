@@ -504,6 +504,12 @@
                                       <Component id="amplitudeLabel" min="-2" max="-2" attributes="0"/>
                                       <EmptySpace min="-2" pref="6" max="-2" attributes="0"/>
                                       <Component id="amplitude" min="-2" max="-2" attributes="0"/>
+                                      <EmptySpace min="-2" pref="6" max="-2" attributes="0"/>
+                                      <Component id="trajSpanLabel" min="-2" max="-2" attributes="0"/>
+                                      <EmptySpace min="-2" pref="6" max="-2" attributes="0"/>
+                                      <Component id="trajSpanSpinner" min="-2" pref="48" max="-2" attributes="0"/>
+                                      <EmptySpace min="-2" pref="6" max="-2" attributes="0"/>
+                                      <Component id="trajSpanAtomsLabel" min="-2" max="-2" attributes="0"/>
                                       <EmptySpace max="32767" attributes="0"/>
                                       <Component id="modeInfoLabel" min="-2" max="-2" attributes="0"/>
                                   </Group>
@@ -534,6 +540,9 @@
                               <Group type="103" groupAlignment="3" attributes="0">
                                   <Component id="amplitudeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                                   <Component id="amplitude" alignment="3" min="-2" max="-2" attributes="0"/>
+                                  <Component id="trajSpanLabel" alignment="3" min="-2" max="-2" attributes="0"/>
+                                  <Component id="trajSpanSpinner" alignment="3" min="-2" max="-2" attributes="0"/>
+                                  <Component id="trajSpanAtomsLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                                   <Component id="modeInfoLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                               </Group>
                               <EmptySpace min="6" pref="6" max="-2" attributes="0"/>
@@ -747,6 +756,34 @@
                         </Property>
                       </Properties>
                     </Component>
+                    <Component class="javax.swing.JLabel" name="trajSpanLabel">
+                      <Properties>
+                        <Property name="text" type="java.lang.String" editor="org.netbeans.modules.form.RADConnectionPropertyEditor">
+                          <Connection code="&quot;C&#x3b1; window:&quot;" type="code"/>
+                        </Property>
+                        <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.form.RADConnectionPropertyEditor">
+                          <Connection code="&quot;&lt;html&gt;C&#x3b1; atoms each side of a residue for the side-chain superposition.&lt;br&gt;1=3 atoms (sharpest), 2=5 (default), 3=7, 4=9 (smoothest).&lt;/html&gt;&quot;" type="code"/>
+                        </Property>
+                      </Properties>
+                    </Component>
+                    <Component class="javax.swing.JSpinner" name="trajSpanSpinner">
+                      <Events>
+                        <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="trajSpanSpinnerStateChanged"/>
+                      </Events>
+                    </Component>
+                    <Component class="javax.swing.JLabel" name="trajSpanAtomsLabel">
+                      <Properties>
+                        <Property name="font" type="java.awt.Font" editor="org.netbeans.beaninfo.editors.FontEditor">
+                          <Font name="Tahoma" size="11" style="2"/>
+                        </Property>
+                        <Property name="foreground" type="java.awt.Color" editor="org.netbeans.beaninfo.editors.ColorEditor">
+                          <Color blue="66" green="66" red="66" type="rgb"/>
+                        </Property>
+                        <Property name="text" type="java.lang.String" editor="org.netbeans.modules.form.RADConnectionPropertyEditor">
+                          <Connection code="&quot;(5 atoms)&quot;" type="code"/>
+                        </Property>
+                      </Properties>
+                    </Component>
                     <Component class="javax.swing.JSlider" name="nmaSlider">
                       <Properties>
                         <Property name="majorTickSpacing" type="int" value="1"/>
@@ -756,6 +793,7 @@
                         <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
                           <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="NMATopComponent.nmaSlider.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
                         </Property>
+                        <Property name="value" type="int" value="5"/>
                         <Property name="minimumSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
                           <Dimension value="[120, 25]"/>
                         </Property>

@@ -756,6 +756,15 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         java.awt.Dimension preferredAtInit = getPreferredSize();
         int verticalScrollBarWidth = jScrollPane4.getVerticalScrollBar().getPreferredSize().width;
         setMinimumSize(new java.awt.Dimension(preferredAtInit.width + verticalScrollBarWidth, 0));
+
+        trajSpanSpinner.setModel(new javax.swing.SpinnerNumberModel(
+                ModeTrajectory.getTrajectoryNeighborSpan(), // current value
+                ModeTrajectory.MIN_NEIGHBOR_SPAN,
+                ModeTrajectory.MAX_NEIGHBOR_SPAN,
+                1));
+        ((javax.swing.JSpinner.DefaultEditor) trajSpanSpinner.getEditor()).getTextField().setColumns(2);
+        int span = ModeTrajectory.getTrajectoryNeighborSpan();
+        trajSpanAtomsLabel.setText("(" + (1 + 2 * span) + " atoms)");
     }
 
     /**
@@ -963,6 +972,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         amplitudeLabel = new javax.swing.JLabel();
         amplitude = new javax.swing.JLabel();
         jLabel5 = new javax.swing.JLabel();
+        trajSpanLabel = new javax.swing.JLabel();
+        trajSpanSpinner = new javax.swing.JSpinner();
+        trajSpanAtomsLabel = new javax.swing.JLabel();
         nmaSlider = new javax.swing.JSlider();
         jLabel6 = new javax.swing.JLabel();
         modeInfoLabel = new javax.swing.JLabel();
@@ -1313,11 +1325,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel5, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel5.text")); // NOI18N
 
+        org.openide.awt.Mnemonics.setLocalizedText(trajSpanLabel, "Cα window:");
+        trajSpanLabel.setToolTipText("<html>Cα atoms each side of a residue for the side-chain superposition.<br>1=3 atoms (sharpest), 2=5 (default), 3=7, 4=9 (smoothest).</html>");
+
+        trajSpanSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent evt) {
+                trajSpanSpinnerStateChanged(evt);
+            }
+        });
+
+        trajSpanAtomsLabel.setFont(new java.awt.Font("Tahoma", 2, 11)); // NOI18N
+        trajSpanAtomsLabel.setForeground(new java.awt.Color(102, 102, 102));
+        org.openide.awt.Mnemonics.setLocalizedText(trajSpanAtomsLabel, "(5 atoms)");
+
         nmaSlider.setMajorTickSpacing(1);
         nmaSlider.setMaximum(10);
         nmaSlider.setMinimum(1);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
+        nmaSlider.setValue(5);
         nmaSlider.setMinimumSize(new java.awt.Dimension(120, 25));
         nmaSlider.setName("Amplitude"); // NOI18N
         nmaSlider.setRequestFocusEnabled(false);
@@ -1354,6 +1380,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(amplitudeLabel)
                         .addGap(6, 6, 6)
                         .addComponent(amplitude)
+                        .addGap(6, 6, 6)
+                        .addComponent(trajSpanLabel)
+                        .addGap(6, 6, 6)
+                        .addComponent(trajSpanSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(6, 6, 6)
+                        .addComponent(trajSpanAtomsLabel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                         .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addGroup(jPanel8Layout.createSequentialGroup()
@@ -1378,6 +1410,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(amplitudeLabel)
                     .addComponent(amplitude)
+                    .addComponent(trajSpanLabel)
+                    .addComponent(trajSpanSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(trajSpanAtomsLabel)
                     .addComponent(modeInfoLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(6, 6, 6)
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
@@ -1651,6 +1686,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             .addComponent(jScrollPane4)
         );
     }// </editor-fold>//GEN-END:initComponents
+
+    private void trajSpanSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {
+        int span = (Integer) trajSpanSpinner.getValue();
+        ModeTrajectory.setTrajectoryNeighborSpan(span);
+        trajSpanAtomsLabel.setText("(" + (1 + 2 * span) + " atoms)");
+    }
 
     private void advancedSettingsCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_advancedSettingsCheckBoxActionPerformed
         advancedSettings = advancedSettingsCheckBox.isSelected();
@@ -4255,6 +4296,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel swatchPositive;
     private javax.swing.JList<NMA> testListSel;
     private javax.swing.JPanel testListSelSelectionPanel;
+    private javax.swing.JLabel trajSpanAtomsLabel;
+    private javax.swing.JLabel trajSpanLabel;
+    private javax.swing.JSpinner trajSpanSpinner;
     private javax.swing.JCheckBox trajToAllTunnelsCheckBox;
     private javax.swing.JLabel tunnelHeader;
     // End of variables declaration//GEN-END:variables

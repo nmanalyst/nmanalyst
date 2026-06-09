@@ -48,9 +48,6 @@ public class SuggestionSettingsDialog extends JDialog {
     private JButton buttonCancel;
     private JButton buttonResetDefaults;
 
-    // Experimental options
-    private JCheckBox checkboxUseKabsch;
-
     // Experimental options - Kabsch neighbor count
     private JSpinner spinnerKabschNeighbors;
     private JLabel labelKabschNeighbors;
@@ -70,9 +67,9 @@ public class SuggestionSettingsDialog extends JDialog {
         }
 
         initComponents();
-        layoutComponents();              // ← Move this BEFORE populateFromSettings
+        layoutComponents();
         setupListeners();
-        populateFromSettings(initialSettings);  // ← Now advancedPanel exists
+        populateFromSettings(initialSettings);
 
         pack();
         setMinimumSize(new Dimension(420, 320));
@@ -141,17 +138,6 @@ public class SuggestionSettingsDialog extends JDialog {
         buttonRun = new JButton("Run");
         buttonCancel = new JButton("Cancel");
         buttonResetDefaults = new JButton("Reset to Defaults");
-
-        // Experimental options
-        checkboxUseKabsch = new JCheckBox("Use Kabsch algorithm for trajectory (experimental)");
-        checkboxUseKabsch.setSelected(ModeTrajectory.isUseKabschForTrajectory());
-        checkboxUseKabsch.setToolTipText(
-                "<html><b>Experimental: Kabsch SVD alignment</b><br><br>"
-                + "Uses Kabsch algorithm instead of CombinatorialExtensions<br>"
-                + "for side-chain rebuilding during trajectory computation.<br><br>"
-                + "Enable this to compare trajectory visualization between<br>"
-                + "the two alignment methods.<br><br>"
-                + "<i>Default: OFF (uses proven CE algorithm)</i></html>");
 
         // Kabsch neighbor count spinner
         SpinnerNumberModel neighborModel = new SpinnerNumberModel(
@@ -275,37 +261,24 @@ public class SuggestionSettingsDialog extends JDialog {
         // ========== Experimental options panel ==========
         JPanel experimentalPanel = new JPanel();
         experimentalPanel.setLayout(new BoxLayout(experimentalPanel, BoxLayout.Y_AXIS));
-        experimentalPanel.setBorder(BorderFactory.createTitledBorder("Experimental"));
+        experimentalPanel.setBorder(BorderFactory.createTitledBorder("Side-chain reconstruction"));
         experimentalPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        // Kabsch checkbox
-        checkboxUseKabsch.setAlignmentX(Component.LEFT_ALIGNMENT);
-        experimentalPanel.add(checkboxUseKabsch);
-
-        JLabel kabschHint = new JLabel("    (Affects trajectory visualization and suggestion algorithm)");
-        kabschHint.setFont(kabschHint.getFont().deriveFont(Font.ITALIC, 11f));
-        kabschHint.setForeground(Color.GRAY);
-        kabschHint.setAlignmentX(Component.LEFT_ALIGNMENT);
-        experimentalPanel.add(kabschHint);
-
-        experimentalPanel.add(Box.createVerticalStrut(8));
 
         // Kabsch neighbor count panel
         JPanel neighborPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
 
+        labelKabschNeighbors = new JLabel("Cα alignment window:");
         String neighborTooltip
-                = "<html><b>Kabsch neighbor span</b><br><br>"
-                + "Number of Cα atoms on each side of the central residue<br>"
-                + "used for local rigid-body alignment.<br><br>"
-                + "<b>Span → Total atoms:</b><br>"
-                + "  1 → 3 atoms (like Hinsen method)<br>"
+                = "<html><b>Cα alignment window</b><br><br>"
+                + "Number of Cα atoms on each side of the central residue used for the<br>"
+                + "local rigid-body superposition that places each side chain.<br><br>"
+                + "<b>Span → total atoms:</b><br>"
+                + "  1 → 3 atoms (sharpest local signal, least stable)<br>"
                 + "  2 → 5 atoms (default, balanced)<br>"
-                + "  3 → 7 atoms (smoother, slower)<br>"
+                + "  3 → 7 atoms (smoother)<br>"
                 + "  4 → 9 atoms (smoothest, slowest)<br><br>"
-                + "<i>Smaller values capture more local deformation.<br>"
-                + "Larger values produce smoother, more averaged motion.</i></html>";
-
-        labelKabschNeighbors = new JLabel("Neighbor span:");
+                + "<i>Smaller captures more local deformation; larger averages it out<br>"
+                + "but is better conditioned near chain termini.</i></html>";
         labelKabschNeighbors.setToolTipText(neighborTooltip);
 
         JLabel neighborIndicator = new JLabel(" ⓘ");
@@ -338,7 +311,7 @@ public class SuggestionSettingsDialog extends JDialog {
         experimentalPanel.add(neighborPanel);
 
         // Enable/disable neighbor spinner based on Kabsch checkbox
-        updateKabschControlsEnabled();
+        updateSpanControlEnabled();
 
         contentPanel.add(experimentalPanel);
 
@@ -357,10 +330,12 @@ public class SuggestionSettingsDialog extends JDialog {
     /**
      * Updates the enabled state of Kabsch-related controls based on checkbox.
      */
-    private void updateKabschControlsEnabled() {
-        boolean kabschEnabled = checkboxUseKabsch.isSelected();
-        spinnerKabschNeighbors.setEnabled(kabschEnabled);
-        labelKabschNeighbors.setEnabled(kabschEnabled);
+    private void updateSpanControlEnabled() {
+        // The window only matters when a side-chain rebuild actually runs.
+        // Cα-only does no rebuild, so the spinner is irrelevant there.
+        boolean scRebuildUsed = radioAutomatic.isSelected() || radioFullSidechain.isSelected();
+        spinnerKabschNeighbors.setEnabled(scRebuildUsed);
+        labelKabschNeighbors.setEnabled(scRebuildUsed);
     }
 
     /**
@@ -392,22 +367,13 @@ public class SuggestionSettingsDialog extends JDialog {
 
     private void setupListeners() {
         // Algorithm mode changes
-        ActionListener modeListener = e -> updateAdvancedPanelVisibility();
+        ActionListener modeListener = e -> {
+            updateAdvancedPanelVisibility();
+            updateSpanControlEnabled();
+        };
         radioAutomatic.addActionListener(modeListener);
         radioCalphaOnly.addActionListener(modeListener);
         radioFullSidechain.addActionListener(modeListener);
-
-// ========== Kabsch toggle ==========
-        checkboxUseKabsch.addActionListener(e -> {
-            ModeTrajectory.setUseKabschForTrajectory(checkboxUseKabsch.isSelected());
-            updateKabschControlsEnabled();
-        });
-
-        // ========== Kabsch neighbor span ==========
-        spinnerKabschNeighbors.addChangeListener(e -> {
-            int span = (Integer) spinnerKabschNeighbors.getValue();
-            ModeTrajectory.setKabschNeighborSpan(span);
-        });
 
         // Run button
         buttonRun.addActionListener(e -> {
@@ -425,12 +391,6 @@ public class SuggestionSettingsDialog extends JDialog {
         // Reset to defaults button
         buttonResetDefaults.addActionListener(e -> {
             populateFromSettings(SuggestionSettings.defaults());
-            // Also reset experimental Kabsch settings
-            ModeTrajectory.setUseKabschForTrajectory(false);
-            ModeTrajectory.setKabschNeighborSpan(ModeTrajectory.DEFAULT_NEIGHBOR_SPAN);
-            checkboxUseKabsch.setSelected(false);
-            spinnerKabschNeighbors.setValue(ModeTrajectory.DEFAULT_NEIGHBOR_SPAN);
-            updateKabschControlsEnabled();
         });
 
         // Escape key closes dialog
@@ -464,10 +424,9 @@ public class SuggestionSettingsDialog extends JDialog {
         spinnerSphereCoverage.setValue((int) (settings.getSphereCoverageThreshold() * 100));
         spinnerTangentiality.setValue(settings.getSuspiciousThreshold());
 
-// ========== Sync Kabsch controls with static flags ==========
-        checkboxUseKabsch.setSelected(ModeTrajectory.isUseKabschForTrajectory());
-        spinnerKabschNeighbors.setValue(ModeTrajectory.getKabschNeighborSpan());
-        updateKabschControlsEnabled();
+        // ========== Sync Kabsch controls with static flags ==========
+        spinnerKabschNeighbors.setValue(settings.getNeighborSpan());
+        updateSpanControlEnabled();
 
         updateAdvancedPanelVisibility();
     }
@@ -490,6 +449,7 @@ public class SuggestionSettingsDialog extends JDialog {
                 .cumulativeContributionThreshold(((Integer) spinnerCumulativeContribution.getValue()) / 100.0)
                 .sphereCoverageThreshold(((Integer) spinnerSphereCoverage.getValue()) / 100.0)
                 .suspiciousThreshold((Double) spinnerTangentiality.getValue())
+                .neighborSpan((Integer) spinnerKabschNeighbors.getValue())
                 .build();
     }
 

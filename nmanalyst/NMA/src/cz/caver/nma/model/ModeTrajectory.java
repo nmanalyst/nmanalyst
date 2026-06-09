@@ -238,6 +238,26 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public static final int DEFAULT_NEIGHBOR_SPAN = 2;  // 5 atoms
 
     /**
+     * Cα alignment window for the VISUAL trajectory rebuild only. Independent
+     * of kabschNeighborSpan (which serves tunnel-analysis: SNMV/CNMV/Suggest).
+     */
+    private static volatile int trajectoryNeighborSpan = DEFAULT_NEIGHBOR_SPAN;
+
+    public static void setTrajectoryNeighborSpan(int span) {
+        if (span < MIN_NEIGHBOR_SPAN || span > MAX_NEIGHBOR_SPAN) {
+            throw new IllegalArgumentException(
+                    "Trajectory neighbor span must be between " + MIN_NEIGHBOR_SPAN + " and " + MAX_NEIGHBOR_SPAN);
+        }
+        trajectoryNeighborSpan = span;
+        Logger.getLogger(ModeTrajectory.class.getName()).info(
+                "Trajectory neighbor span set to: " + span + " (" + (1 + 2 * span) + " atoms total)");
+    }
+
+    public static int getTrajectoryNeighborSpan() {
+        return trajectoryNeighborSpan;
+    }
+
+    /**
      * Sets the neighbor span for Kabsch alignment.
      *
      * @param span Number of atoms on each side of center (1-4)
@@ -728,6 +748,31 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         double[] coeffArray = coeffList.toArray();
 
+        // ===== Per-mode amplitude weighting + sign, built ONCE for this trajectory =====
+        // Freeze a single mode ordering so coeffFloatList and the mode-vector list built
+        // inside computeSnapshot are paired by the same index.
+        final List<NMA> orderedModes = new ArrayList<>(nmaList);
+        final boolean thermalWeighting = nmaController.isThermalAmplitudeWeighting();
+        final Map<NMA, Float> modeWeight = thermalWeighting
+                ? computeThermalWeights(orderedModes)
+                : uniformWeights(orderedModes);
+        final Map<NMA, Float> modeSign = buildSignMap(orderedModes, activeComb);
+
+        // One-time verification line (doubles as the Part-4 phase check, see below):
+        StringBuilder verify = new StringBuilder("[");
+        boolean firstVerify = true;
+        for (NMA m : orderedModes) {
+            if (!firstVerify) {
+                verify.append(", ");
+            }
+            verify.append(modeSign.getOrDefault(m, 1f) < 0f ? "-" : "").append(m.getNumber() + 1);
+            firstVerify = false;
+        }
+        verify.append("]");
+        log.info("compTrajectoryUnified: trajectory mode/sign order = " + verify
+                + "  (must match the CNMV column tooltip)  weighting="
+                + (thermalWeighting ? "thermal 1/f" : "uniform"));
+
         for (double coeff : coeffArray) {
             if (Thread.currentThread().isInterrupted()) {
                 log.info("Trajectory computation interrupted at coefficient " + coeff);
@@ -738,38 +783,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             Map<Atom, Vector3f> currSnapMap = null;
             Map<Atom, Vector3f> currSnapTransMap = null;
 
-            // Generate coefficient list for each mode
-            List<Float> coeffFloatList = new ArrayList<>();
-            double divCpt = 0;
-
-            if (nmaController.getActiveCombinationByStruct(this.structure) != null) {
-                if (nmaController.getActiveCombinationByStruct(this.structure).getPhases().isEmpty()) {
-                    log.info("compTrajectoryUnified: phases EMPTY — using unsigned coefficients");
-                    for (NMA nm : nmaList) {
-                        divCpt = divCpt + (coeff / nmaList.size());
-                        coeffFloatList.add((float) divCpt);
-                    }
-                } else {
-                    if (Math.abs(coeff - coeffArray[0]) < 1e-10) {  // Log only for first coeff
-                        log.info("compTrajectoryUnified: Using phases from activeComb: "
-                                + nmaController.getActiveCombinationByStruct(this.structure).getPhases()
-                                + " for coeff=" + coeff);
-                    }
-                    for (Float phase : nmaController.getActiveCombinationByStruct(this.structure).getPhases()) {
-                        divCpt = divCpt + (coeff / nmaList.size());
-                        if (Math.signum(phase) == -1) {
-                            coeffFloatList.add(-1f * (float) divCpt);
-                        } else {
-                            coeffFloatList.add((float) divCpt);
-                        }
-                    }
-                }
-            } else {
-                coeffFloatList.add((float) coeff);
+            // Per-mode coefficient = global sweep value × thermal weight × phase sign.
+            // No accumulation: every mode is weighted independently (uniform or 1/f).
+            List<Float> coeffFloatList = new ArrayList<>(orderedModes.size());
+            for (NMA nm : orderedModes) {
+                float w = modeWeight.getOrDefault(nm, 1f);
+                float s = modeSign.getOrDefault(nm, 1f);
+                coeffFloatList.add((float) (coeff * w * s));
             }
 
             try {
-                currSnapMap = this.computeSnapshot(calphaAtomsByChain, new ArrayList<>(nmaList), coeffFloatList);
+                currSnapMap = this.computeSnapshot(calphaAtomsByChain, orderedModes, coeffFloatList);
             } catch (IOException | IncompleteDataException ex) {
                 log.error("Error computing CA snapshot at coeff=" + coeff + " for " + this.structure.getName(), ex);
                 skippedSnapshots.incrementAndGet();
@@ -781,13 +805,16 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             }
 
             try {
-                if (nmaController.isScRebuildReworkedKonradQuaternion()) {
+                currSnapTransMap = this.rebuildSCKabsch(
+                        currSnapMap, calphaAtomsByChain, getTrajectoryNeighborSpan());
+                /*if (nmaController.isScRebuildReworkedKonradQuaternion()) {
                     currSnapTransMap = this.rebuildSCReloadedRMSReworked(
                             currSnapMap, calphaAtomsByChain, 1, 1);
-                } else {
-                    currSnapTransMap = this.rebuildSCReloaded(
-                            currSnapMap, calphaAtomsByChain, 2, 4);
                 }
+                else {
+                currSnapTransMap = this.rebuildSCReloaded(
+                currSnapMap, calphaAtomsByChain, 2, 4);
+                }*/
             } catch (IOException ex) {
                 log.error("Error rebuilding side chains at coeff=" + coeff + " for " + this.structure.getName(), ex);
                 skippedSnapshots.incrementAndGet();
@@ -902,6 +929,82 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return new EDTStructureModifier.TrajectoryModificationResult(
                 allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot,
                 skippedSnapshots.get(), totalSteps, skippedCoeffDetails);
+    }
+
+    private Map<NMA, Float> uniformWeights(List<NMA> modes) {
+        Map<NMA, Float> w = new HashMap<>(modes.size() * 2);
+        for (NMA m : modes) {
+            w.put(m, 1f);
+        }
+        return w;
+    }
+
+    /**
+     * Thermal-equilibrium amplitude weights. By Gō's theorem the per-mode
+     * mean-square displacement scales as 1/ω², so the RMS amplitude scales as
+     * 1/ω ∝ 1/√λ. Weights are normalized so the softest active mode = 1.0,
+     * matching the amplitude-ratio convention in the manuscript.
+     */
+    private Map<NMA, Float> computeThermalWeights(List<NMA> modes) {
+        double refEig = Double.POSITIVE_INFINITY;
+        for (NMA m : modes) {
+            double lambda = modeEigenvalue(m);
+            if (lambda > 0 && lambda < refEig) {
+                refEig = lambda;
+            }
+        }
+        Map<NMA, Float> w = new HashMap<>(modes.size() * 2);
+        if (!Double.isFinite(refEig)) {            // no usable eigenvalues → fall back to uniform
+            log.warn("computeThermalWeights: no positive eigenvalues found — using uniform weights");
+            for (NMA m : modes) {
+                w.put(m, 1f);
+            }
+            return w;
+        }
+        for (NMA m : modes) {
+            double lambda = modeEigenvalue(m);
+            double weight = (lambda > 0) ? Math.sqrt(refEig / lambda) : 1.0;
+            w.put(m, (float) weight);
+        }
+        return w;
+    }
+
+    /**
+     * Adapter to your NMA's eigenvalue (= ω² in mass-weighted reduced units).
+     */
+    private double modeEigenvalue(NMA m) {
+        return m.getNmas().getEigenvalues().get(m.getNumber());
+    }
+
+    /**
+     * Sign per mode from the active combination's phases. Preserves the
+     * EXISTING positional contract (phases[i] ↔ orderedModes[i]); it does not
+     * change phase semantics, only isolates the amplitude fix.
+     */
+    private Map<NMA, Float> buildSignMap(List<NMA> orderedModes, NMACombination comb) {
+        Map<NMA, Float> sign = new HashMap<>(orderedModes.size() * 2);
+        if (comb == null || comb.getPhases() == null || comb.getPhases().isEmpty()) {
+            for (NMA m : orderedModes) {
+                sign.put(m, 1f);                    // all in-phase
+            }
+            return sign;
+        }
+        List<Float> phases = comb.getPhases();
+        if (phases.size() != orderedModes.size()) {
+            log.warn("buildSignMap: phase/mode count mismatch (phases=" + phases.size()
+                    + ", modes=" + orderedModes.size() + ") — falling back to all-positive. "
+                    + "This means the phase list and the trajectory's mode set are out of sync.");
+            for (NMA m : orderedModes) {
+                sign.put(m, 1f);
+            }
+            return sign;
+        }
+        for (int i = 0; i < orderedModes.size(); i++) {
+            Float phase = phases.get(i);
+            float s = (phase != null && Math.signum(phase) == -1f) ? -1f : 1f;  // exact old semantics
+            sign.put(orderedModes.get(i), s);
+        }
+        return sign;
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {
@@ -1196,6 +1299,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultMap;
     }
 
+    @Deprecated  // Kearsley quaternion path, retired in favour of rebuildSCKabsch. No live caller.
     public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException, IncompleteDataException {
         boolean isCATrace = true;
         List<Vector3f> currSnap = new ArrayList<>();
@@ -1279,6 +1383,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return currSnapTrans;
     }
 
+    @Deprecated
     public HashMap<Atom, Vector3f> localCompSnapshotRebuildSCOld(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException, IncompleteDataException {
 
         // ============ NEW: Early validation ============
@@ -1456,6 +1561,159 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     /**
+     * Full-structure side-chain reconstruction via local mass-weighted Kabsch
+     * superposition. Mirrors rebuildSCReloadedRMSReworked's all-atom iteration
+     * (solvent / non-AA / other-chain atoms copied unchanged; preferred
+     * alternate location honoured) but replaces the Kearsley quaternion fit
+     * with KabschAlignment. Window width = 1 + 2*span Cα atoms.
+     */
+    public HashMap<Atom, Vector3f> rebuildSCKabsch(
+            Map<Atom, Vector3f> calphaModePosMap,
+            List<Atom> cAlphaAtomsByChainList,
+            int span) throws IOException, IncompleteDataException {
+
+        resetDiagnostics();
+
+        HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
+        List<Atom> structureAllAtoms = nmaController.getStructureAllAtoms(this.structure);
+        Residue previousResidue = getPreviousResidue(structureAllAtoms);
+        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+
+        // Mass data once for the whole structure; null-safe downstream.
+        Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure);
+
+        for (Atom atom : structureAllAtoms) {
+            Residue currentResidue = atom.getResidue();
+
+            if (atom.isAlphaCarbon()
+                    && (atom.getAlternateLocation() == currentResidue.getPreferredAlternateLocation()
+                    || atom.getAlternateLocation() == '\0')) {
+                processAlphaCarbonKabsch(atom, currentResidue, previousResidue, initialSnapId,
+                        calphaModePosMap, cAlphaAtomsByChainList, span, massDataMap, returnVecMap);
+                previousResidue = currentResidue;
+            } else if (shouldAddResidueAtoms(currentResidue, atom)) {
+                addResidueAtoms(currentResidue, initialSnapId, returnVecMap);
+            }
+        }
+        return returnVecMap;
+    }
+
+    private void processAlphaCarbonKabsch(Atom alphaCarbon, Residue residue, Residue previousResidue,
+            int initialSnapId, Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList,
+            int span, Map<Residue, Double> massDataMap, HashMap<Atom, Vector3f> returnVecMap)
+            throws IncompleteDataException {
+
+        if (isEligibleAlphaCarbon(alphaCarbon, residue, previousResidue)) {
+            char preferredAltLoc = residue.getPreferredAlternateLocation();
+            Atom preferredAlphaCarbon = (alphaCarbon.getAlternateLocation() == preferredAltLoc
+                    || alphaCarbon.getAlternateLocation() == '\0')
+                    ? alphaCarbon
+                    : residue.getAtoms().stream()
+                            .filter(a -> a.isAlphaCarbon()
+                            && (a.getAlternateLocation() == preferredAltLoc || a.getAlternateLocation() == '\0'))
+                            .findFirst()
+                            .orElse(alphaCarbon);
+
+            int id = cAlphaAtomsByChainList.indexOf(preferredAlphaCarbon);
+            if (id < 0) {
+                throw new IncompleteDataException("processAlphaCarbonKabsch: preferredAlphaCarbon "
+                        + preferredAlphaCarbon + " not found in cAlphaAtomsByChainList for residue "
+                        + residue.getId() + " in structure " + this.structure.getName()
+                        + ". Stale atom list or chain mismatch.");
+            }
+            if (!calphaModePosMap.containsKey(preferredAlphaCarbon)) {
+                throw new IncompleteDataException("processAlphaCarbonKabsch: preferredAlphaCarbon "
+                        + preferredAlphaCarbon + " not found in calphaModePosMap for residue "
+                        + residue.getId() + " in structure " + this.structure.getName()
+                        + ". Displacement computation produced no position for this Cα.");
+            }
+
+            KabschAlignment alignment = buildKabschForWindow(
+                    id, cAlphaAtomsByChainList, calphaModePosMap, initialSnapId, span, massDataMap);
+
+            if (alignment == null) {
+                // Degenerate / missing-position window — copy originals rather than abort the snapshot.
+                for (Atom atRes : getAllResidueAtoms(residue)) {
+                    Vector3f origPos = atRes.getPosition(initialSnapId);
+                    if (origPos != null) {
+                        returnVecMap.put(atRes, new Vector3f(origPos));
+                    }
+                }
+                return;
+            }
+
+            applyTransformationToResidueKabsch(calphaModePosMap, residue, initialSnapId,
+                    alignment, returnVecMap, preferredAlphaCarbon, preferredAltLoc);
+        } else {
+            addAlternateLocationAlphaCarbon(alphaCarbon, initialSnapId, returnVecMap);
+        }
+    }
+
+    private KabschAlignment buildKabschForWindow(int id, List<Atom> cAlphaAtomsByChainList,
+            Map<Atom, Vector3f> calphaModePosMap, int initialSnapId, int span,
+            Map<Residue, Double> massDataMap) {
+
+        final int cAlphaCount = cAlphaAtomsByChainList.size();
+        final int neighborCount = 1 + 2 * span;
+        if (cAlphaCount < 3) {
+            return null;  // KabschAlignment requires >= 3 points
+        }
+
+        int[] neighborIndices = getNeighborIndices(id, cAlphaCount, span);
+
+        double[][] originalPoints = new double[neighborCount][3];
+        double[][] displacedPoints = new double[neighborCount][3];
+        double[] masses = new double[neighborCount];
+        final double defaultMass = 110.0;
+
+        for (int i = 0; i < neighborCount; i++) {
+            Atom refAtom = cAlphaAtomsByChainList.get(neighborIndices[i]);
+
+            Vector3f origPos = refAtom.getPosition(initialSnapId);
+            if (origPos == null) {
+                return null;
+            }
+            originalPoints[i][0] = origPos.x;
+            originalPoints[i][1] = origPos.y;
+            originalPoints[i][2] = origPos.z;
+
+            Vector3f dispPos = calphaModePosMap.get(refAtom);
+            if (dispPos == null) {
+                displacedPoints[i][0] = origPos.x;
+                displacedPoints[i][1] = origPos.y;
+                displacedPoints[i][2] = origPos.z;
+            } else {
+                displacedPoints[i][0] = dispPos.x;
+                displacedPoints[i][1] = dispPos.y;
+                displacedPoints[i][2] = dispPos.z;
+            }
+
+            if (massDataMap != null) {
+                Double m = massDataMap.get(refAtom.getResidue());
+                masses[i] = (m != null) ? m : defaultMass;
+            } else {
+                masses[i] = defaultMass;
+            }
+        }
+
+        // original -> displaced; transform() then carries original side-chain atoms into the displaced frame
+        KabschAlignment alignment = KabschAlignment.alignWeighted(originalPoints, displacedPoints, masses);
+
+        // ===== Conditioning diagnostics (gated; off in production) =====
+        if (diagnosticsEnabled && diagnosticResidueCount < MAX_DIAGNOSTIC_RESIDUES) {
+            diagnosticResidueCount++;
+            double rmsd = alignment.getRMSD();
+            double gap = KabschAlignment.eigenGapRatio(originalPoints, displacedPoints, masses);
+            log.info(String.format(
+                    "[KABSCH_DIAG] Cα id=%d span=%d  RMSD=%.4f A  eigenGapRatio=%.4f%s",
+                    id, span, rmsd, gap,
+                    (gap < 1e-2 ? "  <-- near-degenerate window: rotation axis ill-determined" : "")));
+        }
+
+        return alignment;
+    }
+
+    /**
      * Computes side-chain positions by local superposition using Kabsch SVD.
      *
      * <p>
@@ -1479,7 +1737,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * @param floatList Amplitude coefficients for each mode
      * @return Map of atom to displaced position
      */
-    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC/*KabschHorn*/(
+    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC(
                     List<Atom> selCalphaTunnelList,
                     List<NMA> nma1,
                     List<Float> floatList) throws IOException, IncompleteDataException {
@@ -1770,6 +2028,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return useKabschForTrajectory;
     }
 
+    @Deprecated  // Legacy SC rebuild behind useKabschForTrajectory; caller was the commented-out else branch
     public HashMap<Atom, Vector3f> rebuildSCReloaded(
             Map<Atom, Vector3f> calphaModePosMap,
             List<Atom> cAlphaAtomList,
@@ -2063,6 +2322,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return returnVecMap;
     }
 
+    @Deprecated  // Builds the Kearsley local Cα window; only called by processAlphaCarbon (now @Deprecated).
     public RotationTransformationMatrix computeLocalizedATraceTransformation(
             Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int id,
             int initialSnapId, int atomSpanFromMiddle, int atomRepeat) throws IOException {
@@ -2208,6 +2468,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return rotationTransMtrx;
     }
 
+    @Deprecated
     private void applyTransformationToResidue(Map<Atom, Vector3f> calphaModePosMap, Residue residue, int initialSnapId,
             RotationTransformationMatrix rotationTransMtrx,
             HashMap<Atom, Vector3f> returnVecMap, Atom referenceAlphaCarbon, char preferredAltLoc) {
@@ -2249,6 +2510,44 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
+    private void applyTransformationToResidueKabsch(Map<Atom, Vector3f> calphaModePosMap, Residue residue,
+            int initialSnapId, KabschAlignment alignment, HashMap<Atom, Vector3f> returnVecMap,
+            Atom referenceAlphaCarbon, char preferredAltLoc) {
+
+        List<Atom> allResidueAtoms = getAllResidueAtoms(residue);
+
+        Vector3f preferredAlphaCarbonPos = calphaModePosMap.get(referenceAlphaCarbon);
+        if (preferredAlphaCarbonPos == null) {
+            throw new IllegalStateException("applyTransformationToResidueKabsch: referenceAlphaCarbon "
+                    + referenceAlphaCarbon + " disappeared from calphaModePosMap for residue "
+                    + residue.getId() + ". Possible concurrent modification of displacement data.");
+        }
+
+        for (Atom atom : allResidueAtoms) {
+            Vector3f originalPos = atom.getPosition(initialSnapId);
+            Vector3f transformedPos;
+
+            if (atom.isAlphaCarbon()) {
+                // Cα follows the displaced backbone position directly.
+                transformedPos = new Vector3f(preferredAlphaCarbonPos);
+            } else {
+                // Non-preferred alternate-location atoms inherit the preferred conformer's origin,
+                // then get the same rigid transform.
+                if (atom.getAlternateLocation() != '\0' && atom.getAlternateLocation() != preferredAltLoc) {
+                    Atom preferredAtom = allResidueAtoms.stream()
+                            .filter(a -> a.getName().equals(atom.getName())
+                            && (a.getAlternateLocation() == preferredAltLoc || a.getAlternateLocation() == '\0'))
+                            .findFirst()
+                            .orElse(atom);
+                    originalPos = preferredAtom.getPosition(initialSnapId);
+                }
+                transformedPos = alignment.transform(originalPos);
+            }
+
+            returnVecMap.put(atom, transformedPos);
+        }
+    }
+
     private void addAlternateLocationAlphaCarbon(Atom alphaCarbon, int initialSnapId, HashMap<Atom, Vector3f> returnVecMap) {
         // Logic to add alternate location alpha carbon
         Vector3f position = new Vector3f(alphaCarbon.getPosition(initialSnapId).x,
@@ -2284,6 +2583,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return Residue.newInstance(lastAtom.getResidue(), lastAtom.getChain());
     }
 
+    @Deprecated  // Kearsley per-residue driver; only ever called by rebuildSCReloadedRMSReworked (now @Deprecated).
     private void processAlphaCarbon(Atom alphaCarbon, Residue residue, Residue previousResidue, int initialSnapId,
             Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList,
             int atomSpanFromMiddle, int atomRepeat, HashMap<Atom, Vector3f> returnVecMap) throws IOException, IncompleteDataException {
@@ -2339,6 +2639,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return notSolvent && isAminoAcid && inSelectedChain && notPreviousResidue && alternateLocationMatches;
     }
 
+    @Deprecated  // Kearsley quaternion path, retired in favour of rebuildSCKabsch. No live caller.
     public HashMap<Atom, Vector3f> rebuildSCReloadedRMSReworked(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int atomSpanFromMiddle, int atomRepeat) throws IOException, IncompleteDataException {
         HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
         List<Atom> structureAllAtoms = nmaController.getStructureAllAtoms(this.structure);
@@ -2538,7 +2839,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return returnVecMap;
     }
 
-    public double[][] applyTransformationSC(double[][] rotation, double[] translation, Vector3f[] coordsA) {
+    @Deprecated
+    private double[][] applyTransformationSC(double[][] rotation, double[] translation, Vector3f[] coordsA) {
         // scale atom coords for nanometers
         Vector3f[] coordsAMod = new Vector3f[coordsA.length];
         for (int i = 0; i < coordsA.length; i++) {
@@ -2571,6 +2873,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * Transformation matrix to apply to coordinates to get the mass weighted
      * min RMS
      */
+    @Deprecated  // The ojAlgo 4×4 quaternion fit itself — the actual Kearsley solver. Superseded by KabschAlignment.
     public RotationTransformationMatrix calculateTransformationSC(int atomRepeat, int totalNumberAtomsInSpan, Atom[] refsA, Atom[] refsB, Vector3f[] coordsA, Vector3f[] coordsB, double[][][][] quatRot) throws IOException {
         int nbOfAtoms = coordsA.length;
 
@@ -2729,6 +3032,15 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         double[] myEigenValues = mtrxD.sliceDiagonal().toRawCopy1D();
         ArrayUtils.reverse(myEigenValues);
 
+        // (ascending now: [0] = residual SSD eigenvalue → optimal quaternion; [1] = next)
+        double gap = myEigenValues[1] - myEigenValues[0];
+        double relGap = (myEigenValues[1] > 1e-12) ? gap / myEigenValues[1] : 0.0;
+        if (relGap < 1e-3) {
+            log.error("calculateTransformationSC: near-degenerate local fit (relGap=" + relGap
+                    + ", eig0=" + myEigenValues[0] + ", eig1=" + myEigenValues[1]
+                    + ") — rotation about the local axis is ill-determined; flip likely here.");
+        }
+
         double[] v = NMAController.GetColumn(myEigenVectors, 0);
         if (v[0] < 0) {
             v = NMAController.MultiplyArrayByScalar(v, -1d);
@@ -2759,6 +3071,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     compRotVRotV[s0][s1] += compRotV[s0][s1][s2] * v[s2];
                 }
             }
+        }
+
+        // After computing v and before building compRotV:
+        double detR
+                = compRotVRotV[0][0] * (compRotVRotV[1][1] * compRotVRotV[2][2] - compRotVRotV[1][2] * compRotVRotV[2][1])
+                - compRotVRotV[0][1] * (compRotVRotV[1][0] * compRotVRotV[2][2] - compRotVRotV[1][2] * compRotVRotV[2][0])
+                + compRotVRotV[0][2] * (compRotVRotV[1][0] * compRotVRotV[2][1] - compRotVRotV[1][1] * compRotVRotV[2][0]);
+
+        if (Math.abs(detR - 1.0) > 1e-3) {
+            log.error("calculateTransformationSC: R is not a proper rotation, det=" + detR
+                    + " (residual eigenvalue chosen=" + myEigenValues[0] + "). Eigenvalue ordering may be wrong.");
         }
 
         double[] centerOfMassArray = new double[3];
