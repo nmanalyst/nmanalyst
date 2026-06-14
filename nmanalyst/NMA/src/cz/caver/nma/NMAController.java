@@ -6215,7 +6215,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Handle case where we got fewer atoms than expected (very short chains)
             int actualNeighborCount = refs.length;
             if (actualNeighborCount < 3) {
-                // Cannot perform alignment with fewer than 3 points
+                // Chain fragment too short for a Kabsch rotation. Mirror
+                // ModeTrajectory.localCompSnapshotRebuildSC: instead of dropping the residue,
+                // translate it rigidly by its own Calpha displacement so backbone-following motion
+                // is still counted (only the side-chain rotation is lost). Keeps Tier 2 == Tier 3.
+                Vector3f caDisp = caDisplacedMap.get(cAlpha);   // 'cAlpha' is this residue's Calpha
+                Vector3f caOrig = cAlpha.getPosition(snapshotId);
+                if (caDisp != null && caOrig != null) {
+                    float tx = caDisp.x - caOrig.x;
+                    float ty = caDisp.y - caOrig.y;
+                    float tz = caDisp.z - caOrig.z;
+                    List<Atom> shortResidueAtoms = getResidueAtoms(res, structure);
+                    for (Atom atom : shortResidueAtoms) {
+                        Vector3f originalPos = atom.getPosition(snapshotId);
+                        if (originalPos != null) {
+                            resultMap.put(atom,
+                                    new Vector3f(originalPos.x + tx, originalPos.y + ty, originalPos.z + tz));
+                        }
+                    }
+                }
+                // If the Calpha displacement is unavailable, leave the residue out (as before).
                 prevResidue = res;
                 continue;
             }
@@ -6254,6 +6273,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             if (!validAlignment) {
+                // B3: a reference Cα lacked coordinates, so no reliable rotation is available.
+                // Same situation as the short-window branch (B2) — the central residue's backbone
+                // was computed, only the rotation is missing. Translate the residue rigidly by its
+                // own Calpha displacement instead of dropping it. Keeps Tier 2 == Tier 3.
+                Vector3f caDispInv = caDisplacedMap.get(cAlpha);
+                Vector3f caOrigInv = cAlpha.getPosition(snapshotId);
+                if (caDispInv != null && caOrigInv != null) {
+                    float txInv = caDispInv.x - caOrigInv.x;
+                    float tyInv = caDispInv.y - caOrigInv.y;
+                    float tzInv = caDispInv.z - caOrigInv.z;
+                    List<Atom> invalidResidueAtoms = getResidueAtoms(res, structure);
+                    for (Atom atom : invalidResidueAtoms) {
+                        Vector3f originalPos = atom.getPosition(snapshotId);
+                        if (originalPos != null) {
+                            resultMap.put(atom,
+                                    new Vector3f(originalPos.x + txInv, originalPos.y + tyInv, originalPos.z + tzInv));
+                        }
+                    }
+                }
+                // Central Cα displacement unavailable — leave the residue out (as before).
                 prevResidue = res;
                 continue;
             }
@@ -6289,60 +6328,86 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Gets reference Cα atoms for a given Cα index with configurable span.
-     * Total atoms returned = 1 + 2 * span
+     * Gets reference Cα atoms for a given Cα index with configurable span ,
+     * restricted to the central residue's OWN chain. Total atoms returned = up
+     * to 1 + 2*span, shorter near a chain boundary or a list end . The returned
+     * array is ascending and always includes the central Cα .
      *
-     * @param calphaIdx Index of the central Cα atom
-     * @param allCalphaList Full list of Cα atoms
-     * @param span Number of neighbors on each side (1-4)
-     * @return Array of reference Cα atoms
+     * @param calphaIdx Index of the central Cα atom in allCalphaList
+     *
+     * @param allCalphaList Full(chain -grouped) list of Cα atoms, i.e.
+     * structure.getCAlphaAtoms()
+     * @param span Number of neighbours requested on each side
+     * @
+     * return Array of same -chain reference
+     *
+     * Cα atoms(length * 1 .. 1+2*span)
      */
     private Atom[] getReferenceCalphas(int calphaIdx, List<Atom> allCalphaList, int span) {
-        int n = allCalphaList.size();
-        int totalAtoms = 1 + 2 * span;
+        if (allCalphaList == null || allCalphaList.isEmpty()
+                || calphaIdx < 0 || calphaIdx >= allCalphaList.size()) {
+            return new Atom[0];
+        }
 
-        // Ensure we have enough atoms
-        if (n < totalAtoms) {
-            // Fall back to using all available atoms
-            Atom[] result = new Atom[n];
-            for (int i = 0; i < n; i++) {
-                result[i] = allCalphaList.get(i);
+        Atom center = allCalphaList.get(calphaIdx);
+
+        // Walk left while same chain and within span (stop at chain boundary / list start).
+        int left = calphaIdx;
+        for (int k = 0; k < span; k++) {
+            int cand = left - 1;
+            if (cand < 0 || !referenceCalphasSameChain(center, allCalphaList.get(cand))) {
+                break;
             }
-            return result;
+            left = cand;
         }
 
-        Atom[] result = new Atom[totalAtoms];
-
-        // Calculate ideal start index
-        int idealStart = calphaIdx - span;
-        int idealEnd = calphaIdx + span;
-
-        int actualStart;
-
-        if (idealStart < 0) {
-            // Near the start of the chain - shift window right
-            actualStart = 0;
-        } else if (idealEnd >= n) {
-            // Near the end of the chain - shift window left
-            actualStart = n - totalAtoms;
-        } else {
-            // Normal case - window fits
-            actualStart = idealStart;
+        // Walk right while same chain and within span (stop at chain boundary / list end).
+        int right = calphaIdx;
+        for (int k = 0; k < span; k++) {
+            int cand = right + 1;
+            if (cand >= allCalphaList.size() || !referenceCalphasSameChain(center, allCalphaList.get(cand))) {
+                break;
+            }
+            right = cand;
         }
 
-        for (int i = 0; i < totalAtoms; i++) {
-            result[i] = allCalphaList.get(actualStart + i);
+        int n = right - left + 1;
+        Atom[] result = new Atom[n];
+        for (int i = 0; i < n; i++) {
+            result[i] = allCalphaList.get(left + i);
         }
-
         return result;
     }
 
     /**
-     * Gets 5 reference Cα atoms for a given Cα index. Backward-compatible
-     * version using span=2.
+     * Gets reference Cα atoms for a given Cα index using the default span = 2.
+     * Backward-compatible overload.
      */
     private Atom[] getReferenceCalphas(int calphaIdx, List<Atom> allCalphaList) {
         return getReferenceCalphas(calphaIdx, allCalphaList, 2);
+    }
+
+    /**
+     * Null-safe same-chain test by chain identifier (with reference-identity
+     * fallback). Behaviour identical to ModeTrajectory.sameChain, so the two
+     * tiers' chain-aware windows agree atom-for-atom. Single-chain structures
+     * trivially satisfy this for every pair.
+     */
+    private boolean referenceCalphasSameChain(Atom a, Atom b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        Chain ca = a.getChain();
+        Chain cb = b.getChain();
+        if (ca == null || cb == null) {
+            return false;
+        }
+        String ia = ca.getIdentifier();
+        String ib = cb.getIdentifier();
+        if (ia == null || ib == null) {
+            return ca == cb; // fall back to reference identity if identifiers missing
+        }
+        return ia.equals(ib);
     }
 
     /**

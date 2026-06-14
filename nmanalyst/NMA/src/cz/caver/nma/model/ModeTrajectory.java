@@ -1847,13 +1847,41 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 // fall back to freezing the residue (copy original positions), which
                 // matches the non-processed branch's conservative behaviour.
                 if (win < 3) {
-                    log.warn("localCompSnapshotRebuildSC: chain-aware window has only " + win
-                            + " Cα for residue " + res + " (near a chain terminus) — freezing residue");
+                    // Chain fragment too short for a Kabsch rotation (needs >= 3 non-collinear points).
+                    // Do NOT freeze the residue at its original position: that asserts zero motion for a
+                    // backbone we DID displace, biasing the sphere toward closed and (in the signed
+                    // ranking) diluting the per-sphere mean. Instead translate the whole residue rigidly
+                    // by its OWN Calpha displacement -- the honest degraded estimate: the residue moves
+                    // with its backbone, only the side-chain rotation is dropped (we lack the points to
+                    // determine it).  d_atom = orig_atom + (d_Calpha - orig_Calpha), so the Calpha itself
+                    // lands on its computed displaced position. This matches the equivalent branch in
+                    // NMAController.computeKabschSCRebuild, keeping Tier 2 and Tier 3 consistent.
+                    Vector3f caDisp = allCalphaDisplacedPositions.get(atom); // 'atom' is this residue's Calpha
+                    Vector3f caOrig = atom.getPosition(initialSnapId);
                     List<Atom> shortResAtoms = getResidueAtoms(res);
-                    for (Atom atShort : shortResAtoms) {
-                        Vector3f origPos = atShort.getPosition(initialSnapId);
-                        if (origPos != null) {
-                            resultVecMap.put(atShort, new Vector3f(origPos.x, origPos.y, origPos.z));
+                    if (caDisp != null && caOrig != null) {
+                        log.warn("localCompSnapshotRebuildSC: chain-aware window has only " + win
+                                + " Cα for residue " + res + " (near a chain terminus) — rigid Cα translation");
+                        float tx = caDisp.x - caOrig.x;
+                        float ty = caDisp.y - caOrig.y;
+                        float tz = caDisp.z - caOrig.z;
+                        for (Atom atShort : shortResAtoms) {
+                            Vector3f origPos = atShort.getPosition(initialSnapId);
+                            if (origPos != null) {
+                                resultVecMap.put(atShort,
+                                        new Vector3f(origPos.x + tx, origPos.y + ty, origPos.z + tz));
+                            }
+                        }
+                    } else {
+                        // Calpha displacement unavailable (should not happen for a computed-chain residue):
+                        // fall back to the previous conservative freeze at original positions.
+                        log.warn("localCompSnapshotRebuildSC: chain-aware window has only " + win
+                                + " Cα for residue " + res + " and no Cα displacement — freezing residue");
+                        for (Atom atShort : shortResAtoms) {
+                            Vector3f origPos = atShort.getPosition(initialSnapId);
+                            if (origPos != null) {
+                                resultVecMap.put(atShort, new Vector3f(origPos.x, origPos.y, origPos.z));
+                            }
                         }
                     }
                     resPrev = res;
@@ -1903,7 +1931,32 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
 
                 if (!validAlignment) {
-                    log.warn("localCompSnapshotRebuildSC: Invalid positions for residue " + res + " — skipping");
+                    // B3: a reference Cα lacked coordinates at the initial snapshot, so no reliable
+                    // rotation can be built. This is the SAME situation as a short window (B2): the
+                    // central residue's backbone WAS computed, only the rotation is unavailable. Translate
+                    // the residue rigidly by its own Cα displacement instead of dropping it, matching B2
+                    // and the equivalent branch in NMAController.computeKabschSCRebuild (Tier 2).
+                    Vector3f caDispInv = allCalphaDisplacedPositions.get(atom); // central residue's Cα
+                    Vector3f caOrigInv = atom.getPosition(initialSnapId);
+                    List<Atom> invalidResAtoms = getResidueAtoms(res);
+                    if (caDispInv != null && caOrigInv != null) {
+                        log.warn("localCompSnapshotRebuildSC: invalid alignment for residue " + res
+                                + " (missing reference position) — rigid Cα translation");
+                        float txInv = caDispInv.x - caOrigInv.x;
+                        float tyInv = caDispInv.y - caOrigInv.y;
+                        float tzInv = caDispInv.z - caOrigInv.z;
+                        for (Atom atInv : invalidResAtoms) {
+                            Vector3f origPos = atInv.getPosition(initialSnapId);
+                            if (origPos != null) {
+                                resultVecMap.put(atInv,
+                                        new Vector3f(origPos.x + txInv, origPos.y + tyInv, origPos.z + tzInv));
+                            }
+                        }
+                    } else {
+                        // Central Cα also lacks coordinates — nothing reliable to emit; omit (as before).
+                        log.warn("localCompSnapshotRebuildSC: invalid alignment for residue " + res
+                                + " and no Cα displacement — skipping");
+                    }
                     resPrev = res;
                     continue;
                 }
@@ -1954,17 +2007,25 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     }
                 }
 
-            } else {
-                // Non-processed residue: copy original positions
-                List<Atom> allResAtoms = getResidueAtoms(res);
-
-                for (Atom atResN : allResAtoms) {
-                    Vector3f origPos = atResN.getPosition(initialSnapId);
-                    if (origPos != null) {
-                        resultVecMap.put(atResN, new Vector3f(origPos.x, origPos.y, origPos.z));
-                    }
-                }
             }
+            // Not-processed residues are now OMITTED rather than copied at their original positions.
+            // This single change closes two residuals and makes the emitted atom set match
+            // NMAController.computeKabschSCRebuild (Tier 2), which already drops these via early continues:
+            //
+            //   (1) WRONG CHAIN / SOLVENT / NON-AMINO-ACID — the NMA did not compute this residue's
+            //       motion, so emitting it at d = 0 falsely asserts "this wall atom does not move",
+            //       biasing the sphere toward closed and diluting the signed per-sphere mean. The
+            //       multi-chain case is already gated by warnIfLiningSpansUncomputedChains (needs NMA
+            //       on the complex); excluding the atom is the honest posture, not zero-filling it.
+            //
+            //   (2) DUPLICATE Cα — a residue whose Cα appears twice (alt-locs) fails the main filter's
+            //       res.getId() != resPrev.getId() check on its second occurrence and used to fall here,
+            //       OVERWRITING the real displacement emitted on the first occurrence with a zero.
+            //       Omitting leaves the first occurrence's genuine displacement intact.
+            //
+            // Downstream, both the overlap loops and compSphereVecLocal skip any atom absent from this
+            // map, so omission is handled gracefully; for a single-chain interior tunnel (e.g. 4TPO) this
+            // branch is never entered and the result is byte-identical.
 
             resPrev = res;
         }
