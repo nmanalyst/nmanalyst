@@ -71,8 +71,8 @@ public class SuggestionSettings {
     /**
      * Default algorithm mode.
      */
-    public static final AlgorithmMode DEFAULT_ALGORITHM_MODE = AlgorithmMode.AUTOMATIC;
-
+    public static final AlgorithmMode DEFAULT_ALGORITHM_MODE = AlgorithmMode.FULL_SIDECHAIN;
+    
     /**
      * Default cumulative contribution threshold (80%).
      */

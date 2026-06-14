@@ -1515,6 +1515,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Outer margin (Å) added around each tunnel sphere when selecting
+     * tunnel-lining residues. 0.0 = original behaviour (lining residues only).
+     * When > 0, residues with any atom within (sphere radius + margin) of any
+     * sphere are added, feeding near-wall atoms - including non-lining ones -
+     * into compSphereVecLocal's shell detection so the re-fitted radius is
+     * clash-aware.
+     *
+     * For completeness at a given amplitude, set this >= the largest inward
+     * atomic displacement the mode produces at that amplitude. At screening
+     * amplitude (~0.2 Å side-chain motion) a 1-2 Å margin is comfortably
+     * complete; trajectory amplitudes need more. A fixed margin is NOT rigorous
+     * at arbitrary amplitude - for that, re-select at the deformed geometry
+     * (finite-amplitude clash pass).
+     */
+    private static final double TUNNEL_SELECTION_MARGIN_ANGSTROM = 0.0;
+
+    /**
      * Constructs a new controller with one asynchronous request allowed to run
      * in parallel.
      */
@@ -5246,7 +5263,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Tunnel tunnel,
             CancellationToken token) throws IOException, IncompleteDataException {
 
-        // ========== Validation ==========
         if (allModes == null || allModes.isEmpty()) {
             LOG_NMA.warn("computeSuggestOverlapTunnel: No modes provided");
             return new LinkedHashMap<>();
@@ -5268,7 +5284,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return new LinkedHashMap<>();
         }
 
-        // ========== Pre-computation Phase ==========
         if (token != null && token.isCancelled()) {
             return new LinkedHashMap<>();
         }
@@ -5285,31 +5300,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return new LinkedHashMap<>();
         }
 
-        // ========== PRIME CACHES FOR THREAD-SAFE PARALLEL ACCESS ==========
-        // Ensure initial position cache is populated before parallel execution
-        // This prevents multiple threads from racing to initialize it
         getInitialPositionMapByStruct(structure, snapshotId);
 
-        // Ensure structure alternate location flag is cached
         if (!isStructAlternateMap.containsKey(structure)) {
             LOG_NMA.warn("isStructAlternateMap not set for " + structure.getName()
                     + " - defaulting to false");
             isStructAlternateMap.put(structure, Boolean.FALSE);
         }
 
-        // ========== Setup ==========
         int sphereCount = context.getSphereCount();
         int modeCount = allModes.size();
 
-        // Result storage (thread-safe: each thread writes to its own index)
-        final double[] modeOverlapSums = new double[modeCount];
+        final double[] modeScores = new double[modeCount]; // per-sphere-equalized radial opening per mode
 
-        // Thread-safe error collection
         final ConcurrentLinkedQueue<Exception> errors = new ConcurrentLinkedQueue<>();
 
         long startTime = System.currentTimeMillis();
 
-        // ========== Parallel Computation ==========
         ParallelModeComputation parallel = new ParallelModeComputation();
 
         boolean completed = parallel.computeInParallel(
@@ -5317,14 +5324,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 10, // smaller batches since each mode is expensive
                 token,
                 (startIdx, endIdx) -> {
-                    // Process modes in range [startIdx, endIdx)
                     for (int modeIdx = startIdx; modeIdx < endIdx; modeIdx++) {
-                        // Check cancellation
                         if (token != null && token.isCancelled()) {
                             return;
                         }
-
-                        // Stop if errors occurred in other threads
                         if (!errors.isEmpty()) {
                             return;
                         }
@@ -5332,14 +5335,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         try {
                             NMA mode = allModes.get(modeIdx);
 
-                            // SC Rebuild: ONCE per mode (thread-safe: each thread processes different modes)
                             List<NMA> singleModeList = Collections.singletonList(mode);
                             HashMap<Atom, Vector3f> displacedPositions
                             = modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, singleModeList, floatList);
 
-                            Map<Atom, Vector3f> vibrationalMap = mode.getVibrationalAtomMap();
-
-                            double modeOverlapSum = 0.0;
+                            double sphereScoreSum = 0.0;
+                            int nonEmptySpheres = 0;
 
                             for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
                                 int atomCount = context.getSphereAtomCount(sphereIdx);
@@ -5348,11 +5349,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 }
 
                                 int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
-                                boolean[] isCAlphaFlags = context.getSphereAtomIsCAlpha(sphereIdx);
                                 double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
                                 double[] originalPos = context.getOriginalPositions();
 
-                                double sphereOverlap = 0.0;
+                                double sphereRadialSum = 0.0;
+                                int sphereContribCount = 0;
 
                                 for (int localIdx = 0; localIdx < atomCount; localIdx++) {
                                     int globalIdx = atomGlobalIndices[localIdx];
@@ -5363,35 +5364,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     double radialY = radialDirs[dirBase + 1];
                                     double radialZ = radialDirs[dirBase + 2];
 
-                                    double dx, dy, dz;
-
-                                    if (isCAlphaFlags[localIdx]) {
-                                        Vector3f vibVec = vibrationalMap.get(atom);
-                                        if (vibVec == null) {
-                                            continue;
-                                        }
-                                        dx = vibVec.x;
-                                        dy = vibVec.y;
-                                        dz = vibVec.z;
-                                    } else {
-                                        Vector3f displaced = displacedPositions.get(atom);
-                                        if (displaced == null) {
-                                            continue;
-                                        }
-
-                                        int posBase = globalIdx * 3;
-                                        dx = displaced.x - originalPos[posBase];
-                                        dy = displaced.y - originalPos[posBase + 1];
-                                        dz = displaced.z - originalPos[posBase + 2];
+                                    // AMPLITUDE-CONSISTENT: every wall atom (Cα included) uses the
+                                    // snapshot displacement, so backbone and side chain share one scale.
+                                    Vector3f displaced = displacedPositions.get(atom);
+                                    if (displaced == null) {
+                                        continue;
                                     }
 
-                                    sphereOverlap += radialX * dx + radialY * dy + radialZ * dz;
+                                    int posBase = globalIdx * 3;
+                                    double dx = displaced.x - originalPos[posBase];
+                                    double dy = displaced.y - originalPos[posBase + 1];
+                                    double dz = displaced.z - originalPos[posBase + 2];
+
+                                    sphereRadialSum += radialX * dx + radialY * dy + radialZ * dz;
+                                    sphereContribCount++;
                                 }
 
-                                modeOverlapSum += sphereOverlap;
+                                // EQUALIZE WITHIN SPHERE
+                                if (sphereContribCount > 0) {
+                                    sphereScoreSum += sphereRadialSum / sphereContribCount;
+                                    nonEmptySpheres++;
+                                }
                             }
 
-                            modeOverlapSums[modeIdx] = modeOverlapSum;
+                            // EQUALIZE ACROSS SPHERES
+                            modeScores[modeIdx] = nonEmptySpheres > 0 ? sphereScoreSum / nonEmptySpheres : 0.0;
 
                         } catch (Exception e) {
                             LOG_NMA.error("Error computing overlap for mode " + modeIdx, e);
@@ -5401,7 +5398,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
         );
 
-        // ========== Error Handling ==========
         if (!errors.isEmpty()) {
             Exception firstError = errors.peek();
             if (firstError instanceof IOException) {
@@ -5413,17 +5409,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // ========== Handle Cancellation ==========
         if (!completed || (token != null && token.isCancelled())) {
             LOG_NMA.info("computeSuggestOverlapTunnel cancelled");
             return new LinkedHashMap<>();
         }
 
-        // ========== Aggregation and Sorting ==========
         List<Map.Entry<NMA, Double>> entries = new ArrayList<>(modeCount);
         for (int i = 0; i < modeCount; i++) {
-            double averageOverlap = modeOverlapSums[i] / sphereCount;
-            entries.add(new AbstractMap.SimpleEntry<>(allModes.get(i), averageOverlap));
+            entries.add(new AbstractMap.SimpleEntry<>(allModes.get(i), modeScores[i]));
         }
 
         entries.sort(Comparator.comparingDouble(e -> Math.abs(e.getValue())));
@@ -5832,15 +5825,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Tier 1: Fast Cα-only overlap computation (parallelized).
      *
      * <p>
-     * Returns a Tier1Result containing both overlap scores and displacement
-     * magnitudes for mode selection and suspicious mode detection.</p>
+     * For each mode this accumulates, over all sphere–atom pairs:</p>
+     * <ul>
+     * <li>the signed radial overlap (ranking signal, divided by sphere count as
+     * before);</li>
+     * <li>Σ|d·r̂| — absolute radial motion, per pair;</li>
+     * <li>Σ|d×r̂| = Σ sqrt(|d|² − (d·r̂)²) — tangential motion, per pair;</li>
+     * <li>Σ|d| over the same pairs — the basis for the radial/tangential
+     * fractions.</li>
+     * </ul>
+     *
+     * <p>
+     * The legacy per-unique-atom displacement sum is kept for logging /
+     * compatibility. The three pair-based sums share one basis, so the
+     * radiality and tangentiality fractions {@link Tier1Result} derives from
+     * them are true, geometry-independent quantities in [0, 1].</p>
      *
      * @param allModes List of normal modes to evaluate
      * @param context Pre-computed Cα-only context
      * @param settings Suggestion settings (for thresholds)
      * @param token Cancellation token
-     * @return Tier1Result with overlap scores and displacement metrics, or null
-     * if cancelled
+     * @return Tier1Result with overlap scores and geometry metrics, or null if
+     * cancelled
      */
     public Tier1Result computeFastCalphaOverlap(
             List<NMA> allModes,
@@ -5861,11 +5867,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         int sphereCount = context.getSphereCount();
         int modeCount = allModes.size();
 
-        // Result storage
-        final double[] modeOverlapSums = new double[modeCount];
-        final double[] modeDisplacementSums = new double[modeCount];
+        final double[] modeOverlapSums = new double[modeCount];          // per-sphere-equalized radial opening (ranking signal)
+        final double[] modeDisplacementSums = new double[modeCount];     // legacy: sum|d| over UNIQUE Ca atoms
+        final double[] modeRadialAbsSums = new double[modeCount];        // sum|d.rhat| over pairs (tangentiality)
+        final double[] modeTangentialSums = new double[modeCount];       // sum|d x rhat| over pairs (tangentiality)
+        final double[] modePairDisplacementSums = new double[modeCount]; // sum|d| over pairs (tangentiality)
 
-        // Count spheres with Cα coverage (for suspicious detection threshold)
         int spheresWithCalpha = 0;
         for (int s = 0; s < sphereCount; s++) {
             if (context.getSphereAtomCount(s) > 0) {
@@ -5875,7 +5882,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         long startTime = System.currentTimeMillis();
 
-        // ========== Parallel Computation ==========
         ParallelModeComputation parallel = new ParallelModeComputation();
 
         boolean completed = parallel.computeInParallel(
@@ -5895,7 +5901,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             continue;
                         }
 
-                        double modeOverlapSum = 0.0;
+                        // per-sphere-equalized overlap
+                        double sphereScoreSum = 0.0;
+                        int nonEmptySpheres = 0;
+
+                        // per-pair tangentiality (unchanged)
+                        double modeRadialAbsSum = 0.0;
+                        double modeTangentialSum = 0.0;
+                        double modePairDisplacementSum = 0.0;
                         double modeDisplacementSum = 0.0;
                         Set<Integer> countedAtoms = new HashSet<>();
 
@@ -5908,7 +5921,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
                             double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
 
-                            double sphereOverlap = 0.0;
+                            double sphereRadialSum = 0.0; // sum over this sphere's atoms of (rhat . d)
+                            int sphereContribCount = 0;   // atoms in this sphere with valid displacement
 
                             for (int localIdx = 0; localIdx < atomCount; localIdx++) {
                                 int globalIdx = atomGlobalIndices[localIdx];
@@ -5924,22 +5938,41 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 double radialY = radialDirs[dirBase + 1];
                                 double radialZ = radialDirs[dirBase + 2];
 
-                                // Radial overlap
-                                sphereOverlap += radialX * vibVec.x + radialY * vibVec.y + radialZ * vibVec.z;
+                                double radial = radialX * vibVec.x + radialY * vibVec.y + radialZ * vibVec.z;
+                                sphereRadialSum += radial;
+                                sphereContribCount++;
 
-                                // Displacement magnitude (count each unique atom only once)
+                                // per-pair tangentiality split (unchanged)
+                                double dispSq = vibVec.x * vibVec.x + vibVec.y * vibVec.y + vibVec.z * vibVec.z;
+                                double disp = Math.sqrt(dispSq);
+                                double tangSq = dispSq - radial * radial;
+                                double tang = tangSq > 0.0 ? Math.sqrt(tangSq) : 0.0;
+
+                                modeRadialAbsSum += Math.abs(radial);
+                                modeTangentialSum += tang;
+                                modePairDisplacementSum += disp;
+
                                 if (!countedAtoms.contains(globalIdx)) {
                                     countedAtoms.add(globalIdx);
-                                    modeDisplacementSum += Math.sqrt(
-                                            vibVec.x * vibVec.x + vibVec.y * vibVec.y + vibVec.z * vibVec.z);
+                                    modeDisplacementSum += disp;
                                 }
                             }
 
-                            modeOverlapSum += sphereOverlap;
+                            // EQUALIZE WITHIN SPHERE: mean radial projection per lining atom.
+                            if (sphereContribCount > 0) {
+                                sphereScoreSum += sphereRadialSum / sphereContribCount;
+                                nonEmptySpheres++;
+                            }
                         }
 
-                        modeOverlapSums[modeIdx] = modeOverlapSum / sphereCount;
+                        // EQUALIZE ACROSS SPHERES: mean over non-empty spheres.
+                        modeOverlapSums[modeIdx] = nonEmptySpheres > 0
+                                ? sphereScoreSum / nonEmptySpheres
+                                : 0.0;
                         modeDisplacementSums[modeIdx] = modeDisplacementSum;
+                        modeRadialAbsSums[modeIdx] = modeRadialAbsSum;
+                        modeTangentialSums[modeIdx] = modeTangentialSum;
+                        modePairDisplacementSums[modeIdx] = modePairDisplacementSum;
                     }
                 }
         );
@@ -5955,12 +5988,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 allModes,
                 modeOverlapSums,
                 modeDisplacementSums,
+                modeRadialAbsSums,
+                modeTangentialSums,
+                modePairDisplacementSums,
                 sphereCount,
-                context.getAtomCount(), // unique Cα count
+                context.getAtomCount(), // unique Ca count
                 spheresWithCalpha,
                 elapsed);
 
-        // Attach settings for threshold lookups
         if (settings != null) {
             result.setSettings(settings);
         }
@@ -6007,14 +6042,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         int snapshotId = context.getSnapshotId();
         int sphereCount = context.getSphereCount();
 
-        // Get Cα list and build index map
         List<Atom> cAlphaAtomList = structure.getCAlphaAtoms();
         Map<Atom, Integer> cAlphaIndexMap = new HashMap<>(cAlphaAtomList.size() * 2);
         for (int i = 0; i < cAlphaAtomList.size(); i++) {
             cAlphaIndexMap.put(cAlphaAtomList.get(i), i);
         }
 
-        // Result map
         Map<NMA, Double> results = new HashMap<>();
         List<Integer> sortedIndices = new ArrayList<>(modeIndices);
         Collections.sort(sortedIndices);
@@ -6029,14 +6062,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             NMA mode = allModes.get(modeIdx);
 
-            // Compute displaced positions using Kabsch-based SC rebuild
             Map<Atom, Vector3f> displacedPositions = computeKabschSCRebuild(
                     mode, calphaTunnelAtomList, cAlphaAtomList, cAlphaIndexMap,
                     modeTraj, snapshotId, floatList);
 
-            Map<Atom, Vector3f> vibrationalMap = mode.getVibrationalAtomMap();
-
-            double modeOverlapSum = 0.0;
+            double sphereScoreSum = 0.0;
+            int nonEmptySpheres = 0;
 
             for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
                 int atomCount = context.getSphereAtomCount(sphereIdx);
@@ -6045,11 +6076,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
-                boolean[] isCAlphaFlags = context.getSphereAtomIsCAlpha(sphereIdx);
                 double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
                 double[] originalPos = context.getOriginalPositions();
 
-                double sphereOverlap = 0.0;
+                double sphereRadialSum = 0.0;
+                int sphereContribCount = 0;
 
                 for (int localIdx = 0; localIdx < atomCount; localIdx++) {
                     int globalIdx = atomGlobalIndices[localIdx];
@@ -6060,35 +6091,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     double radialY = radialDirs[dirBase + 1];
                     double radialZ = radialDirs[dirBase + 2];
 
-                    double dx, dy, dz;
-
-                    if (isCAlphaFlags[localIdx]) {
-                        Vector3f vibVec = vibrationalMap.get(atom);
-                        if (vibVec == null) {
-                            continue;
-                        }
-                        dx = vibVec.x;
-                        dy = vibVec.y;
-                        dz = vibVec.z;
-                    } else {
-                        Vector3f displaced = displacedPositions.get(atom);
-                        if (displaced == null) {
-                            continue;
-                        }
-
-                        int posBase = globalIdx * 3;
-                        dx = displaced.x - originalPos[posBase];
-                        dy = displaced.y - originalPos[posBase + 1];
-                        dz = displaced.z - originalPos[posBase + 2];
+                    // AMPLITUDE-CONSISTENT: every wall atom (Cα included) uses the
+                    // snapshot displacement, so backbone and side chain share one scale.
+                    Vector3f displaced = displacedPositions.get(atom);
+                    if (displaced == null) {
+                        continue;
                     }
+                    int posBase = globalIdx * 3;
+                    double dx = displaced.x - originalPos[posBase];
+                    double dy = displaced.y - originalPos[posBase + 1];
+                    double dz = displaced.z - originalPos[posBase + 2];
 
-                    sphereOverlap += radialX * dx + radialY * dy + radialZ * dz;
+                    sphereRadialSum += radialX * dx + radialY * dy + radialZ * dz;
+                    sphereContribCount++;
                 }
 
-                modeOverlapSum += sphereOverlap;
+                // EQUALIZE WITHIN SPHERE
+                if (sphereContribCount > 0) {
+                    sphereScoreSum += sphereRadialSum / sphereContribCount;
+                    nonEmptySpheres++;
+                }
             }
 
-            results.put(mode, modeOverlapSum / sphereCount);
+            // EQUALIZE ACROSS SPHERES
+            double score = nonEmptySpheres > 0 ? sphereScoreSum / nonEmptySpheres : 0.0;
+            results.put(mode, score);
         }
 
         long elapsed = System.currentTimeMillis() - startTime;
@@ -6123,6 +6150,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param floatList Amplitude coefficients
      * @return Map of atom to displaced position
      */
+    @Deprecated
     private Map<Atom, Vector3f> computeKabschSCRebuild(
             NMA mode,
             List<Atom> tunnelCalphaList,
@@ -6560,8 +6588,45 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // find residues
                 LiningResidues liningResidues = new LiningResidues();
 
-                // it is possible that the given tunnel does not have enough snapshots than the referenceSnapshotCount              
-                Set<Residue> residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, referenceSnapshotCount);
+                // it is possible that the given tunnel does not have enough snapshots than the referenceSnapshotCount
+                Set<Residue> liningSet = liningResidues.getResidues(tunnel.getStructure(), tunnel, referenceSnapshotCount);
+
+                // ===== CHANGED: wrap in a mutable set so the optional margin expansion can add to it =====
+                Set<Residue> residues = new HashSet<>(liningSet);
+
+                // ===== NEW: optional margin expansion (clash-awareness for the sphere radius re-fit) =====
+                // Adds residues with any atom within (sphere radius + margin) of any sphere. margin = 0 -> no change.
+                // Atoms of chains not in the NMA are still filtered out downstream (getStructureCAlphaAtomsByChainString),
+                // so margin residues from uncomputed chains are not reconstructed; the warning below flags that case.
+                if (TUNNEL_SELECTION_MARGIN_ANGSTROM > 0.0) {
+                    TunnelSnapshot marginSnap = tunnel.getTunnelSnapshotById(referenceSnapshotCount);
+                    if (marginSnap != null && marginSnap.getSpheres() != null && !marginSnap.getSpheres().isEmpty()) {
+                        Map<Atom, Vector3f> candidatePositions = new HashMap<>();
+                        for (Residue r : tunnel.getStructure().getAminoAcidResidues()) {
+                            if (r.isSolvent()) {
+                                continue;
+                            }
+                            for (Atom a : r.getAtoms()) {
+                                if (getAtomIsAlternateLocationMatching(a)) {
+                                    Vector3f pos = a.getPosition(referenceSnapshotCount);
+                                    if (pos != null) {
+                                        candidatePositions.put(a, pos);
+                                    }
+                                }
+                            }
+                        }
+                        Set<Atom> marginAtoms = selectAtomsWithinSphereMargin(
+                                marginSnap.getSpheres(), candidatePositions, TUNNEL_SELECTION_MARGIN_ANGSTROM);
+                        for (Atom a : marginAtoms) {
+                            Residue r = a.getResidue();
+                            if (r != null && r.isAminoAcid() && !r.isSolvent()) {
+                                residues.add(r);
+                            }
+                        }
+                        LOG_NMA.info("tunnelInitialSelection: margin " + TUNNEL_SELECTION_MARGIN_ANGSTROM
+                                + " Å expanded lining set from " + liningSet.size() + " to " + residues.size() + " residues");
+                    }
+                }
 
                 LOG_NMA.info("[JUMP_DIAG9] tunnelInitialSelection: tunnel=" + tunnel.getName()
                         + " referenceSnapshotCount=" + referenceSnapshotCount
@@ -6586,7 +6651,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // that both cache-writers agree on the selection.
                         for (Atom at : res.getAtoms()) {
                             if (getAtomIsAlternateLocationMatching(at)) {
-                                // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions                                  
+                                // Be careful! getPosition() gets the current played Snapshot atom initialStructurePositions
                                 tempTunnelAtomMap.put(at, at.getPosition(referenceSnapshotCount));
                             }
                         }
@@ -6594,12 +6659,38 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
                 LOG_NMA.info("[JUMP_DIAG9] tunnelInitialSelection: final tempTunnelAtomMap.size=" + tempTunnelAtomMap.size());
 
+                // ===== NEW: warn once (per tunnel) if the LINING residues span chains the NMA did not cover.
+                // Uses the original lining set (not the margin-expanded one) so the message is about the wall itself.
+                warnIfLiningSpansUncomputedChains(tunnel.getStructure(), liningResidueAtoms(liningSet));
+
                 posInitTunnelMapByTunnel.put(tunnel, tempTunnelAtomMap);
             }
             return posInitTunnelMapByTunnel.get(tunnel);
         } else {
             return new HashMap<>();
         }
+    }
+
+    /**
+     * Collects the alt-loc-matching amino-acid atoms of a residue set (used to
+     * feed warnIfLiningSpansUncomputedChains with the lining wall's atoms).
+     */
+    private List<Atom> liningResidueAtoms(Set<Residue> residues) {
+        List<Atom> atoms = new ArrayList<>();
+        if (residues == null) {
+            return atoms;
+        }
+        for (Residue r : residues) {
+            if (r == null || !r.isAminoAcid() || r.isSolvent()) {
+                continue;
+            }
+            for (Atom a : r.getAtoms()) {
+                if (getAtomIsAlternateLocationMatching(a)) {
+                    atoms.add(a);
+                }
+            }
+        }
+        return atoms;
     }
 
     public List<Atom> tunnelCalphaSelection(int referenceSnapshotCount, Tunnel tunnel) {
@@ -7417,18 +7508,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             tunnelSnapshotId,
                                             token);
 
-                                    // Check if Tier 1 is viable (sufficient Cα coverage)
-                                    final double MIN_CALPHA_FRACTION = 0.20;
-                                    List<Atom> tunnelAtomList = tunnelAllAtomList;
-                                    int totalTunnelAtoms = tunnelAtomList.size();
+                                    // Tier 1 viability: can the Cα-only scan produce a usable ranking at all?
+                                    // This is deliberately NOT the Cα-to-all-atom ratio. That ratio is ~1/8 at
+                                    // best (one Cα per residue among ~8 heavy atoms), and against the broad tunnel
+                                    // selection it is far smaller — so the old "≥20% of all tunnel atoms" test
+                                    // could essentially never pass, and Automatic always fell back to Tier 3.
+                                    // What matters is (a) enough Cα nodes for a stable per-mode overlap, and
+                                    // (b) those nodes spread across enough spheres to represent the tunnel.
+                                    // Whether the resulting ranking is TRUSTWORTHY is decided empirically by the
+                                    // Tier 2 validation step below — not pre-judged here.
+                                    final int MIN_CALPHA_FOR_TIER1 = 6;
                                     int calphaAtomCount = calphaContext != null ? calphaContext.getAtomCount() : 0;
+                                    double calphaSphereCoverage = (calphaContext != null && calphaContext.getSphereCount() > 0)
+                                            ? (double) calphaContext.getSpheresWithAtoms() / calphaContext.getSphereCount()
+                                            : 0.0;
+
+                                    // Retain calphaFraction for reporting/metadata only (no longer a gate).
+                                    int totalTunnelAtoms = tunnelAllAtomList.size();
                                     calphaFraction = totalTunnelAtoms > 0
                                             ? (double) calphaAtomCount / totalTunnelAtoms
                                             : 0;
 
                                     boolean tier1Viable = calphaContext != null
                                             && !calphaContext.isEmpty()
-                                            && calphaFraction >= MIN_CALPHA_FRACTION;
+                                            && calphaAtomCount >= MIN_CALPHA_FOR_TIER1
+                                            && calphaSphereCoverage >= settings.getSphereCoverageThreshold();
 
                                     if (!tier1Viable) {
                                         // Capture sphere coverage even though we're not running Tier 1
@@ -7441,13 +7545,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                         LOG_NMA.info("Tier 1 not viable: Cα atoms = " + calphaAtomCount
                                                 + " / " + totalTunnelAtoms + " total ("
                                                 + String.format("%.1f%%", calphaFraction * 100)
-                                                + " < " + String.format("%.0f%%", MIN_CALPHA_FRACTION * 100)
+                                                + " < " + String.format("%.0f%%", MIN_CALPHA_FOR_TIER1)
                                                 + " threshold). Falling back to Tier 3 (Full SC).");
 
                                         calphaFraction = (double) calphaAtomCount / totalTunnelAtoms;  // Already computed above
                                         algorithmPathReason = String.format(
                                                 "Auto-fallback: Cα fraction %.1f%% < %.0f%% threshold",
-                                                calphaFraction * 100, MIN_CALPHA_FRACTION * 100);
+                                                calphaFraction * 100, MIN_CALPHA_FOR_TIER1);
 
                                         suggestionManager.notifyProgress(structure,
                                                 SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
@@ -7610,7 +7714,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                 tier1ScoresForComparison.put(mode, tier1Result.getOverlapScore(idx));
                                             }
 
-                                            validationResult = TierValidation.compare(
+                                            validationResult = TierValidation.compareTopK(
                                                     tier1ScoresForComparison,
                                                     tier2Scores,
                                                     settings.getReliabilityThreshold());
@@ -8615,13 +8719,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Combo overlay: using all-positive phases");
             }
 
+            // THERMAL OWNERSHIP: see CNMV note. vibVec already carries 1/omega; no per-mode
+            // thermal weight here (it double-counted to 1/omega^2). Uniform per-mode coefficient.
             for (int i = 0; i < N; i++) {
-                NMA nm = modeList.get(i);
-                float w = overlayWeights.getOrDefault(nm, 1f);
                 float phaseSign = usingExplicitPhases
                         ? Math.signum(phaseSelection.getPhases().get(i))
                         : 1f;
-                coefficients.add(phaseSign * scaledAmplitude * w);
+                coefficients.add(phaseSign * scaledAmplitude);
             }
 
             if (usingExplicitPhases) {
@@ -9013,14 +9117,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     final List<Atom> posInitTunnelCalphasList = getStructureCAlphaAtoms(struct, new ArrayList<>(tempTunnelAtomMap.keySet()));
 
                     // Adding the thermal weights in the normal mode combination
-                    final Map<NMA, Float> cnmvWeights = computeThermalWeightsEnergyNormalized(
-                            new ArrayList<>(getActiveCombinationByStruct(struct).getNmaSet()));
-
+                    // THERMAL OWNERSHIP: vibVec (used downstream in computeSnapshot) already carries
+                    // the per-mode thermal amplitude ~ 1/omega. computeThermalWeightsEnergyNormalized
+                    // (also ~ 1/omega) double-counted it (-> 1/omega^2). Combine uniformly; vibVec owns
+                    // thermal. Uniform weights keep Sum(w^2)=N (energy budget) intact.
                     HashMap<NMA, List<Float>> input = new HashMap<>();
                     for (NMA nm : getActiveCombinationByStruct(struct).getNmaSet()) {
-                        float w = cnmvWeights.getOrDefault(nm, 1f);
-                        input.put(nm, Arrays.asList(scaledAmplitude * w, -scaledAmplitude * w));
+                        input.put(nm, Arrays.asList(scaledAmplitude, -scaledAmplitude));
                     }
+
                     List<HashMap<NMA, Float>> out = Combinations(input);
 
                     // ============ Check generation before cache lookup ============
@@ -9224,6 +9329,99 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return result;
     }
 
+    /**
+     * Returns the subset of candidate atoms lying within (sphere.w +
+     * marginAngstrom) of ANY of the given spheres, using the supplied
+     * (undeformed) positions.
+     *
+     * @param spheres tunnel spheres (Vector4f: xyz centre, w radius)
+     * @param candidateAtomPositions atom -> position to test (e.g. all
+     * amino-acid atoms at the reference snapshot)
+     * @param marginAngstrom outer margin added to each sphere radius
+     * @return atoms within reach of at least one sphere (never null)
+     */
+    public static Set<Atom> selectAtomsWithinSphereMargin(
+            List<Vector4f> spheres,
+            Map<Atom, Vector3f> candidateAtomPositions,
+            double marginAngstrom) {
+
+        Set<Atom> selected = new HashSet<>();
+        if (spheres == null || spheres.isEmpty() || candidateAtomPositions == null || candidateAtomPositions.isEmpty()) {
+            return selected;
+        }
+
+        for (Map.Entry<Atom, Vector3f> entry : candidateAtomPositions.entrySet()) {
+            Atom atom = entry.getKey();
+            Vector3f p = entry.getValue();
+            if (atom == null || p == null) {
+                continue;
+            }
+            for (int s = 0; s < spheres.size(); s++) {
+                Vector4f sphere = spheres.get(s);
+                if (sphere == null) {
+                    continue;
+                }
+                double dx = p.x - sphere.x;
+                double dy = p.y - sphere.y;
+                double dz = p.z - sphere.z;
+                double reach = sphere.w + marginAngstrom;
+                if (dx * dx + dy * dy + dz * dz <= reach * reach) {
+                    selected.add(atom);
+                    break; // within at least one sphere; no need to test the rest
+                }
+            }
+        }
+        return selected;
+    }
+
+    /**
+     * Logs a warning when the tunnel's lining residues include any chain that
+     * is NOT part of the normal-mode computation. Such residues are EXCLUDED
+     * from the overlap and sphere-radius analysis - their Cα are filtered out
+     * before the side-chain rebuild (getStructureCAlphaAtomsByChainString), so
+     * they never receive a displaced position - which means the wall they form
+     * is silently ignored and the computed opening may be overestimated. The
+     * remedy is to recompute the modes on the complex.
+     *
+     * @param structure the structure under analysis
+     * @param liningAtoms atoms of the tunnel-lining residues (e.g. the keys of
+     * the tunnelInitialSelection map)
+     */
+    private void warnIfLiningSpansUncomputedChains(Structure structure, Collection<Atom> liningAtoms) {
+        if (structure == null || liningAtoms == null || liningAtoms.isEmpty()) {
+            return;
+        }
+        List<String> computedFor = getTempComputedForChainListByStruct(structure);
+        Set<String> computedSet = (computedFor != null) ? new HashSet<>(computedFor) : new HashSet<>();
+
+        Set<String> uncovered = new TreeSet<>();
+        for (Atom a : liningAtoms) {
+            if (a == null) {
+                continue;
+            }
+            Residue r = a.getResidue();
+            if (r == null || !r.isAminoAcid() || r.isSolvent()) {
+                continue;
+            }
+            Chain c = a.getChain();
+            if (c == null) {
+                continue;
+            }
+            String id = c.getIdentifier();
+            if (id != null && !computedSet.contains(id)) {
+                uncovered.add(id);
+            }
+        }
+
+        if (!uncovered.isEmpty()) {
+            LOG_NMA.warn("Tunnel is lined by residues from chain(s) " + uncovered
+                    + " that are NOT in the normal-mode computation (computed for: " + computedSet + "). "
+                    + "Those residues are EXCLUDED from the overlap and sphere-radius analysis - the tunnel "
+                    + "wall they form is ignored, so the computed opening may be overestimated. To capture "
+                    + "their motion, recompute the normal modes on the complex including chain(s) " + uncovered + ".");
+        }
+    }
+
     private double calculateSphereOverlap(Vector4f sphere, Map<Atom, Vector3f> testSnapMap, List<Vector3f> positions,
             ModeExploration modeExpl, Structure struct) {
 
@@ -9236,11 +9434,51 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
+        int initSnapId = getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure());
+
+        // ===== Pass 1: mean displacement of this sphere's wall atoms = the sphere's
+        // bulk translation under the mode. To first order the radial distance change
+        // at a wall atom is rhat . (d_atom - d_centre); the mean wall displacement is
+        // the local estimate of d_centre. Subtracting it isolates genuine radial
+        // expansion/contraction (radius change) from the tunnel merely bending or
+        // shifting. rhat stays undeformed (correct to first order) and is NOT recomputed. =====
+        double mxSum = 0.0, mySum = 0.0, mzSum = 0.0;
+        int meanCount = 0;
+        for (Atom at : sphereAtoms) {
+            if (at == null || !at.getResidue().isAminoAcid()) {
+                continue;
+            }
+            Vector3f displaced = testSnapMap.get(at);
+            if (displaced == null) {
+                continue;
+            }
+            int atomId = at.getId();
+            if (atomId < 0 || atomId >= positions.size()) {
+                continue;
+            }
+            Vector3f original = positions.get(atomId);
+            if (original == null) {
+                continue;
+            }
+            mxSum += displaced.x - original.x;
+            mySum += displaced.y - original.y;
+            mzSum += displaced.z - original.z;
+            meanCount++;
+        }
+        if (meanCount == 0) {
+            return 0.0;
+        }
+        final float meanDx = (float) (mxSum / meanCount);
+        final float meanDy = (float) (mySum / meanCount);
+        final float meanDz = (float) (mzSum / meanCount);
+
+        // ===== Pass 2: mean-square radial projection of the translation-removed
+        // displacement. Square discards sign (chart convention: magnitude of radial
+        // deformation); /validAtomCount is the within-sphere per-atom equalization. =====
         int validAtomCount = 0;
         double sum = 0.0;
-
         for (Atom at : sphereAtoms) {
-            if (!at.getResidue().isAminoAcid()) {
+            if (at == null || !at.getResidue().isAminoAcid()) {
                 continue;
             }
 
@@ -9258,8 +9496,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            Vector3f sphereOptimalVec = new Vector3f(at.getPosition(
-                    getActiveInitialStructureSnapshotIdByStruct(modeExpl.getStructure())));
+            Vector3f sphereOptimalVec = new Vector3f(at.getPosition(initSnapId));
             sphereOptimalVec.sub(sphereCenter);
             float vecLength = sphereOptimalVec.length();
             if (vecLength < 1e-10f) {
@@ -9268,9 +9505,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             sphereOptimalVec.normalize();
 
             double temp_ol = sphereOptimalVec.dot(new Vector3f(
-                    displaced.x - original.x,
-                    displaced.y - original.y,
-                    displaced.z - original.z));
+                    (displaced.x - original.x) - meanDx,
+                    (displaced.y - original.y) - meanDy,
+                    (displaced.z - original.z) - meanDz));
             sum += temp_ol * temp_ol;
             validAtomCount++;
         }
@@ -12695,6 +12932,88 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return 0d;
         }
 
+        // ========================================================================
+        // CLEAN CONSISTENT PATH - the only shipped configuration (all flags false).
+        // Uniform (displaced - original) for Cα AND side chains, per-sphere bulk
+        // translation removed, undeformed rhat, squared, / contributing-atom count.
+        // Any legacy flag => skip this and use the original branches further down.
+        // ========================================================================
+        if (!useWholeVectorSet && !useMassWeighted && !useRawModes && !useOnlyCalphas && !useNmNormalized) {
+            int initSnapId = getActiveInitialStructureSnapshotIdByStruct(nma.getStructure());
+
+            // Pass 1: sphere bulk translation = mean (displaced - original) over wall atoms.
+            double mxSum = 0.0, mySum = 0.0, mzSum = 0.0;
+            int meanCount = 0;
+            for (Atom atom : sphereAtoms) {
+                if (atom == null || atom.getResidue() == null || !atom.getResidue().isAminoAcid()) {
+                    continue;
+                }
+                Vector3f displaced = snapMap.get(atom);
+                if (displaced == null) {
+                    continue;
+                }
+                int atomId = atom.getId();
+                if (atomId < 0 || atomId >= initialStructurePositions.size()) {
+                    continue;
+                }
+                Vector3f original = initialStructurePositions.get(atomId);
+                if (original == null) {
+                    continue;
+                }
+                mxSum += displaced.x - original.x;
+                mySum += displaced.y - original.y;
+                mzSum += displaced.z - original.z;
+                meanCount++;
+            }
+            if (meanCount == 0) {
+                return 0d;
+            }
+            final float meanDx = (float) (mxSum / meanCount);
+            final float meanDy = (float) (mySum / meanCount);
+            final float meanDz = (float) (mzSum / meanCount);
+
+            // Pass 2: mean squared radial projection of the translation-removed displacement.
+            double sum = 0.0;
+            int validAtomCount = 0;
+            for (Atom atom : sphereAtoms) {
+                if (atom == null || atom.getResidue() == null || !atom.getResidue().isAminoAcid()) {
+                    continue;
+                }
+                Vector3f displaced = snapMap.get(atom);
+                if (displaced == null) {
+                    continue;
+                }
+                int atomId = atom.getId();
+                if (atomId < 0 || atomId >= initialStructurePositions.size()) {
+                    continue;
+                }
+                Vector3f original = initialStructurePositions.get(atomId);
+                if (original == null) {
+                    continue;
+                }
+
+                Vector3f rhat = new Vector3f(atom.getPosition(initSnapId));
+                rhat.sub(sphereCenter);
+                float len = rhat.length();
+                if (len < 1e-10f) {
+                    continue;
+                }
+                rhat.normalize();
+
+                double radial = rhat.dot(new Vector3f(
+                        (displaced.x - original.x) - meanDx,
+                        (displaced.y - original.y) - meanDy,
+                        (displaced.z - original.z) - meanDz));
+                sum += radial * radial;
+                validAtomCount++;
+            }
+            return validAtomCount == 0 ? 0d : sum / validAtomCount;
+        }
+
+        // ========================================================================
+        // LEGACY PATHS BELOW - unchanged. Reached only when a flag is toggled on
+        // (none are, in the shipped build: all five getters are frozen false).
+        // ========================================================================
         // Create map of atoms to their vectors relative to sphere center
         HashMap<Atom, Vector3f> mapVecSphere = new HashMap<>();
 
@@ -28362,16 +28681,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void deselectRemovedActiveSphereResidues(double sphereId) {
-        Double sphereIdDouble = sphereId;
+        if (selectionController == null) {
+            LOG_NMA.warn("deselectRemovedActiveSphereResidues called with null selectionController");
+            return;
+        }
+
+        // Exact suffix produced by selectActiveSphereResidues; endsWith avoids the
+        // substring collision that contains() had (1.0 vs 11.0).
+        final String nameSuffix = ", Sphere " + sphereId;
+
         GlobalSelection toRemove = null;
         for (GlobalSelection globalSel : selectionController.getSelections()) {
-            if (globalSel.getAtoms().containsAll(getSphereAtomMap().get(getActiveTunnelByStruct(previousStructure)
-                    .getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(getActiveTunnelByStruct(previousStructure))).getSphere(sphereIdDouble.intValue())))
-                    && globalSel.getName().contains(String.valueOf(sphereId))) {
+            if (globalSel == null) {
+                continue;
+            }
+            String name = globalSel.getName();
+            if (name != null && name.endsWith(nameSuffix)) {
                 toRemove = globalSel;
+                break;
             }
         }
-        selectionController.removeSelection(toRemove);
+
+        if (toRemove != null) {
+            selectionController.removeSelection(toRemove);
+        } else {
+            LOG_NMA.debug("deselectRemovedActiveSphereResidues: no selection found for sphere " + sphereId);
+        }
     }
 
     public static float invSqrt(float x) {

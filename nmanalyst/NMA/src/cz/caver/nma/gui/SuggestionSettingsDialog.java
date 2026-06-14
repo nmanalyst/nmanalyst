@@ -12,8 +12,15 @@ import java.awt.event.ActionListener;
  * Dialog for configuring mode combination suggestion settings.
  *
  * <p>
- * Allows the user to select an algorithm mode and configure advanced options
- * for the Automatic mode.</p>
+ * DEACTIVATION NOTE (Automatic mode hidden):
+ * The "Automatic (recommended)" radio and the entire "Advanced Options
+ * (Automatic mode)" panel are intentionally NOT added to the layout. Every
+ * component is still constructed and every code path (build/populate) still
+ * compiles, so the feature can be reinstated by uncommenting two short blocks in
+ * {@link #layoutComponents()} (search for "DEACTIVATED"). The dialog now offers
+ * only two honest modes: Cα-only and Full side-chain, with the side-chain
+ * reconstruction window spinner. A previously stored AUTOMATIC setting is routed
+ * to Full side-chain.</p>
  */
 public class SuggestionSettingsDialog extends JDialog {
 
@@ -30,15 +37,17 @@ public class SuggestionSettingsDialog extends JDialog {
 
     // ==================== UI Components ====================
     // Algorithm mode radio buttons
+    // radioAutomatic is still constructed (build/populate reference it) but is
+    // NOT added to the layout - see DEACTIVATED blocks in layoutComponents().
     private JRadioButton radioAutomatic;
     private JRadioButton radioCalphaOnly;
     private JRadioButton radioFullSidechain;
     private ButtonGroup algorithmModeGroup;
 
-    // Advanced options panel (visible only for Automatic mode)
+    // Advanced options panel (Automatic-only). Constructed but NOT added to layout.
     private JPanel advancedPanel;
 
-    // Spinners for advanced options
+    // Spinners for advanced options (Automatic-only). Constructed but not shown.
     private JSpinner spinnerCumulativeContribution;
     private JSpinner spinnerSphereCoverage;
     private JSpinner spinnerTangentiality;
@@ -48,7 +57,7 @@ public class SuggestionSettingsDialog extends JDialog {
     private JButton buttonCancel;
     private JButton buttonResetDefaults;
 
-    // Experimental options - Kabsch neighbor count
+    // Side-chain reconstruction - Kabsch neighbor span (kept active)
     private JSpinner spinnerKabschNeighbors;
     private JLabel labelKabschNeighbors;
 
@@ -72,7 +81,7 @@ public class SuggestionSettingsDialog extends JDialog {
         populateFromSettings(initialSettings);
 
         pack();
-        setMinimumSize(new Dimension(420, 320));
+        setMinimumSize(new Dimension(420, 260));
         setLocationRelativeTo(parent);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
     }
@@ -97,12 +106,16 @@ public class SuggestionSettingsDialog extends JDialog {
 
     // ==================== Initialization ====================
     private void initComponents() {
-        // Algorithm mode radio buttons with tooltip indicators
+        // Algorithm mode radio buttons with tooltip indicators.
+        // radioAutomatic is constructed so build/populate logic still compiles,
+        // but it is not placed in the layout (deactivated).
         radioAutomatic = new JRadioButton("Automatic (recommended) ⓘ");
         radioCalphaOnly = new JRadioButton("Cα-only (approximate, fast) ⓘ");
-        radioFullSidechain = new JRadioButton("Full side-chain (precise, slower) ⓘ");
+        radioFullSidechain = new JRadioButton("Full side-chain (precise) ⓘ");
 
         algorithmModeGroup = new ButtonGroup();
+        // radioAutomatic remains a member of the group (harmless: it is never
+        // displayed and never programmatically selected once deactivated).
         algorithmModeGroup.add(radioAutomatic);
         algorithmModeGroup.add(radioCalphaOnly);
         algorithmModeGroup.add(radioFullSidechain);
@@ -117,9 +130,9 @@ public class SuggestionSettingsDialog extends JDialog {
                 + "Very fast but may miss side-chain contributions.</html>");
         radioFullSidechain.setToolTipText(
                 "<html>Uses all atoms including side chains.<br>"
-                + "Most accurate but slower for large mode sets.</html>");
+                + "Most accurate; the default for mode-combination suggestion.</html>");
 
-        // Advanced options spinners
+        // Advanced options spinners (Automatic-only; constructed, not shown)
         SpinnerNumberModel cumulativeModel = new SpinnerNumberModel(80, 50, 99, 5);
         spinnerCumulativeContribution = new JSpinner(cumulativeModel);
         ((JSpinner.DefaultEditor) spinnerCumulativeContribution.getEditor()).getTextField().setColumns(4);
@@ -139,7 +152,7 @@ public class SuggestionSettingsDialog extends JDialog {
         buttonCancel = new JButton("Cancel");
         buttonResetDefaults = new JButton("Reset to Defaults");
 
-        // Kabsch neighbor count spinner
+        // Kabsch neighbor count spinner (kept active)
         SpinnerNumberModel neighborModel = new SpinnerNumberModel(
                 ModeTrajectory.DEFAULT_NEIGHBOR_SPAN, // initial value
                 ModeTrajectory.MIN_NEIGHBOR_SPAN, // min (1 = 3 atoms)
@@ -171,8 +184,10 @@ public class SuggestionSettingsDialog extends JDialog {
         radioCalphaOnly.setAlignmentX(Component.LEFT_ALIGNMENT);
         radioFullSidechain.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        algorithmPanel.add(radioAutomatic);
-        algorithmPanel.add(Box.createVerticalStrut(3));
+        // ===== DEACTIVATED: Automatic radio hidden from the Algorithm panel. =====
+        // To reactivate Automatic, uncomment the next two lines.
+        // algorithmPanel.add(radioAutomatic);
+        // algorithmPanel.add(Box.createVerticalStrut(3));
         algorithmPanel.add(radioCalphaOnly);
         algorithmPanel.add(Box.createVerticalStrut(3));
         algorithmPanel.add(radioFullSidechain);
@@ -180,7 +195,8 @@ public class SuggestionSettingsDialog extends JDialog {
         contentPanel.add(algorithmPanel);
         contentPanel.add(Box.createVerticalStrut(10));
 
-        // Advanced options panel
+        // Advanced options panel (Automatic-only). Built here so the spinners
+        // exist and remain wired; it is simply not added to contentPanel below.
         advancedPanel = new JPanel();
         advancedPanel.setLayout(new BoxLayout(advancedPanel, BoxLayout.Y_AXIS));
         advancedPanel.setBorder(BorderFactory.createTitledBorder("Advanced Options (Automatic mode)"));
@@ -255,10 +271,12 @@ public class SuggestionSettingsDialog extends JDialog {
         advancedPanel.add(suspiciousPanel2);
         advancedPanel.add(tangentialityHint);
 
-        contentPanel.add(advancedPanel);
-        contentPanel.add(Box.createVerticalStrut(10));
+        // ===== DEACTIVATED: advanced options panel not shown (Automatic-only). =====
+        // To reactivate, uncomment the next two lines.
+        // contentPanel.add(advancedPanel);
+        // contentPanel.add(Box.createVerticalStrut(10));
 
-        // ========== Experimental options panel ==========
+        // ========== Side-chain reconstruction panel (kept active) ==========
         JPanel experimentalPanel = new JPanel();
         experimentalPanel.setLayout(new BoxLayout(experimentalPanel, BoxLayout.Y_AXIS));
         experimentalPanel.setBorder(BorderFactory.createTitledBorder("Side-chain reconstruction"));
@@ -310,7 +328,7 @@ public class SuggestionSettingsDialog extends JDialog {
 
         experimentalPanel.add(neighborPanel);
 
-        // Enable/disable neighbor spinner based on Kabsch checkbox
+        // Enable/disable neighbor spinner based on selected algorithm.
         updateSpanControlEnabled();
 
         contentPanel.add(experimentalPanel);
@@ -328,11 +346,12 @@ public class SuggestionSettingsDialog extends JDialog {
     }
 
     /**
-     * Updates the enabled state of Kabsch-related controls based on checkbox.
+     * Updates the enabled state of the Cα alignment window spinner. The window
+     * only matters when a side-chain rebuild actually runs; Cα-only does no
+     * rebuild, so the spinner is irrelevant there. (radioAutomatic is retained
+     * in the condition for reactivation, but is never selected while hidden.)
      */
     private void updateSpanControlEnabled() {
-        // The window only matters when a side-chain rebuild actually runs.
-        // Cα-only does no rebuild, so the spinner is irrelevant there.
         boolean scRebuildUsed = radioAutomatic.isSelected() || radioFullSidechain.isSelected();
         spinnerKabschNeighbors.setEnabled(scRebuildUsed);
         labelKabschNeighbors.setEnabled(scRebuildUsed);
@@ -366,7 +385,8 @@ public class SuggestionSettingsDialog extends JDialog {
     }
 
     private void setupListeners() {
-        // Algorithm mode changes
+        // Algorithm mode changes. radioAutomatic keeps its listener for
+        // reactivation symmetry; while hidden it never fires.
         ActionListener modeListener = e -> {
             updateAdvancedPanelVisibility();
             updateSpanControlEnabled();
@@ -405,7 +425,8 @@ public class SuggestionSettingsDialog extends JDialog {
      * Populates the UI from settings.
      */
     private void populateFromSettings(SuggestionSettings settings) {
-        // Algorithm mode
+        // Algorithm mode. Automatic is deactivated in the UI, so a stored
+        // AUTOMATIC setting is routed to Full side-chain.
         switch (settings.getAlgorithmMode()) {
             case CALPHA_ONLY:
                 radioCalphaOnly.setSelected(true);
@@ -415,16 +436,16 @@ public class SuggestionSettingsDialog extends JDialog {
                 break;
             case AUTOMATIC:
             default:
-                radioAutomatic.setSelected(true);
+                radioFullSidechain.setSelected(true);
                 break;
         }
 
-        // Advanced options
+        // Advanced options (Automatic-only; spinners retained though hidden)
         spinnerCumulativeContribution.setValue((int) (settings.getCumulativeContributionThreshold() * 100));
         spinnerSphereCoverage.setValue((int) (settings.getSphereCoverageThreshold() * 100));
         spinnerTangentiality.setValue(settings.getSuspiciousThreshold());
 
-        // ========== Sync Kabsch controls with static flags ==========
+        // ========== Sync Kabsch controls ==========
         spinnerKabschNeighbors.setValue(settings.getNeighborSpan());
         updateSpanControlEnabled();
 
@@ -441,7 +462,8 @@ public class SuggestionSettingsDialog extends JDialog {
         } else if (radioFullSidechain.isSelected()) {
             mode = AlgorithmMode.FULL_SIDECHAIN;
         } else {
-            mode = AlgorithmMode.AUTOMATIC;
+            // Automatic radio is deactivated in the UI; default to Full side-chain.
+            mode = AlgorithmMode.FULL_SIDECHAIN;
         }
 
         return new SuggestionSettings.Builder()
@@ -454,13 +476,16 @@ public class SuggestionSettingsDialog extends JDialog {
     }
 
     /**
-     * Shows/hides the advanced options panel based on algorithm mode.
+     * Shows/hides the advanced options panel based on algorithm mode. While
+     * Automatic is deactivated, advancedPanel is not part of the layout, so this
+     * is effectively inert (radioAutomatic is never selected). Kept for
+     * reactivation symmetry.
      */
     private void updateAdvancedPanelVisibility() {
         boolean showAdvanced = radioAutomatic.isSelected();
-        advancedPanel.setVisible(showAdvanced);
-
-        // Repack to adjust dialog size
+        if (advancedPanel != null) {
+            advancedPanel.setVisible(showAdvanced);
+        }
         pack();
     }
 }

@@ -770,8 +770,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         verify.append("]");
         log.info("compTrajectoryUnified: trajectory mode/sign order = " + verify
-                + "  (must match the CNMV column tooltip)  weighting="
-                + (thermalWeighting ? "thermal 1/f" : "uniform"));
+                + "  (must match the CNMV column tooltip)"
+        //+ weighting="
+        //+ (thermalWeighting ? "thermal 1/f" : "uniform")
+        );
 
         for (double coeff : coeffArray) {
             if (Thread.currentThread().isInterrupted()) {
@@ -785,11 +787,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             // Per-mode coefficient = global sweep value × thermal weight × phase sign.
             // No accumulation: every mode is weighted independently (uniform or 1/f).
+            // THERMAL OWNERSHIP: see NMAController CNMV note. The vibrational vectors used by
+            // computeSnapshot already carry 1/omega; the previous modeWeight (~ 1/omega) double-
+            // counted it (-> 1/omega^2), over-driving soft modes in the animation. Uniform coeff.
             List<Float> coeffFloatList = new ArrayList<>(orderedModes.size());
             for (NMA nm : orderedModes) {
-                float w = modeWeight.getOrDefault(nm, 1f);
                 float s = modeSign.getOrDefault(nm, 1f);
-                coeffFloatList.add((float) (coeff * w * s));
+                coeffFloatList.add((float) (coeff * s));
             }
 
             try {
@@ -1738,9 +1742,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * @return Map of atom to displaced position
      */
     public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC(
-                    List<Atom> selCalphaTunnelList,
-                    List<NMA> nma1,
-                    List<Float> floatList) throws IOException, IncompleteDataException {
+            List<Atom> selCalphaTunnelList,
+            List<NMA> nma1,
+            List<Float> floatList) throws IOException, IncompleteDataException {
 
         // Reset diagnostics at start of each call
         resetDiagnostics();
@@ -1783,17 +1787,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // ========== IMPROVEMENT 2: Pre-compute ALL Cα displaced positions ONCE ==========
-        // This avoids calling computeSnapshot repeatedly for overlapping 5-neighbor sets
+        // This avoids calling computeSnapshot repeatedly for overlapping neighbor sets
         Map<Atom, Vector3f> allCalphaDisplacedPositions = this.computeSnapshot(cAlphaAtomList, nma1, floatList);
 
-        // Get configurable neighbor count
+        // Get configurable neighbor count (span = Cα alignment window half-width).
+        // The window is now CHAIN-AWARE and therefore VARIABLE length (truncated at
+        // chain boundaries / termini), so the Kabsch input arrays are sized per
+        // residue below rather than once with the fixed 1 + 2*span.
         final int neighborSpan = kabschNeighborSpan;
-        final int neighborCount = 1 + 2 * neighborSpan;
-
-        // Reusable arrays for Kabsch input (avoid allocation per residue)
-        double[][] originalPoints = new double[neighborCount][3];
-        double[][] displacedPoints = new double[neighborCount][3];
-        double[] masses = new double[neighborCount];
 
         // Get mass data for weighted alignment
         Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure);
@@ -1833,12 +1834,40 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
                 int id = idLookup;
 
-                // ========== Get neighbor Cα atoms (with edge case handling) ==========
-                int[] neighborIndices = getNeighborIndices(id, cAlphaCount, neighborSpan);
+                // ========== Get neighbor Cα atoms (CHAIN-AWARE, variable length) ==========
+                // Restricts the alignment window to the central residue's own chain so
+                // the local rigid frame is never contaminated by a different chain's Cα
+                // (which may be unmoved, if the NMA did not cover it, or moving as a
+                // different rigid body). Near a chain terminus the window is shorter.
+                int[] neighborIndices = getNeighborIndicesChainAware(id, cAlphaAtomList, neighborSpan);
+                int win = neighborIndices.length;
+
+                // Kabsch needs >= 3 non-collinear points to determine a rotation.
+                // A window this short only happens for a chain fragment of 1-2 Cα;
+                // fall back to freezing the residue (copy original positions), which
+                // matches the non-processed branch's conservative behaviour.
+                if (win < 3) {
+                    log.warn("localCompSnapshotRebuildSC: chain-aware window has only " + win
+                            + " Cα for residue " + res + " (near a chain terminus) — freezing residue");
+                    List<Atom> shortResAtoms = getResidueAtoms(res);
+                    for (Atom atShort : shortResAtoms) {
+                        Vector3f origPos = atShort.getPosition(initialSnapId);
+                        if (origPos != null) {
+                            resultVecMap.put(atShort, new Vector3f(origPos.x, origPos.y, origPos.z));
+                        }
+                    }
+                    resPrev = res;
+                    continue;
+                }
+
+                // Per-residue Kabsch input arrays (window length varies near boundaries)
+                double[][] originalPoints = new double[win][3];
+                double[][] displacedPoints = new double[win][3];
+                double[] masses = new double[win];
 
                 // ========== Build point arrays for Kabsch alignment ==========
                 boolean validAlignment = true;
-                for (int i = 0; i < neighborCount; i++) {
+                for (int i = 0; i < win; i++) {
                     Atom refAtom = cAlphaAtomList.get(neighborIndices[i]);
 
                     // Original position
@@ -1879,7 +1908,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     continue;
                 }
 
-                // ========== IMPROVEMENT 3: Use mass-weighted Kabsch (Horn quaternion) ==========
+                // ========== IMPROVEMENT 3: Use mass-weighted Kabsch ==========
                 // Kabsch finds optimal rotation R and translation t such that:
                 // original → displaced (transforms source points to target positions)
                 // Mass weighting ensures physically correct alignment consistent with NMA
@@ -1941,6 +1970,82 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         return resultVecMap;
+    }
+
+    /**
+     * Returns true iff two Cα atoms belong to the same chain (null-safe, by
+     * chain identifier, with reference-identity fallback). Single-chain
+     * structures trivially satisfy this for every pair.
+     */
+    private boolean sameChain(Atom a, Atom b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        Chain ca = a.getChain();
+        Chain cb = b.getChain();
+        if (ca == null || cb == null) {
+            return false;
+        }
+        String ia = ca.getIdentifier();
+        String ib = cb.getIdentifier();
+        if (ia == null || ib == null) {
+            return ca == cb; // fall back to reference identity if identifiers missing
+        }
+        return ia.equals(ib);
+    }
+
+    /**
+     * Chain-aware replacement for getNeighborIndices: collects up to
+     * {@code span} sequence-consecutive Cα on each side of {@code centerIndex},
+     * but STOPS at the first chain boundary in each direction so the alignment
+     * window never crosses chains. Assumes cAlphaAtomList is residue-ordered
+     * and chain-grouped (as produced by Structure.getCAlphaAtoms()). The
+     * returned indices are ascending and always include {@code centerIndex}.
+     * Near a terminus or boundary the window is simply shorter; the caller must
+     * handle a variable-length result (and guard windows shorter than 3 before
+     * calling Kabsch).
+     *
+     * @param centerIndex index into cAlphaAtomList of the central residue's Cα
+     * @param cAlphaAtomList the full (chain-grouped) Cα list
+     * @param span neighbours requested on each side (1 + 2*span max total)
+     * @return ascending indices of the same-chain window, including centerIndex
+     */
+    private int[] getNeighborIndicesChainAware(
+            int centerIndex, List<Atom> cAlphaAtomList, int span) {
+
+        if (cAlphaAtomList == null || cAlphaAtomList.isEmpty()
+                || centerIndex < 0 || centerIndex >= cAlphaAtomList.size()) {
+            return new int[0];
+        }
+
+        Atom center = cAlphaAtomList.get(centerIndex);
+
+        // Walk left while same chain and within span.
+        int left = centerIndex;
+        for (int k = 0; k < span; k++) {
+            int cand = left - 1;
+            if (cand < 0 || !sameChain(center, cAlphaAtomList.get(cand))) {
+                break;
+            }
+            left = cand;
+        }
+
+        // Walk right while same chain and within span.
+        int right = centerIndex;
+        for (int k = 0; k < span; k++) {
+            int cand = right + 1;
+            if (cand >= cAlphaAtomList.size() || !sameChain(center, cAlphaAtomList.get(cand))) {
+                break;
+            }
+            right = cand;
+        }
+
+        int n = right - left + 1;
+        int[] indices = new int[n];
+        for (int i = 0; i < n; i++) {
+            indices[i] = left + i;
+        }
+        return indices;
     }
 
     /**
