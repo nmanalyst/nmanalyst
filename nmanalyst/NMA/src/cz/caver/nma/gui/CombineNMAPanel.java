@@ -7,9 +7,11 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
+import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import cz.caver.visualization.matrix.IMatrixDataset;
 import cz.caver.visualization.matrix.MatrixPanel;
 import cz.caver.visualization.properties.gui.PropertyFilterPanel;
+import cz.caver.visualization.shapes.AbstractDataItemShape;
 import java.awt.Container;
 import java.awt.Graphics;
 import java.awt.event.MouseEvent;
@@ -22,6 +24,7 @@ import org.jfree.chart.ChartPanel;
 import org.jfree.chart.entity.ChartEntity;
 import org.jfree.chart.plot.Plot;
 import org.openide.util.Lookup;
+import org.openide.windows.WindowManager;
 
 /**
  * Panel hosting the Combined NMA chart plus a compact readout label above it.
@@ -209,7 +212,97 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
 
     @Override
     public void mouseClicked(MouseEvent event) {
+        // Ctrl+left-click on a y-axis sphere header toggles that sphere's
+        // selection — the mirror of SingleNMAPanel.mouseClicked. selectionMask
+        // is inherited from AbstractVisPanel (Ctrl on non-mac, Alt on mac).
+        boolean isSelectionClick = (event.getModifiers() & selectionMask) == selectionMask;
+
+        if (isSelectionClick && getChart() != null
+                && getChart().getPlot() instanceof CombineNMAPlot) {
+            CombineNMAPlot plot = (CombineNMAPlot) getChart().getPlot();
+            DefaultStringDataItem sphereHeader
+                    = hitTestSphereHeaders(plot, event.getX(), event.getY());
+            if (sphereHeader != null) {
+                if (cursorOverlay != null) {
+                    cursorOverlay.hideCursor();
+                }
+                setSphereSelectionFromCombinePanel(sphereHeader);
+                return;
+            }
+        }
+
         super.mouseClicked(event);
+    }
+
+    /**
+     * Returns the sphere row-header item whose bounds contain the given point,
+     * or {@code null} if the point is not over any sphere header.
+     */
+    private DefaultStringDataItem hitTestSphereHeaders(CombineNMAPlot plot, double x, double y) {
+        return hitTestSphereBounds(plot.getRowHeaderBounds(), x, y);
+    }
+
+    /**
+     * Pure linear-scan hit-test over a row-header bounds map: returns the first
+     * sphere item (in iteration order) whose rectangle contains {@code (x, y)},
+     * or {@code null} if none do. Extracted as a static helper so the geometry
+     * can be unit-tested without a chart or NetBeans runtime.
+     */
+    static DefaultStringDataItem hitTestSphereBounds(
+            Map<DefaultStringDataItem, Rectangle2D> bounds, double x, double y) {
+        if (bounds == null || bounds.isEmpty()) {
+            return null;
+        }
+        // Synchronized iteration — the live map is a synchronizedMap wrapper.
+        synchronized (bounds) {
+            for (Map.Entry<DefaultStringDataItem, Rectangle2D> e : bounds.entrySet()) {
+                if (e.getValue() != null && e.getValue().contains(x, y)) {
+                    return e.getKey();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Toggles the selection of a tunnel sphere from the CNMV y-axis — the
+     * mirror of {@link SingleNMAPanel#setSphereSelectionFromNmaPanel}. Updates
+     * the 3D-viewer highlight via the controller's active-sphere list, then
+     * cross-syncs the selection state into the SNMV (single) view so both
+     * charts agree, and repaints the COMBINE dataset for the local stripe.
+     */
+    public void setSphereSelectionFromCombinePanel(DefaultStringDataItem item) {
+        item.toggleSelect();
+
+        if (item.isSelected()) {
+            nmaController.addActiveSphereId(Double.parseDouble(item.getName()));
+        } else {
+            nmaController.removeActiveSphereId(Double.parseDouble(item.getName()));
+        }
+
+        // Cross-sync into the SNMV view's matching sphere header, if present.
+        if (nmaController.getDataset(NMADataType.NMA) != null) {
+            WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+            SingleNMATopComponent tc = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
+            if (tc != null && tc.getSingleNMAPanel2() != null
+                    && tc.getSingleNMAPanel2().getChart() != null
+                    && tc.getSingleNMAPanel2().getChart().getPlot() instanceof SingleNMAPlot) {
+                SingleNMAPlot singlePlot = (SingleNMAPlot) tc.getSingleNMAPanel2().getChart().getPlot();
+                singlePlot.getShapes().stream().forEach((AbstractDataItemShape singleShape) -> {
+                    if (singleShape.getDataItem() instanceof DefaultStringDataItem) {
+                        DefaultStringDataItem tempSingleItem = (DefaultStringDataItem) singleShape.getDataItem();
+                        if (tempSingleItem.getName().equals(item.getName())) {
+                            tempSingleItem.setSelection(item.isSelected());
+                        }
+                    }
+                });
+                nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+            }
+        }
+
+        if (nmaController.getDataset(NMADataType.COMBINE) != null) {
+            nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
+        }
     }
 
     @Override

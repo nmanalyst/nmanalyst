@@ -8,6 +8,7 @@ import cz.caver.nma.NMACombinationDataset;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.properties.NMAPropertyID;
+import cz.caver.visualization.dataitem.DefaultStringDataItem;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import cz.caver.visualization.dataset.IDataset;
@@ -71,6 +72,9 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
     private final Map<NMACombination, Rectangle2D> columnHeaderBounds
             = Collections.synchronizedMap(new LinkedHashMap<>());
 
+    private final Map<DefaultStringDataItem, Rectangle2D> rowHeaderBounds
+            = Collections.synchronizedMap(new LinkedHashMap<>());
+
     private NMACombination hoveredCombination = null;
 
     /**
@@ -122,6 +126,19 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
      */
     public Map<NMACombination, Rectangle2D> getColumnHeaderBounds() {
         return columnHeaderBounds;
+    }
+
+    /**
+     * Returns a live, synchronized map from sphere row-header item to its
+     * last-drawn header bounds, in the same screen-coordinate space as the
+     * column-header map. Used by {@link CombineNMAPanel} to hit-test Ctrl+click
+     * sphere selections on the y-axis. Callers must synchronize on the map when
+     * iterating.
+     *
+     * @return row-header bounds keyed by sphere data item
+     */
+    public Map<DefaultStringDataItem, Rectangle2D> getRowHeaderBounds() {
+        return rowHeaderBounds;
     }
 
     /**
@@ -237,6 +254,11 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     @Override
     protected SimpleDataItemShape<? extends Shape> getRowLabelItemShape(IDataItem_OLD item, Rectangle2D area) {
+        // Record the row header's bounds for Ctrl+click hit-testing (mirrors
+        // the column-header bookkeeping in getColumnLabelItemShape).
+        if (item instanceof DefaultStringDataItem && area != null) {
+            rowHeaderBounds.put((DefaultStringDataItem) item, (Rectangle2D) area.clone());
+        }
         return new SimpleDataItemSphereLabelShape(item, area, new Color(224, 236, 244), true);
     }
 
@@ -446,9 +468,11 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
 
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
-        // Reset bounds cache at the start of each frame — entries will be
-        // repopulated by getColumnLabelItemShape() as columns are drawn.
+        // Reset bounds caches at the start of each frame — entries will be
+        // repopulated by getColumnLabelItemShape()/getRowLabelItemShape() as
+        // columns and rows are drawn.
         columnHeaderBounds.clear();
+        rowHeaderBounds.clear();
 
         if (nmaController.getSelectedStructure() == null) {
             drawEmptyDatasetMessage(g2d, area);
@@ -835,6 +859,7 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         // about to be replaced; any cached reference would be stale.
         hoveredCombination = null;
         columnHeaderBounds.clear();
+        rowHeaderBounds.clear();
         SwingUtilities.invokeLater(this::fireChangeEvent);
     }
 

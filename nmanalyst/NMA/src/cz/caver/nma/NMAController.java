@@ -324,6 +324,7 @@ import cz.caver.nma.computation.ParallelModeComputation;
 import cz.caver.nma.computation.SpatialAtomGrid;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.Tier1Result;
+import cz.caver.nma.computation.TunnelActivationPolicy;
 import cz.caver.nma.computation.TierValidation;
 import cz.caver.nma.gui.CombineNMAPlot;
 import cz.caver.nma.gui.correlation.CorrelationDatasetValidator;
@@ -27055,41 +27056,47 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         boolean isWorkspaceLoading = tunnelController.isGlobalLoadingFromWorkspace();
         boolean isStructureRegistered = computationRegistry.isStructureValid(tunnelStructure);
 
-        // ============ TIER 2: Generation validation with workspace loading exception ============
-        if (!isStructureRegistered) {
-            if (isWorkspaceLoading) {
-                // WORKSPACE LOADING MODE:
-                // Structure exists in StructureController but not yet in computationRegistry
-                // This is a timing issue, not a stale reference
-                LOG_NMA.debug("setActiveTunnel: Workspace loading mode - structure "
-                        + tunnelStructure.getName() + " exists but not yet registered in generation "
-                        + capturedGeneration);
+        // ============ TIER 2: how to handle a possibly-unregistered structure ============
+        // TIER 1 already proved the structure is live in the application, so the
+        // decision (see TunnelActivationPolicy) is testable pure logic.
+        TunnelActivationPolicy.Decision activation
+                = TunnelActivationPolicy.decide(isStructureRegistered, isWorkspaceLoading);
 
-                // ============ CRITICAL: Populate the map for later use ============
-                Tunnel previousTunnel = activeTunnelByStruct.get(tunnelStructure);
-                if (previousTunnel == null || previousTunnel.getInternalId() != tunnel.getInternalId()) {
-                    activeTunnelByStruct.put(tunnelStructure, tunnel);
-                    LOG_NMA.info("setActiveTunnel: Registered tunnel " + tunnel.getName()
-                            + " (ID: " + tunnel.getInternalId() + ") for structure "
-                            + tunnelStructure.getName() + " during workspace load (map-only mode)");
-                } else {
-                    LOG_NMA.debug("setActiveTunnel: Tunnel " + tunnel.getName()
-                            + " already in map for " + tunnelStructure.getName());
-                }
+        if (activation == TunnelActivationPolicy.Decision.MAP_ONLY_DURING_LOAD) {
+            // WORKSPACE LOADING MODE:
+            // Structure exists in StructureController but not yet in computationRegistry
+            // This is a timing issue, not a stale reference
+            LOG_NMA.debug("setActiveTunnel: Workspace loading mode - structure "
+                    + tunnelStructure.getName() + " exists but not yet registered in generation "
+                    + capturedGeneration);
 
-                // ============ Skip all heavy processing ============
-                // onWorkspaceLoadFinished() will handle datasets and charts
-                // after computationRegistry is fully populated
-                return;
-
+            // ============ CRITICAL: Populate the map for later use ============
+            Tunnel previousTunnel = activeTunnelByStruct.get(tunnelStructure);
+            if (previousTunnel == null || previousTunnel.getInternalId() != tunnel.getInternalId()) {
+                activeTunnelByStruct.put(tunnelStructure, tunnel);
+                LOG_NMA.info("setActiveTunnel: Registered tunnel " + tunnel.getName()
+                        + " (ID: " + tunnel.getInternalId() + ") for structure "
+                        + tunnelStructure.getName() + " during workspace load (map-only mode)");
             } else {
-                // USUAL MODE (not workspace loading):
-                // Structure not in registry = stale async reference from previous workspace
-                LOG_NMA.info("setActiveTunnel: Structure " + tunnelStructure.getName()
-                        + " not valid in current workspace generation " + capturedGeneration
-                        + " (stale reference) - skipping");
-                return;
+                LOG_NMA.debug("setActiveTunnel: Tunnel " + tunnel.getName()
+                        + " already in map for " + tunnelStructure.getName());
             }
+
+            // ============ Skip all heavy processing ============
+            // onWorkspaceLoadFinished() will handle datasets and charts
+            // after computationRegistry is fully populated
+            return;
+        }
+
+        if (activation == TunnelActivationPolicy.Decision.REGISTER_THEN_PROCEED) {
+            // Live structure (TIER 1 passed) that was opened interactively and so
+            // never went through the workspace-load registration paths. It is NOT
+            // a stale reference: register it in the current generation and proceed,
+            // otherwise SNMV/CNMV sphere computation fails with "No active tunnel".
+            LOG_NMA.info("setActiveTunnel: Structure " + tunnelStructure.getName()
+                    + " exists in app but is unregistered in generation " + capturedGeneration
+                    + " - registering live structure and proceeding");
+            computationRegistry.ensureStructureRegistered(tunnelStructure);
         }
 
         // ============ USUAL PROCESSING (structure registered, not workspace loading) ============

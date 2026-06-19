@@ -248,6 +248,28 @@ public final class ComputationRegistry {
     }
 
     /**
+     * Ensures a structure is registered in the current workspace generation,
+     * registering it if it is not already present.
+     *
+     * <p>
+     * Use when a structure is known to exist in the application but may not
+     * have been registered yet — e.g. a structure opened interactively rather
+     * than restored from a workspace, which never passes through the
+     * workspace-load registration paths. Idempotent (backed by a Set).</p>
+     *
+     * @param structure the structure to register; {@code null} is ignored
+     * @return {@code true} if {@code structure} is non-null and is now
+     * registered in the current generation
+     */
+    public boolean ensureStructureRegistered(Structure structure) {
+        if (structure == null) {
+            return false;
+        }
+        registerStructure(structure);
+        return isStructureValid(structure);
+    }
+
+    /**
      * Completes the workspace transition.
      *
      * <p>
