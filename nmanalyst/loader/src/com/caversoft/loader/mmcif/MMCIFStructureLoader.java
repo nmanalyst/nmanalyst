@@ -86,11 +86,17 @@ public class MMCIFStructureLoader extends AbstractPDBXMMCIFStructureLoader {
                 PDBX_STRUCT_OPER_LIST)
             .collect(Collectors.toSet());
 
+    // Categories also accepted in single-row key-value form (no loop_). Limited to
+    // pdbx_nonpoly_scheme so a lone non-polymer group is not lost; pdbx_struct_oper_list
+    // (symmetry) deliberately stays loop-only.
+    private static final Set<String> KEY_VALUE_CATEGORIES =
+            Collections.singleton(PDBX_NONPOLY_SCHEME_CATEGORY);
+
     @Override
     protected List<Structure> loadStructureImpl(File file) throws StructureLoaderException {
         ParsedTables parsed;
         try {
-            parsed = parseTables(LoaderUtils.determineInputReader(file), CATEGORIES);
+            parsed = parseTables(LoaderUtils.determineInputReader(file), CATEGORIES, KEY_VALUE_CATEGORIES);
         } catch (IOException ex) {
             throw new StructureLoaderException("Failed to parse mmCIF data " + file, ex);
         }
@@ -230,17 +236,22 @@ public class MMCIFStructureLoader extends AbstractPDBXMMCIFStructureLoader {
      * Splits raw mmCIF lines into the categories of interest, collecting for each
      * {@code loop_} category its item (column) names and data rows.
      * <p>
-     * Only {@code loop_} categories are collected; single-row key-value categories
-     * are skipped (their value is written on the same line as the item name, which
-     * the row-based model used below does not represent). The {@code loop_} marker
+     * Categories in {@code keyValueCategories} are also accepted in single-row
+     * key-value form (no {@code loop_}; each item and its value on the same line):
+     * the item names are collected as columns and the values materialised into a
+     * single data row, so downstream column-by-name lookup works as for loop form.
+     * Other non-loop categories are skipped (their values may be quoted multi-token
+     * strings the whitespace row model cannot represent). The {@code loop_} marker
      * is consumed even for skipped categories, so a key-value category that follows
-     * an unrecognised {@code loop_} category is not mistaken for a loop (see 5VYC,
-     * whose {@code pdbx_struct_oper_list} is in key-value form).
+     * an unrecognised {@code loop_} category is not mistaken for a loop (see 5VYC).
      */
-    static ParsedTables parseTables(BufferedReader br, Set<String> categories) throws IOException {
+    static ParsedTables parseTables(BufferedReader br, Set<String> categories,
+            Set<String> keyValueCategories) throws IOException {
         Set<String> loopGroups = new HashSet<>();
         Map<String, List<String>> tableItems = new HashMap<>();
         Map<String, List<String>> tableRows = new HashMap<>();
+        // values of key-value (single-row) categories, in column order
+        Map<String, List<String>> keyValueValues = new HashMap<>();
 
         String line;
         boolean loop = false;
@@ -268,22 +279,35 @@ public class MMCIFStructureLoader extends AbstractPDBXMMCIFStructureLoader {
                     loop = false;
                 }
 
-                if (!loopGroups.contains(group)) {
-                    // skip non-loop groups
-                    // TODO process non-loop groups
-                    continue;
+                if (loopGroups.contains(group)) {
+                    // loop form: the remainder is the bare column name
+                    tableItems.computeIfAbsent(group, k -> new ArrayList<>())
+                            .add(line.substring(period + 1));
+                } else if (keyValueCategories.contains(group)) {
+                    // single-row key-value form: "item   value" on this line
+                    String[] kv = line.substring(period + 1).split("\\s+", 2);
+                    if (kv.length < 2) {
+                        continue; // item without a value; skip defensively
+                    }
+                    tableItems.computeIfAbsent(group, k -> new ArrayList<>())
+                            .add(kv[0]);
+                    keyValueValues.computeIfAbsent(group, k -> new ArrayList<>())
+                            .add(kv[1].trim());
                 }
-
-                tableItems.computeIfAbsent(group, k -> new ArrayList<>())
-                        .add(line.substring(period + 1));
+                // else: non-loop, non-eligible category (e.g. symmetry) -> skip
             } else if (!line.startsWith("#")) {
-                if (group != null && tableItems.containsKey(group)) {
-                    // add data row
+                if (group != null && loopGroups.contains(group)) {
+                    // add data row (key-value categories have no separate data lines)
                     tableRows.computeIfAbsent(group, k -> new ArrayList<>())
                             .add(line);
                 }
             }
         }
+
+        // materialise the single data row of each key-value category
+        keyValueValues.forEach((g, values) ->
+                tableRows.put(g, new ArrayList<>(
+                        Collections.singletonList(String.join(" ", values)))));
 
         return new ParsedTables(loopGroups, tableItems, tableRows);
     }

@@ -19,12 +19,14 @@ import org.junit.Test;
  */
 public class MMCIFStructureLoaderParseTest {
 
-    private static final Set<String> CATS =
-            new HashSet<>(Arrays.asList("pdbx_struct_oper_list"));
+    private static final Set<String> CATS = new HashSet<>(
+            Arrays.asList("pdbx_struct_oper_list", "pdbx_nonpoly_scheme"));
+    private static final Set<String> KV = new HashSet<>(
+            Arrays.asList("pdbx_nonpoly_scheme"));
 
     private static ParsedTables parse(String cif) throws IOException {
         return MMCIFStructureLoader.parseTables(
-                new BufferedReader(new StringReader(cif)), CATS);
+                new BufferedReader(new StringReader(cif)), CATS, KV);
     }
 
     @Test
@@ -65,5 +67,43 @@ public class MMCIFStructureLoaderParseTest {
                 pt.tableItems.get("pdbx_struct_oper_list"));
         assertEquals(Arrays.asList("1 'identity operation'"),
                 pt.tableRows.get("pdbx_struct_oper_list"));
+    }
+
+    @Test
+    public void keyValueNonPolySchemeIsCollectedAsSingleRow() throws IOException {
+        // single-row pdbx_nonpoly_scheme (key-value form), preceded by an unknown
+        // loop_ as in real files. It must be collected as one row with column order
+        // matching the item order.
+        String cif = String.join("\n",
+                "loop_",
+                "_unknown_cat.a",
+                "_unknown_cat.b",
+                "x y",
+                "#",
+                "_pdbx_nonpoly_scheme.asym_id      B",
+                "_pdbx_nonpoly_scheme.mon_id       HEM",
+                "_pdbx_nonpoly_scheme.pdb_seq_num  201",
+                "#");
+
+        ParsedTables pt = parse(cif);
+
+        assertEquals(Arrays.asList("asym_id", "mon_id", "pdb_seq_num"),
+                pt.tableItems.get("pdbx_nonpoly_scheme"));
+        assertEquals(Arrays.asList("B HEM 201"),
+                pt.tableRows.get("pdbx_nonpoly_scheme"));
+    }
+
+    @Test
+    public void keyValueSymmetryStillSkipped() throws IOException {
+        // pdbx_struct_oper_list is NOT eligible for key-value parsing (symmetry stays
+        // skipped); a single-row block must not be collected.
+        String cif = String.join("\n",
+                "_pdbx_struct_oper_list.id    1",
+                "_pdbx_struct_oper_list.type  'identity operation'",
+                "#");
+
+        ParsedTables pt = parse(cif);
+
+        assertFalse(pt.tableItems.containsKey("pdbx_struct_oper_list"));
     }
 }
