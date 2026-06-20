@@ -88,57 +88,14 @@ public class MMCIFStructureLoader extends AbstractPDBXMMCIFStructureLoader {
 
     @Override
     protected List<Structure> loadStructureImpl(File file) throws StructureLoaderException {
-        Set<String> loopGroups = new HashSet<>();
-        Map<String, List<String>> tableItems = new HashMap<>();
-        Map<String, List<String>> tableRows = new HashMap<>();
-
+        ParsedTables parsed;
         try {
-            BufferedReader br = LoaderUtils.determineInputReader(file);
-            String line;
-
-            // split the file into categories
-            boolean loop = false;
-            String group = null;
-            while ((line = br.readLine()) != null) {
-                line = line.trim();
-
-                if (line.startsWith("loop_")) {
-                    loop = true; // indicate that following group is contained as loop
-                } else if (line.startsWith("_")) { // starts of all categories
-                    // skip '_' letter
-                    line = line.substring(1);
-                    
-                    int period = line.indexOf('.');
-                    group = line.substring(0, period);
-                    if (!CATEGORIES.contains(group)) {
-                        // skip uknown categories
-                        continue;
-                    }
-                    
-                    if (loop) {
-                        loopGroups.add(group);
-                        loop = false;
-                    }
-                    
-                    if (!loopGroups.contains(group)) {
-                        // skip non-loop groups
-                        // TODO process non-loop groups
-                        continue;
-                    }
-                    
-                    tableItems.computeIfAbsent(group, k -> new ArrayList<>())
-                            .add(line.substring(period + 1));
-                } else if (!line.startsWith("#")) {
-                    if (group != null && tableItems.containsKey(group)) {
-                        // add data row
-                        tableRows.computeIfAbsent(group, k -> new ArrayList<>())
-                                .add(line);
-                    }
-                }
-            }
+            parsed = parseTables(LoaderUtils.determineInputReader(file), CATEGORIES);
         } catch (IOException ex) {
             throw new StructureLoaderException("Failed to parse mmCIF data " + file, ex);
         }
+        Map<String, List<String>> tableItems = parsed.tableItems;
+        Map<String, List<String>> tableRows = parsed.tableRows;
 
         // parse atoms first, there might be residues without atom coordinates
         List<String> atomSiteItems = tableItems
@@ -268,7 +225,84 @@ public class MMCIFStructureLoader extends AbstractPDBXMMCIFStructureLoader {
         
         return new ArrayList<>(structures.values());
     }
-    
+
+    /**
+     * Splits raw mmCIF lines into the categories of interest, collecting for each
+     * {@code loop_} category its item (column) names and data rows.
+     * <p>
+     * Only {@code loop_} categories are collected; single-row key-value categories
+     * are skipped (their value is written on the same line as the item name, which
+     * the row-based model used below does not represent). The {@code loop_} marker
+     * is consumed even for skipped categories, so a key-value category that follows
+     * an unrecognised {@code loop_} category is not mistaken for a loop (see 5VYC,
+     * whose {@code pdbx_struct_oper_list} is in key-value form).
+     */
+    static ParsedTables parseTables(BufferedReader br, Set<String> categories) throws IOException {
+        Set<String> loopGroups = new HashSet<>();
+        Map<String, List<String>> tableItems = new HashMap<>();
+        Map<String, List<String>> tableRows = new HashMap<>();
+
+        String line;
+        boolean loop = false;
+        String group = null;
+        while ((line = br.readLine()) != null) {
+            line = line.trim();
+
+            if (line.startsWith("loop_")) {
+                loop = true; // indicate that following group is contained as loop
+            } else if (line.startsWith("_")) { // start of a category item
+                // skip '_' letter
+                line = line.substring(1);
+
+                int period = line.indexOf('.');
+                group = line.substring(0, period);
+                if (!categories.contains(group)) {
+                    // skip unknown categories, but consume the loop_ marker so it
+                    // does not leak into the next (possibly non-loop) category
+                    loop = false;
+                    continue;
+                }
+
+                if (loop) {
+                    loopGroups.add(group);
+                    loop = false;
+                }
+
+                if (!loopGroups.contains(group)) {
+                    // skip non-loop groups
+                    // TODO process non-loop groups
+                    continue;
+                }
+
+                tableItems.computeIfAbsent(group, k -> new ArrayList<>())
+                        .add(line.substring(period + 1));
+            } else if (!line.startsWith("#")) {
+                if (group != null && tableItems.containsKey(group)) {
+                    // add data row
+                    tableRows.computeIfAbsent(group, k -> new ArrayList<>())
+                            .add(line);
+                }
+            }
+        }
+
+        return new ParsedTables(loopGroups, tableItems, tableRows);
+    }
+
+    /** Result of {@link #parseTables}: collected loop categories with their items and rows. */
+    static final class ParsedTables {
+        final Set<String> loopGroups;
+        final Map<String, List<String>> tableItems;
+        final Map<String, List<String>> tableRows;
+
+        ParsedTables(Set<String> loopGroups,
+                Map<String, List<String>> tableItems,
+                Map<String, List<String>> tableRows) {
+            this.loopGroups = loopGroups;
+            this.tableItems = tableItems;
+            this.tableRows = tableRows;
+        }
+    }
+
     private int itemIndex(List<String> items, String name, File file) throws StructureLoaderException {
         return itemIndex(items, name, file, true);
     }
