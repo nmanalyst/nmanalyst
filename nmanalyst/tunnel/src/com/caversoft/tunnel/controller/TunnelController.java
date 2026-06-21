@@ -4,6 +4,7 @@ import caver.ui.CalculationException;
 import caver.util.FileOperations;
 import com.caversoft.caverapi.caver3.algorithms.NSitesConnection;
 import com.caversoft.caverapi.caver3.api.Caver3;
+import com.caversoft.tunnel.util.Caver3OutputDirResolver;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
@@ -1275,9 +1276,17 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                     tr.setCaver3ConfigData(str.caver3ConfigData);
                     tr.setComputationDirectory(str.computationDirectory);
                     if (tr.getComputationDirectory() != null) {
-                        // NULL are separated tunnels, which were loaded directly from PDB
-                        File localCompDirectory = new File(caver3Dir, tr.getComputationDirectory().getName());
-                        tr.setComputationDirectory(localCompDirectory);
+                        // NULL are separated tunnels, which were loaded directly from PDB.
+                        // Resolve the actual on-disk CAVER3 output dir: workspace load
+                        // relocates the bundled folder to caver3Dir/<name>_<timestamp>,
+                        // so the original name/path may not exist on another machine.
+                        File resolvedCompDir = Caver3OutputDirResolver.resolve(caver3Dir, str.computationDirectory);
+                        if (resolvedCompDir != null) {
+                            tr.setComputationDirectory(resolvedCompDir);
+                        } else {
+                            // keep original-name path under the local caver3 dir as a hint
+                            tr.setComputationDirectory(new File(caver3Dir, str.computationDirectory.getName()));
+                        }
                     }
                     tr.setExternalConfigFile(str.externalConfigFile);
                     tr.setFilenames(str.filenames);
@@ -1285,18 +1294,31 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
 
                     boolean caver3Reloaded = false;
                     if (str.computationDirectory != null) {
-                        // use CAVER 3 to reload its data
-                        Caver3 c3 = new Caver3();
-                        try {
-                            c3.reload(structure, str.computationDirectory, tr);
-                            if (tr.getTunnelCount() >= str.tunnels.size()) {
-                                caver3Reloaded = true;
-                            } else {
-                                // when structure name changes, we are not able to get the tunnels using CAVER 3
-                                log.warn("Could not reload CAVER 3 results. Structure name changed?");
+                        File reloadDir = tr.getComputationDirectory();
+                        // Only invoke CAVER 3 when the config is actually present; this
+                        // avoids Caver3.reload popping a blocking "Select a config.txt"
+                        // file chooser during workspace load. If absent, fall through to
+                        // restoring the tunnels from the saved workspace state below.
+                        boolean configPresent = reloadDir != null
+                                && (new File(reloadDir, Caver3.CONFIG_FILE).exists()
+                                || (str.externalConfigFile != null && str.externalConfigFile.exists()));
+                        if (configPresent) {
+                            // use CAVER 3 to reload its data
+                            Caver3 c3 = new Caver3();
+                            try {
+                                c3.reload(structure, reloadDir, tr);
+                                if (tr.getTunnelCount() >= str.tunnels.size()) {
+                                    caver3Reloaded = true;
+                                } else {
+                                    // when structure name changes, we are not able to get the tunnels using CAVER 3
+                                    log.warn("Could not reload CAVER 3 results. Structure name changed?");
+                                }
+                            } catch (Exception ex) {
+                                log.warn("Could not reload CAVER 3 results. " + ex.getMessage());
                             }
-                        } catch (Exception ex) {
-                            log.warn("Could not reload CAVER 3 results. " + ex.getMessage());
+                        } else {
+                            log.info("CAVER 3 output not found for tunnel result '" + str.name
+                                    + "'; restoring tunnels from workspace state.");
                         }
                     }
 
