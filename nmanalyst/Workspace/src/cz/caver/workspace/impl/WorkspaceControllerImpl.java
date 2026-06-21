@@ -975,6 +975,25 @@ public class WorkspaceControllerImpl implements WorkspaceController {
             ZipUtils.unzip(file, workspaceTempDir); // Pass null timestamp to prevent internal timestamping by unzip
             log.info("Workspace archive extracted.");
 
+            // The 'data' entry is itself a nested zip file inside the .cws. Unzip it in
+            // place so it becomes the structure-folder directory the steps below expect.
+            // Without this, bundled computation data (e.g. NMA modes) is never extracted.
+            File nestedDataZip = new File(workspaceTempDir, DATA_ZIP_NAME);
+            if (nestedDataZip.exists() && nestedDataZip.isFile()) {
+                try {
+                    File extractedDataDir = new File(workspaceTempDir, DATA_ZIP_NAME + "_extracted");
+                    ZipUtils.unzip(nestedDataZip, extractedDataDir);
+                    nestedDataZip.delete();
+                    if (!extractedDataDir.renameTo(nestedDataZip)) {
+                        log.warn("Could not rename extracted data dir to '" + DATA_ZIP_NAME
+                                + "'; bundled data may not be found.");
+                    }
+                    log.info("Extracted nested 'data' archive to: " + nestedDataZip.getAbsolutePath());
+                } catch (IOException ex) {
+                    log.error("Failed to extract nested 'data' archive: " + ex.getMessage(), ex);
+                }
+            }
+
             // Fire load started event
             fireLoadStarted();
 

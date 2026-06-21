@@ -237,6 +237,7 @@ import cz.caver.nma.model.ResidueKey;
 import cz.caver.nma.renderer.NMAVoronoiListener;
 import cz.caver.nma.util.CorrelationPathCache;
 import cz.caver.nma.util.CrossPlatformWorkspaceManager;
+import cz.caver.nma.util.DataZipBundler;
 import cz.caver.nma.util.EDTStructureModifier;
 import cz.caver.nma.util.PathResolver;
 import cz.caver.nma.util.PathResolverFactory;
@@ -30819,76 +30820,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // Create the final workspace zip
+        // Bundle the staged NMA data into the workspace's single nested 'data' zip.
         if (!structureDirsToInclude.isEmpty()) {
             try {
-                File dataDir = workspaceController.getTempDataFolder();
-                File zipFile = new File(dataDir, "nma_data_" + timestamp + ".zip");
+                File dataZip = workspaceController.getTempDataFolder();
 
-                // Delete any existing zip file to avoid conflicts
-                if (zipFile.exists()) {
-                    zipFile.delete();
-                    LOG_NMA.info("Deleted existing zip file: " + zipFile.getAbsolutePath());
-                }
-
-                LOG_NMA.info("Creating workspace zip with " + structureDirsToInclude.size()
-                        + " structure directories at: " + zipFile.getAbsolutePath());
-
-                // Copy files to data directory for final workspace assembly
+                // Pull any debug files from the external timestamp computation dirs into
+                // the staging dirs so they travel inside the bundle too. (Sphere debug-2
+                // files were already ensured in the staging dirs above.)
                 for (File structureDir : structureDirsToInclude) {
-                    // Create structure directory in data directory
-                    File targetStructureDir = new File(dataDir, structureDir.getName());
-                    if (!targetStructureDir.exists()) {
-                        targetStructureDir.mkdirs();
-                    }
-
-                    // Copy all files from temp directory to data directory
-                    File[] files = structureDir.listFiles();
-                    if (files != null) {
-                        for (File file : files) {
-                            if (file.isFile()) {
-                                File targetFile = new File(targetStructureDir, file.getName());
-                                Files.copy(file.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                                LOG_NMA.info("Copied file to workspace: " + targetFile.getAbsolutePath()
-                                        + " (size: " + file.length() + " bytes)");
-
-                                // Ensure debug files for sphere files
-                                if (file.getName().endsWith(".dat.sphere")) {
-                                    String baseName = file.getName().substring(0, file.getName().length() - 7);
-                                    File dataFile = new File(structureDir, baseName);
-                                    File debug2File = new File(targetStructureDir, file.getName() + ".debug-2.txt");
-
-                                    if (dataFile.exists() && !debug2File.exists()) {
-                                        // Try to find existing debug file in source
-                                        File sourceDebug2 = new File(structureDir, file.getName() + ".debug-2.txt");
-                                        if (sourceDebug2.exists()) {
-                                            Files.copy(sourceDebug2.toPath(), debug2File.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                                            LOG_NMA.info("Copied debug-2 file: " + debug2File.getAbsolutePath()
-                                                    + " (size: " + debug2File.length() + " bytes)");
-                                        } else {
-                                            // Create new debug file
-                                            File targetDataFile = new File(targetStructureDir, baseName);
-                                            createSphereDebugFile(targetDataFile, targetFile, debug2File);
-                                            LOG_NMA.info("Created missing debug-2 file: " + debug2File.getAbsolutePath());
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Look for additional debug files in timestamp dirs
                     for (T result : results) {
                         if (result.getStructure().getName().equals(structureDir.getName())) {
                             File timestampDir = resultOutDirs.get(result);
                             if (timestampDir != null && timestampDir.exists()) {
-                                copyDebugFilesToWorkspace(timestampDir, targetStructureDir, structureDir.getName());
+                                copyDebugFilesToWorkspace(timestampDir, structureDir, structureDir.getName());
                             }
                         }
                     }
                 }
 
-                LOG_NMA.info("Files successfully copied to workspace data directory");
+                // Merge the staged structure dirs INTO the nested 'data' zip without
+                // clobbering content already bundled there (e.g. tunnel output, which the
+                // tunnel controller zips into this same file before NMA runs). Treating it
+                // as a directory previously failed with "Not a directory".
+                LOG_NMA.info("Bundling " + structureDirsToInclude.size()
+                        + " NMA structure director(ies) into workspace data zip: " + dataZip.getAbsolutePath());
+                DataZipBundler.bundleStagingIntoDataZip(dataZip, tmpNMADataDir);
+                LOG_NMA.info("NMA data successfully bundled into workspace data zip");
 
             } catch (IOException e) {
                 LOG_NMA.error("Failed to prepare workspace data: " + e.getMessage(), e);
@@ -31068,9 +31026,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Create a unique tracking key for this file
                 String fileKey = structureName + "_" + fileType;
 
-                // Skip if already processed to avoid duplication
+                // Skip if already processed to avoid duplication. Already-processed
+                // means the file WAS exported/included, so it counts as found (otherwise
+                // a spurious placeholder gets written for a structure that has data).
                 if (processedFiles.contains(fileKey)) {
                     LOG_NMA.debug("Skipping already processed file: " + fileKey);
+                    foundAnyFilesForStructure = true;
                     continue;
                 }
 
