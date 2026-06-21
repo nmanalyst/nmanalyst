@@ -130,4 +130,50 @@ public final class ModeIndexManager {
     public static int modeNumberToSliderValue(int modeNumber) {
         return modeNumber; // Direct mapping for user clarity
     }
+
+    /**
+     * Whether a set of mode numbers is discontinuous, i.e. once sorted there is a gap
+     * greater than 1 between consecutive entries (e.g. {10,12,14,16}). Fewer than two
+     * entries (or {@code null}) is never discontinuous. Pure and order-independent.
+     *
+     * @param modeNumbers the mode numbers in any numbering scheme (e.g. NMA.getNumber())
+     * @return true iff the sorted sequence has at least one gap &gt; 1
+     */
+    public static boolean isDiscontinuous(java.util.Collection<Integer> modeNumbers) {
+        if (modeNumbers == null || modeNumbers.size() < 2) {
+            return false;
+        }
+        java.util.List<Integer> sorted = new java.util.ArrayList<>(modeNumbers);
+        java.util.Collections.sort(sorted);
+        for (int i = 1; i < sorted.size(); i++) {
+            if (sorted.get(i) > sorted.get(i - 1) + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Maps a selection expressed as mode numbers to the set of POSITIONS those modes
+     * occupy in the ordered list of all available mode numbers. Preserves discontinuity
+     * (no range collapsing) and ignores selected numbers absent from {@code allModeNumbers}.
+     * Pure; {@code null} inputs yield an empty set.
+     *
+     * @param allModeNumbers ordered list of every available mode's number
+     * @param selectedModeNumbers the selected mode numbers
+     * @return positions {@code i} where {@code allModeNumbers.get(i)} is selected
+     */
+    public static java.util.Set<Integer> computeSelectedIndices(
+            java.util.List<Integer> allModeNumbers, java.util.Set<Integer> selectedModeNumbers) {
+        java.util.Set<Integer> indices = new java.util.HashSet<>();
+        if (allModeNumbers == null || selectedModeNumbers == null) {
+            return indices;
+        }
+        for (int i = 0; i < allModeNumbers.size(); i++) {
+            if (selectedModeNumbers.contains(allModeNumbers.get(i))) {
+                indices.add(i);
+            }
+        }
+        return indices;
+    }
 }

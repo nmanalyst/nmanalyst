@@ -37758,19 +37758,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * do not form a continuous sequence).
      */
     public boolean isDiscontinuousCombinationNmaSet(Set<NMA> activeCombModeSet) {
-        if (activeCombModeSet == null || activeCombModeSet.size() < 2) {
+        if (activeCombModeSet == null) {
             return false;
         }
-
-        List<NMA> modes = new ArrayList<>(activeCombModeSet);
-        modes.sort(Comparator.comparingInt(NMA::getNumber));
-
-        for (int i = 1; i < modes.size(); i++) {
-            if (modes.get(i).getNumber() > modes.get(i - 1).getNumber() + 1) {
-                return true;
-            }
-        }
-        return false;
+        // Delegate to the pure, unit-tested helper (single implementation of the gap check).
+        return ModeIndexManager.isDiscontinuous(
+                activeCombModeSet.stream().map(NMA::getNumber).collect(Collectors.toList()));
     }
 
     /**
@@ -39383,9 +39376,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
-            // ===== CRITICAL FIX: Store indices for ALL, but only update widget for ACTIVE =====
-            NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-            if (ntc != null) {
+            // ===== Store the selection indices for ALL structures (model state) FIRST — this
+            //       must run even when the NMA TopComponent is CLOSED during load, otherwise a
+            //       later open finds an empty memo and rebuilds the selection from the lossy
+            //       slider span (flattening discontinuous working groups). The widget update
+            //       (second pass) still happens only when the TopComponent is open. =====
+            {
                 Structure currentlyActiveStructure = getSelectedStructure();
                 LOG_NMA.info("Processing testListSel state for " + structuresNeedingTestListSync.size()
                         + " structures. Active structure: "
@@ -39397,14 +39393,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     NMA activeMode = getActiveModeByStruct(structure);
 
                     if (activeComb != null) {
-                        // Calculate indices for this structure's combination
+                        // Calculate the index positions of this combination's modes (preserves
+                        // discontinuity); pure, unit-tested helper.
                         List<NMA> allModes = getAllModesForAllAvailableModeList(structure);
-                        Set<Integer> indices = new HashSet<>();
-                        for (int i = 0; i < allModes.size(); i++) {
-                            if (activeComb.getNmaSet().contains(allModes.get(i))) {
-                                indices.add(i);
-                            }
-                        }
+                        List<Integer> allModeNumbers = allModes.stream().map(NMA::getNumber).collect(Collectors.toList());
+                        Set<Integer> selectedModeNumbers = activeComb.getNmaSet().stream().map(NMA::getNumber).collect(Collectors.toSet());
+                        Set<Integer> indices = ModeIndexManager.computeSelectedIndices(allModeNumbers, selectedModeNumbers);
                         // Store in the controller's map (NOT updating the widget)
                         setTestListSelIndexMapByStruct(structure, indices);
                         LOG_NMA.debug("Stored " + indices.size() + " testListSel indices for structure: " + structure.getName());
@@ -39420,8 +39414,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 }
 
-                // Second pass: ONLY update the widget for the CURRENTLY ACTIVE structure
-                if (currentlyActiveStructure != null && structuresNeedingTestListSync.contains(currentlyActiveStructure)) {
+                // Second pass: ONLY update the widget for the CURRENTLY ACTIVE structure, and
+                // ONLY when the NMA TopComponent is open (every ntc dereference stays guarded).
+                NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
+                if (ntc != null && currentlyActiveStructure != null && structuresNeedingTestListSync.contains(currentlyActiveStructure)) {
                     AtomicBoolean loadingComplete = normalModeLoadingCompleteByStructure.get(currentlyActiveStructure);
                     if (loadingComplete != null && loadingComplete.get()) {
                         LOG_NMA.info("Updating testListSel widget for active structure: " + currentlyActiveStructure.getName());
@@ -39453,7 +39449,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         //verifyTestListSelSelection(currentlyActiveStructure, ntc);
                     }
                 } else {
-                    LOG_NMA.info("No active structure or active structure not in sync list - skipping widget update");
+                    LOG_NMA.info("No open TopComponent or active structure not in sync list - skipping widget update");
                 }
             }
 

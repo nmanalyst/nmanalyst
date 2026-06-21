@@ -455,6 +455,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     @Override
     protected void componentOpened() {
         super.componentOpened();
+        // componentClosed() tears down the debounce executor; recreate it so the Compute
+        // Trajectory button works after the TopComponent is closed and reopened (e.g. during
+        // or after a workspace load), instead of NPEing on a null executor.
+        if (debounceExecutor == null || debounceExecutor.isShutdown()) {
+            debounceExecutor = Executors.newSingleThreadScheduledExecutor();
+        }
         initializeGUIFromData();
     }
 
@@ -610,11 +616,18 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         Optional<NMAResult> latestResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
         if (latestResult.isPresent()) {
 
-            testListSelModel.clear();
-            List<NMA> allNmasBis = latestResult.get().getNMAs().getNMAList();
-            if (allNmasBis != null) {
-                allNmasBis.forEach(testListSelModel::addElement);
-            }
+            // Rebuild the fixed full-mode list WITHOUT firing the selection listener:
+            // DefaultListModel.clear() emits a ListSelectionEvent that
+            // handleTestListSelValueChanged would misread as the user clearing the working
+            // group (-> userClearedSelection), wiping the just-restored active combination
+            // and its index memo on workspace-load-then-open. Guarding preserves them.
+            withTestListSelListenerDisabled(() -> {
+                testListSelModel.clear();
+                List<NMA> allNmasBis = latestResult.get().getNMAs().getNMAList();
+                if (allNmasBis != null) {
+                    allNmasBis.forEach(testListSelModel::addElement);
+                }
+            });
 
             setNmaListSelWholeRangeAsync(structure,
                     getModeRangeSliderValueLower(),
@@ -5060,8 +5073,22 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // No memoized state: update slider range and recompute modes.
             nmaController.updateSliderRange(structure, defaultLower, defaultUpper);
-            List<NMA> newModeList = nmaController.loadModesFromSliderRange(structure, defaultLower/* - 1*/, defaultUpper);
-            nmaController.updateActiveModeOrCombinationFromSlider(structure, newModeList);
+
+            // A workspace-restored active selection is the source of truth and may be
+            // DISCONTINUOUS (e.g. modes 10,12,14,16). The slider only carries its [min,max]
+            // span, so rebuilding from the span would silently flatten it to 10..16. Preserve
+            // a discontinuous selection instead; updateTestListSel renders it from the
+            // combination, and the memo is refreshed so a later open takes the MEMOIZED path.
+            NMACombination existingComb = nmaController.getActiveCombinationByStruct(structure);
+            if (existingComb != null
+                    && nmaController.isDiscontinuousCombinationNmaSet(existingComb.getNmaSet())) {
+                log.info("  Preserving discontinuous active selection (" + existingComb.getNmaSet().size()
+                        + " modes) instead of flattening to span [" + defaultLower + ", " + defaultUpper + "]");
+                updateStoredIndicesOnly(structure);
+            } else {
+                List<NMA> newModeList = nmaController.loadModesFromSliderRange(structure, defaultLower/* - 1*/, defaultUpper);
+                nmaController.updateActiveModeOrCombinationFromSlider(structure, newModeList);
+            }
 
             nmaController.syncFluctuationTopComponent(defaultLower, defaultUpper);
             // Update the slider to the default values.
