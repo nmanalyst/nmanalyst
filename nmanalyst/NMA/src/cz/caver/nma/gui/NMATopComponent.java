@@ -778,6 +778,68 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         ((javax.swing.JSpinner.DefaultEditor) trajSpanSpinner.getEditor()).getTextField().setColumns(2);
         int span = ModeTrajectory.getTrajectoryNeighborSpan();
         trajSpanAtomsLabel.setText("(" + (1 + 2 * span) + " atoms)");
+
+        // GUI polish: apply all static tooltips from Bundle.properties in one place.
+        installTooltips();
+    }
+
+    /**
+     * Resolves a static tooltip string from {@code Bundle.properties} by component
+     * name, i.e. the {@code NMATopComponent.<name>.toolTipText} key.
+     */
+    private static String tip(String componentName) {
+        return org.openide.util.NbBundle.getMessage(
+                NMATopComponent.class, "NMATopComponent." + componentName + ".toolTipText");
+    }
+
+    /**
+     * Installs every static (state-independent) tooltip from {@code Bundle.properties}.
+     * Centralising them here keeps all fixed tooltip text in the resource bundle (one
+     * place to edit or translate) instead of scattered hardcoded literals. Genuinely
+     * state-dependent tooltips (button enable/disable reasons, active-mode info) are set
+     * in their own update methods and are intentionally not handled here. The few tips
+     * already wired through the form (nmaSlider, computedForChainsjLabel, modeInfoLabel)
+     * are likewise left to that path.
+     */
+    private void installTooltips() {
+        // Cα sliding-window control for side-chain reconstruction.
+        trajSpanLabel.setToolTipText(tip("trajSpanLabel"));
+        trajSpanSpinner.setToolTipText(tip("trajSpanSpinner"));
+        trajSpanAtomsLabel.setToolTipText(tip("trajSpanAtomsLabel"));
+        // Trajectory amplitude.
+        amplitudeLabel.setToolTipText(tip("amplitudeLabel"));
+        amplitude.setToolTipText(tip("amplitude"));
+        // Normal-mode range.
+        normalModeRangeHeader.setToolTipText(tip("normalModeRangeHeader"));
+        modeRangeSlider.setToolTipText(tip("modeRangeSlider"));
+        modeRangeLowerSpinner.setToolTipText(tip("modeRangeLowerSpinner"));
+        modeRangeUpperSpinner.setToolTipText(tip("modeRangeUpperSpinner"));
+        discontinuousFeedbackLabel.setToolTipText(tip("discontinuousFeedbackLabel"));
+        // Chains (computation + trajectory).
+        jLabel3.setToolTipText(tip("jLabel3"));
+        chainCompSelList.setToolTipText(tip("chainCompSelList"));
+        chainSelectionHeader.setToolTipText(tip("chainSelectionHeader"));
+        chainList.setToolTipText(tip("chainList"));
+        tunnelHeader.setToolTipText(tip("tunnelHeader"));
+        trajToAllTunnelsCheckBox.setToolTipText(tip("trajToAllTunnelsCheckBox"));
+        // Normal-modes import + selection.
+        importButton.setToolTipText(tip("importButton"));
+        modeWizardButton.setToolTipText(tip("modeWizardButton"));
+        advancedSettingsCheckBox.setToolTipText(tip("advancedSettingsCheckBox"));
+        testListSel.setToolTipText(tip("testListSel"));
+        // Information panel.
+        comparativeFeedbackLabel.setToolTipText(tip("comparativeFeedbackLabel"));
+        // Visualization + correlations.
+        nmaVisualizationHeader.setToolTipText(tip("nmaVisualizationHeader"));
+        nmaCorrelationsHeader.setToolTipText(tip("nmaCorrelationsHeader"));
+        nmaCorrelationSticksHeader.setToolTipText(tip("nmaCorrelationSticksHeader"));
+        correlationsSpinnerPos1.setToolTipText(tip("correlationsSpinnerPos1"));
+        correlationsSpinnerNeg1.setToolTipText(tip("correlationsSpinnerNeg1"));
+        jLabel12.setToolTipText(tip("jLabel12"));
+        jLabel14.setToolTipText(tip("jLabel14"));
+        swatchPositive.setToolTipText(tip("swatchPositive"));
+        swatchNeutral.setToolTipText(tip("swatchNeutral"));
+        swatchNegative.setToolTipText(tip("swatchNegative"));
     }
 
     /**
@@ -1338,8 +1400,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel5, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel5.text")); // NOI18N
 
-        org.openide.awt.Mnemonics.setLocalizedText(trajSpanLabel, "Cα window:");
-        trajSpanLabel.setToolTipText("<html>Cα atoms each side of a residue for the side-chain superposition.<br>1=3 atoms (sharpest), 2=5 (default), 3=7, 4=9 (smoothest).</html>");
+        org.openide.awt.Mnemonics.setLocalizedText(trajSpanLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.trajSpanLabel.text")); // NOI18N
 
         trajSpanSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
@@ -1532,7 +1593,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         org.openide.awt.Mnemonics.setLocalizedText(jLabel18, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel18.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel17, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel17.text")); // NOI18N
-        jLabel17.setPreferredSize(new java.awt.Dimension(15, 17));
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel16, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel16.text")); // NOI18N
 
@@ -1741,12 +1801,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             String modeInfo = nmaController.getActiveTrajectoryModes(activeStructure);
             if (modeInfo != null) {
                 String formattedModeInfo = formatModeInfo(modeInfo);
-                modeInfoLabel.setToolTipText("Active mode(s) for current trajectory: " + formattedModeInfo);
+                modeInfoLabel.setToolTipText("Active mode(s) for the current trajectory: " + formattedModeInfo);
             } else {
-                modeInfoLabel.setToolTipText("No active trajectory");
+                modeInfoLabel.setToolTipText("No active trajectory.");
             }
         } else {
-            modeInfoLabel.setToolTipText("No active structure");
+            modeInfoLabel.setToolTipText("No active structure.");
         }
     }
 
@@ -2894,6 +2954,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                             });
                             autoFluctuationInProgress = false;
                             log.info("Disabled auto-fluctuation progress flag");
+                            // The visualization refresh during completion ran while this
+                            // flag was still set, leaving the Fluctuations toggle stuck
+                            // disabled; refresh once more now that it is cleared.
+                            setModeVisualizationGUIEnabled(true);
                         });
                     });
                 } else {
@@ -6244,6 +6308,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             jToggleFluctuation.setToolTipText("Requires computed normal modes for at least one selected structure.");
             jToggleVectors.setToolTipText("Requires a single active mode (not a combination) and computed normal modes.");
+            jToggleCorrButton1.setToolTipText("Requires computed normal modes for at least one selected structure.");
 
             return;
         }
@@ -6260,6 +6325,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             jToggleFluctuation.setToolTipText("Requires computed normal modes for at least one selected structure.");
             jToggleVectors.setToolTipText("Requires a single active mode (not a combination) and computed normal modes.");
+            jToggleCorrButton1.setToolTipText("Requires computed normal modes for at least one selected structure.");
 
             return;
         }
@@ -6343,6 +6409,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             jButton1.setToolTipText("Select residues lining the active tunnel.");
         } else {
             jButton1.setToolTipText("Requires an active tunnel and computed normal modes for the selected structure.");
+        }
+
+        if (jToggleCorrButton1.isEnabled()) {
+            jToggleCorrButton1.setToolTipText("Toggle correlation sticks on the 3D structure.");
+        } else {
+            jToggleCorrButton1.setToolTipText("Requires computed normal modes for at least one selected structure.");
         }
     }
 
