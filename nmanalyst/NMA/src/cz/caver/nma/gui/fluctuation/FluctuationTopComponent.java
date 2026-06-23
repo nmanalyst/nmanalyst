@@ -192,21 +192,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         styleToggleButton(comparativeToggleButton);
         styleToggleButton(structuralAlignmentToggleButton);
 
-        // Static tooltips
-        newSelectionButton.setToolTipText(
-                "Create a new global residue selection with a new color. "
-                + "Subsequent residue picks will be added to this selection.");
-        multiSelectComboBox1.setToolTipText(
-                "Select which protein chains to include in the fluctuation profile. "
-                + "Multiple chains can be selected.");
-        modeRangeSlider.setToolTipText(
-                "Drag to select the normal mode interval used to sum fluctuations across all structures.");
-        modeRangeLowerSpinner.setToolTipText("Lower bound of the normal mode range.");
-        modeRangeUpperSpinner.setToolTipText("Upper bound of the normal mode range.");
-        structuralAlignmentToggleButton.setToolTipText(
-                "When active, the X-axis uses alignment-based residue numbering "
-                + "instead of per-structure residue IDs.");
-
         SwingUtilities.invokeLater(() -> {
             Structure structure = getSelectedStructure();
             Set<Structure> structureSet = nmaController.getSelectedStructuresFromFirst();
@@ -250,6 +235,35 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         initializeSpinners();
 
         initResponsiveLayout();
+
+        // Static tooltips, harmonised into Bundle.properties (see installTooltips()).
+        installTooltips();
+    }
+
+    /**
+     * Resolves a static tooltip string from {@code Bundle.properties} by component
+     * name, i.e. the {@code FluctuationTopComponent.<name>.toolTipText} key.
+     */
+    private static String tip(String componentName) {
+        return org.openide.util.NbBundle.getMessage(
+                FluctuationTopComponent.class, "FluctuationTopComponent." + componentName + ".toolTipText");
+    }
+
+    /**
+     * Installs every static (state-independent) tooltip from {@code Bundle.properties},
+     * keeping all fixed tooltip text in one place. State-dependent tooltips (the
+     * enable/disable reasons on {@code alignStructuresJButton} and
+     * {@code comparativeToggleButton}) are set in {@code setGUIEnabled(...)} and are
+     * intentionally not handled here.
+     */
+    private void installTooltips() {
+        newSelectionButton.setToolTipText(tip("newSelectionButton"));
+        multiSelectComboBox1.setToolTipText(tip("multiSelectComboBox1"));
+        jLabel1.setToolTipText(tip("jLabel1"));
+        modeRangeSlider.setToolTipText(tip("modeRangeSlider"));
+        modeRangeLowerSpinner.setToolTipText(tip("modeRangeLowerSpinner"));
+        modeRangeUpperSpinner.setToolTipText(tip("modeRangeUpperSpinner"));
+        structuralAlignmentToggleButton.setToolTipText(tip("structuralAlignmentToggleButton"));
     }
 
     private void styleToggleButton(javax.swing.JToggleButton button) {
