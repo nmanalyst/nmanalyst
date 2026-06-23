@@ -193,6 +193,46 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.setHeaderColorMode(NMAController.HeaderColorMode.NONE);
 
         styleComputeButton();
+
+        // GUI polish: apply all static tooltips from Bundle.properties in one place.
+        installTooltips();
+    }
+
+    /**
+     * Resolves a static tooltip string from {@code Bundle.properties} by component
+     * name, i.e. the {@code SingleNMATopComponent.<name>.toolTipText} key.
+     */
+    private static String tip(String componentName) {
+        return org.openide.util.NbBundle.getMessage(
+                SingleNMATopComponent.class, "SingleNMATopComponent." + componentName + ".toolTipText");
+    }
+
+    /**
+     * Installs the static tooltips that are not already wired through the form, reading
+     * each string from {@code Bundle.properties} so all fixed tooltip text lives in one
+     * place. The six tooltips already bound in the form (amplitudeSlider2, amplitudeLabel2,
+     * nmaSlider2, spheresButton, jLabel3, selectTunnelResJButton) keep that wiring; only
+     * their bundle values were corrected. There are no state-dependent tooltips here.
+     */
+    private void installTooltips() {
+        // Tunnel-analysis controls + readouts.
+        tunnelAmplitudeLabel.setToolTipText(tip("tunnelAmplitudeLabel"));
+        tunnelModeLabel.setToolTipText(tip("tunnelModeLabel"));
+        modeLabel.setToolTipText(tip("modeLabel"));
+        computedForLabel.setToolTipText(tip("computedForLabel"));
+        // Mode-analysis suggestions.
+        computeSuggestButton.setToolTipText(tip("computeSuggestButton"));
+        computeSuggestEnhanceButton.setToolTipText(tip("computeSuggestEnhanceButton"));
+        // Chart display options.
+        tunnelPropertySinglePanel.setToolTipText(tip("tunnelPropertySinglePanel"));
+        chartComboBox.setToolTipText(tip("chartComboBox"));
+        columnOrderLabel.setToolTipText(tip("columnOrderLabel"));
+        columnOrderComboBox.setToolTipText(tip("columnOrderComboBox"));
+        headerColorLabel.setToolTipText(tip("headerColorLabel"));
+        headerColorComboBox.setToolTipText(tip("headerColorComboBox"));
+        // Section sub-headers.
+        displayHeaderLabel.setToolTipText(tip("displayHeaderLabel"));
+        analysisHeaderLabel.setToolTipText(tip("analysisHeaderLabel"));
     }
 
     @Override
@@ -277,10 +317,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         displayHeaderLabel = new javax.swing.JLabel();
         analysisHeaderLabel = new javax.swing.JLabel();
 
-        setBackground(new java.awt.Color(0, 255, 0));
         setMinimumSize(new java.awt.Dimension(900, 200));
-
-        singleNMAPanel2.setBackground(new java.awt.Color(255, 102, 102));
 
         javax.swing.GroupLayout singleNMAPanel2Layout = new javax.swing.GroupLayout(singleNMAPanel2);
         singleNMAPanel2.setLayout(singleNMAPanel2Layout);
