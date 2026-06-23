@@ -139,6 +139,32 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         statusPanel.add(statusLabel, BorderLayout.CENTER);
 
         this.add(statusPanel, BorderLayout.SOUTH);
+
+        // Static tooltips, harmonised into Bundle.properties (see installTooltips()).
+        installTooltips();
+    }
+
+    /**
+     * Resolves a static tooltip string from {@code Bundle.properties} by component
+     * name, i.e. the {@code CorrelationTopComponent.<name>.toolTipText} key.
+     */
+    private static String tip(String componentName) {
+        return org.openide.util.NbBundle.getMessage(
+                CorrelationTopComponent.class, "CorrelationTopComponent." + componentName + ".toolTipText");
+    }
+
+    /**
+     * Installs every static tooltip from {@code Bundle.properties}, keeping all fixed
+     * tooltip text in one place instead of split between the form and code.
+     */
+    private void installTooltips() {
+        computedForChainsjLabel.setToolTipText(tip("computedForChainsjLabel"));
+        distanceSelectionSlider.setToolTipText(tip("distanceSelectionSlider"));
+        distanceCutoffJButton.setToolTipText(tip("distanceCutoffJButton"));
+        distanceThreshold.setToolTipText(tip("distanceThreshold"));
+        jLabel3.setToolTipText(tip("jLabel3"));
+        matrixSelectionFilterJButton.setToolTipText(tip("matrixSelectionFilterJButton"));
+        resetJButton.setToolTipText(tip("resetJButton"));
     }
 
     /**
@@ -253,7 +279,6 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         distanceSelectionSlider.setMaximum(10);
         distanceSelectionSlider.setMinimum(1);
-        distanceSelectionSlider.setToolTipText(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.distanceSelectionSlider.toolTipText")); // NOI18N
         distanceSelectionSlider.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
                 distanceSelectionSliderStateChanged(evt);
@@ -278,7 +303,6 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         computedForChainsjLabel.setBackground(new java.awt.Color(255, 255, 255));
         org.openide.awt.Mnemonics.setLocalizedText(computedForChainsjLabel, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.text")); // NOI18N
-        computedForChainsjLabel.setToolTipText(org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.computedForChainsjLabel.toolTipText")); // NOI18N
 
         javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
         jPanel2.setLayout(jPanel2Layout);
