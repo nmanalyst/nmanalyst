@@ -24,9 +24,9 @@
           <Group type="102" alignment="0" attributes="0">
               <EmptySpace min="-2" pref="5" max="-2" attributes="0"/>
               <Group type="103" groupAlignment="0" attributes="0">
-                  <Component id="singleNMAPanel2" pref="1948" max="32767" attributes="0"/>
+                  <Component id="singleNMAPanel2" max="32767" attributes="0"/>
                   <Group type="102" attributes="0">
-                      <Component id="nmaTunnelPanel" min="-2" max="-2" attributes="0"/>
+                      <Component id="nmaTunnelPanel" max="-2" attributes="0"/>
                       <EmptySpace type="unrelated" max="-2" attributes="0"/>
                       <Component id="nmaSingleChartPanel" max="32767" attributes="0"/>
                   </Group>
@@ -86,28 +86,28 @@
                           <EmptySpace max="-2" attributes="0"/>
                           <Component id="amplitudeLabel2" min="-2" max="-2" attributes="0"/>
                       </Group>
-                      <Component id="amplitudeSlider2" min="-2" pref="180" max="-2" attributes="0"/>
+                      <Component id="amplitudeSlider2" min="60" pref="180" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace min="-2" pref="150" max="-2" attributes="0"/>
+                          <EmptySpace min="20" pref="90" max="90" attributes="0"/>
                           <Component id="jLabel2" min="-2" max="-2" attributes="0"/>
                       </Group>
                   </Group>
-                  <EmptySpace pref="145" max="32767" attributes="0"/>
+                  <EmptySpace pref="12" max="32767" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="tunnelModeLabel" min="-2" max="-2" attributes="0"/>
                           <EmptySpace max="-2" attributes="0"/>
                           <Component id="modeLabel" min="-2" max="-2" attributes="0"/>
                       </Group>
-                      <Component id="nmaSlider2" min="-2" pref="180" max="-2" attributes="0"/>
+                      <Component id="nmaSlider2" min="60" pref="180" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="jLabel3" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace min="-2" pref="168" max="-2" attributes="0"/>
+                          <EmptySpace min="20" pref="90" max="90" attributes="0"/>
                           <Component id="maxModeSlider1" min="-2" max="-2" attributes="0"/>
                       </Group>
                   </Group>
-                  <EmptySpace pref="205" max="32767" attributes="0"/>
+                  <EmptySpace pref="12" max="32767" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
                       <Component id="spheresButton" min="-2" pref="200" max="-2" attributes="0"/>
                       <Component id="computedForLabel" min="-2" pref="200" max="-2" attributes="0"/>
@@ -327,24 +327,24 @@
                           <Component id="computeSuggestEnhanceButton" min="-2" max="-2" attributes="0"/>
                       </Group>
                   </Group>
-                  <EmptySpace min="0" pref="35" max="32767" attributes="0"/>
+                  <EmptySpace min="0" pref="12" max="32767" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
                       <Component id="displayHeaderLabel" min="-2" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="tunnelPropertySinglePanel" min="-2" max="-2" attributes="0"/>
                           <EmptySpace max="-2" attributes="0"/>
-                          <Component id="chartComboBox" min="-2" pref="129" max="-2" attributes="0"/>
+                          <Component id="chartComboBox" min="70" pref="129" max="-2" attributes="0"/>
                       </Group>
                   </Group>
-                  <EmptySpace min="0" pref="35" max="32767" attributes="0"/>
+                  <EmptySpace min="0" pref="12" max="32767" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
                       <Component id="columnOrderLabel" min="-2" max="-2" attributes="0"/>
-                      <Component id="columnOrderComboBox" min="-2" pref="129" max="-2" attributes="0"/>
+                      <Component id="columnOrderComboBox" min="70" pref="129" max="-2" attributes="0"/>
                   </Group>
-                  <EmptySpace min="0" pref="34" max="32767" attributes="0"/>
+                  <EmptySpace min="0" pref="12" max="32767" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
                       <Component id="headerColorLabel" min="-2" max="-2" attributes="0"/>
-                      <Component id="headerColorComboBox" min="-2" pref="129" max="-2" attributes="0"/>
+                      <Component id="headerColorComboBox" min="70" pref="129" max="-2" attributes="0"/>
                   </Group>
                   <EmptySpace min="-2" pref="10" max="-2" attributes="0"/>
               </Group>
