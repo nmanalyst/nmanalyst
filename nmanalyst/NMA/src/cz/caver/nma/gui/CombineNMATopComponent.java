@@ -108,6 +108,30 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         System.out.println("CNMV parent = " + (p != null ? p.getClass().getName() : "null"));
         System.out.println("CNMV parent layout = " + (p != null && p.getLayout() != null ? p.getLayout().getClass().getName() : "null"));
         System.out.println("CNMV parent's parent = " + (p != null && p.getParent() != null ? p.getParent().getClass().getName() : "null"));
+
+        // Static tooltips, harmonised into Bundle.properties (see installTooltips()).
+        installTooltips();
+    }
+
+    /**
+     * Resolves a static tooltip string from {@code Bundle.properties} by component
+     * name, i.e. the {@code CombineNMATopComponent.<name>.toolTipText} key.
+     */
+    private static String tip(String componentName) {
+        return org.openide.util.NbBundle.getMessage(
+                CombineNMATopComponent.class, "CombineNMATopComponent." + componentName + ".toolTipText");
+    }
+
+    /**
+     * Installs every static tooltip from {@code Bundle.properties}, keeping all fixed
+     * tooltip text in one place. There are no state-dependent tooltips here.
+     */
+    private void installTooltips() {
+        tunnelPropertyCombinedLabel.setToolTipText(tip("tunnelPropertyCombinedLabel"));
+        combinedChartComboBox.setToolTipText(tip("combinedChartComboBox"));
+        compositionButton.setToolTipText(tip("compositionButton"));
+        detailedHeadersCheckBox.setToolTipText(tip("detailedHeadersCheckBox"));
+        combinationReadoutLabel.setToolTipText(tip("combinationReadoutLabel"));
     }
 
     public void updateCombinationReadout() {
@@ -209,8 +233,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(combinationReadoutLabel))
         );
-
-        combineNMAPanel1.setBackground(new java.awt.Color(1, 240, 240));
 
         javax.swing.GroupLayout combineNMAPanel1Layout = new javax.swing.GroupLayout(combineNMAPanel1);
         combineNMAPanel1.setLayout(combineNMAPanel1Layout);

@@ -150,11 +150,6 @@
       </SubComponents>
     </Container>
     <Container class="cz.caver.nma.gui.CombineNMAPanel" name="combineNMAPanel1">
-      <Properties>
-        <Property name="background" type="java.awt.Color" editor="org.netbeans.beaninfo.editors.ColorEditor">
-          <Color blue="f0" green="f0" red="1" type="rgb"/>
-        </Property>
-      </Properties>
 
       <Layout>
         <DimensionLayout dim="0">
