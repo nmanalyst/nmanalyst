@@ -16,6 +16,8 @@ import org.openide.util.actions.BooleanStateAction;
  */
 public class CorrelationToggleSyncManager {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(CorrelationToggleSyncManager.class);
+
     // Singleton pattern
     private static CorrelationToggleSyncManager instance;
 
@@ -114,7 +116,7 @@ public class CorrelationToggleSyncManager {
                     listener.onCorrelationToggleStateChanged(isSelected, affectedStructures);
                 } catch (Exception ex) {
                     // Prevent listener exceptions from breaking the chain
-                    System.err.println("Error in correlation toggle listener: " + ex.getMessage());
+                    LOG.error("Error in correlation toggle listener: " + ex.getMessage());
                 }
             }
         });

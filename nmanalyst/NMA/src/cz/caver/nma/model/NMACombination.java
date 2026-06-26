@@ -203,7 +203,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 
         // Make sure we run on EDT for UI updates
         java.awt.EventQueue.invokeLater(() -> {
-            System.out.println((isSelected() ? "selected: " : "deselected: ") + this.toString());
+            LOG_NMA.debug((isSelected() ? "selected: " : "deselected: ") + this.toString());
             NMADataset nmaDataset = nmaController.getDataset(NMADataType.COMBINE);
             if (nmaDataset != null) {
                 if (isSelected()) {

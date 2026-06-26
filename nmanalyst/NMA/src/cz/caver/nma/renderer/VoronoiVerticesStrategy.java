@@ -20,6 +20,8 @@ import javax.vecmath.Vector4f;
  */
 public class VoronoiVerticesStrategy extends StructureRenderingStrategy {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(VoronoiVerticesStrategy.class);
+
 //    private DebugSphereManager debugSphereManager = Lookup.getDefault().lookup(DebugSphereManager.class);
     /**
      * Batch of spheres for rendering.
@@ -118,7 +120,7 @@ public class VoronoiVerticesStrategy extends StructureRenderingStrategy {
             try {
                 sphereBatch.add(sphere, color, SCALE);
             } catch (BatchOverflowException ex) {
-                System.err.println("Batch overflowed: " + ex.getMessage());
+                LOG.error("Batch overflowed: " + ex.getMessage());
             }
         }
 

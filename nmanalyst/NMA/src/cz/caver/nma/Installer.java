@@ -19,6 +19,13 @@ import cz.caver.nma.renderer.WaterArrowsRenderingType;
 
 public class Installer extends ModuleInstall {
 
+    /**
+     * Strong reference to the NMA java.util.logging logger. Without it the JVM
+     * may garbage-collect the (otherwise unreferenced) logger and reset the
+     * level configured in {@link #restored()}.
+     */
+    private static java.util.logging.Logger nmaJulLogger;
+
     @Override
     public void restored() {
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
@@ -42,6 +49,17 @@ public class Installer extends ModuleInstall {
 
         TunnelColorController tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
         tunnelColorController.registerColoringStrategy(new TunnelNMAColoringStrategy(tunnelColorController, tunnelColorController.GEOMETRIC_COLORING_TYPE, false));
+
+        // --- NMA production logging switch -----------------------------------
+        // Single master switch lives in log.properties (log.cz.caver.nma), which
+        // natively gates the custom com.caversoft.log.Log path. Mirror that same
+        // value onto java.util.logging so JUL-based NMA classes obey the one
+        // switch too (OFF silences the whole cz.caver.nma logger subtree).
+        com.caversoft.log.LogController lc = Lookup.getDefault().lookup(com.caversoft.log.LogController.class);
+        if (lc != null && "OFF".equals(lc.getLogProperties().getProperty("log.cz.caver.nma"))) {
+            nmaJulLogger = java.util.logging.Logger.getLogger("cz.caver.nma");
+            nmaJulLogger.setLevel(java.util.logging.Level.OFF);
+        }
     }
 
 }

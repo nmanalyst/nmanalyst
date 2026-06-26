@@ -20,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem> {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(CorrelationDataset.class);
+
     private final Map<Double, PropertyValue_OLD> rowCache = new ConcurrentHashMap<>();
     private final Map<Double, PropertyValue_OLD> columnCache = new ConcurrentHashMap<>();
     private final Map<Double, ResidueDataItem> rowResidueCache = new ConcurrentHashMap<>();
@@ -185,7 +187,7 @@ public class CorrelationDataset extends DefaultMatrixDataset<CorrelationDataItem
                 maxSeq = (int) Math.max(maxSeq, Math.max(item.getRowResidue().getSequenceChainNumber(),
                         item.getColumnResidue().getSequenceChainNumber()));
             } catch (Exception ex) {
-                System.err.println("Error updating cache for correlation item: " + ex.getMessage());
+                LOG.error("Error updating cache for correlation item: " + ex.getMessage());
             }
         }
     }

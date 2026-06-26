@@ -55,13 +55,13 @@ public class MatrixExponential {
             if (t == 0.5) {
                 s = s - 1;
             }
-            System.out.println(s);
+            // System.out.println(s);
             Complex scalingFactor = new Complex(Math.pow(2, -s), 0);
             A = A.scalarMultiply(scalingFactor);
-            System.out.println(A);
+            // System.out.println(A);
             F = getPadeApproximantOfDegree(m_vals[m_vals.length - 1], A);
-            System.out.println("Sono qui");
-            System.out.println(F);
+            // System.out.println("Sono qui");
+            // System.out.println(F);
             for (int k = 1; k <= s; k++) {
                 F = F.multiply(F);
             }

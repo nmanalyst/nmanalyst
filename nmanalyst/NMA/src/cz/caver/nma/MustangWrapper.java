@@ -8,7 +8,6 @@ package cz.caver.nma;
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
-import cz.caver.gui.functions.Functions;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
@@ -47,7 +46,7 @@ public class MustangWrapper {
 
     private List<String> error = new ArrayList<>(); // error stream from stderr
 
-    private static final Log LOG_NMA = new Log(Functions.class);
+    private static final Log LOG_NMA = new Log(MustangWrapper.class);
 
     private Map<Structure, List<String>> alignmentData; // Map of Structure to alignment data
 
@@ -281,7 +280,7 @@ public class MustangWrapper {
         try {
             List<String> lines = Files.readAllLines(path);
             if (lines.isEmpty()) {
-                System.out.println("The file is empty.");
+                LOG_NMA.info("The file is empty.");
                 return;
             }
 
@@ -302,14 +301,14 @@ public class MustangWrapper {
 
                     raf.writeBytes("END");
                 } catch (IOException e) {
-                    System.err.println("Error writing to the file: " + e.getMessage());
+                    LOG_NMA.error("Error writing to the file: " + e.getMessage());
                 }
-                System.out.println("Added 'END' to the file.");
+                LOG_NMA.info("Added 'END' to the file.");
             } else {
-                System.out.println(String.format("The file %s already ends with 'END'.", filePath));
+                LOG_NMA.info(String.format("The file %s already ends with 'END'.", filePath));
             }
         } catch (IOException e) {
-            System.err.println("Error reading the file: " + e.getMessage());
+            LOG_NMA.error("Error reading the file: " + e.getMessage());
         }
     }
 

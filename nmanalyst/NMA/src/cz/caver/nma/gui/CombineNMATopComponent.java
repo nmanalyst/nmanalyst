@@ -63,6 +63,8 @@ import org.openide.windows.WindowManager;
 public final class CombineNMATopComponent extends TopComponent implements NMAListener, NMACombinationListener, StructureListener, IStructureActivityListener, StructureModificationListener,
         WorkspaceStateListener, TunnelListener, SelectionListener {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(CombineNMATopComponent.class);
+
     /**
      * The unique name under which this top component is registered in the
      * window manager.
@@ -105,9 +107,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         workspaceController.addWorkspaceStateListener(this);
 
         java.awt.Container p = combineNMAPanel1.getParent();
-        System.out.println("CNMV parent = " + (p != null ? p.getClass().getName() : "null"));
-        System.out.println("CNMV parent layout = " + (p != null && p.getLayout() != null ? p.getLayout().getClass().getName() : "null"));
-        System.out.println("CNMV parent's parent = " + (p != null && p.getParent() != null ? p.getParent().getClass().getName() : "null"));
+        LOG.debug("CNMV parent = " + (p != null ? p.getClass().getName() : "null"));
+        LOG.debug("CNMV parent layout = " + (p != null && p.getLayout() != null ? p.getLayout().getClass().getName() : "null"));
+        LOG.debug("CNMV parent's parent = " + (p != null && p.getParent() != null ? p.getParent().getClass().getName() : "null"));
 
         // Static tooltips, harmonised into Bundle.properties (see installTooltips()).
         installTooltips();

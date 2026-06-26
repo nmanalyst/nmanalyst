@@ -13,14 +13,16 @@ import com.caversoft.structure.primary.Residue;
  * @author Pierre
  */
 public final class ResidueEqDiag {
+
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(ResidueEqDiag.class);
+
     public static void compare(String label, Residue r1, Residue r2) {
-        System.out.println("[EQDIAG] " + label);
-        System.out.println("  r1: " + pretty(r1));
-        System.out.println("  r2: " + pretty(r2));
-        System.out.println("  equals: " + safeEquals(r1, r2));
-        System.out.println("  hash1 : " + safeHash(r1));
-        System.out.println("  hash2 : " + safeHash(r2));
-        System.out.flush();
+        LOG.debug("[EQDIAG] " + label);
+        LOG.debug("  r1: " + pretty(r1));
+        LOG.debug("  r2: " + pretty(r2));
+        LOG.debug("  equals: " + safeEquals(r1, r2));
+        LOG.debug("  hash1 : " + safeHash(r1));
+        LOG.debug("  hash2 : " + safeHash(r2));
     }
 
     private static boolean safeEquals(Residue a, Residue b) {

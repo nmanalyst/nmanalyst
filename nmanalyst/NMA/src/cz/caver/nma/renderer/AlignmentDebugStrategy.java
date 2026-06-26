@@ -37,6 +37,8 @@ import org.openide.util.Lookup;
  */
 public class AlignmentDebugStrategy extends StructureRenderingStrategy {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(AlignmentDebugStrategy.class);
+
     private final int divSteps;
     private final int tubesPerBatch;
     private final int batchSize;
@@ -133,7 +135,7 @@ public class AlignmentDebugStrategy extends StructureRenderingStrategy {
             addDebugLine(stepBatch, rotatedPoint, finalPos, alignColor);
 
         } catch (BatchOverflowException ex) {
-            System.err.println("Batch overflow in debug rendering: " + ex.getMessage());
+            LOG.error("Batch overflow in debug rendering: " + ex.getMessage());
         }
     }
 

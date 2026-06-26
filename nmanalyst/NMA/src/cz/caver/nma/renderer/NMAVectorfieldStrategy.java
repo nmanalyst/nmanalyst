@@ -27,6 +27,8 @@ import org.openide.util.Lookup;
  */
 public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(NMAVectorfieldStrategy.class);
+
     /**
      * Batch of spheres for rendering.
      */
@@ -190,7 +192,7 @@ public class NMAVectorfieldStrategy extends StructureRenderingStrategy {
                     }
 
                 } catch (BatchOverflowException ex) {
-                    System.err.println("Batch overflowed: " + ex.getMessage());
+                    LOG.error("Batch overflowed: " + ex.getMessage());
                 }
             }
         }

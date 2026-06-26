@@ -1718,7 +1718,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return null;
         }
 
-        System.err.println("\n\n ======= FILE LOADED ========");
+        LOG_NMA.info(" ======= FILE LOADED ========");
         files.put(structure, file);
 
         structureController.lockStructureWrite(structure);
@@ -2584,12 +2584,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Structure itemStructure = item.getRowResidue().getElement().getStructure();
 
                     if (itemStructure != structure) {
-                        System.out.println("Dataset structure mismatch! Expected: "
+                        LOG_NMA.warn("Dataset structure mismatch! Expected: "
                                 + structure.getName() + ", Found: " + itemStructure.getName());
                         needsRebuild = true;
                     }
                 } catch (Exception e) {
-                    System.out.println("Error checking dataset structure: " + e.getMessage());
+                    LOG_NMA.error("Error checking dataset structure: " + e.getMessage());
                 }
             }
 
@@ -15848,7 +15848,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LinkedHashSet<NMAResult> resultSet = new LinkedHashSet<>();
             resultSet.add(compNormalModes(structure)); // Assume this directly computes and returns result
             long endTime = System.currentTimeMillis();
-            System.out.println("[DIAGNOSTIC]: Computation for structure: " + structure.getId() + " started at: " + startTime + " and completed in " + (endTime - startTime) + "ms");
+            LOG_NMA.info("[DIAGNOSTIC]: Computation for structure: " + structure.getId() + " started at: " + startTime + " and completed in " + (endTime - startTime) + "ms");
             return resultSet;
         };
 
@@ -19147,7 +19147,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Vector4f sphere = t1.getHole(t2);
                     listSpheres.add(sphere);
                 } else {
-                    System.out.println("ERROR: Caver2TunnelSnapshot.createFrom");
+                    LOG_NMA.error("ERROR: Caver2TunnelSnapshot.createFrom");
                 }
             }
             previous = n;

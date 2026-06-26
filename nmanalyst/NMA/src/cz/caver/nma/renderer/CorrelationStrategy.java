@@ -43,6 +43,8 @@ import org.openide.util.Lookup;
 public class CorrelationStrategy extends StructureRenderingStrategy implements NMACorrelationListener, SelectionListener, SelectionActivityListener,
         SelectionChangeListener, IStructureActivityListener {
 
+    private static final com.caversoft.log.Log LOG = new com.caversoft.log.Log(CorrelationStrategy.class);
+
     /**
      * Number of division steps.
      */
@@ -177,7 +179,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                         try {
                             updateBatches(struct);
                         } catch (Exception e) {
-                            System.err.println("Error updating batches for structure " + struct.getName() + ": " + e.getMessage());
+                            LOG.error("Error updating batches for structure " + struct.getName() + ": " + e.getMessage());
                             continue;
                         }
                     }
@@ -193,7 +195,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                             try {
                                 stickBatch.renderBatch(gl);
                             } catch (Exception e) {
-                                System.err.println("Error rendering positive batch: " + e.getMessage());
+                                LOG.error("Error rendering positive batch: " + e.getMessage());
                             }
                         }
                     }
@@ -204,12 +206,12 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                             try {
                                 stickBatch.renderBatch(gl);
                             } catch (Exception e) {
-                                System.err.println("Error rendering negative batch: " + e.getMessage());
+                                LOG.error("Error rendering negative batch: " + e.getMessage());
                             }
                         }
                     }
                 } catch (Exception e) {
-                    System.err.println("Error rendering correlation for structure " + struct.getName() + ": " + e.getMessage());
+                    LOG.error("Error rendering correlation for structure " + struct.getName() + ": " + e.getMessage());
                 }
             }
 
@@ -218,11 +220,11 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                 try {
                     geomBuffer.unbind();
                 } catch (Exception e) {
-                    System.err.println("Error unbinding geometry buffer: " + e.getMessage());
+                    LOG.error("Error unbinding geometry buffer: " + e.getMessage());
                 }
             }
         } catch (Exception e) {
-            System.err.println("Unexpected error in correlation rendering: " + e.getMessage());
+            LOG.error("Unexpected error in correlation rendering: " + e.getMessage());
         }
     }
 
@@ -297,7 +299,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                             try {
                                 tubeBatchPos.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
                             } catch (BatchOverflowException ex) {
-                                System.err.println("Batch overflowed:" + ex.getMessage());
+                                LOG.error("Batch overflowed:" + ex.getMessage());
                             }
                         }
                         if ((correlation < correlationThresholdNeg) && (correlation >= -1.0)) {
@@ -308,7 +310,7 @@ public class CorrelationStrategy extends StructureRenderingStrategy implements N
                             try {
                                 tubeBatchNeg.add(r1.getAlphaCarbon(), r2.getAlphaCarbon(), lineColor, lineColor);
                             } catch (BatchOverflowException ex) {
-                                System.err.println("Batch overflowed:" + ex.getMessage());
+                                LOG.error("Batch overflowed:" + ex.getMessage());
                             }
                         }
                     }

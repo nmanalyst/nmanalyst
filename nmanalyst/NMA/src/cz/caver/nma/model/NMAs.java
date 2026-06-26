@@ -96,7 +96,7 @@ public class NMAs implements Comparable<NMAs> {
 
     public void add(NMA t) {
         if (nmas_.contains(t)) {
-            Logger.getLogger("caver").log(Level.WARNING,
+            Logger.getLogger(NMAs.class.getName()).log(Level.WARNING,
                     "NMA {0} already exists.", t.getNumber());
         }
         nmas_.add(t);
@@ -137,7 +137,7 @@ public class NMAs implements Comparable<NMAs> {
         // Log duplicates if any (single log operation is more efficient)
         if (duplicates != null && !duplicates.isEmpty()) {
             if (duplicates.size() == 1) {
-                Logger.getLogger("caver").log(Level.WARNING,
+                Logger.getLogger(NMAs.class.getName()).log(Level.WARNING,
                         "NMA {0} already exists.", duplicates.get(0).getNumber());
             } else {
                 // For multiple duplicates, create a summary message
@@ -151,7 +151,7 @@ public class NMAs implements Comparable<NMAs> {
                 if (duplicates.size() > 10) {
                     sb.append(" and ").append(duplicates.size() - 10).append(" more");
                 }
-                Logger.getLogger("caver").log(Level.WARNING, sb.toString());
+                Logger.getLogger(NMAs.class.getName()).log(Level.WARNING, sb.toString());
             }
         }
 
@@ -276,7 +276,7 @@ public class NMAs implements Comparable<NMAs> {
                     }
                 }
                 if (fileCpt == 0) {
-                    System.err.printf(res.toString());
+                    Logger.getLogger(NMAs.class.getName()).severe(res.toString());
                 }
                 fileCpt = 0;
             }

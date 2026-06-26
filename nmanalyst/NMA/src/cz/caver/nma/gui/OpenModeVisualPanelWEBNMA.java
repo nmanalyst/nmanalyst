@@ -441,8 +441,6 @@ public final class OpenModeVisualPanelWEBNMA extends javax.swing.JPanel implemen
             String[] splittedFilename = oldFiles[0].split(Pattern.quote(File.separator));
             String fileName = splittedFilename[splittedFilename.length - 1];
 
-        } else {
-            System.out.println("");
         }
 
     }
