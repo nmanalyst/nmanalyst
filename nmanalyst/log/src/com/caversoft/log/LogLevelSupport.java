@@ -20,11 +20,17 @@ public class LogLevelSupport {
     public void initLevelForLog(String logName) {
         LogController lc = Lookup.getDefault().lookup(LogController.class);
         if (lc != null) {
-            // find log by name or package
+            // find log by name or package. A -D system property overrides the log.properties value,
+            // so logging can be toggled at launch (e.g. -Dlog.cz.caver.nma=ALL in caver_analyst.conf)
+            // without rebuilding the application.
             String logKey = logName;
             String logLevel = null;
             while (!logKey.isEmpty() && logLevel == null) {
-                logLevel = lc.getLogProperties().getProperty("log." + logKey);
+                String key = "log." + logKey;
+                logLevel = System.getProperty(key);
+                if (logLevel == null) {
+                    logLevel = lc.getLogProperties().getProperty(key);
+                }
                 int lastDot = logKey.lastIndexOf('.');
                 if (lastDot >= 0) {
                     logKey = logKey.substring(0, lastDot);
