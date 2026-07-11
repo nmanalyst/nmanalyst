@@ -25,6 +25,7 @@ import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import org.openide.modules.InstalledFileLocator;
 import org.openide.util.Lookup;
 
 /**
@@ -242,8 +243,18 @@ public class NMAs implements Comparable<NMAs> {
         this.modesFile = modesFile;
     }
 
-    public void loadMassesDataFromFile() throws FileNotFoundException, IOException {
-
+    /**
+     * Resolves the residue mass-data directory ("data/residues"). Prefers the copy bundled in the
+     * application cluster (NMA/release/data/residues -&gt; cluster) via {@link InstalledFileLocator},
+     * which is working-directory independent and therefore resolves in the frozen build; falls back
+     * to the historical suite-root location (cz.caver.nma/Data/residues) for source/dev runs.
+     */
+    public static File resolveResiduesDir() {
+        File located = InstalledFileLocator.getDefault().locate("data/residues/alanine", "cz.caver.nma", false);
+        if (located != null && located.getParentFile() != null && located.getParentFile().isDirectory()) {
+            return located.getParentFile();
+        }
+        // Fallback: working-directory-relative source-tree path (dev checkout).
         File currentDirectory = new File("");
         String myPath = currentDirectory.getAbsolutePath();
         List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
@@ -253,6 +264,14 @@ public class NMAs implements Comparable<NMAs> {
         myPathList.add("cz.caver.nma");
         myPath = String.join(File.separator, myPathList);
         File dir = new File(myPath + File.separator + "Data" + File.separator + "residues");
+        if (dir.isDirectory()) {
+            return dir;
+        }
+        return new File(myPath + File.separator + "data" + File.separator + "residues");
+    }
+
+    public void loadMassesDataFromFile() throws FileNotFoundException, IOException {
+        File dir = resolveResiduesDir();
         File[] directoryListing = dir.listFiles();
         int fileCpt = 0;
         if (directoryListing != null) {

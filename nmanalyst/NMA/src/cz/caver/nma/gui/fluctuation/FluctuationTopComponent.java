@@ -395,6 +395,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         if (selectedStructure != null) {
             initializeGUIFromData(selectedStructure);
+            // Deterministic rebuild on (re)open: a reused, previously-closed instance does not
+            // otherwise recompute here, so ensure the chart reflects the current active
+            // combination/modes (e.g. after a workspace load performed while this panel was closed).
+            if (fluctuationPanel1 != null) {
+                fluctuationPanel1.recomputeDataset(false);
+            }
         }
 
         SwingUtilities.invokeLater(this::adjustSliderWidth);

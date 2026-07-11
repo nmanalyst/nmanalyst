@@ -204,6 +204,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private final Object timerLock = new Object();
     private volatile boolean pendingActiveModeChange = false;
 
+    // Deterministic post-workspace-load fluctuation rebuild. Armed only by
+    // scheduleAuthoritativeLoadRebuild() (called after the active combination is bound at the end
+    // of a workspace load); lets the load-time build RETRY until fluctuations + active structure
+    // are ready instead of silently blanking. Budget ~= MAX_RETRIES * (retry + debounce).
+    private static final int LOAD_REBUILD_MAX_RETRIES = 40;
+    private static final long LOAD_REBUILD_RETRY_MS = 100;
+    private volatile int loadRebuildRetriesRemaining = 0;
+
 //==============================================================================
 // Constructors
 //==============================================================================
@@ -641,6 +649,62 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
     }
 
+    /**
+     * Deterministic, guaranteed fluctuation rebuild driven from NMAController at the very end of a
+     * workspace load, AFTER the active mode combination has been bound. Opens a bounded re-defer
+     * window and kicks one authoritative recompute, so the final combination-aware build no longer
+     * depends on the incidental (debounced) activeNMACombinationsChanged event winning a race.
+     * Call on the EDT.
+     */
+    public void scheduleAuthoritativeLoadRebuild() {
+        loadRebuildRetriesRemaining = LOAD_REBUILD_MAX_RETRIES;
+        recomputeDataset(true);
+    }
+
+    // Pure decision: is a bounded load-rebuild re-defer still allowed?
+    static boolean shouldDeferLoadRebuild(int retriesRemaining) {
+        return retriesRemaining > 0;
+    }
+
+    /**
+     * If an authoritative load-rebuild window is open, consume one retry, reschedule a one-shot
+     * recompute, and report that the caller should defer (return) rather than blank the chart.
+     * EDT-only (every caller runs on the EDT).
+     */
+    private boolean deferLoadRebuildIfPending() {
+        if (shouldDeferLoadRebuild(loadRebuildRetriesRemaining)) {
+            loadRebuildRetriesRemaining--;
+            LOG_FLUCTS.debug("Deferring fluctuation rebuild during load; retries left: "
+                    + loadRebuildRetriesRemaining);
+            Timer retry = new Timer((int) LOAD_REBUILD_RETRY_MS, e -> recomputeDataset(true));
+            retry.setRepeats(false);
+            retry.start();
+            return true;
+        }
+        return false;
+    }
+
+    // Pure decision: does any active mode NUMBER lack an available (computed) fluctuation entry?
+    // Match by mode NUMBER, not NMA object identity: active modes reconstructed on workspace load can
+    // carry a different internalId than the compute-time fluctuation-map keys, so an identity
+    // containsKey() false-misses. Mirrors NMAController.determineModesToUse / areFluctuationsAvailable.
+    static boolean anyActiveModeNumberMissing(Set<Integer> activeNumbers, Set<Integer> availableNumbers) {
+        if (activeNumbers == null || activeNumbers.isEmpty()) {
+            return false;
+        }
+        for (Integer number : activeNumbers) {
+            if (availableNumbers == null || !availableNumbers.contains(number)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Pure decision: are the active structure's fluctuations not yet ready (unknown or incomplete)?
+    static boolean fluctuationsNotReady(Boolean completeFlag) {
+        return completeFlag == null || !completeFlag;
+    }
+
     // Modified recomputeDataset method with synchronization
     private void recomputeDatasetWithLock(Boolean isActiveModeChanged) {
         // Prevent concurrent recomputation
@@ -690,11 +754,31 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (activeNMAs != null && !activeNMAs.isEmpty()) {
                 Map<NMA, Map<Residue, Double>> fluctMap = nmaController.getFluctMapRawByMode(structure);
 
-                // Check if fluctuations are missing
-                boolean anyMissing = activeNMAs.stream()
-                        .anyMatch(nma -> !fluctMap.containsKey(nma));
+                // Check if fluctuations are missing. Compare by mode NUMBER, not NMA object identity:
+                // active modes reconstructed on load can carry a different internalId than the
+                // compute-time fluctuation-map keys, so an identity containsKey() false-misses and
+                // blanks a chart whose data is present (this is how the 3D coloring path already
+                // matches - see NMAController.determineModesToUse).
+                Set<Integer> activeNumbers = new HashSet<>();
+                for (NMA nma : activeNMAs) {
+                    activeNumbers.add(nma.getNumber());
+                }
+                Set<Integer> availableNumbers = new HashSet<>();
+                if (fluctMap != null) {
+                    for (Map.Entry<NMA, Map<Residue, Double>> e : fluctMap.entrySet()) {
+                        if (e.getValue() != null && !e.getValue().isEmpty()) {
+                            availableNumbers.add(e.getKey().getNumber());
+                        }
+                    }
+                }
+                boolean anyMissing = anyActiveModeNumberMissing(activeNumbers, availableNumbers);
 
                 if (anyMissing) {
+                    // During load finalization, retry until the fluctuation map is populated
+                    // instead of silently blanking the chart.
+                    if (deferLoadRebuildIfPending()) {
+                        return;
+                    }
                     LOG_FLUCTS.warn("Fluctuations incomplete for " + structure.getName()
                             + " - deferring dataset creation");
 
@@ -719,6 +803,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         if (structAllList == null || structAllList.isEmpty() || structure == null
                 && filteredSelectedStructList.isEmpty()) {
+            // During load finalization, retry until the active structure resolves
+            // instead of silently blanking the chart.
+            if (deferLoadRebuildIfPending()) {
+                return;
+            }
             LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
 
             plot.setDataset(null);
@@ -730,13 +819,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Reset the key generator
         seriesKeyGenerator.getAndSet(-1l);
 
-        // Check if fluctuations are ready (modify existing check)
-        if ((structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) == null
-                || (structure != null && controller.getFluctuationsComputationCompleteByStruct(structure) != null
-                && !controller.getFluctuationsComputationCompleteByStruct(structure)))
-                && (nmaController.isComparativeModeFlucts
-                && structAllList.stream().allMatch(s -> controller.getFluctuationsComputationCompleteByStruct(structure) != null
-                && !controller.getFluctuationsComputationCompleteByStruct(structure)))) {
+        // Check if fluctuations are ready. Comparative-mode-only safety net keyed on the ACTIVE
+        // structure's completion flag. (The former structAllList.allMatch(...) sub-clause referenced
+        // the outer `structure` instead of the stream var `s` -> dead code; and requiring ALL loaded
+        // structures to be complete is wrong since not all loaded structures have fluctuations.)
+        if (structure != null
+                && fluctuationsNotReady(controller.getFluctuationsComputationCompleteByStruct(structure))
+                && nmaController.isComparativeModeFlucts) {
 
             // During workspace loading, just return without error
             if (isWorkspaceLoading) {
@@ -751,6 +840,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             plot.isNoMessageDrawn = true;
             return;
         }
+
+        // Build is committed past all readiness guards: close any authoritative load-rebuild window
+        // so the bounded retries stop.
+        loadRebuildRetriesRemaining = 0;
 
         // Pause chart notifications during updates
         if (mainCollection != null) {
@@ -2002,6 +2095,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     public void onWorkspaceLoadStarted() {
         isWorkspaceLoading = true;
         fluctuationsReady = false;
+        loadRebuildRetriesRemaining = 0;
 
         resetAllState();
     }

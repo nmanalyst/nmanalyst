@@ -633,15 +633,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private static void preloadMassData() {
         try {
-            File currentDirectory = new File("");
-            String myPath = currentDirectory.getAbsolutePath();
-            List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
-            if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
-                myPathList.remove(myPathList.size() - 1);
-            }
-            myPathList.add("cz.caver.nma");
-            myPath = String.join(File.separator, myPathList);
-            File dir = new File(myPath + File.separator + "data" + File.separator + "residues");
+            File dir = NMAs.resolveResiduesDir();
 
             File[] directoryListing = dir.listFiles();
             if (directoryListing != null) {
@@ -32882,13 +32874,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return false;
         }
 
-        // Verify all NMAs have data
-        for (NMA nma : nmas) {
-            if (!fluctMap.containsKey(nma)) {
-                return false;
+        // Verify all requested modes have data - match by mode NUMBER, not NMA object identity.
+        // Modes reconstructed on workspace load (updateUIAndActiveModes) can carry a different
+        // internalId than the compute-time keys in fluctMap, so an identity containsKey(nma)
+        // false-misses even though the data is present. Mirrors determineModesToUse(...).
+        Set<Integer> availableModeNumbers = new HashSet<>();
+        for (Map.Entry<NMA, Map<Residue, Double>> entry : fluctMap.entrySet()) {
+            Map<Residue, Double> residueMap = entry.getValue();
+            if (residueMap != null && !residueMap.isEmpty()) {
+                availableModeNumbers.add(entry.getKey().getNumber());
             }
-            Map<Residue, Double> residueMap = fluctMap.get(nma);
-            if (residueMap == null || residueMap.isEmpty()) {
+        }
+        for (NMA nma : nmas) {
+            if (!availableModeNumbers.contains(nma.getNumber())) {
                 return false;
             }
         }
@@ -39599,6 +39597,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             NMADataset nmaDataset = getDataset(NMADataType.NMA);
             if (nmaDataset != null) {
                 nmaDataset.repaintJFreeChart();
+            }
+
+            // DETERMINISTIC post-load fluctuation rebuild: modes/combinations are now bound on the
+            // EDT, so drive one authoritative, bounded, non-silent rebuild for the active structure
+            // instead of relying on the incidental (debounced) activeNMACombinationsChanged event,
+            // which can be lost/blanked in a production-timed load. Comparative mode is already
+            // handled by the slider-sync block above.
+            if (ftc != null && !isComparativeModeFlucts) {
+                FluctuationPanel fluctPanel = ftc.getFluctuationPanel();
+                if (fluctPanel != null) {
+                    fluctPanel.scheduleAuthoritativeLoadRebuild();
+                }
             }
         });
     }
