@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openide.NotifyDescriptor;
+import org.openide.modules.InstalledFileLocator;
 import org.openide.util.Lookup;
 
 /**
@@ -47,6 +48,12 @@ public class MustangWrapper {
     private List<String> error = new ArrayList<>(); // error stream from stderr
 
     private static final Log LOG_NMA = new Log(MustangWrapper.class);
+
+    /**
+     * Filename of the bundled Mustang binary (same name on every OS). Update this alongside the shipped
+     * binaries in {@code NMA/release/lib/mustang/} when upgrading Mustang.
+     */
+    private static final String MUSTANG_BINARY = "mustang-3.2.4";
 
     private Map<Structure, List<String>> alignmentData; // Map of Structure to alignment data
 
@@ -65,38 +72,78 @@ public class MustangWrapper {
         return structures;
     }
 
+    /**
+     * Resolves the absolute path to the Mustang executable for the given OS.
+     * <p>
+     * Prefers the copy bundled in the application cluster ({@code NMA/release/lib/mustang} -&gt; cluster)
+     * via {@link InstalledFileLocator}, which is working-directory independent and therefore resolves in
+     * the frozen/distributed build; falls back to the historical suite-root location
+     * ({@code cz.caver.nma/lib/mustang}) for source/dev runs. This mirrors
+     * {@link cz.caver.nma.model.NMAs#resolveResiduesDir()}.
+     * <p>
+     * On Windows the binary lives in the {@code windows/} sub-directory alongside its cygwin runtime DLLs;
+     * on macOS/Linux it lives at the top level and needs no DLLs. Because files shipped through
+     * {@code release/} + zip can lose their executable bit, the +x bit is restored on non-Windows
+     * platforms before the path is returned.
+     *
+     * @param osName lower-cased {@code os.name}
+     * @return absolute path to the Mustang executable, or {@code null} if it cannot be located
+     */
     private String constructMustangPath(String osName) {
-        File currentDirectory = new File("");
-        String myPath = currentDirectory.getAbsolutePath();
-        List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
-        if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
-            myPathList.remove(myPathList.size() - 1);
-        }
-        myPathList.add("cz.caver.nma");
-        myPath = String.join(File.separator, myPathList);
-        String mainMustangFolderAbs = myPath + File.separator + "lib" + File.separator + "mustang";
-        File dir = new File(mainMustangFolderAbs);
-        File[] directoryListing = dir.listFiles();
+        boolean isWindows = osName.contains("win");
 
-        String mustangPathMacOs = null;
-        String mustangPathWin = null;
-        if (directoryListing != null) {
-            if (osName.contains("win")) {
-                File subDir = new File(mainMustangFolderAbs + File.separator + "windows");
-                for (File subChild : subDir.listFiles()) {
-                    if (subChild.getName().contains("mustang")) {
-                        mustangPathWin = subChild.getPath();
+        // 1) Frozen/distributed build: locate the bundled binary in the app cluster (working-dir independent).
+        String anchor = isWindows
+                ? "lib/mustang/windows/" + MUSTANG_BINARY
+                : "lib/mustang/" + MUSTANG_BINARY;
+        File located = InstalledFileLocator.getDefault().locate(anchor, "cz.caver.nma", false);
+
+        File mustangBinary;
+        if (located != null && located.isFile()) {
+            // locate() resolved the exact bundled executable — use it directly.
+            mustangBinary = located;
+        } else {
+            // 2) Source/dev fallback: working-directory-relative suite-root path, then pick the binary.
+            File currentDirectory = new File("");
+            String myPath = currentDirectory.getAbsolutePath();
+            List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
+            if (!myPathList.get(myPathList.size() - 1).equals("caver_analyst")) {
+                myPathList.remove(myPathList.size() - 1);
+            }
+            myPathList.add("cz.caver.nma");
+            myPath = String.join(File.separator, myPathList);
+            File base = new File(myPath + File.separator + "lib" + File.separator + "mustang");
+            File mustangDir = isWindows ? new File(base, "windows") : base;
+
+            // Pick the executable in the resolved directory (the file whose name contains "mustang").
+            // On macOS/Linux this directory also holds the "windows" sub-dir, which the isFile() test skips.
+            File found = null;
+            File[] directoryListing = mustangDir.listFiles();
+            if (directoryListing != null) {
+                for (File child : directoryListing) {
+                    if (child.isFile() && child.getName().contains("mustang")) {
+                        found = child;
                         break;
                     }
                 }
-            } else {
-                for (File child : directoryListing) {
-                    mustangPathMacOs = child.getPath();
-                    break;
-                }
+            }
+            if (found == null) {
+                LOG_NMA.error("Mustang executable not found in " + mustangDir.getAbsolutePath());
+                return null;
+            }
+            mustangBinary = found;
+        }
+
+        // Restore the executable bit on macOS/Linux (release/ + zip packaging can strip it); no-op on Windows.
+        if (!isWindows && !mustangBinary.canExecute()) {
+            boolean madeExecutable = mustangBinary.setExecutable(true);
+            if (!madeExecutable || !mustangBinary.canExecute()) {
+                LOG_NMA.error("Mustang binary is not executable and the +x bit could not be set: "
+                        + mustangBinary.getAbsolutePath());
             }
         }
-        return mustangPathMacOs == null ? mustangPathWin : mustangPathMacOs;
+
+        return mustangBinary.getPath();
     }
 
     private List<String> constructCommand(String mustangExecutablePath) {
@@ -144,6 +191,13 @@ public class MustangWrapper {
 
         // Create Mustang path
         String mustangExecutablePath = constructMustangPath(osName);
+        if (mustangExecutablePath == null) {
+            LOG_NMA.error("Mustang executable could not be located; cannot compute alignment.");
+            Dialogs.showMessageDialog("<html><body>The Mustang executable could not be located.</body></html>",
+                    "NMA Mustang Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
+        }
 
         // Find Mustang executable
         // Construct the Mustang command-line
