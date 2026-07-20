@@ -1,0 +1,64 @@
+# NMA chart-data regression verification
+
+This package makes the two recurring failure modes for NMA chart data instant to
+catch:
+
+1. **The overlap computation changed** (a per-cell deformation value moved).
+2. **The chart was computed on the wrong reference frame** (wrong tunnel or a
+   deformed snapshot instead of the undeformed frame).
+
+## Pieces
+
+- `NMAChartDatComparator` (4a): a platform-free engine that parses two chart
+  `.dat` files and their sibling `.dat.sphere` files and reports, per column
+  (`overlap` = TEST; `radius`, `radiusChange`, `fluctuation` = CONTROL): record
+  count, bit-identity, max absolute and max relative difference, and the first
+  differing cell; plus a geometry verdict from the `.sphere` files. It has no
+  NetBeans or controller dependency, so it is unit-testable and runs as a
+  standalone localizer:
+
+  ```
+  java -cp <test-classes> cz.caver.nma.verify.NMAChartDatComparator candidate.dat golden.dat
+  java -cp <test-classes> cz.caver.nma.verify.NMAChartDatComparator file.dat
+  ```
+
+- `NMAChartGoldenRegressionTest` (4b): compares a candidate against the committed
+  golden, checking geometry first (a `.sphere` mismatch is reported as a
+  wrong-tunnel/wrong-reference-frame failure), then the overlap column. Reads the
+  candidate from `-Dnma.candidate.dat`; without it the suite stays green by
+  self-checking the golden.
+
+- `Pass2DeformationKernelTest` (4c): app-free unit test of the Pass-2 deformation
+  arithmetic (radial projection, per-sphere mean removal, square, average) on a
+  hand-verified fixture, plus the production averaging tail
+  `SphereOverlapPair.fromSums`. The full clean-path method is bound to the live
+  controller and cannot be isolated; the CRC regression above covers production
+  end-to-end.
+
+## Re-verify at any time
+
+1. On the shipping build, load the workspace named in the golden manifest.
+2. Confirm the log reports reference snapshot ID 4 and
+   `sphere[0]=(50.137,20.023,71.007,r=3.130)`.
+3. Recompute the CNMV for modes `[10, 21, 22, 29, 48, 73]` at amplitude 6 (this
+   defeats the cache; the wall-sway checkbox is irrelevant to the persisted
+   `.dat`, which always stores the deformation value).
+4. Save, so the `.dat` and `.dat.sphere` are written to the save-time data
+   directory.
+5. Copy `outp_combine-nma_tunnel_2.dat` and its `.dat.sphere` to a candidate
+   path, then run:
+
+   ```
+   MODULE=NMA bash build-nma.sh test
+   ```
+
+   with `-Dnma.candidate.dat=/abs/path/to/outp_combine-nma_tunnel_2.dat` passed to
+   the test JVM. The test prints a per-column verdict against the golden:
+   geometry first, then the overlap column.
+
+## Golden
+
+`golden/golden_cnmv_4tpo_tun002_amp6.dat` (+ `.dat.sphere`) with
+`golden/golden_cnmv_4tpo_tun002_amp6.properties` recording provenance and the two
+CRC32 values. The golden is the amplitude-6 CNMV on the standard 4TPO
+`tunnel_002` workspace, deformation variant, reference frame ID 4.
