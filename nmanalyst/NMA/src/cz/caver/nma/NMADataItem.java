@@ -57,6 +57,20 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     private double directRadiusChange = 0.0;
     private double directFluctuation = 0.0;
 
+    /**
+     * The SPHERE OVERLAP variant that keeps rigid wall motion, stored alongside
+     * the deformation variant above so that the display toggle never recomputes.
+     * A single scalar suffices: sphereO and sphereOStringMap are single-entry per
+     * item by construction (every call site keys them with this item's own
+     * sphere), so the direct field is the tier that always resolves.
+     *
+     * hasOverlapTotal is false when the total was never computed, which happens
+     * for the legacy flag compute path and for cells restored from a workspace.
+     * Unlike directOverlap, a zero here is a real value, not a "missing" marker.
+     */
+    private double directOverlapTotal = 0.0;
+    private boolean hasOverlapTotal = false;
+
     private static final Log LOG = new Log(NMADataItem.class);
 
     private final NMAController nmaController;
@@ -374,6 +388,52 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     /**
+     * Stores the SPHERE OVERLAP variant that keeps rigid wall motion, and marks
+     * it available. Called once per cell from the compute passes, next to
+     * setSphereO.
+     *
+     * @param value the total variant for this item's sphere
+     */
+    public void setSphereOTotal(double value) {
+        this.directOverlapTotal = value;
+        this.hasOverlapTotal = true;
+    }
+
+    /**
+     * @return the SPHERE OVERLAP variant that keeps rigid wall motion.
+     * Meaningful only when {@link #hasOverlapTotal()} is true.
+     */
+    public double getSphereOverlapTotal() {
+        return directOverlapTotal;
+    }
+
+    /**
+     * @return whether the total variant was computed for this cell. False for
+     * cells restored from a workspace and for the legacy flag compute path.
+     */
+    public boolean hasOverlapTotal() {
+        return hasOverlapTotal;
+    }
+
+    /**
+     * The SPHERE OVERLAP value the chart displays, honoring the shared toggle.
+     * The selection rule itself lives in {@link SphereOverlapPair#selectVariant}.
+     *
+     * This is the single dispatch point: both getPropertyValue switches delegate
+     * here. {@link #getSphereOverlap()} deliberately does NOT consult the toggle,
+     * because it is what the binary chart export and the repair passes read, and
+     * they must always see the canonical deformation value.
+     *
+     * @return the deformation or the total variant, per the shared flag
+     */
+    public double getSphereOverlapDisplayed() {
+        boolean includeRigid = (nmaController != null)
+                && nmaController.isOverlapIncludeRigidWallMotion();
+        return SphereOverlapPair.selectVariant(includeRigid, hasOverlapTotal,
+                directOverlapTotal, getSphereOverlap());
+    }
+
+    /**
      * Similarly enhance other getters
      */
     @Override
@@ -504,7 +564,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         IPropertyID propertyID = PropertyController_OLD.getDefault().getIdentifier(property);
 
         if (propertyID == NMAPropertyID.SPHERE_OVERLAP) {
-            return new PropertyValue_OLD(getSphereOverlap());
+            return new PropertyValue_OLD(getSphereOverlapDisplayed());
         } else if (propertyID == NMAPropertyID.SPHERE_RADIUS) {
             return new PropertyValue_OLD(getSphereRadius());
         } else if (propertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {
@@ -538,7 +598,7 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         IPropertyID propertyID = PropertyController_OLD.getDefault().getIdentifier(property);
 
         if (propertyID == NMAPropertyID.SPHERE_OVERLAP) {
-            return getSphereOverlap();
+            return getSphereOverlapDisplayed();
         } else if (propertyID == NMAPropertyID.SPHERE_RADIUS) {
             return getSphereRadius();
         } else if (propertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {

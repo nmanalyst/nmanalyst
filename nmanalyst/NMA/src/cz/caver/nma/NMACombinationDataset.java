@@ -105,8 +105,10 @@ public class NMACombinationDataset extends NMADataset {
                 // Process properties in batches to maintain performance
                 processedItems++;
 
-                // Use direct property access which is more reliable
-                double overlapValue = item.getSphereOverlap();
+                // Use direct property access which is more reliable.
+                // Overlap goes through the display accessor: this builds the CNMV
+                // colour range, so it must track the same variant the cells paint.
+                double overlapValue = item.getSphereOverlapDisplayed();
                 double radiusValue = item.getSphereRadius();
                 double radiusChangeValue = item.getSphereRadiusChange();
                 double fluctuationValue = item.getSphereFluctuation();

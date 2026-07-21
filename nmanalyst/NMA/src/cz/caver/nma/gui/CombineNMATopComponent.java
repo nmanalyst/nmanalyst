@@ -35,6 +35,7 @@ import java.util.Optional;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.SwingUtilities;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
@@ -169,6 +170,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         compositionButton = new javax.swing.JButton();
         tunnelPropertyCombinedLabel = new javax.swing.JLabel();
         detailedHeadersCheckBox = new javax.swing.JCheckBox();
+        includeRigidWallMotionCheckBox = new javax.swing.JCheckBox();
         combinationReadoutLabel = new javax.swing.JLabel();
         combineNMAPanel1 = new cz.caver.nma.gui.CombineNMAPanel();
 
@@ -200,6 +202,13 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(includeRigidWallMotionCheckBox, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.includeRigidWallMotionCheckBox.text")); // NOI18N
+        includeRigidWallMotionCheckBox.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                includeRigidWallMotionCheckBoxActionPerformed(evt);
+            }
+        });
+
         org.openide.awt.Mnemonics.setLocalizedText(combinationReadoutLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.combinationReadoutLabel.text")); // NOI18N
 
         javax.swing.GroupLayout nmaTunnelPanelLayout = new javax.swing.GroupLayout(nmaTunnelPanel);
@@ -217,6 +226,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addComponent(compositionButton)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 33, Short.MAX_VALUE)
                         .addComponent(detailedHeadersCheckBox))
+                    .addComponent(includeRigidWallMotionCheckBox)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 254, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(0, 0, Short.MAX_VALUE)))
@@ -232,6 +242,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addComponent(tunnelPropertyCombinedLabel)
                         .addComponent(compositionButton)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(includeRigidWallMotionCheckBox)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(combinationReadoutLabel))
         );
@@ -278,6 +290,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         if (nmaController.getDataset(NMADataType.COMBINE) != null) {
             nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
         }
+        refreshWallSwayCheckbox();
     }//GEN-LAST:event_combinedChartComboBoxActionPerformed
 
     private void compositionButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_compositionButtonActionPerformed
@@ -310,12 +323,29 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         plot.setDetailedHeaders(detailedHeadersCheckBox.isSelected());
     }//GEN-LAST:event_detailedHeadersCheckBoxActionPerformed
 
+    private void includeRigidWallMotionCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_includeRigidWallMotionCheckBoxActionPerformed
+        WallSwaySupport.applyToggle(nmaController, includeRigidWallMotionCheckBox.isSelected());
+    }//GEN-LAST:event_includeRigidWallMotionCheckBoxActionPerformed
+
+    /**
+     * Re-evaluates the wall-sway checkbox enabled state, tooltip and tick from the
+     * current combined property, COMBINE dataset and shared flag. Called on
+     * property-combo change, on activation and on refresh, and by the shared toggle
+     * completion so both charts stay in sync. Enabled only for SPHERE OVERLAP on a
+     * chart that carries totals.
+     */
+    public void refreshWallSwayCheckbox() {
+        GenericProperty selected = (GenericProperty) combinedChartComboBoxModel.getSelectedItem();
+        WallSwaySupport.updateCheckbox(includeRigidWallMotionCheckBox, nmaController, selected, NMADataType.COMBINE);
+    }
+
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel combinationReadoutLabel;
     private cz.caver.nma.gui.CombineNMAPanel combineNMAPanel1;
     private javax.swing.JComboBox<GenericProperty> combinedChartComboBox;
     private javax.swing.JButton compositionButton;
     private javax.swing.JCheckBox detailedHeadersCheckBox;
+    private javax.swing.JCheckBox includeRigidWallMotionCheckBox;
     private javax.swing.JPanel nmaTunnelPanel;
     private javax.swing.JLabel tunnelPropertyCombinedLabel;
     // End of variables declaration//GEN-END:variables
@@ -436,7 +466,13 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     @Override
     public void onDatasetReplaced(IDataType visType, IDataset<? extends IDataItem_OLD> dataset) {
-
+        // Only this chart's dataset. Re-evaluate the wall-sway checkbox as soon as a
+        // recomputed dataset is set, so it enables on a fresh compute (including
+        // after a workspace load) without needing the component closed and reopened.
+        if (!NMADataType.COMBINE.equals(visType)) {
+            return;
+        }
+        SwingUtilities.invokeLater(this::refreshWallSwayCheckbox);
     }
 
     @Override
@@ -474,11 +510,20 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         Structure structure = getSelectedStructure();
         if (structure == null) {
             setGUIEnabled(false, true);
+            refreshWallSwayCheckbox();
             return;
         }
 
         // currently active structure is set
         setWindowTitle(structure.getName());
+
+        refreshWallSwayCheckbox();
+    }
+
+    @Override
+    protected void componentActivated() {
+        super.componentActivated();
+        refreshWallSwayCheckbox();
     }
 
     @Override

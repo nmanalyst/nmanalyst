@@ -877,9 +877,11 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
             if (item.isVisible()) {
                 double value = 0.0;
 
-                // Get value based on property
+                // Get value based on property. Overlap goes through the display
+                // accessor so this sanity check compares like for like against the
+                // calculated range above, which follows the display variant.
                 if (propertyID == NMAPropertyID.SPHERE_OVERLAP) {
-                    value = item.getSphereOverlap();
+                    value = item.getSphereOverlapDisplayed();
                 } else if (propertyID == NMAPropertyID.SPHERE_RADIUS) {
                     value = item.getSphereRadius();
                 } else if (propertyID == NMAPropertyID.SPHERE_RADIUS_CHANGE) {

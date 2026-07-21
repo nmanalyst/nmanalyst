@@ -14,6 +14,7 @@ import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.nma.NMACombinationDataset;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -36,6 +37,7 @@ import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
+import org.jfree.data.Range;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceStateListener;
 import java.util.List;
@@ -245,6 +247,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         super.componentClosed();
     }
 
+    @Override
+    protected void componentActivated() {
+        super.componentActivated();
+        refreshWallSwayCheckbox();
+    }
+
     private void initTextLabel(JLabel label, String jLabelStringValue) {
         label.setText(jLabelStringValue);
     }
@@ -310,6 +318,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         computeSuggestEnhanceButton = new javax.swing.JButton();
         tunnelPropertySinglePanel = new javax.swing.JLabel();
         chartComboBox = new javax.swing.JComboBox<>();
+        includeRigidWallMotionCheckBox = new javax.swing.JCheckBox();
         columnOrderLabel = new javax.swing.JLabel();
         columnOrderComboBox = new javax.swing.JComboBox<>();
         headerColorLabel = new javax.swing.JLabel();
@@ -492,6 +501,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(includeRigidWallMotionCheckBox, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.includeRigidWallMotionCheckBox.text")); // NOI18N
+        includeRigidWallMotionCheckBox.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                includeRigidWallMotionCheckBoxActionPerformed(evt);
+            }
+        });
+
         columnOrderLabel.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
         org.openide.awt.Mnemonics.setLocalizedText(columnOrderLabel, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.columnOrderLabel.text")); // NOI18N
 
@@ -536,7 +552,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
                         .addComponent(tunnelPropertySinglePanel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(chartComboBox, 70, 129, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addComponent(chartComboBox, 70, 129, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addComponent(includeRigidWallMotionCheckBox))
                 .addGap(0, 12, Short.MAX_VALUE)
                 .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(columnOrderLabel)
@@ -563,7 +580,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                         .addGap(14, 14, 14)
                         .addGroup(nmaSingleChartPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(tunnelPropertySinglePanel)
-                            .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                            .addComponent(chartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(includeRigidWallMotionCheckBox))
                     .addGroup(nmaSingleChartPanelLayout.createSequentialGroup()
                         .addComponent(columnOrderLabel)
                         .addGap(14, 14, 14)
@@ -907,7 +926,37 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (nmaController.getDataset(NMADataType.NMA) != null) {
             nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
         }
+        refreshWallSwayCheckbox();
     }//GEN-LAST:event_chartComboBoxActionPerformed
+
+    private void includeRigidWallMotionCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_includeRigidWallMotionCheckBoxActionPerformed
+        WallSwaySupport.applyToggle(nmaController, includeRigidWallMotionCheckBox.isSelected());
+    }//GEN-LAST:event_includeRigidWallMotionCheckBoxActionPerformed
+
+    /**
+     * Re-evaluates the wall-sway checkbox enabled state, tooltip and tick from the
+     * current property, dataset and shared flag. Called on property-combo change,
+     * on activation and on refresh, and by the shared toggle completion so both
+     * charts stay in sync. Public so the shared support can reach it across
+     * components. Enabled only for SPHERE OVERLAP on a chart that carries totals.
+     */
+    public void refreshWallSwayCheckbox() {
+        GenericProperty selected = (GenericProperty) chartComboBoxModel.getSelectedItem();
+        WallSwaySupport.updateCheckbox(includeRigidWallMotionCheckBox, nmaController, selected, NMADataType.NMA);
+    }
+
+    /**
+     * Nulls the SNMV plot's cached z-property, property id and range and zeroes
+     * its last-update timestamp, so the next paint rescales deterministically
+     * instead of waiting on the 500 ms timer. Called from the shared toggle
+     * completion. No-op until the plot is a SingleNMAPlot.
+     */
+    public void resetSingleNMAPlotRenderingState() {
+        if (singleNMAPanel2 != null && singleNMAPanel2.getChart() != null
+                && singleNMAPanel2.getChart().getPlot() instanceof SingleNMAPlot) {
+            ((SingleNMAPlot) singleNMAPanel2.getChart().getPlot()).resetRenderingState();
+        }
+    }
 
     private void spheresButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_spheresButtonActionPerformed
         // Disable button immediately to prevent spamming
@@ -1126,6 +1175,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JLabel displayHeaderLabel;
     private javax.swing.JComboBox<String> headerColorComboBox;
     private javax.swing.JLabel headerColorLabel;
+    private javax.swing.JCheckBox includeRigidWallMotionCheckBox;
     private javax.swing.JLabel jLabel1;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
@@ -1405,11 +1455,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         Structure structure = getSelectedStructure();
         if (structure == null) {
             setGUIEnabled(false, true);
+            refreshWallSwayCheckbox();
             return;
         }
 
         // currently active structure is set
         setWindowTitle(structure.getName());
+
+        refreshWallSwayCheckbox();
     }
 
     private void setWindowTitle(final String title) {
@@ -1582,6 +1635,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 try {
                     refreshComboBoxes(true);
                     repaint();
+                    // Explicit, so the wall-sway checkbox re-evaluates on every fresh
+                    // compute by construction rather than by activation timing.
+                    refreshWallSwayCheckbox();
                 } catch (Exception ex) {
                     LOG_NMA.error("Error in dataset replaced event handler: " + ex.getMessage(), ex);
                 }

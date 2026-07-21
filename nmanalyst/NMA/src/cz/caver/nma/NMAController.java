@@ -437,6 +437,29 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private boolean isOnlyCalphas = false;
     private boolean isNmVecNormalized = false;
     private volatile boolean trajToAllTunnels = false;
+    /**
+     * Display toggle for the SPHERE OVERLAP chart metric, shared by the SNMV and
+     * the CNMV. False (the default and the shipped behaviour) shows the
+     * deformation variant, with the sphere's bulk translation removed. True shows
+     * the total variant, which keeps rigid wall motion.
+     *
+     * This is view state, not a compute parameter: both variants are computed in
+     * one pass and stored per cell, so this never invalidates a cache and is
+     * deliberately absent from TunnelChartResult.
+     */
+    private volatile boolean overlapIncludeRigidWallMotion = false;
+    /**
+     * Supersession state for the asynchronous SPHERE OVERLAP view-state refresh
+     * (the wall-sway checkbox). Mirrors the activePromise cancel idiom used by the
+     * compute path: a new toggle cancels the in-flight refresh, and the generation
+     * counter lets the EDT completion apply only the latest toggle's ranges so
+     * they can never land out of order. overlapRefreshLock serializes the
+     * background recomputes so two of them cannot rebuild a dataset's property map
+     * at the same time.
+     */
+    private final AtomicReference<Promise<?>> overlapRefreshPromise = new AtomicReference<>(null);
+    private final AtomicLong overlapRefreshGeneration = new AtomicLong(0);
+    private final Object overlapRefreshLock = new Object();
     private boolean trajMinimized = false;
     private boolean isScRebuildRMS = false;
     private boolean isInitializationCompleted = false;
@@ -9377,9 +9400,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         result.setSphereR(new SimpleEntry<>(sphere, (double) sphereVec.getW()));
         result.setSphereD(new SimpleEntry<>(sphere, (double) sphereVec.getW() - sphere.getW()));
 
-        // set sphere Overlap
-        double overlap = calculateSphereOverlap(sphere, testSnapMap, positions, modeExpl, struct);
-        result.setSphereO(new SimpleEntry<>(sphere, overlap));
+        // set sphere Overlap (both display variants, computed in one pass)
+        SphereOverlapPair overlapPair = calculateSphereOverlapPair(sphere, testSnapMap, positions, modeExpl, struct);
+        result.setSphereO(new SimpleEntry<>(sphere, overlapPair.getDeformation()));
+        if (overlapPair.hasTotal()) {
+            result.setSphereOTotal(overlapPair.getTotal());
+        }
 
         // set sphere Fluctuation
         double fluctSum = calculateSphereFluctuation(sphere, modeComb.getNmaSet(), modeExpl, struct);
@@ -9481,15 +9507,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private double calculateSphereOverlap(Vector4f sphere, Map<Atom, Vector3f> testSnapMap, List<Vector3f> positions,
+    /**
+     * CNMV: both SPHERE OVERLAP variants for one sphere, computed in one pass.
+     *
+     * The deformation arithmetic is unchanged, down to the float types and the
+     * order of operations, so its value stays bit-identical. Pass 2 gains only
+     * the total accumulation, which reuses the displacement already in hand.
+     *
+     * @return the deformation and total variants
+     */
+    private SphereOverlapPair calculateSphereOverlapPair(Vector4f sphere, Map<Atom, Vector3f> testSnapMap, List<Vector3f> positions,
             ModeExploration modeExpl, Structure struct) {
 
         // ============ FIX 2a1: Guard against missing sphere in sphereAtomMap ============
         List<Atom> sphereAtoms = getSphereAtomMap().get(sphere);
         if (sphereAtoms == null || sphereAtoms.isEmpty()) {
-            LOG_NMA.debug("calculateSphereOverlap: No atom associations for sphere at ("
+            LOG_NMA.debug("calculateSphereOverlapPair: No atom associations for sphere at ("
                     + sphere.x + ", " + sphere.y + ", " + sphere.z + ") - returning 0.0");
-            return 0.0;
+            return SphereOverlapPair.ZERO;
         }
 
         Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
@@ -9525,7 +9560,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             meanCount++;
         }
         if (meanCount == 0) {
-            return 0.0;
+            return SphereOverlapPair.ZERO;
         }
         final float meanDx = (float) (mxSum / meanCount);
         final float meanDy = (float) (mySum / meanCount);
@@ -9533,9 +9568,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // ===== Pass 2: mean-square radial projection of the translation-removed
         // displacement. Square discards sign (chart convention: magnitude of radial
-        // deformation); /validAtomCount is the within-sphere per-atom equalization. =====
+        // deformation); /validAtomCount is the within-sphere per-atom equalization.
+        // The total variant accumulates alongside it from the same displacement,
+        // keeping the bulk translation so that a rigid shift or sway of the
+        // cross-section also contributes. =====
         int validAtomCount = 0;
         double sum = 0.0;
+        double sumTotal = 0.0;
         for (Atom at : sphereAtoms) {
             if (at == null || !at.getResidue().isAminoAcid()) {
                 continue;
@@ -9568,14 +9607,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     (displaced.y - original.y) - meanDy,
                     (displaced.z - original.z) - meanDz));
             sum += temp_ol * temp_ol;
+
+            double temp_ol_total = sphereOptimalVec.dot(new Vector3f(
+                    displaced.x - original.x,
+                    displaced.y - original.y,
+                    displaced.z - original.z));
+            sumTotal += temp_ol_total * temp_ol_total;
+
             validAtomCount++;
         }
 
-        if (validAtomCount == 0) {
-            return 0.0;
-        }
-
-        return sum / validAtomCount;
+        return SphereOverlapPair.fromSums(sum, sumTotal, validAtomCount);
     }
 
     private double calculateSphereFluctuation(Vector4f sphere, Set<NMA> modes, ModeExploration modeExpl, Structure struct) {
@@ -12933,14 +12975,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         result.setSphereR(inSphereRadius);
                         result.setSphereD(inSphereRadiusChange);
 
-                        double overlap = calculateSphereOverlap(
+                        SphereOverlapPair overlapPair = calculateSphereOverlapPair(
                                 sphere, nma, snapMap, nmaVibrationalMap, initialStructurePositions,
                                 useWholeVectorSet, useMassWeighted, useRawModes, useOnlyCalphas, useNmNormalized
                         );
 
                         SimpleEntry<Vector4f, Double> inSphereOverlap
-                                = new SimpleEntry<>(sphere, overlap);
+                                = new SimpleEntry<>(sphere, overlapPair.getDeformation());
                         result.setSphereO(inSphereOverlap);
+                        if (overlapPair.hasTotal()) {
+                            result.setSphereOTotal(overlapPair.getTotal());
+                        }
 
                         double fluctSum = calculateSphereFluctuations(sphere, nma, modeExpl);
                         SimpleEntry<Vector4f, Double> inSphereFluct
@@ -12965,6 +13010,148 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Calculate the overlap between sphere vectors and normal mode vectors.
      * Extracted to a separate method for clarity.
      */
+    /**
+     * SNMV: both SPHERE OVERLAP variants for one sphere, computed in one pass.
+     *
+     * This is the CLEAN CONSISTENT PATH, the only shipped configuration (all five
+     * legacy flags false), lifted verbatim out of the multi-arg
+     * calculateSphereOverlap below so that both variants can be returned. The
+     * deformation arithmetic is unchanged, down to the float types and the order
+     * of operations, so its value stays bit-identical. Pass 2 gains only the
+     * total accumulation, which reuses the displacement already in hand: one
+     * extra dot and one extra square per wall atom, no extra loop and no extra
+     * structure access.
+     *
+     * @param sphere the tunnel sphere
+     * @param nma the mode
+     * @param snapMap displaced positions of the wall atoms
+     * @param initialStructurePositions undeformed positions, indexed by atom id
+     * @return the deformation and total variants
+     */
+    private SphereOverlapPair calculateSphereOverlapCleanPair(Vector4f sphere, NMA nma,
+            Map<Atom, Vector3f> snapMap,
+            List<Vector3f> initialStructurePositions) {
+
+        Vector3f sphereCenter = new Vector3f(sphere.x, sphere.y, sphere.z);
+
+        Map<Vector4f, List<Atom>> sphereAtomMap = getSphereAtomMap();
+        if (sphereAtomMap == null || !sphereAtomMap.containsKey(sphere)) {
+            return SphereOverlapPair.ZERO;
+        }
+
+        List<Atom> sphereAtoms = sphereAtomMap.get(sphere);
+        if (sphereAtoms == null || sphereAtoms.isEmpty()) {
+            return SphereOverlapPair.ZERO;
+        }
+
+        int initSnapId = getActiveInitialStructureSnapshotIdByStruct(nma.getStructure());
+
+        // Pass 1: sphere bulk translation = mean (displaced - original) over wall atoms.
+        double mxSum = 0.0, mySum = 0.0, mzSum = 0.0;
+        int meanCount = 0;
+        for (Atom atom : sphereAtoms) {
+            if (atom == null || atom.getResidue() == null || !atom.getResidue().isAminoAcid()) {
+                continue;
+            }
+            Vector3f displaced = snapMap.get(atom);
+            if (displaced == null) {
+                continue;
+            }
+            int atomId = atom.getId();
+            if (atomId < 0 || atomId >= initialStructurePositions.size()) {
+                continue;
+            }
+            Vector3f original = initialStructurePositions.get(atomId);
+            if (original == null) {
+                continue;
+            }
+            mxSum += displaced.x - original.x;
+            mySum += displaced.y - original.y;
+            mzSum += displaced.z - original.z;
+            meanCount++;
+        }
+        if (meanCount == 0) {
+            return SphereOverlapPair.ZERO;
+        }
+        final float meanDx = (float) (mxSum / meanCount);
+        final float meanDy = (float) (mySum / meanCount);
+        final float meanDz = (float) (mzSum / meanCount);
+
+        // Pass 2: mean squared radial projection of the translation-removed displacement
+        // (deformation, the default), and of the raw displacement (total, which keeps
+        // the bulk translation and so also counts a rigid shift or sway of the section).
+        double sum = 0.0;
+        double sumTotal = 0.0;
+        int validAtomCount = 0;
+        for (Atom atom : sphereAtoms) {
+            if (atom == null || atom.getResidue() == null || !atom.getResidue().isAminoAcid()) {
+                continue;
+            }
+            Vector3f displaced = snapMap.get(atom);
+            if (displaced == null) {
+                continue;
+            }
+            int atomId = atom.getId();
+            if (atomId < 0 || atomId >= initialStructurePositions.size()) {
+                continue;
+            }
+            Vector3f original = initialStructurePositions.get(atomId);
+            if (original == null) {
+                continue;
+            }
+
+            Vector3f rhat = new Vector3f(atom.getPosition(initSnapId));
+            rhat.sub(sphereCenter);
+            float len = rhat.length();
+            if (len < 1e-10f) {
+                continue;
+            }
+            rhat.normalize();
+
+            double radial = rhat.dot(new Vector3f(
+                    (displaced.x - original.x) - meanDx,
+                    (displaced.y - original.y) - meanDy,
+                    (displaced.z - original.z) - meanDz));
+            sum += radial * radial;
+
+            double radialTotal = rhat.dot(new Vector3f(
+                    displaced.x - original.x,
+                    displaced.y - original.y,
+                    displaced.z - original.z));
+            sumTotal += radialTotal * radialTotal;
+
+            validAtomCount++;
+        }
+        return SphereOverlapPair.fromSums(sum, sumTotal, validAtomCount);
+    }
+
+    /**
+     * SNMV: both SPHERE OVERLAP variants, honoring the legacy flags.
+     *
+     * The clean path computes both. Any legacy flag falls back to the frozen
+     * multi-arg method below, which yields the deformation variant only, so the
+     * cell reports no total and the display toggle degrades to deformation.
+     *
+     * @return the deformation variant, plus the total when it is available
+     */
+    private SphereOverlapPair calculateSphereOverlapPair(Vector4f sphere, NMA nma,
+            Map<Atom, Vector3f> snapMap,
+            Map<Atom, Vector3f> nmaVibrationalMap,
+            List<Vector3f> initialStructurePositions,
+            boolean useWholeVectorSet,
+            boolean useMassWeighted,
+            boolean useRawModes,
+            boolean useOnlyCalphas,
+            boolean useNmNormalized) {
+        if (!useWholeVectorSet && !useMassWeighted && !useRawModes && !useOnlyCalphas && !useNmNormalized) {
+            return calculateSphereOverlapCleanPair(sphere, nma, snapMap, initialStructurePositions);
+        }
+        double legacyOverlap = calculateSphereOverlap(sphere, nma, snapMap, nmaVibrationalMap,
+                initialStructurePositions, useWholeVectorSet, useMassWeighted, useRawModes,
+                useOnlyCalphas, useNmNormalized);
+        return SphereOverlapPair.deformationOnly(legacyOverlap);
+    }
+
     private double calculateSphereOverlap(Vector4f sphere, NMA nma,
             Map<Atom, Vector3f> snapMap,
             Map<Atom, Vector3f> nmaVibrationalMap,
@@ -12998,75 +13185,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Any legacy flag => skip this and use the original branches further down.
         // ========================================================================
         if (!useWholeVectorSet && !useMassWeighted && !useRawModes && !useOnlyCalphas && !useNmNormalized) {
-            int initSnapId = getActiveInitialStructureSnapshotIdByStruct(nma.getStructure());
-
-            // Pass 1: sphere bulk translation = mean (displaced - original) over wall atoms.
-            double mxSum = 0.0, mySum = 0.0, mzSum = 0.0;
-            int meanCount = 0;
-            for (Atom atom : sphereAtoms) {
-                if (atom == null || atom.getResidue() == null || !atom.getResidue().isAminoAcid()) {
-                    continue;
-                }
-                Vector3f displaced = snapMap.get(atom);
-                if (displaced == null) {
-                    continue;
-                }
-                int atomId = atom.getId();
-                if (atomId < 0 || atomId >= initialStructurePositions.size()) {
-                    continue;
-                }
-                Vector3f original = initialStructurePositions.get(atomId);
-                if (original == null) {
-                    continue;
-                }
-                mxSum += displaced.x - original.x;
-                mySum += displaced.y - original.y;
-                mzSum += displaced.z - original.z;
-                meanCount++;
-            }
-            if (meanCount == 0) {
-                return 0d;
-            }
-            final float meanDx = (float) (mxSum / meanCount);
-            final float meanDy = (float) (mySum / meanCount);
-            final float meanDz = (float) (mzSum / meanCount);
-
-            // Pass 2: mean squared radial projection of the translation-removed displacement.
-            double sum = 0.0;
-            int validAtomCount = 0;
-            for (Atom atom : sphereAtoms) {
-                if (atom == null || atom.getResidue() == null || !atom.getResidue().isAminoAcid()) {
-                    continue;
-                }
-                Vector3f displaced = snapMap.get(atom);
-                if (displaced == null) {
-                    continue;
-                }
-                int atomId = atom.getId();
-                if (atomId < 0 || atomId >= initialStructurePositions.size()) {
-                    continue;
-                }
-                Vector3f original = initialStructurePositions.get(atomId);
-                if (original == null) {
-                    continue;
-                }
-
-                Vector3f rhat = new Vector3f(atom.getPosition(initSnapId));
-                rhat.sub(sphereCenter);
-                float len = rhat.length();
-                if (len < 1e-10f) {
-                    continue;
-                }
-                rhat.normalize();
-
-                double radial = rhat.dot(new Vector3f(
-                        (displaced.x - original.x) - meanDx,
-                        (displaced.y - original.y) - meanDy,
-                        (displaced.z - original.z) - meanDz));
-                sum += radial * radial;
-                validAtomCount++;
-            }
-            return validAtomCount == 0 ? 0d : sum / validAtomCount;
+            return calculateSphereOverlapCleanPair(sphere, nma, snapMap, initialStructurePositions).getDeformation();
         }
 
         // ========================================================================
@@ -40890,8 +41009,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 NMADataItem item = (NMADataItem) dataset.getDataItems().get(i);
                 GenericProperty property = PropertyController_OLD.getDefault().getProperty(NMAPropertyID.SPHERE_OVERLAP);
 
-                // Compare direct access vs property access
-                double directValue = item.getSphereOverlap();
+                // Compare direct access vs property access. Both sides use the
+                // display accessor so the comparison stays like for like whichever
+                // overlap variant is selected.
+                double directValue = item.getSphereOverlapDisplayed();
                 double propertyValue = item.getPropertyValue(property).doubleValue();
 
                 LOG_NMA.info("Item " + i + " - Direct vs Property access comparison:");
@@ -43533,6 +43654,147 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public boolean isTrajToAllTunnels() {
         return trajToAllTunnels;
+    }
+
+    /**
+     * Sets the SPHERE OVERLAP display variant shared by the SNMV and the CNMV.
+     * Callers are responsible for rescaling and repainting the affected charts;
+     * this never triggers a recompute.
+     *
+     * @param value true to include rigid wall motion (the total variant), false
+     * for the deformation variant (the default)
+     */
+    public void setOverlapIncludeRigidWallMotion(boolean value) {
+        boolean oldValue = this.overlapIncludeRigidWallMotion;
+        this.overlapIncludeRigidWallMotion = value;
+        if (oldValue != value) {
+            LOG_NMA.info("overlapIncludeRigidWallMotion changed: " + oldValue + " -> " + value
+                    + " (Thread: " + Thread.currentThread().getName() + ")"
+                    + " Stack: " + getCallerInfo());
+        }
+    }
+
+    /**
+     * @return true when the SPHERE OVERLAP charts display the total variant
+     * (rigid wall motion included), false for the deformation variant
+     */
+    public boolean isOverlapIncludeRigidWallMotion() {
+        return overlapIncludeRigidWallMotion;
+    }
+
+    /**
+     * Recomputes the SPHERE OVERLAP colour range for whichever charts are shown,
+     * off the EDT, and returns the final ranges for logging. This is view state
+     * only: it reads the already stored per-cell values, does no NMA math and no
+     * snapshot work, and touches no Swing or plot object. The caller sets the
+     * display flag on the EDT before calling this, and marshals the repaint and
+     * the range logging back to the EDT in the returned promise's completion.
+     *
+     * Reentrancy: a second toggle cancels the in-flight refresh and supersedes it
+     * by generation, so a stale range can never be applied after a newer one. The
+     * background recomputes are serialized on overlapRefreshLock so two of them
+     * cannot rebuild a dataset's property map at the same time. This mirrors the
+     * CompletableTask.supplyAsync(..., executorService).thenAcceptAsync(...,
+     * SwingUtilities::invokeLater) idiom already used by updateProgressiveResults,
+     * reusing the shared executorService.
+     *
+     * @return a promise of the recomputed ranges, tagged with the generation that
+     * produced them
+     */
+    public Promise<OverlapRefreshResult> refreshOverlapVariantRangesAsync() {
+        Promise<?> previous = overlapRefreshPromise.getAndSet(null);
+        if (previous != null) {
+            previous.cancel(true);
+        }
+        final long generation = overlapRefreshGeneration.incrementAndGet();
+
+        Promise<OverlapRefreshResult> promise = CompletableTask.supplyAsync(() -> {
+            OverlapRefreshResult result = new OverlapRefreshResult(generation);
+            synchronized (overlapRefreshLock) {
+                NMADataset nmaDataset = getDataset(NMADataType.NMA);
+                if (nmaDataset != null) {
+                    nmaDataset.updateDatasetProperties();
+                    result.setSnmvRange(safeOverlapRange(nmaDataset));
+                }
+
+                NMACombinationDataset combineDataset = getDataset(NMADataType.COMBINE);
+                if (combineDataset != null) {
+                    combineDataset.forcePropertyValueUpdate();
+                    combineDataset.updateDatasetProperties();
+                    result.setCnmvRange(safeOverlapRange(combineDataset));
+                }
+            }
+            return result;
+        }, executorService);
+
+        overlapRefreshPromise.set(promise);
+        promise.whenComplete((r, ex) -> overlapRefreshPromise.compareAndSet(promise, null));
+        return promise;
+    }
+
+    /**
+     * @return the generation of the most recently dispatched SPHERE OVERLAP
+     * refresh; the EDT completion applies its result only when it still matches.
+     */
+    public long getOverlapRefreshGeneration() {
+        return overlapRefreshGeneration.get();
+    }
+
+    /**
+     * Reads the SPHERE OVERLAP colour-scale range for one dataset without letting
+     * an empty or property-less dataset fail the whole refresh. This is the same
+     * visible-only range the plot uses, so the logged number matches the chart.
+     */
+    private Range safeOverlapRange(NMADataset dataset) {
+        try {
+            return dataset.getPropertyValuesRange(NMAPropertyID.SPHERE_OVERLAP, true);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    /**
+     * The recomputed SPHERE OVERLAP colour ranges from an async view-state
+     * refresh, tagged with the generation that produced them. A null range means
+     * that chart is not currently shown. Carries no Swing or platform state.
+     */
+    public static final class OverlapRefreshResult {
+
+        private final long generation;
+        private Range snmvRange;
+        private Range cnmvRange;
+
+        OverlapRefreshResult(long generation) {
+            this.generation = generation;
+        }
+
+        public long getGeneration() {
+            return generation;
+        }
+
+        void setSnmvRange(Range range) {
+            this.snmvRange = range;
+        }
+
+        void setCnmvRange(Range range) {
+            this.cnmvRange = range;
+        }
+
+        public Range getSnmvRange() {
+            return snmvRange;
+        }
+
+        public Range getCnmvRange() {
+            return cnmvRange;
+        }
+
+        public boolean hasSnmv() {
+            return snmvRange != null;
+        }
+
+        public boolean hasCnmv() {
+            return cnmvRange != null;
+        }
     }
 
     public boolean isTrajMinimized() {

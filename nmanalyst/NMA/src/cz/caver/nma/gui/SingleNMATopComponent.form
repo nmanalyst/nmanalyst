@@ -335,6 +335,7 @@
                           <EmptySpace max="-2" attributes="0"/>
                           <Component id="chartComboBox" min="70" pref="129" max="-2" attributes="0"/>
                       </Group>
+                      <Component id="includeRigidWallMotionCheckBox" min="-2" max="-2" attributes="0"/>
                   </Group>
                   <EmptySpace min="0" pref="12" max="32767" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
@@ -370,6 +371,8 @@
                               <Component id="tunnelPropertySinglePanel" alignment="3" min="-2" max="-2" attributes="0"/>
                               <Component id="chartComboBox" alignment="3" min="-2" max="-2" attributes="0"/>
                           </Group>
+                          <EmptySpace max="-2" attributes="0"/>
+                          <Component id="includeRigidWallMotionCheckBox" min="-2" max="-2" attributes="0"/>
                       </Group>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="columnOrderLabel" min="-2" max="-2" attributes="0"/>
@@ -427,6 +430,16 @@
           <AuxValues>
             <AuxValue name="JavaCodeGenerator_TypeParameters" type="java.lang.String" value="&lt;GenericProperty&gt;"/>
           </AuxValues>
+        </Component>
+        <Component class="javax.swing.JCheckBox" name="includeRigidWallMotionCheckBox">
+          <Properties>
+            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.includeRigidWallMotionCheckBox.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+          </Properties>
+          <Events>
+            <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="includeRigidWallMotionCheckBoxActionPerformed"/>
+          </Events>
         </Component>
         <Component class="javax.swing.JLabel" name="columnOrderLabel">
           <Properties>

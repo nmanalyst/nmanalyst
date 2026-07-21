@@ -686,6 +686,21 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
     }
 
     /**
+     * Clears the cached z-property, property id and colour range and zeroes the
+     * last-update timestamp, so the next paint re-derives the colour scale
+     * deterministically instead of waiting on the 500 ms timer. Mirrors
+     * CombineNMAPlot.resetRenderingState. Used by the wall-sway toggle, whose
+     * repaint must rescale the SNMV chart immediately even though the z-property
+     * object is unchanged.
+     */
+    public void resetRenderingState() {
+        cachedZProperty = null;
+        cachedPropertyID = null;
+        cachedRange = null;
+        lastPropertyUpdateTime = 0;
+    }
+
+    /**
      * Updates the property cache - called only when needed
      */
     public void updatePropertyCache() {
