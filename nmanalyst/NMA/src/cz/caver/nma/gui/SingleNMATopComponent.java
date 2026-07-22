@@ -975,6 +975,40 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 throw new IllegalArgumentException("No structure selected");
             }
 
+            // Defensive: the button is disabled while a workspace loads, but a
+            // click can still land in the gap before enablement is re-evaluated.
+            // Catch it here so the rejection downstream never reaches the user as
+            // an IllegalStateException with a stack trace. Checked before the
+            // tunnel resolution so nothing is bound during a load.
+            if (nmaController.isWorkspaceLoadInProgress()) {
+                LOG_NMA.info("Sphere chart computation skipped: workspace load in progress");
+                JOptionPane.showMessageDialog(this,
+                        "Please wait for the workspace to finish loading, then try again.",
+                        "Workspace Loading", JOptionPane.WARNING_MESSAGE);
+                setGUIEnabled(true, false);
+                return;
+            }
+
+            // Resolve and bind the active tunnel BEFORE anything else reads it,
+            // so testModeExploration below sees the binding too. On a workspace
+            // load that carried no cached SNMV chart the binding is not
+            // established yet; this recovers it from the tunnel TunnelController
+            // already holds active for this structure, which is exactly what
+            // manually re-selecting the tunnel used to do.
+            Tunnel tunnel = nmaController.resolveActiveTunnelForStructure(selectedStructure);
+            if (tunnel == null) {
+                // Genuinely nothing to compute against. This is a normal user
+                // state, not a failure, so report it the same way the sibling
+                // suggestion handler does rather than as an error with a trace.
+                LOG_NMA.info("Sphere chart computation skipped: no active tunnel for structure "
+                        + selectedStructure.getName());
+                JOptionPane.showMessageDialog(this,
+                        "No active tunnel selected for structure: " + selectedStructure.getName(),
+                        "Missing Data", JOptionPane.WARNING_MESSAGE);
+                setGUIEnabled(true, false);
+                return;
+            }
+
             // Prepare parameters
             nmaController.testModeExploration(selectedStructure, false);
             nmaController.setBooleanIsSphereRadius(true);
@@ -983,11 +1017,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             Optional<NMAResult> nmaResultOpt = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
             if (!nmaResultOpt.isPresent()) {
                 throw new IllegalArgumentException("No normal mode analysis result available.");
-            }
-
-            Tunnel tunnel = nmaController.getActiveTunnelByStruct(selectedStructure);
-            if (tunnel == null) {
-                throw new IllegalArgumentException("No active tunnel found.");
             }
 
             // Progress Handle Setup with status updates
@@ -1236,7 +1265,18 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         chartComboBox.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
 
-        spheresButton.setEnabled(/*nmaController.getActiveTunnelByStruct(structure) != null &&*/tunnelController.getLastActiveTunnel() != null
+        // Gated on the same rule the handler uses to resolve the tunnel, so the
+        // button is enabled exactly when the compute path can succeed. The former
+        // tunnelController.getLastActiveTunnel() test was structure agnostic: it
+        // stayed true for a tunnel belonging to any structure, which enabled the
+        // button for a structure that had no tunnel bound to it and produced
+        // "No active tunnel found." on click.
+        // The workspace-loading term mirrors the precondition computeLocalSpheresChart
+        // enforces, so the user cannot click into a request that would be rejected.
+        // Re-evaluated once the transition completes, via the one-shot listener
+        // NMAController registers in onWorkspaceLoadFinished.
+        spheresButton.setEnabled(!nmaController.isWorkspaceLoadInProgress()
+                && nmaController.canResolveActiveTunnelForStructure(structure)
                 && nmaResult.isPresent()
                 && nmaController.getTempComputedForChainListByStruct(structure) != null
                 && !new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure)))).isEmpty());

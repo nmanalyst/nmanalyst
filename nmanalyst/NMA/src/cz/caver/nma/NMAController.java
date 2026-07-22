@@ -2794,6 +2794,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         });
+
+        // The refresh above still runs with isWorkspaceLoadInProgress() true: the
+        // transition completes later, on the EDT, at the end of the post-load
+        // pipeline. Register a one-shot listener so the spheres button is
+        // re-evaluated once that flag is genuinely clear, otherwise gating the
+        // button on the load state would leave it permanently disabled. This
+        // fires on every completion path; if the transition already completed it
+        // fires immediately, which is equally correct.
+        computationRegistry.onWorkspaceLoadingComplete(this::refreshSnmvEnablementAfterLoad);
     }
 
     /**
@@ -18071,8 +18080,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ============ NEW: Skip automatic tunnel selection during workspace load ============
-        // TunnelController will set the correct active tunnel from storableTunnels.activeTunnels
-        // The activeTunnelsChanged event will then populate our activeTunnelByStruct map
+        // TunnelController will set the correct active tunnel from storableTunnels.activeTunnels.
+        // Note: activeTunnelsChanged does NOT populate activeTunnelByStruct. That map is filled
+        // by processNMAChart / processCombineNMAChart when the workspace carries a cached chart,
+        // or by setActiveTunnel. When a workspace carries no cached SNMV chart the binding stays
+        // absent, and resolveActiveTunnelForStructure recovers it at the point of use.
         if (tunnelController.isGlobalLoadingFromWorkspace()) {
             LOG_NMA.info("tunnelResultAdded: Workspace loading in progress - skipping automatic "
                     + "tunnel activation for result '" + currentTunnelResult.getName() + "'. "
@@ -26938,7 +26950,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 singleModeDataset.validateRanges();
             }
 
-            if (!getActiveTunnelByStruct(structure).equals(tunnel)) {
+            // Operands ordered so a missing binding takes the branch instead of
+            // throwing NPE. Taking it is correct: the cache-key search above only
+            // matched on this tunnel's internalId, so binding it is the repair.
+            if (!tunnel.equals(getActiveTunnelByStruct(structure))) {
                 setActiveTunnel(tunnel, false);
             }
 
@@ -27701,6 +27716,200 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         return result;
+    }
+
+    /**
+     * Re-evaluates the SNMV panel's enabled state on the EDT. The spheres button
+     * is gated on {@link #isWorkspaceLoadInProgress()}, and the load-finished UI
+     * refresh runs while that flag is still set, because the workspace
+     * transition only completes later in the post-load pipeline. Without this
+     * the button would stay disabled until some later incidental event.
+     */
+    private void refreshSnmvEnablementAfterLoad() {
+        SwingUtilities.invokeLater(() -> {
+            try {
+                WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+                if (wm == null) {
+                    return;
+                }
+                SingleNMATopComponent tc
+                        = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
+                if (tc != null) {
+                    tc.refreshComboBoxes(false);
+                    LOG_NMA.debug("refreshSnmvEnablementAfterLoad: SNMV enablement re-evaluated"
+                            + " after workspace transition completed");
+                }
+            } catch (Exception ex) {
+                LOG_NMA.warn("refreshSnmvEnablementAfterLoad failed: " + ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Reports whether a workspace load is currently in progress. This is the
+     * same state {@code computeLocalSpheresChart} enforces before starting a
+     * computation, exposed so the GUI can gate controls on it instead of letting
+     * the user click into a rejected request.
+     *
+     * @return true while a workspace transition is in progress
+     */
+    public boolean isWorkspaceLoadInProgress() {
+        return computationRegistry.isLoadingWorkspace();
+    }
+
+    /**
+     * Reports whether the tunnel is still genuinely active for the structure
+     * according to TunnelController, which is the authority on activation. Pure:
+     * it reads the active set and writes nothing.
+     *
+     * @param tunnel the tunnel to test
+     * @param structure the structure it must belong to
+     * @return true when the tunnel is in TunnelController's active set for this
+     * structure
+     */
+    private boolean isTunnelActiveForStructure(Tunnel tunnel, Structure structure) {
+        if (tunnel == null || structure == null) {
+            return false;
+        }
+        // Copy defensively: getActiveDataItems() is documented as not thread safe.
+        for (Tunnel active : new ArrayList<>(tunnelController.getActiveDataItems())) {
+            if (active != null
+                    && active.getInternalId() == tunnel.getInternalId()
+                    && structure.equals(active.getStructure())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Finds the tunnel that should be treated as active for the structure
+     * WITHOUT modifying any state. This is the single resolution rule shared by
+     * {@link #canResolveActiveTunnelForStructure(Structure)}, which gates the
+     * GUI, and {@link #resolveActiveTunnelForStructure(Structure)}, which binds
+     * it. Because both consult the same rule, a control can never be enabled
+     * while the compute path would fail, and never disabled while it would
+     * succeed.
+     *
+     * <p>Resolution order: the existing binding first, so established behaviour
+     * is unchanged whenever the map is already populated. Otherwise the tunnel
+     * is taken only from the set TunnelController already holds active, narrowed
+     * to this structure, and narrowed again to the structure's latest active
+     * TunnelResult when several are active. A genuinely ambiguous case resolves
+     * to null rather than guessing; selecting a tunnel in the tunnel list
+     * resolves it. The global "last active tunnel" is deliberately never
+     * consulted: it is structure agnostic and would risk binding a tunnel that
+     * belongs to a different structure.</p>
+     *
+     * @param structure the structure to resolve for
+     * @return the resolved tunnel, or null when none can be resolved
+     */
+    private Tunnel findActiveTunnelForStructure(Structure structure) {
+        if (structure == null) {
+            return null;
+        }
+
+        Tunnel bound = getActiveTunnelByStruct(structure);
+        if (bound != null) {
+            // During a workspace load the binding is legitimately established by
+            // processNMAChart or by setActiveTunnel in map-only mode, at a point
+            // where TunnelController's active set may not be settled yet, so
+            // validating here could discard a good binding. Trust it while loading.
+            if (isWorkspaceLoadInProgress() || isTunnelActiveForStructure(bound, structure)) {
+                return bound;
+            }
+            // Stale: the tunnel was deactivated but the map was never cleared.
+            // Ignore it and fall through to the active set, so "resolvable" means
+            // "currently active for this structure" rather than merely "bound".
+            // Removing the entry is a write, so it belongs to the mutating
+            // resolveActiveTunnelForStructure and not to this pure finder.
+        }
+
+        // Copy defensively: getActiveDataItems() is documented as not thread safe.
+        List<Tunnel> candidates = new ArrayList<>();
+        for (Tunnel active : new ArrayList<>(tunnelController.getActiveDataItems())) {
+            if (active != null && structure.equals(active.getStructure())) {
+                candidates.add(active);
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        if (candidates.size() == 1) {
+            return candidates.get(0);
+        }
+
+        TunnelResult latestResult = getLatestActiveTunnelResultByStruct(structure);
+        if (latestResult == null) {
+            return null;
+        }
+
+        Tunnel narrowed = null;
+        for (Tunnel candidate : candidates) {
+            if (latestResult.equals(candidate.getTunnelResult())) {
+                if (narrowed != null) {
+                    // Several tunnels of the same result are active: ambiguous,
+                    // so do not guess which one the chart should be computed for.
+                    return null;
+                }
+                narrowed = candidate;
+            }
+        }
+        return narrowed;
+    }
+
+    /**
+     * Answers whether an active tunnel exists for the structure, either already
+     * bound or resolvable from TunnelController. Non-mutating, so it is safe to
+     * call from GUI enablement code on every refresh.
+     *
+     * @param structure the structure to test
+     * @return true when {@link #resolveActiveTunnelForStructure(Structure)}
+     * would return a tunnel
+     */
+    public boolean canResolveActiveTunnelForStructure(Structure structure) {
+        return findActiveTunnelForStructure(structure) != null;
+    }
+
+    /**
+     * Returns the active tunnel for the structure, binding it first when it was
+     * resolvable but not yet bound. This closes the workspace-load window in
+     * which a structure is live and has a tunnel active in TunnelController but
+     * no entry yet in {@code activeTunnelByStruct}, which happens when the
+     * loaded workspace carries no cached SNMV chart to pre-populate that map.
+     * Binding here is what manually re-selecting the tunnel used to do.
+     *
+     * @param structure the structure to resolve for
+     * @return the active tunnel, or null when none can be resolved
+     */
+    public Tunnel resolveActiveTunnelForStructure(Structure structure) {
+        Tunnel resolved = findActiveTunnelForStructure(structure);
+
+        // Drop a binding the finder judged stale, so the map stops advertising a
+        // tunnel the user has deactivated. Gated on the load flag exactly as the
+        // finder is, so a legitimately-set binding is never removed mid-load.
+        if (structure != null && !isWorkspaceLoadInProgress()) {
+            Tunnel bound = getActiveTunnelByStruct(structure);
+            if (bound != null && !isTunnelActiveForStructure(bound, structure)) {
+                LOG_NMA.info("resolveActiveTunnelForStructure: dropping stale binding "
+                        + bound.getName() + " (ID: " + bound.getInternalId() + ") for structure "
+                        + structure.getName() + " - no longer active in TunnelController");
+                activeTunnelByStruct.remove(structure);
+            }
+        }
+
+        if (resolved == null) {
+            return null;
+        }
+
+        if (getActiveTunnelByStruct(structure) == null) {
+            LOG_NMA.info("resolveActiveTunnelForStructure: binding " + resolved.getName()
+                    + " (ID: " + resolved.getInternalId() + ") for structure "
+                    + structure.getName() + " from TunnelController active set");
+            setActiveTunnel(resolved, false);
+        }
+        return resolved;
     }
 
     /**
