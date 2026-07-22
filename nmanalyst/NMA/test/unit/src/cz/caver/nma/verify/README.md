@@ -35,6 +35,17 @@ catch:
   controller and cannot be isolated; the CRC regression above covers production
   end-to-end.
 
+## What it compares, and what it does not
+
+The per-column check covers the sphere geometry, the `overlap` column, and the
+three control columns (`radius`, `radiusChange`, `fluctuation`) for every record.
+It does **not** compare the CNMV per-record phase floats: the parser reads and
+discards them. So a change isolated to the phase metadata would not be flagged by
+the per-column verdict directly. In practice such a change still surfaces, because
+cells are compared in index order and a shift in the phase block moves the overlap
+values, which then mismatch. Do not read a green overlap column as proof the phase
+floats are unchanged.
+
 ## Re-verify at any time
 
 1. On the shipping build, load the workspace named in the golden manifest.
