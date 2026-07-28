@@ -39,9 +39,23 @@ public final class UserGuideAction implements ActionListener {
      */
     public static final String USER_GUIDE_DIR = "user_guide";
     /**
-     * PDF user guide file.
+     * PDF user guide file, as written into {@code {$CAVER_HOME}/user_guide}.
+     * Deliberately different from the bundled resource name, so it cannot clash
+     * with a user's existing CAVER Analyst installation, and deliberately
+     * carries no version number, so it does not need changing every release.
      */
-    public static final String USER_GUIDE_PDF = "NMAnalyst 1.0 User Guide.pdf";
+    public static final String USER_GUIDE_PDF = "NMAnalyst User Guide.pdf";
+    /**
+     * The PDF resource actually bundled in this module, under
+     * {@code /resources/files/}. This must match the shipped file name exactly:
+     * a mismatch makes the resource lookup return {@code null} and no guide is
+     * written. It is a separate constant from {@link #USER_GUIDE_PDF} because
+     * the shipped file and the installed file are different names on purpose.
+     * The content is still the inherited CAVER Analyst guide; replacing it with
+     * an NMAnalyst specific PDF means changing this constant and the bundled
+     * file, and nothing else.
+     */
+    public static final String USER_GUIDE_PDF_RESOURCE = "CAVER Analyst 2.0 BETA User Guide.pdf";
     /**
      * HTML user guide JAR file.
      */

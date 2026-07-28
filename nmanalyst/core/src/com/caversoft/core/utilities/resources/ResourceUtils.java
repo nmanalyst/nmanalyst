@@ -20,29 +20,56 @@ public class ResourceUtils {
     
     /**
      * Saves a resource belonging to a class to target destination.
-     * 
-     * @param cls
-     * @param resource
-     * @param target 
+     *
+     * <p>A resource that cannot be found is signalled by a logged warning, not
+     * by an exception. The stream is checked for {@code null} before the target
+     * file is opened, so a missing or misnamed resource can no longer leave a
+     * zero-length target behind. That mattered: a zero-length leftover satisfies
+     * a later "does the file already exist" check, which silently suppresses the
+     * copy forever after.</p>
+     *
+     * <p>If the copy fails partway, the incomplete target is deleted for the
+     * same reason. Both streams are closed on every path.</p>
+     *
+     * @param cls the class whose class loader resolves the resource
+     * @param resource the resource path, for example {@code /resources/x.pdf}
+     * @param target the file to write
      */
     public static void saveResourceAs(Class<?> cls, String resource, File target) {
-        InputStream is;
-        FileOutputStream fos;
+        InputStream resourceStream = cls.getResourceAsStream(resource);
+        if (resourceStream == null) {
+            log.log(Level.WARNING, String.format(
+                    "Resource '%s' not found via '%s', nothing written to '%s'",
+                    resource, cls.getName(), target.getAbsolutePath()));
+            return;
+        }
 
-        is = cls.getResourceAsStream(resource);
-        try {
-            fos = new FileOutputStream(target);
+        try (InputStream is = resourceStream;
+                FileOutputStream fos = new FileOutputStream(target)) {
             byte[] buffer = new byte[1024];
             int read;
             while ((read = is.read(buffer)) != -1) {
                 fos.write(buffer, 0, read);
             }
             fos.flush();
-            fos.close();
         } catch (IOException ex) {
             String msg = String.format("Error saving a resource '%s.%s' to '%s'",
                     cls.toString(), resource, target.getAbsolutePath());
             log.log(Level.SEVERE, msg, ex);
+            deleteIncompleteTarget(target);
+        }
+    }
+
+    /**
+     * Removes a target left behind by a failed copy, so that a later existence
+     * check cannot mistake it for a complete file.
+     *
+     * @param target the file to remove
+     */
+    private static void deleteIncompleteTarget(File target) {
+        if (target.exists() && !target.delete()) {
+            log.log(Level.WARNING, "Could not delete the incomplete file ''{0}''",
+                    target.getAbsolutePath());
         }
     }
     

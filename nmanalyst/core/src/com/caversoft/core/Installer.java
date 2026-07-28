@@ -5,6 +5,8 @@ import com.caversoft.core.utilities.file.FileUtilities;
 import com.caversoft.core.utilities.resources.ResourceUtils;
 import cz.visitlab.core.util.CodeUtils;
 import java.io.File;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.prefs.Preferences;
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
@@ -23,6 +25,8 @@ import org.openide.util.NbPreferences;
  * @author Katarína Furmanová <author03@nmanalyst.invalid>
  */
 public class Installer extends ModuleInstall {
+
+    private static final Logger LOG = Logger.getLogger(Installer.class.getName());
 
     @Override
     public void restored() {
@@ -49,27 +53,54 @@ public class Installer extends ModuleInstall {
     }
 
     /**
-     * Copy user_guide.pdf from resources to the destination folder. Inspired by
-     * Caver3.init().
+     * Copy the bundled user guide PDF from resources to the destination folder.
+     * Inspired by Caver3.init().
+     *
+     * <p>This is a first run convenience, so it must never stop the module from
+     * installing. Every failure is caught and logged instead of propagating: an
+     * exception escaping here would abort {@link #restored()} before
+     * {@code CodeUtils.runtime} is set, which silently disables property
+     * registration validation for the rest of the session.</p>
+     *
+     * <p>A zero-length guide counts as missing, so a machine left with an empty
+     * file by an earlier build repairs itself on the next launch. The source is
+     * {@code USER_GUIDE_PDF_RESOURCE} (the name bundled in this module) and the
+     * destination is {@code USER_GUIDE_PDF} (the name installed into CAVER_HOME);
+     * the two are different on purpose.</p>
      */
     private static void copyManual() {
-        // AJ: using NB preferences directly since Configuration module depends on us
-        Preferences pref = NbPreferences.forModule(FileUtilities.class);
-        File homeDir = new File(pref.get("CAVER_HOME_DIR", FileUtilities.CAVER_HOME_FOLDER));
+        try {
+            // AJ: using NB preferences directly since Configuration module depends on us
+            Preferences pref = NbPreferences.forModule(FileUtilities.class);
+            File homeDir = new File(pref.get("CAVER_HOME_DIR", FileUtilities.CAVER_HOME_FOLDER));
 
-        if (!homeDir.exists() || !homeDir.isDirectory()) {
-            return;
-        }
+            if (!homeDir.isDirectory()) {
+                return;
+            }
 
-        File guideDir = new File(homeDir, UserGuideAction.USER_GUIDE_DIR);
-        if (!guideDir.exists()) {
-            guideDir.mkdirs();
-        }
+            File guideDir = new File(homeDir, UserGuideAction.USER_GUIDE_DIR);
+            if (!guideDir.isDirectory()) {
+                // mkdirs() returns false both when it fails and when another
+                // process created the directory first, so the result is not
+                // trusted; the directory itself is re-tested instead.
+                guideDir.mkdirs();
+            }
+            if (!guideDir.isDirectory()) {
+                LOG.log(Level.WARNING,
+                        "Could not create the user guide directory ''{0}'', skipping the user guide copy",
+                        guideDir.getAbsolutePath());
+                return;
+            }
 
-        File guideFile = new File(guideDir, UserGuideAction.USER_GUIDE_PDF);
-        if (!guideFile.exists()) {
-            String guideResource = "/resources/files/" + UserGuideAction.USER_GUIDE_PDF;
+            File guideFile = new File(guideDir, UserGuideAction.USER_GUIDE_PDF);
+            if (guideFile.isFile() && guideFile.length() > 0L) {
+                return;
+            }
+
+            String guideResource = "/resources/files/" + UserGuideAction.USER_GUIDE_PDF_RESOURCE;
             ResourceUtils.saveResourceAs(Installer.class, guideResource, guideFile);
+        } catch (Exception ex) {
+            LOG.log(Level.SEVERE, "Failed to copy the user guide, continuing startup", ex);
         }
     }
 
