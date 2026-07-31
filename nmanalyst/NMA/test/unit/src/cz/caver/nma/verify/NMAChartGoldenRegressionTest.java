@@ -38,7 +38,12 @@ public class NMAChartGoldenRegressionTest {
 
     /** Recorded provenance of the golden (the Task 3 gate-verified amplitude-6 CNMV). */
     private static final int GOLDEN_RECORD_COUNT = 4096;
-    private static final long GOLDEN_DAT_CRC = 3935186639L;
+    // Regenerated at commit d3dc7bef, when the chart path switched from the
+    // algebraic sphere fit to the maximal inscribed radius. Only the .dat moved:
+    // the radius and radiusChange columns changed while overlap, fluctuation and
+    // the .sphere geometry stayed bit-identical, so the sphere CRC is unchanged.
+    // See golden/golden_cnmv_4tpo_tun002_amp6.properties for the full note.
+    private static final long GOLDEN_DAT_CRC = 3156577585L;
     private static final long GOLDEN_SPHERE_CRC = 4253687419L;
 
     private static final String CANDIDATE_PROPERTY = "nma.candidate.dat";
