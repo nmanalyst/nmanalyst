@@ -26,7 +26,8 @@ catch:
   golden, checking geometry first (a `.sphere` mismatch is reported as a
   wrong-tunnel/wrong-reference-frame failure), then the overlap column. Reads the
   candidate from `-Dnma.candidate.dat`; without it the suite stays green by
-  self-checking the golden.
+  self-checking the golden against its manifest. Every expected value comes from
+  the manifest, not from constants in the test (see **Golden** below).
 
 - `Pass2DeformationKernelTest` (4c): app-free unit test of the Pass-2 deformation
   arithmetic (radial projection, per-sphere mean removal, square, average) on a
@@ -70,6 +71,51 @@ floats are unchanged.
 ## Golden
 
 `golden/golden_cnmv_4tpo_tun002_amp6.dat` (+ `.dat.sphere`) with
-`golden/golden_cnmv_4tpo_tun002_amp6.properties` recording provenance and the two
-CRC32 values. The golden is the amplitude-6 CNMV on the standard 4TPO
-`tunnel_002` workspace, deformation variant, reference frame ID 4.
+`golden/golden_cnmv_4tpo_tun002_amp6.properties`. The golden is the amplitude-6
+CNMV on the standard 4TPO `tunnel_002` workspace, deformation variant, reference
+frame ID 4.
+
+**The manifest is the single source of truth.** `NMAChartGoldenRegressionTest`
+reads its expected values from the `.properties` beside the golden, never from
+constants in the test source:
+
+| manifest key | asserted against |
+| --- | --- |
+| `record.count` | records parsed out of the `.dat` |
+| `record.bytes` | self-consistency (`record.count * record.bytes` must fit inside `dat.bytes` with a header) |
+| `dat.bytes` | `.dat` file length |
+| `sphere.bytes` | `.dat.sphere` file length |
+| `dat.crc32` | CRC32 of the `.dat` |
+| `sphere.crc32` | CRC32 of the `.dat.sphere` |
+
+`structure`, `tunnel` and `reference.snapshot.id` are read too, to keep the
+wrong-reference-frame advice in the failure message accurate.
+
+The manifest is located by taking the resolved golden path and replacing the
+`.dat` suffix with `.properties`, so a `-Dnma.golden.dat` override brings its own
+manifest. Because the manifest is load-bearing it fails loudly and never skips:
+absent, unreadable, unparseable, key-less, a missing required key, or a
+non-numeric value are all hard failures naming the file and the key.
+
+A `-Dnma.golden.dat` that does not resolve to a readable file is a hard failure
+too, for the same reason: a typo in the path would otherwise turn the entire
+regression into a silent no-op. Only two `Assume`-based skips remain, both by
+design: no override given **and** no committed golden present, and no
+`-Dnma.candidate.dat`.
+
+### Regenerating the golden
+
+1. Produce the new `.dat` and `.dat.sphere` by the procedure in the manifest's
+   own `regenerate` entry, and copy them over the committed pair.
+2. Update `dat.bytes`, `sphere.bytes`, `dat.crc32` and `sphere.crc32` in the
+   manifest to the new files' values. `record.count` and `record.bytes` move only
+   if the chart shape or the record layout changed.
+3. Append a dated note to the manifest saying why the fixture legitimately moved,
+   as the `d3dc7bef` note there does.
+4. Re-run the suite. Nothing in the test source needs editing: there is no
+   constant to keep in lockstep, and a manifest updated without a fixture (or the
+   reverse) fails with a message naming the disagreeing key.
+
+Two invariants on any regeneration: `sphere.crc32` must not move unless the
+reference frame was meant to move, and the `overlap` column must stay
+bit-identical unless the change was supposed to touch overlap.
