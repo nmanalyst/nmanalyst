@@ -400,6 +400,56 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     static final Log LOG_NMA = new Log(NMAController.class);
 
+    /**
+     * System property that enables the benchmark taps. Read once at class load,
+     * so it must be on the command line: {@code -Dnma.benchmark.taps=true} for an
+     * IDE run, or appended to {@code default_options} in the shipped
+     * {@code caver_analyst.conf} as {@code -J-Dnma.benchmark.taps=true} for a
+     * packaged build. It cannot be toggled in a running session, which is
+     * deliberate: a benchmark run is a decision, not an accident.
+     */
+    private static final String BENCHMARK_TAPS_PROPERTY = "nma.benchmark.taps";
+
+    /**
+     * True when the RANK_DUMP and TRAJ_FRAME taps should emit. Production builds
+     * leave this false and the taps cost one static boolean test.
+     */
+    private static final boolean BENCHMARK_TAPS_ENABLED = Boolean.getBoolean(BENCHMARK_TAPS_PROPERTY);
+
+    /**
+     * Guards the one-shot state line, so the session says whether the taps are on
+     * BEFORE any data would have been emitted. Without it, a forgotten flag is
+     * only discovered by grepping an already-finished session and finding nothing.
+     */
+    private static final AtomicBoolean BENCHMARK_TAPS_ANNOUNCED = new AtomicBoolean(false);
+
+    /**
+     * Ungated logger for the benchmark tap state line, so it survives any
+     * log.properties setting.
+     */
+    private static final Logger BENCHMARK_TAPS_LOG = Logger.getLogger("NMAnalyst.BenchmarkTaps");
+
+    /**
+     * Ungated logger for the ranked-score dump consumed by
+     * {@code NMA/test/benchmark/tunnel_gating_benchmark.py}. Named outside the
+     * cz.caver.nma subtree on purpose, following the OverlapGate pattern, so the
+     * production NMA log switch does not silence these lines.
+     */
+    private static final Logger RANK_DUMP_LOG = Logger.getLogger("NMAnalyst.RankDump");
+
+    /**
+     * Ungated logger for the throwaway per-frame trajectory measurement used by
+     * the DhaA benchmark, on the same out-of-subtree pattern as
+     * {@link #RANK_DUMP_LOG}. Benchmark instrumentation, remove when done.
+     */
+    private static final Logger TRAJ_FRAME_LOG = Logger.getLogger("NMAnalyst.TrajFrame");
+
+    /**
+     * Benchmark instrumentation: residue pairs measured on every trajectory
+     * frame, by PDB sequence number. DhaA active site, 1CQW.
+     */
+    private static final int[][] TRAJ_FRAME_RESIDUE_PAIRS = {{106, 272}, {130, 272}};
+
     private static RequestProcessor rp = new RequestProcessor("CA-GUI-Tasks", 1, true);
     private static RequestProcessor.Task task = null;
 
@@ -3601,6 +3651,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 Thread.currentThread().interrupt();
                 LOG_NMA.error("updateTunnelTrajectory: Interrupted waiting for mid-snapshot update.", e);
             }
+
+            // Benchmark instrumentation (throwaway): per-frame tunnel measurement.
+            // This branch reuses the reference geometry because the coefficient is
+            // 0, so the frame is flagged mid and nothing counts as a fallback.
+            TunnelSnapshot midSnapshot = midSnapshotRef.get();
+            if (midSnapshot != null) {
+                logTrajFrame(modeTraj, currentTunnel, structFrameIndex, -1,
+                        midSnapshot.getSpheres(), midSnapshot.getSpheres(),
+                        modeTraj.getCurrSnapMapBySnapId().get(structFrameIndex + 1), true);
+            }
+
             return midSnapshotRef.get();
         } // Handle normal (non-mid) snapshots
         else {
@@ -3691,6 +3752,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return null;
             }
 
+            // Benchmark instrumentation (throwaway): per-frame tunnel measurement.
+            // The reference spheres are read back so a radius that is secretly a
+            // preserved reference radius is reported rather than trusted silently.
+            TunnelSnapshot refForFallback = currentTunnel.getTunnelSnapshotById(designatedMidTunnelId);
+            logTrajFrame(modeTraj, currentTunnel, structFrameIndex, -1,
+                    computedTunnelSpheres,
+                    refForFallback != null ? refForFallback.getSpheres() : null,
+                    allDeformedStructureAtomPositionsCurrentFrame, false);
+
             // Create a new TunnelSnapshot for this frame.
             // Use currentTunnel.getId() for the tunnel object ID, and structFrameIndex for the snapshot's own ID within the trajectory.
             final TunnelSnapshot newFrameSnapshot = new TunnelSnapshot(currentTunnel.getId(), structFrameIndex);
@@ -3721,6 +3791,230 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             return newFrameSnapshot;
         }
+    }
+
+    /**
+     * Throwaway benchmark instrumentation: emits one line per trajectory frame
+     * per tunnel, so tunnel opening is an objective logged number rather than a
+     * visual judgement.
+     *
+     * <p>Emitted on the ungated {@code NMAnalyst.TrajFrame} logger. Read only:
+     * it measures what the trajectory already produced and changes nothing.</p>
+     *
+     * <p>The bottleneck is the minimum over this frame's re-fitted sphere radii.
+     * {@code compSphereVecLocal} preserves a reference sphere verbatim whenever
+     * the re-fit cannot proceed, so {@code fallback} counts those and
+     * {@code bottleneckFallback} flags the case where the reported minimum is
+     * secretly a reference radius. A zero-coefficient frame IS the reference by
+     * construction (no re-fit is attempted), so nothing counts as a fallback
+     * there and the line carries {@code mid=1} instead.</p>
+     *
+     * <p>Residue distances are measured on the same deformed coordinates the
+     * spheres were fitted against, so distance and bottleneck describe one
+     * identical conformation.</p>
+     *
+     * @param modeTraj the trajectory being rendered
+     * @param tunnel the tunnel this frame's spheres belong to
+     * @param frameIndex the animation frame index
+     * @param srcForwardIndex the forward frame this geometry was mirrored from,
+     * or -1 when the frame was computed directly
+     * @param frameSpheres this frame's spheres
+     * @param refSpheres the reference snapshot's spheres, for fallback detection
+     * @param deformedPositions this frame's displaced atom coordinates
+     * @param zeroCoeffFrame true when this frame sits at coefficient 0
+     */
+    private void logTrajFrame(ModeTrajectory modeTraj, Tunnel tunnel, int frameIndex,
+            int srcForwardIndex, List<Vector4f> frameSpheres, List<Vector4f> refSpheres,
+            Map<Atom, Vector3f> deformedPositions, boolean zeroCoeffFrame) {
+        announceBenchmarkTaps();
+        if (!BENCHMARK_TAPS_ENABLED) {
+            return;
+        }
+        try {
+            if (modeTraj == null || frameSpheres == null || frameSpheres.isEmpty()) {
+                TRAJ_FRAME_LOG.info("TRAJ_FRAME frame=" + frameIndex
+                        + " no spheres, nothing to measure");
+                return;
+            }
+
+            // A mirrored frame's geometry, coefficient and coordinates all come
+            // from the forward frame it was copied from.
+            int coeffIndex = srcForwardIndex >= 0 ? srcForwardIndex : frameIndex;
+
+            // The sweep runs -A, -A + A/(n/2), ... , +A over n+1 forward frames.
+            // The per-frame value is never stored, so it is derived here. That is
+            // only valid when every coefficient produced a snapshot: a skipped one
+            // shifts the frame-to-coefficient mapping, which coeffExact reports.
+            int half = modeTraj.getTrajRangeNegPos() / 2;
+            float amplitude = modeTraj.getAmplitude();
+            double coeff = half > 0
+                    ? -amplitude + coeffIndex * (amplitude / (double) half)
+                    : 0.0;
+            int expectedFrames = modeTraj.getTrajRangeNegPos() + 1;
+            int actualFrames = modeTraj.getCurrSnapMapBySnapId() != null
+                    ? modeTraj.getCurrSnapMapBySnapId().size()
+                    : -1;
+            int coeffExact = actualFrames == expectedFrames ? 1 : 0;
+
+            int bottleneckIdx = 0;
+            float bottleneckR = frameSpheres.get(0).w;
+            for (int i = 1; i < frameSpheres.size(); i++) {
+                float r = frameSpheres.get(i).w;
+                if (r < bottleneckR) {
+                    bottleneckR = r;
+                    bottleneckIdx = i;
+                }
+            }
+
+            int fallback = 0;
+            int bottleneckFallback = 0;
+            if (!zeroCoeffFrame) {
+                if (refSpheres == null || refSpheres.size() != frameSpheres.size()) {
+                    // Cannot align the two lists, so report unknown rather than zero.
+                    fallback = -1;
+                    bottleneckFallback = -1;
+                } else {
+                    for (int i = 0; i < frameSpheres.size(); i++) {
+                        if (isSameSphere(frameSpheres.get(i), refSpheres.get(i))) {
+                            fallback++;
+                            if (i == bottleneckIdx) {
+                                bottleneckFallback = 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Structure structure = modeTraj.getStructure();
+            List<Chain> chains = modeTraj.getChains();
+            StringBuilder caPart = new StringBuilder();
+            StringBuilder cbPart = new StringBuilder();
+            Set<Integer> cbSubstituted = new LinkedHashSet<>();
+
+            for (int[] pair : TRAJ_FRAME_RESIDUE_PAIRS) {
+                Vector3f caA = trajFrameAtomPos(structure, chains, pair[0], false, deformedPositions);
+                Vector3f caB = trajFrameAtomPos(structure, chains, pair[1], false, deformedPositions);
+                caPart.append(String.format(" d%d_%d=%s", pair[0], pair[1],
+                        trajFrameDistance(caA, caB)));
+
+                // Glycine has no CB: fall back to that endpoint's CA and say so,
+                // rather than dropping the measurement.
+                Vector3f cbA = trajFrameAtomPos(structure, chains, pair[0], true, deformedPositions);
+                if (cbA == null) {
+                    cbA = caA;
+                    cbSubstituted.add(pair[0]);
+                }
+                Vector3f cbB = trajFrameAtomPos(structure, chains, pair[1], true, deformedPositions);
+                if (cbB == null) {
+                    cbB = caB;
+                    cbSubstituted.add(pair[1]);
+                }
+                cbPart.append(String.format(" cb%d_%d=%s", pair[0], pair[1],
+                        trajFrameDistance(cbA, cbB)));
+            }
+
+            StringBuilder subst = new StringBuilder();
+            for (Integer resNum : cbSubstituted) {
+                if (subst.length() > 0) {
+                    subst.append(',');
+                }
+                subst.append(resNum);
+            }
+
+            StringBuilder line = new StringBuilder(String.format(
+                    "TRAJ_FRAME frame=%d coeff=%.4f coeffExact=%d tunnel=%s tunnelId=%d"
+                    + " spheres=%d fallback=%d bottleneckR=%.4f bottleneckIdx=%d bottleneckFallback=%d",
+                    frameIndex, coeff, coeffExact,
+                    tunnel != null ? tunnel.getName() : "null",
+                    tunnel != null ? tunnel.getInternalId() : -1,
+                    frameSpheres.size(), fallback, bottleneckR, bottleneckIdx, bottleneckFallback));
+            line.append(caPart).append(cbPart);
+            line.append(" cbSubstCA=").append(subst.length() > 0 ? subst.toString() : "-");
+            if (zeroCoeffFrame) {
+                line.append(" mid=1");
+            }
+            if (srcForwardIndex >= 0) {
+                line.append(" src=").append(srcForwardIndex);
+            }
+
+            TRAJ_FRAME_LOG.info(line.toString());
+        } catch (Exception ex) {
+            // Instrumentation must never break the trajectory it observes.
+            TRAJ_FRAME_LOG.log(Level.WARNING, "TRAJ_FRAME failed for frame " + frameIndex, ex);
+        }
+    }
+
+    /**
+     * Benchmark instrumentation: true when two spheres are bit identical.
+     *
+     * <p>{@code compSphereVecLocal}'s fallback paths copy the reference sphere
+     * verbatim, so bit identity is the marker. A genuinely re-fitted sphere is
+     * moved by the wall's mean displacement and re-radiused, so a false positive
+     * would need an exactly zero displacement across the whole shell.</p>
+     */
+    private static boolean isSameSphere(Vector4f a, Vector4f b) {
+        return a != null && b != null
+                && a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+    }
+
+    /**
+     * Benchmark instrumentation: this frame's displaced position of a residue's
+     * CA (or CB) atom, honouring the residue's preferred alternate location.
+     *
+     * @param structure the structure to search
+     * @param chains the computed chains, so a residue number is unambiguous on a
+     * multi-chain structure; ignored when null or empty
+     * @param seqNumber the PDB residue sequence number
+     * @param wantBeta true for CB, false for CA
+     * @param deformedPositions this frame's displaced atom coordinates
+     * @return the position, or null when the residue or atom is not resolvable
+     */
+    private Vector3f trajFrameAtomPos(Structure structure, List<Chain> chains, int seqNumber,
+            boolean wantBeta, Map<Atom, Vector3f> deformedPositions) {
+        if (structure == null || deformedPositions == null) {
+            return null;
+        }
+        for (Residue res : structure.getAminoAcidResidues()) {
+            if (res == null || res.getSequenceNumber() != seqNumber) {
+                continue;
+            }
+            if (chains != null && !chains.isEmpty() && !chains.contains(res.getChain())) {
+                continue;
+            }
+            char preferred = res.getPreferredAlternateLocation();
+            for (Atom at : res.getAtoms()) {
+                if (at == null || at.getName() == null) {
+                    continue;
+                }
+                char altLoc = at.getAlternateLocation();
+                if (altLoc != preferred && altLoc != '\0') {
+                    continue;
+                }
+                boolean match = wantBeta
+                        ? "CB".equals(at.getName().trim())
+                        : at.isAlphaCarbon();
+                if (match) {
+                    Vector3f pos = deformedPositions.get(at);
+                    if (pos != null) {
+                        return pos;
+                    }
+                }
+            }
+            // Residue matched on the right chain but the atom is not usable.
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * Benchmark instrumentation: formats a distance, or the sentinel -1.000 when
+     * either endpoint could not be resolved.
+     */
+    private static String trajFrameDistance(Vector3f a, Vector3f b) {
+        if (a == null || b == null) {
+            return "-1.000";
+        }
+        return String.format("%.3f", VecmathUtils.distance(a, b));
     }
 
     public void resolveTunnelLoadedFrames(Tunnel tunnel) {
@@ -3998,6 +4292,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // =====================================================================
         List<TunnelSnapshot> finalTrajectorySnapshots = new ArrayList<>(forwardSnapshotsFromTunnel);
 
+        // Benchmark instrumentation (throwaway): reference spheres for the mirrored
+        // frames' fallback count. Phase 2 relocated the reference to the mid index.
+        TunnelSnapshot mirrorRefSnapshot = currentTunnel.getTunnelSnapshotById(structureMidPointFrameIndex);
+        final List<Vector4f> mirrorReferenceSpheres
+                = mirrorRefSnapshot != null ? mirrorRefSnapshot.getSpheres() : null;
+
         if (forwardSnapshotsFromTunnel.size() > 1) {
             int forwardSize = forwardSnapshotsFromTunnel.size();
             int mirrorCount = forwardSize - 2; // Exclude peak (last) and will stop before first
@@ -4036,6 +4336,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 }
                 finalTrajectorySnapshots.add(mirroredSnapshot);
+
+                // Benchmark instrumentation (throwaway): per-frame tunnel measurement.
+                // A mirrored frame carries its source frame's geometry, coefficient
+                // and coordinates, so it is tagged src and measured from those.
+                logTrajFrame(modeTraj, currentTunnel, newSnapshotId, i,
+                        mirroredSnapshot.getSpheres(), mirrorReferenceSpheres,
+                        modeTraj.getCurrSnapMapBySnapId().get(i + 1),
+                        i == structureMidPointFrameIndex);
+
                 LOG_NMA.debug("addTunnelSnapshsotFromTrajectory (Refactored): Added mirrored snapshot from forward index "
                         + i + " (original ID " + snapshotToMirror.getSnapshotId() + ") as new frame " + newSnapshotId
                         + " for " + currentTunnel.getName());
@@ -7920,6 +8229,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             SuggestionResult suggestionResult = resultBuilder.build();
 
+                            // Benchmark instrumentation (throwaway): dump the ranked scores.
+                            logRankedScoreDump(sortedOverlapMap, computationTier, structure,
+                                    tunnel, amplitude, tunnelSnapshotId);
+
                             storeSuggestionResult(suggestionResult);
 
                             // ========== ENHANCED LOGGING (E.2) ==========
@@ -8056,6 +8369,95 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         handle.setPromise(resultPromise);
 
         return resultPromise;
+    }
+
+    /**
+     * Throwaway benchmark instrumentation: dumps the whole ranked mode list so
+     * the DhaA validation can read the actual scores instead of inferring them
+     * from column order and header colour.
+     *
+     * <p>Emitted on the ungated {@code NMAnalyst.RankDump} logger, so the NMA
+     * log switch cannot silence it. One header line, then one line per mode,
+     * ranked MOST impactful first: the supplied map is sorted ascending by
+     * |score|, so it is walked in reverse. Mode numbers are printed the way the
+     * SNMV chart column headers print them ({@code "Mode#" + (number + 1)}, see
+     * {@link NMA#NMA(int, int, NMAs)}), not the 0-based array index.</p>
+     *
+     * @param sortedOverlapMap the published ranking, ascending by |score|
+     * @param tier the tier that actually produced these scores
+     * @param structure the ranked structure
+     * @param tunnel the tunnel the ranking was computed for
+     * @param amplitude the trajectory amplitude used (Tier 1 ignores it)
+     * @param tunnelSnapshotId the tunnel-initial snapshot id used
+     */
+    /**
+     * Emits the benchmark tap state exactly once per session, whether the taps
+     * are on or off, so a forgotten flag is visible immediately rather than
+     * after a whole session has been wasted. Called from both taps before their
+     * gate, so whichever runs first announces.
+     */
+    private static void announceBenchmarkTaps() {
+        if (!BENCHMARK_TAPS_ANNOUNCED.compareAndSet(false, true)) {
+            return;
+        }
+        if (BENCHMARK_TAPS_ENABLED) {
+            BENCHMARK_TAPS_LOG.info("BENCHMARK_TAPS enabled (-D" + BENCHMARK_TAPS_PROPERTY
+                    + "=true): RANK_DUMP and TRAJ_FRAME lines will be emitted.");
+        } else {
+            BENCHMARK_TAPS_LOG.info("BENCHMARK_TAPS disabled: no RANK_DUMP or TRAJ_FRAME lines"
+                    + " will be emitted this session. Restart with -D" + BENCHMARK_TAPS_PROPERTY
+                    + "=true to enable them.");
+        }
+    }
+
+    private void logRankedScoreDump(
+            LinkedHashMap<NMA, Double> sortedOverlapMap,
+            SuggestionResult.Tier tier,
+            Structure structure,
+            Tunnel tunnel,
+            float amplitude,
+            int tunnelSnapshotId) {
+        announceBenchmarkTaps();
+        if (!BENCHMARK_TAPS_ENABLED) {
+            return;
+        }
+        try {
+            if (sortedOverlapMap == null || sortedOverlapMap.isEmpty()) {
+                RANK_DUMP_LOG.info("RANK_DUMP header | empty ranking, nothing to dump");
+                return;
+            }
+
+            RANK_DUMP_LOG.info(String.format(
+                    "RANK_DUMP header | structure=%s | tunnel=%s | tunnelId=%d | tier=%s"
+                    + " | amplitude=%.6e | structInitSnapshotId=%d | tunnelInitSnapshotId=%d"
+                    + " | modes=%d | modeNumbering=1-based (matches SNMV \"Mode#N\" column headers)",
+                    structure != null ? structure.getName() : "null",
+                    tunnel != null ? tunnel.getName() : "null",
+                    tunnel != null ? tunnel.getInternalId() : -1,
+                    tier != null ? tier.name() : "null",
+                    amplitude,
+                    structure != null ? getActiveInitialStructureSnapshotIdByStruct(structure) : -1,
+                    tunnelSnapshotId,
+                    sortedOverlapMap.size()));
+
+            // The map is ascending by |score|, so walk it backwards to rank the
+            // most impactful mode first.
+            List<Map.Entry<NMA, Double>> entries = new ArrayList<>(sortedOverlapMap.entrySet());
+            int rank = 1;
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                Map.Entry<NMA, Double> entry = entries.get(i);
+                NMA mode = entry.getKey();
+                Double score = entry.getValue();
+                RANK_DUMP_LOG.info(String.format("RANK_DUMP rank=%d mode=%d score=%.6e",
+                        rank,
+                        mode != null ? mode.getNumber() + 1 : -1,
+                        score != null ? score : Double.NaN));
+                rank++;
+            }
+        } catch (Exception ex) {
+            // Instrumentation must never break the computation it observes.
+            RANK_DUMP_LOG.log(Level.WARNING, "RANK_DUMP failed", ex);
+        }
     }
 
     // ==================== Suggestion Result Access (Tunnel-Aware) ====================

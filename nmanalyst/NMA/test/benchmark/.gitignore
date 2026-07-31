@@ -1,0 +1,3 @@
+# Generated benchmark artifacts (metrics files and plots). The tool writes here
+# by default; keep runs out of the repo and diff them locally instead.
+out/
