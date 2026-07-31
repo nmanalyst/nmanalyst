@@ -17488,8 +17488,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param snapTempMap current snapshot atom list and their corresponding
      * position in the deformed structure snapshot
      * @param isTraj true if the method is being used for tunnel trajectory
-     * reconstruction
-     * @return list of tunnel sphere objects
+     * reconstruction. No longer affects the returned radius: the chart and the
+     * trajectory both report the maximal inscribed radius. Retained because it
+     * is part of the public signature and callers still distinguish the two
+     * uses.
+     * @return list of tunnel sphere objects, each carrying the displaced centre
+     * and the maximal inscribed radius at that centre
      */
     public ArrayList<Vector4f> compSphereVecLocal(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap, Boolean isTraj) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
@@ -17693,18 +17697,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     continue;
                 }
 
-                if (!isTraj) {
-                    if (atomPos.size() > 1) {
-                        newSphere = optimalSphereFitting(atomPos);
-                    } else if (atomPos.size() == 1) {
-                        newSphere = new Vector4f(newCenter.x, newCenter.y, newCenter.z, radVecDist.length());
-                    } else {
-                        // FIX: atomPos empty — shouldn't happen given radiusList check, but defensive
-                        newSphere = new Vector4f(sphere.x, sphere.y, sphere.z, sphere.w);
-                    }
-                } else {
-                    newSphere = new Vector4f(newCenter.x, newCenter.y, newCenter.z, radiusList.get(0));
-                }
+                // Both the chart and the trajectory report the MAXIMAL INSCRIBED
+                // radius: radiusList is sorted ascending, so entry 0 is the
+                // distance from newCenter to the nearest wall atom's vdW surface.
+                // That is the quantity CAVER reports for its own spheres, so a
+                // radius and a radius change are on one convention throughout.
+                // The chart previously fitted a sphere through the wall points
+                // instead; see optimalSphereFitting for why that was wrong.
+                newSphere = new Vector4f(newCenter.x, newCenter.y, newCenter.z, radiusList.get(0));
                 newSphereList.add(newSphere);
             }
         }
@@ -21263,6 +21263,42 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 //Radius=sqrt(mean(sum([X(:,1)-Center(1),X(:,2)-Center(2),X(:,3)-Center(3)].^2,2)));
     }
 
+    /**
+     * Algebraic least-squares sphere fit through the supplied points, solved as
+     * a constrained eigenproblem.
+     *
+     * <p><b>UNUSED as of this commit, and must not be used for tunnel radii.</b>
+     * The chart path was its only live caller; it now reports the maximal
+     * inscribed radius instead. There are two independent reasons, and fixing
+     * the first would not make this usable for tunnel radii.</p>
+     *
+     * <p><b>(1) Implementation defect.</b> {@code test3 = (1/N)*D*Dt*M} is a
+     * product of two symmetric matrices and is therefore not symmetric in
+     * general. Apache Commons Math does not sort eigenvalues for non-symmetric
+     * input, so {@code getEigenvector(0)} is not the minimal-eigenvalue
+     * eigenvector this class of fit requires; it is whichever one the Schur
+     * decomposition happens to emit first. The normalisation also divides by
+     * {@code eigArray[3]}, a component that can approach zero, and the caller's
+     * guard {@code atomPos.size() > 1} admitted a five-parameter fit on two
+     * points.</p>
+     *
+     * <p><b>(2) Wrong quantity, independent of (1).</b> Even implemented
+     * correctly, an algebraic sphere fit through wall points is an interpolation:
+     * it solves for a centre and radius that best satisfy all the points at once,
+     * so it can exceed or undercut the inscribed sphere depending on how the
+     * points are arranged. CAVER reports the maximal inscribed radius, a minimum
+     * over nearest constraints. Measured against CAVER at rest on 1CQW
+     * {@code tun_cl_001_1}, 35 spheres, identical undeformed geometry: this fit
+     * disagreed by 0.125 A mean absolute, sign-varying, spanning 0.71 A across
+     * spheres; the inscribed minimum disagreed by 0.026 A, one-signed, stdev
+     * 0.011 A. The remaining one-signed residual is a convention difference in
+     * CAVER's own construction, not an error here.</p>
+     *
+     * <p>So (2) is a convention mismatch rather than a numerical error, and no
+     * amount of fixing (1) would make this the right answer for a tunnel radius.
+     * If a genuine least-squares sphere fit is ever needed for some other
+     * purpose, (1) must be fixed first.</p>
+     */
     public Vector4f optimalSphereFitting(ArrayList<Vector3f> listVec) {
         // Build data matrix D
         double[][] D = new double[5][listVec.size()];
