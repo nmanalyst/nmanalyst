@@ -40,8 +40,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
@@ -51,6 +53,7 @@ import javax.swing.Timer;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.ChartRenderingInfo;
 import org.jfree.chart.plot.Plot;
+import org.openide.awt.StatusDisplayer;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
@@ -284,6 +287,12 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
      */
     private class SphereHeaderSpatialIndex {
 
+        /**
+         * Extra pixels of x acceptance to the RIGHT of the row-label strip.
+         * See findHeaderAt for why this is right-only.
+         */
+        private static final double X_ACCEPT_PAD_RIGHT = 16d;
+
         private final CopyOnWriteArrayList<SphereHeaderEntry> entries = new CopyOnWriteArrayList<>();
         private volatile long generation = 0;
         private volatile long lastValidGeneration = -1;
@@ -313,8 +322,19 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 return Double.compare(this.yStart, other.yStart);
             }
 
+            /**
+             * HALF-OPEN band: [yStart, yEnd). yEnd is the next row's yStart, so
+             * the boundary pixel resolves by rule rather than by whichever entry
+             * the binary search happened to visit first.
+             * <p>
+             * This closes a 1 px dead gap per row. MatrixPlot draws each row label
+             * with height BLOCK_HEIGHT - 1 while the next row begins a full
+             * BLOCK_HEIGHT lower, so the old closed band [y, y + height] left one
+             * unclickable pixel between every pair of rows. At the ~4.7 px pitch a
+             * 64-sphere tunnel produces, that was over a fifth of the axis.
+             */
             boolean containsY(double y) {
-                return y >= yStart && y <= yEnd;
+                return y >= yStart && y < yEnd;
             }
         }
 
@@ -330,9 +350,15 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 return;
             }
 
+            // yEnd is bounds height PLUS ONE, which is exactly the next row's yStart:
+            // MatrixPlot draws the label rectangle one pixel shorter than the row
+            // pitch (BLOCK_HEIGHT - 1), so adding that pixel back makes the bands
+            // contiguous. Combined with the half-open containsY, every pixel of the
+            // axis belongs to exactly one row. The DRAWN rectangle is untouched; this
+            // only changes the index's notion of where a row's clickable band ends.
             SphereHeaderEntry entry = new SphereHeaderEntry(
                     bounds.getY(),
-                    bounds.getY() + bounds.getHeight(),
+                    bounds.getY() + bounds.getHeight() + 1,
                     item,
                     sphereIndex,
                     bounds
@@ -371,19 +397,45 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 int mid = (low + high) >>> 1;
                 SphereHeaderEntry entry = entries.get(mid);
 
+                // Half-open comparison, matching SphereHeaderEntry.containsY.
                 if (screenY < entry.yStart) {
                     high = mid - 1;
-                } else if (screenY > entry.yEnd) {
+                } else if (screenY >= entry.yEnd) {
                     low = mid + 1;
                 } else {
+                    // X acceptance is widened to the RIGHT ONLY, by X_ACCEPT_PAD_RIGHT.
+                    // The label strip already ends at the plot area's right edge, so the
+                    // padding reaches into the legend gutter, which carries no other
+                    // row-header click handler. Widening LEFT is deliberately NOT done:
+                    // the matrix cells end exactly where bounds.getX() begins, so any
+                    // leftward padding would steal clicks from the last column. Every
+                    // matrix cell lies strictly left of bounds.getX(), so this padding
+                    // cannot take a cell click.
                     if (screenX >= entry.bounds.getX()
-                            && screenX <= entry.bounds.getX() + entry.bounds.getWidth()) {
+                            && screenX <= entry.bounds.getX() + entry.bounds.getWidth()
+                            + X_ACCEPT_PAD_RIGHT) {
                         return entry.item;
                     }
                     return null;
                 }
             }
 
+            return null;
+        }
+
+        /**
+         * Linear scan for a row-header item by name. At most one entry per
+         * sphere, so this is cheap next to the EntityCollection walk it replaces.
+         */
+        DefaultStringDataItem findByName(String name) {
+            if (name == null) {
+                return null;
+            }
+            for (SphereHeaderEntry entry : entries) {
+                if (entry.item != null && name.equals(entry.item.getName())) {
+                    return entry.item;
+                }
+            }
             return null;
         }
 
@@ -486,6 +538,46 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
 
     public void notifySphereHeaderRendered(Rectangle2D bounds, DefaultStringDataItem item, int sphereIndex) {
         sphereHeaderIndex.addHeader(bounds, item, sphereIndex);
+    }
+
+    /**
+     * Returns this chart's sphere row-header item with the given name, or
+     * {@code null} if there is none.
+     * <p>
+     * Exists so CombineNMAPanel's cross-chart sync does not have to call
+     * AbstractVisPlot.getShapes(), which allocates a HashSet over the whole
+     * JFreeChart EntityCollection. This scans at most one entry per sphere.
+     * Returns null when the SNMV has never been drawn, matching the previous
+     * behaviour of an empty EntityCollection.
+     */
+    public DefaultStringDataItem findSphereHeaderByName(String name) {
+        return sphereHeaderIndex.findByName(name);
+    }
+
+    /**
+     * Guard for the coalesced cross-chart repaint.
+     */
+    private final AtomicBoolean crossChartRepaintPending = new AtomicBoolean(false);
+
+    /**
+     * Requests one repaint of the other chart's dataset, collapsing a burst of
+     * clicks into a single redraw.
+     * <p>
+     * A cross-chart repaint is a full-matrix pass on the other chart, so
+     * repainting synchronously per click made a run of sphere selections cost one
+     * such pass each. Mirrors the AtomicBoolean-plus-invokeLater idiom that
+     * RenderingRefresher already uses for the 3D view.
+     */
+    private void scheduleCrossChartRepaint(NMADataType type) {
+        if (crossChartRepaintPending.compareAndSet(false, true)) {
+            SwingUtilities.invokeLater(() -> {
+                crossChartRepaintPending.set(false);
+                NMADataset target = nmaController.getDataset(type);
+                if (target != null) {
+                    target.repaintJFreeChart();
+                }
+            });
+        }
     }
 
     public void notifyModeHeaderRendered(Rectangle2D bounds, IDataItem_OLD item) {
@@ -712,20 +804,46 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
             nmaController.removeActiveSphereId(Double.parseDouble(tempItem.getName()));
         }
 
+        // Cross-sync into the CNMV's matching sphere row.
+        //
+        // NO RE-ENTRANCY LOOP IS POSSIBLE HERE, but only for three specific reasons,
+        // none of which is enforced by anything in this class:
+        //
+        //   1. DefaultStringDataItem does not override onSelectionChanged, and the
+        //      base implementation in DefaultDataItem_OLD is EMPTY. setSelection
+        //      below therefore dead-ends. Contrast NMACombination, which DOES
+        //      override it and launches a trajectory computation.
+        //   2. SingleNMAPlot.onDatasetItemsSelectionModified is empty.
+        //   3. CombineNMAPlot.onDatasetItemsSelectionModified is empty.
+        //
+        // IMPLEMENTING ANY OF THOSE THREE REOPENS THE QUESTION. If a future change
+        // gives DefaultStringDataItem an onSelectionChanged body, or gives either
+        // plot a real onDatasetItemsSelectionModified, this sync and its mirror in
+        // CombineNMAPanel.setSphereSelectionFromCombinePanel can feed each other
+        // and must be re-analysed before that change lands.
         if (nmaController.getDataset(NMADataType.COMBINE) != null) {
             WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
             CombineNMATopComponent tc = (CombineNMATopComponent) wm.findTopComponent("CombineNMATopComponent");
             if (tc != null && tc.getCombineNMAPanel1() != null) {
                 CombineNMAPlot combPlot = (CombineNMAPlot) tc.getCombineNMAPanel1().getChart().getPlot();
-                combPlot.getShapes().stream().forEach((AbstractDataItemShape combShape) -> {
-                    if (combShape.getDataItem() instanceof DefaultStringDataItem) {
-                        DefaultStringDataItem tempCombItem = (DefaultStringDataItem) combShape.getDataItem();
+                // Row-header bounds instead of getShapes(). getShapes() allocates a
+                // fresh HashSet and walks the ENTIRE JFreeChart EntityCollection, one
+                // entry per rendered matrix cell, so it was O(combinations x spheres)
+                // per click. This map is keyed by exactly the row-header items, at most
+                // one per sphere. Its javadoc requires callers to synchronize while
+                // iterating.
+                //
+                // Behaviour on a never-drawn CNMV is unchanged: the map is empty, just
+                // as the EntityCollection was.
+                Map<DefaultStringDataItem, Rectangle2D> combRows = combPlot.getRowHeaderBounds();
+                synchronized (combRows) {
+                    for (DefaultStringDataItem tempCombItem : combRows.keySet()) {
                         if (tempCombItem.getName().equals(tempItem.getName())) {
                             tempCombItem.setSelection(tempItem.isSelected());
                         }
                     }
-                });
-                nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
+                }
+                scheduleCrossChartRepaint(NMADataType.COMBINE);
             }
         }
     }
@@ -830,6 +948,13 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                 } else {
                     LOG_NMA.debug("No header found via spatial index at ("
                             + lastMousePosition.x + ", " + lastMousePosition.y + ")");
+                    // A selection click that hit neither a sphere row nor a mode column
+                    // used to fail in total silence. At a ~4.7 px row pitch that is a
+                    // hard target, and the row labels being on the RIGHT of the matrix
+                    // is not discoverable. Say so.
+                    StatusDisplayer.getDefault().setStatusText(
+                            "No sphere row at this position. The sphere labels are to the"
+                            + " right of the chart; Ctrl+click one of those to select a row.");
                 }
             }
         }

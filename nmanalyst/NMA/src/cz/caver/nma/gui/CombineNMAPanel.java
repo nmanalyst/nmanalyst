@@ -281,27 +281,81 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
         }
 
         // Cross-sync into the SNMV view's matching sphere header, if present.
+        //
+        // NO RE-ENTRANCY LOOP IS POSSIBLE HERE, but only for three specific reasons,
+        // none of which is enforced by anything in this class:
+        //
+        //   1. DefaultStringDataItem does not override onSelectionChanged, and the
+        //      base implementation in DefaultDataItem_OLD is EMPTY. setSelection
+        //      below therefore dead-ends. Contrast NMACombination, which DOES
+        //      override it and launches a trajectory computation.
+        //   2. CombineNMAPlot.onDatasetItemsSelectionModified is empty.
+        //   3. SingleNMAPlot.onDatasetItemsSelectionModified is empty.
+        //
+        // IMPLEMENTING ANY OF THOSE THREE REOPENS THE QUESTION. If a future change
+        // gives DefaultStringDataItem an onSelectionChanged body, or gives either
+        // plot a real onDatasetItemsSelectionModified, this sync and its mirror in
+        // SingleNMAPanel.setSphereSelectionFromNmaPanel can feed each other and must
+        // be re-analysed before that change lands.
         if (nmaController.getDataset(NMADataType.NMA) != null) {
             WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
             SingleNMATopComponent tc = (SingleNMATopComponent) wm.findTopComponent("SingleNMATopComponent");
             if (tc != null && tc.getSingleNMAPanel2() != null
                     && tc.getSingleNMAPanel2().getChart() != null
                     && tc.getSingleNMAPanel2().getChart().getPlot() instanceof SingleNMAPlot) {
-                SingleNMAPlot singlePlot = (SingleNMAPlot) tc.getSingleNMAPanel2().getChart().getPlot();
-                singlePlot.getShapes().stream().forEach((AbstractDataItemShape singleShape) -> {
-                    if (singleShape.getDataItem() instanceof DefaultStringDataItem) {
-                        DefaultStringDataItem tempSingleItem = (DefaultStringDataItem) singleShape.getDataItem();
-                        if (tempSingleItem.getName().equals(item.getName())) {
-                            tempSingleItem.setSelection(item.isSelected());
-                        }
-                    }
-                });
-                nmaController.getDataset(NMADataType.NMA).repaintJFreeChart();
+                // Direct lookup instead of getShapes(). getShapes() allocates a fresh
+                // HashSet and walks the ENTIRE JFreeChart EntityCollection, one entry
+                // per rendered matrix cell, so it was O(modes x spheres) per click.
+                // findSphereHeaderByName scans at most one entry per sphere.
+                //
+                // Behaviour on a never-drawn SNMV is unchanged: the index is empty and
+                // this returns null, just as the EntityCollection was empty.
+                DefaultStringDataItem tempSingleItem
+                        = tc.getSingleNMAPanel2().findSphereHeaderByName(item.getName());
+                if (tempSingleItem != null) {
+                    tempSingleItem.setSelection(item.isSelected());
+                }
+                scheduleCrossChartRepaint(NMADataType.NMA);
             }
         }
 
         if (nmaController.getDataset(NMADataType.COMBINE) != null) {
             nmaController.getDataset(NMADataType.COMBINE).repaintJFreeChart();
+        }
+    }
+
+    /**
+     * Guard for the coalesced cross-chart repaint.
+     */
+    private final java.util.concurrent.atomic.AtomicBoolean crossChartRepaintPending
+            = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    /**
+     * Requests one repaint of the other chart's dataset, collapsing a burst of
+     * clicks into a single redraw.
+     * <p>
+     * A cross-chart repaint is a full-matrix pass on the other chart, so
+     * repainting synchronously per click made a run of sphere selections cost one
+     * such pass each. Mirrors the AtomicBoolean-plus-invokeLater idiom that
+     * RenderingRefresher already uses for the 3D view.
+     * <p>
+     * The CNMV's OWN repaint below is deliberately left synchronous: it is this
+     * chart's only feedback that the click landed.
+     */
+    private void scheduleCrossChartRepaint(NMADataType type) {
+        if (crossChartRepaintPending.compareAndSet(false, true)) {
+            SwingUtilities.invokeLater(() -> {
+                crossChartRepaintPending.set(false);
+                NMACombinationDataset target = null;
+                if (nmaController.getDataset(type) instanceof NMACombinationDataset) {
+                    target = (NMACombinationDataset) nmaController.getDataset(type);
+                }
+                if (target != null) {
+                    target.repaintJFreeChart();
+                } else if (nmaController.getDataset(type) != null) {
+                    nmaController.getDataset(type).repaintJFreeChart();
+                }
+            });
         }
     }
 
