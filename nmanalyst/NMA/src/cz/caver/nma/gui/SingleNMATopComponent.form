@@ -39,7 +39,7 @@
       <Group type="103" groupAlignment="0" attributes="0">
           <Group type="102" attributes="0">
               <Group type="103" groupAlignment="0" max="-2" attributes="0">
-                  <Component id="nmaTunnelPanel" alignment="0" min="-2" max="-2" attributes="0"/>
+                  <Component id="nmaTunnelPanel" alignment="0" min="-2" max="32767" attributes="0"/>
                   <Component id="nmaSingleChartPanel" alignment="0" min="-2" max="32767" attributes="0"/>
               </Group>
               <EmptySpace max="-2" attributes="0"/>
@@ -86,7 +86,7 @@
                           <EmptySpace max="-2" attributes="0"/>
                           <Component id="amplitudeLabel2" min="-2" max="-2" attributes="0"/>
                       </Group>
-                      <Component id="amplitudeSpinner2" min="60" pref="180" max="-2" attributes="0"/>
+                      <Component id="amplitudeSlider2" min="60" pref="180" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
                           <EmptySpace min="20" pref="90" max="90" attributes="0"/>
@@ -131,7 +131,7 @@
                               <EmptySpace min="-2" pref="2" max="-2" attributes="0"/>
                               <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
                               <EmptySpace min="-2" pref="1" max="-2" attributes="0"/>
-                              <Component id="amplitudeSpinner2" min="-2" max="-2" attributes="0"/>
+                              <Component id="amplitudeSlider2" min="-2" max="-2" attributes="0"/>
                           </Group>
                           <Group type="102" alignment="0" attributes="0">
                               <Group type="103" groupAlignment="3" attributes="0">
@@ -162,18 +162,18 @@
         </DimensionLayout>
       </Layout>
       <SubComponents>
-        <Component class="javax.swing.JSpinner" name="amplitudeSpinner2">
+        <Component class="javax.swing.JSlider" name="amplitudeSlider2">
           <Properties>
-            <Property name="model" type="javax.swing.SpinnerModel" editor="org.netbeans.modules.form.editors2.SpinnerModelEditor">
-              <SpinnerModel initial="5.0" maximum="30.0" minimum="-30.0" numberType="java.lang.Double" stepSize="0.01" type="number"/>
-            </Property>
+            <Property name="maximum" type="int" value="20"/>
+            <Property name="minimum" type="int" value="-20"/>
             <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
-              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.amplitudeSpinner2.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.amplitudeSlider2.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
+            <Property name="value" type="int" value="10"/>
             <Property name="name" type="java.lang.String" value="Modes" noResource="true"/>
           </Properties>
           <Events>
-            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="amplitudeSpinner2StateChanged"/>
+            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="amplitudeSlider2StateChanged"/>
           </Events>
         </Component>
         <Component class="javax.swing.JLabel" name="amplitudeLabel2">

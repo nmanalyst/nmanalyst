@@ -162,12 +162,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.setModeSliderValue(this.getModeSliderValue());
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
 
-        // Two-decimal display for the amplitude spinner. Set here rather than in the
-        // form because the form owns the MODEL (SpinnerNumberModel) and regenerating
-        // initComponents() would drop an editor property added there by hand. The
-        // model's 0.01 step and this format agree deliberately: what is typed is what
-        // is shown, and what is shown is what the workspace stores.
-        amplitudeSpinner2.setEditor(new javax.swing.JSpinner.NumberEditor(amplitudeSpinner2, "0.00"));
+        // Derive the min/max labels from the slider model. Set here rather than in
+        // the form because the form owns the model and these must follow it: the
+        // literals "-10.0" and "10.0" in Bundle.properties went stale the moment the
+        // control was swapped in fcf516b98, and deriving them means that cannot
+        // recur. The bundle keys are kept as the design-time placeholder only.
+        syncAmplitudeRangeLabels();
+        amplitudeLabel2.setText(String.format("%.2f", getAmplitudeSlider2Value()));
 
         renderManager.registerListener(this);
 
@@ -219,7 +220,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     /**
      * Installs the static tooltips that are not already wired through the form, reading
      * each string from {@code Bundle.properties} so all fixed tooltip text lives in one
-     * place. The six tooltips already bound in the form (amplitudeSpinner2, amplitudeLabel2,
+     * place. The six tooltips already bound in the form (amplitudeSlider2, amplitudeLabel2,
      * nmaSlider2, spheresButton, jLabel3, selectTunnelResJButton) keep that wiring; only
      * their bundle values were corrected. There are no state-dependent tooltips here.
      */
@@ -281,62 +282,91 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      * workspace field StorableNMAChart.amplitudeSlider, do not have to move.
      */
     public float getAmplitudeSlider2Value() {
-        return ((Number) this.amplitudeSpinner2.getValue()).floatValue();
+        return (float) (this.amplitudeSlider2.getValue() / AMPLITUDE_UNITS_PER_STEP);
     }
 
     /**
-     * Suppresses {@link #amplitudeSpinner2StateChanged} while the spinner is
-     * written programmatically. See setAmplitudeSlider2Value.
+     * Backing-integer steps per displayed amplitude unit.
+     * <p>
+     * The slider model is an integer one, so a fractional displayed amplitude has
+     * to come from a scale factor. HALF UNITS: backing range -20..20 maps to a
+     * displayed -10.0..10.0, and the backing default 10 maps to 5.0. Two is the
+     * smallest factor that expresses 2.5, which the stability check needs when it
+     * compares the SNMV at 2.5 against 5.0, and which the old integer slider could
+     * not express at all.
+     * <p>
+     * Precision beyond half units belongs on the CNMV conformer spinner, not here:
+     * this control is the coarse, swept SCREENING amplitude.
      */
-    private boolean suppressAmplitudeSpinnerEvents = false;
+    private static final double AMPLITUDE_UNITS_PER_STEP = 2.0d;
 
     /**
-     * Writes an amplitude into the spinner, for workspace restore.
+     * Suppresses {@link #amplitudeSlider2StateChanged} while the slider is
+     * written programmatically. See setAmplitudeSlider2Value.
+     */
+    private boolean suppressAmplitudeSliderEvents = false;
+
+    /**
+     * Writes a screening amplitude into the slider, for workspace restore.
      * <p>
      * WHY THIS EXISTS. updateChartSettings restores the saved amplitude into the
-     * controller field but nothing used to push it into the widget. With the old
-     * integer slider defaulting to 5 that was merely untidy. With a 0.01-step
-     * spinner whose working values sit around 14.25 it is a correctness problem:
-     * after a reload the spinner would read 5.00 while the controller held the
-     * real value, and the first touch of the spinner would overwrite the
-     * controller with 5.00 and generate conformers at the wrong amplitude with no
-     * indication that anything had changed.
+     * controller field but nothing used to push it into the widget, so after a
+     * reload the control and the controller disagreed and the first touch of the
+     * control silently overwrote the restored value with the widget default.
      * <p>
-     * The bounds are read from the spinner's own model rather than repeated as
+     * The bounds are read from the slider's own model rather than repeated as
      * constants, so they cannot drift from the .form definition.
      *
-     * @param value the restored amplitude
+     * @param value the restored amplitude, in DISPLAYED units
      */
     public void setAmplitudeSlider2Value(float value) {
-        if (amplitudeSpinner2 == null) {
+        if (amplitudeSlider2 == null) {
             return;
         }
-        javax.swing.SpinnerNumberModel model
-                = (javax.swing.SpinnerNumberModel) amplitudeSpinner2.getModel();
-        double min = ((Number) model.getMinimum()).doubleValue();
-        double max = ((Number) model.getMaximum()).doubleValue();
+        double min = amplitudeSlider2.getMinimum() / AMPLITUDE_UNITS_PER_STEP;
+        double max = amplitudeSlider2.getMaximum() / AMPLITUDE_UNITS_PER_STEP;
 
         double clamped = value;
         if (clamped < min || clamped > max) {
             clamped = Math.max(min, Math.min(max, clamped));
-            LOG_NMA.warn("Restored amplitude " + value + " is outside the spinner range ["
+            LOG_NMA.warn("Restored screening amplitude " + value + " is outside the slider range ["
                     + min + ", " + max + "]; clamped to " + clamped
-                    + ". Conformers generated before the clamp are not reproducible"
+                    + ". Chart values computed before the clamp are not reproducible"
                     + " from this workspace at the stored amplitude.");
         }
 
-        suppressAmplitudeSpinnerEvents = true;
+        // Snap to the nearest half unit, which is all the slider can represent.
+        int backing = (int) Math.round(clamped * AMPLITUDE_UNITS_PER_STEP);
+        double snapped = backing / AMPLITUDE_UNITS_PER_STEP;
+        if (Math.abs(snapped - clamped) > 1e-9) {
+            LOG_NMA.warn("Restored screening amplitude " + clamped + " is not a half unit;"
+                    + " snapped to " + snapped + ". This workspace was saved by the"
+                    + " 0.01-step spinner build (fcf516b98); its chart values were computed"
+                    + " at the stored value, not the snapped one.");
+        }
+
+        suppressAmplitudeSliderEvents = true;
         try {
-            amplitudeSpinner2.setValue(clamped);
-            amplitudeLabel2.setText(String.format("%.2f", (float) clamped));
+            amplitudeSlider2.setValue(backing);
+            amplitudeLabel2.setText(String.format("%.2f", (float) snapped));
         } finally {
-            suppressAmplitudeSpinnerEvents = false;
+            suppressAmplitudeSliderEvents = false;
         }
 
         // Keep the controller consistent with what the widget now shows. Only
-        // matters when clamping changed the value, but leaving them to diverge is
-        // exactly the bug this method fixes.
-        nmaController.setAmplitude2SliderValue((float) clamped);
+        // matters when clamping or snapping changed the value, but leaving them to
+        // diverge is exactly the bug this method fixes.
+        nmaController.setAmplitude2SliderValue((float) snapped);
+    }
+
+    /**
+     * Sets the min and max labels flanking the amplitude slider FROM THE SLIDER
+     * MODEL, so they cannot go stale the way the hard-coded "-10.0" and "10.0"
+     * literals did when the control was swapped in fcf516b98.
+     */
+    private void syncAmplitudeRangeLabels() {
+        jLabel1.setText(String.format("%.1f", amplitudeSlider2.getMinimum() / AMPLITUDE_UNITS_PER_STEP));
+        jLabel2.setText(String.format("%.1f", amplitudeSlider2.getMaximum() / AMPLITUDE_UNITS_PER_STEP));
     }
 
     private void handleSuggestionError(Throwable throwable, Structure structure, String type) {
@@ -374,7 +404,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         singleNMAPanel2 = new cz.caver.nma.gui.SingleNMAPanel();
         nmaTunnelPanel = new javax.swing.JPanel();
-        amplitudeSpinner2 = new javax.swing.JSpinner();
+        amplitudeSlider2 = new javax.swing.JSlider();
         amplitudeLabel2 = new javax.swing.JLabel();
         nmaSlider2 = new javax.swing.JSlider();
         modeLabel = new javax.swing.JLabel();
@@ -415,12 +445,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaTunnelPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.nmaTunnelPanel.border.title"))); // NOI18N
 
-        amplitudeSpinner2.setModel(new javax.swing.SpinnerNumberModel(5.0d, -30.0d, 30.0d, 0.01d));
-        amplitudeSpinner2.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.amplitudeSpinner2.toolTipText")); // NOI18N
-        amplitudeSpinner2.setName("Modes"); // NOI18N
-        amplitudeSpinner2.addChangeListener(new javax.swing.event.ChangeListener() {
+        amplitudeSlider2.setMaximum(20);
+        amplitudeSlider2.setMinimum(-20);
+        amplitudeSlider2.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.amplitudeSlider2.toolTipText")); // NOI18N
+        amplitudeSlider2.setValue(10);
+        amplitudeSlider2.setName("Modes"); // NOI18N
+        amplitudeSlider2.addChangeListener(new javax.swing.event.ChangeListener() {
             public void stateChanged(javax.swing.event.ChangeEvent evt) {
-                amplitudeSpinner2StateChanged(evt);
+                amplitudeSlider2StateChanged(evt);
             }
         });
 
@@ -490,7 +522,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                                 .addComponent(tunnelAmplitudeLabel)
                                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addComponent(amplitudeLabel2))
-                            .addComponent(amplitudeSpinner2, 60, 180, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(amplitudeSlider2, 60, 180, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(jLabel1)
@@ -527,7 +559,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                             .addGap(2, 2, 2)
                             .addComponent(jLabel1)
                             .addGap(1, 1, 1)
-                            .addComponent(amplitudeSpinner2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                            .addComponent(amplitudeSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                             .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                                 .addComponent(tunnelModeLabel)
@@ -684,7 +716,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(nmaTunnelPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addComponent(nmaSingleChartPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(singleNMAPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, 342, Short.MAX_VALUE))
@@ -1241,15 +1273,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.setModeSliderValue(this.getModeSliderValue());
     }//GEN-LAST:event_nmaSlider2StateChanged
 
-    private void amplitudeSpinner2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_amplitudeSpinner2StateChanged
+    private void amplitudeSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_amplitudeSlider2StateChanged
         // Programmatic writes (workspace restore) must not bounce straight back
         // into the controller. setAmplitudeSlider2Value updates the label itself.
-        if (suppressAmplitudeSpinnerEvents) {
+        if (suppressAmplitudeSliderEvents) {
             return;
         }
         this.amplitudeLabel2.setText(String.format("%.2f", this.getAmplitudeSlider2Value()));
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
-    }//GEN-LAST:event_amplitudeSpinner2StateChanged
+    }//GEN-LAST:event_amplitudeSlider2StateChanged
 
     private void jToggleSortingButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleSortingButtonActionPerformed
 
@@ -1270,7 +1302,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel amplitudeLabel2;
-    private javax.swing.JSpinner amplitudeSpinner2;
+    private javax.swing.JSlider amplitudeSlider2;
     private javax.swing.JLabel analysisHeaderLabel;
     private javax.swing.JComboBox<GenericProperty> chartComboBox;
     private javax.swing.JComboBox<String> columnOrderComboBox;
@@ -1330,10 +1362,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (structure == null) {
             chartComboBox.setEnabled(false);
             spheresButton.setEnabled(false);
-            amplitudeSpinner2.setEnabled(false);
+            amplitudeSlider2.setEnabled(false);
             nmaSlider2.setEnabled(false);
             modeLabel.setEnabled(false);
-            amplitudeSpinner2.setEnabled(false);
+            amplitudeSlider2.setEnabled(false);
             selectTunnelResJButton.setEnabled(false);
             return;
         }
@@ -1358,10 +1390,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 && nmaController.getTempComputedForChainListByStruct(structure) != null
                 && !new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure)))).isEmpty());
 
-        amplitudeSpinner2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
-        amplitudeSpinner2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
 
         selectTunnelResJButton.setEnabled(nmaResult.isPresent() && nmaController.getActiveTunnelByStruct(structure) != null);
     }

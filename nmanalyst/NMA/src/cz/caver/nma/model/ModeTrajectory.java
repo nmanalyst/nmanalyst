@@ -659,13 +659,21 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     "ModeTrajectory context is stale. The workspace has changed since this trajectory was created.");
         }
 
-        // Generate coefficient ranges for trajectory
-        DoubleStream coeffListNeg = DoubleStream.iterate(-this.amplitude,
-                i -> i + (this.amplitude / (this.trajRangeNegPos / 2.)))
+        // Generate coefficient ranges for trajectory.
+        //
+        // THIS SWEEP USES THE TRAJECTORY AMPLITUDE, NOT THE SCREENING ONE. The
+        // screening amplitude (this.amplitude) stays untouched here: it is what the
+        // SNMV chart and the CNMV cells were computed at, and it is part of the
+        // chart cache identity via TunnelChartResult. Conformer generation must not
+        // be able to invalidate the chart the column was chosen from.
+        final float sweepAmplitude = effectiveSweepAmplitude();
+
+        DoubleStream coeffListNeg = DoubleStream.iterate(-sweepAmplitude,
+                i -> i + (sweepAmplitude / (this.trajRangeNegPos / 2.)))
                 .limit(this.trajRangeNegPos / 2);
 
-        DoubleStream coeffListPos = DoubleStream.iterate(this.amplitude / (this.trajRangeNegPos / 2),
-                i -> i + (this.amplitude / (this.trajRangeNegPos / 2)))
+        DoubleStream coeffListPos = DoubleStream.iterate(sweepAmplitude / (this.trajRangeNegPos / 2),
+                i -> i + (sweepAmplitude / (this.trajRangeNegPos / 2)))
                 .limit(this.trajRangeNegPos / 2);
 
         DoubleStream stream1 = DoubleStream.of(0);
@@ -793,29 +801,18 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
             }
 
-            double sumSq = 0d;
-            int usedCalphas = 0;
-            for (Atom ca : calphaAtomsByChain) {
-                float dx = 0f, dy = 0f, dz = 0f;
-                boolean complete = true;
-                for (NMA nm : orderedModes) {
-                    Map<Atom, Vector3f> vmap = nm.getVibrationalAtomMap();
-                    Vector3f v = (vmap == null) ? null : vmap.get(ca);
-                    if (v == null) {
-                        complete = false;   // Ca outside this mode's atom set
-                        break;
-                    }
-                    float s = modeSign.getOrDefault(nm, 1f);
-                    dx += s * v.x;
-                    dy += s * v.y;
-                    dz += s * v.z;
-                }
-                if (complete) {
-                    sumSq += (double) dx * dx + (double) dy * dy + (double) dz * dz;
-                    usedCalphas++;
-                }
+            // K via the SHARED helper on NMAController, the same one the CNMV
+            // column-header tooltip uses. Two implementations of the same formula
+            // would drift, and a drifted tooltip would send the user to the wrong
+            // trajectory amplitude and therefore the wrong RMSD.
+            List<Float> signsInOrder = new ArrayList<>(orderedModes.size());
+            for (NMA nm : orderedModes) {
+                signsInOrder.add(modeSign.getOrDefault(nm, 1f));
             }
-            double k = usedCalphas > 0 ? 10d * Math.sqrt(sumSq / usedCalphas) : Double.NaN;
+            double[] kResult = NMAController.predictedKFromCalphas(
+                    orderedModes, signsInOrder, calphaAtomsByChain);
+            double k = kResult != null ? kResult[0] : Double.NaN;
+            int usedCalphas = kResult != null ? (int) kResult[1] : 0;
 
             // The applied sweep, printed from coeffArray itself. Never reconstructed
             // from trajRangeNegPos and amplitude: a reconstruction can drift from what
@@ -836,11 +833,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     + " M=" + orderedModes.size()
                     + " modesVibrational=" + modesConverted + "/" + orderedModes.size()
                     + " calphas=" + usedCalphas + "/" + calphaAtomsByChain.size()
-                    + " amplitudeNominal=" + this.amplitude
-                    + String.format(" amplitudeChartEffective=%.6f",
+                    // TWO amplitudes, named so neither can be read as the other.
+                    // screeningAmplitude built the SNMV chart and the CNMV cells;
+                    // trajectoryAmplitude drives THIS sweep. chartEffective is derived
+                    // from the SCREENING one only, because that is the value the cells
+                    // were actually computed at. Deriving it from the trajectory
+                    // amplitude would be a false statement about the chart.
+                    + " screeningAmplitude=" + this.amplitude
+                    + String.format(" screeningAmplitudeChartEffective=%.6f",
                             this.amplitude / Math.sqrt(orderedModes.size()))
+                    + " trajectoryAmplitude=" + sweepAmplitude
+                    + " trajectoryAmplitudeSource="
+                    + (this.conformerAmplitude != null ? "CNMV conformer control" : "screening (fallback)")
                     + String.format(" K_PREDICTED=%.6f", k)
-                    + String.format(" rmsdAtFullAmplitude_PREDICTED=%.4f", this.amplitude * k)
+                    + String.format(" rmsdAtFullAmplitude_PREDICTED=%.4f", sweepAmplitude * k)
                     + " forwardFrames=" + coeffArray.length
                     + " forwardCoeffs=[" + coeffs + "]"
                     + " exportedFrames=" + (2 * coeffArray.length - 1)
@@ -1067,6 +1073,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             log.info("[CONFORMER_PROVENANCE_DONE]"
                     + " structure=" + this.structure.getName()
                     + " tunnel=" + (this.tunnel == null ? "none" : this.tunnel.getName())
+                    // Named to match [CONFORMER_PROVENANCE]. This is the amplitude the
+                    // sweep ran at, never the screening amplitude.
+                    + " trajectoryAmplitude=" + effectiveSweepAmplitude()
                     + " intendedFrames=" + coeffArray.length
                     + " achievedFrames=" + successfulCoeffs.size()
                     + " skipped=" + skippedSnapshots.get()
@@ -3471,6 +3480,46 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 log.error("Creation of this.structure from selection failed");
             }
         }
+    }
+
+    /**
+     * TRAJECTORY amplitude: drives conformer generation only.
+     * <p>
+     * Deliberately SEPARATE from {@link #amplitude}, which is the SCREENING
+     * amplitude driving the SNMV chart and the CNMV cell computation. They must
+     * never be conflated, for two reasons:
+     * <ul>
+     * <li>{@code TunnelChartResult} takes {@code modeExpl.getAmplitude()} as part
+     * of the chart cache identity (see its constructor and
+     * {@code isModeExplorationEqual}). Writing a conformer amplitude into
+     * {@link #amplitude} would change that identity and silently invalidate the
+     * very chart the user picked their column from.</li>
+     * <li>The two paths scale differently anyway: cells are computed at
+     * screening/sqrt(M), frames at trajectory*sign with no division.</li>
+     * </ul>
+     * {@code null} means "not set", in which case the sweep falls back to
+     * {@link #amplitude} so the pre-existing NMATopComponent trajectory button
+     * keeps its current behaviour unchanged.
+     * <p>
+     * NOT part of equals/compareTo, for the cache-identity reason above.
+     */
+    private volatile Float conformerAmplitude = null;
+
+    public Float getConformerAmplitude() {
+        return conformerAmplitude;
+    }
+
+    public void setConformerAmplitude(Float conformerAmplitude) {
+        this.conformerAmplitude = conformerAmplitude;
+    }
+
+    /**
+     * The amplitude the coefficient sweep actually uses: the trajectory amplitude
+     * when one has been set, otherwise the screening amplitude.
+     */
+    public float effectiveSweepAmplitude() {
+        Float ca = this.conformerAmplitude;
+        return ca != null ? ca : this.amplitude;
     }
 
     public void setAmplitude(float ampli) {

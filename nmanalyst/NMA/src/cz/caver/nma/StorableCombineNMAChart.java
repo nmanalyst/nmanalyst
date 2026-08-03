@@ -17,7 +17,8 @@ import java.util.Optional;
 
 @WorkspaceType(uuid = "06346663-913d-4e09-87a0-64f64677d22a",
         fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition",
-            "computationDirectory", "chartComboBoxString", "amplitude"})
+            "computationDirectory", "chartComboBoxString", "amplitude",
+            "conformerAmplitude"})
 public class StorableCombineNMAChart {
 
     @XStreamAlias("structure")
@@ -45,9 +46,21 @@ public class StorableCombineNMAChart {
     @XStreamAlias("chartComboBoxString")
     public String chartComboBoxString;
     
+    /**
+     * The SCREENING amplitude the chart cells were computed at.
+     */
     @XStreamAlias("amplitude")
     public float amplitude;
-    
+
+    /**
+     * The TRAJECTORY amplitude conformers are generated at. Separate from
+     * {@link #amplitude} because the two drive different computations and must not
+     * be conflated. Workspaces written before this field existed deserialize it as
+     * 0.0f, which the load path treats as absent.
+     */
+    @XStreamAlias("conformerAmplitude")
+    public float conformerAmplitude;
+
     public StorableCombineNMAChart() {
         // For deserialization
     }

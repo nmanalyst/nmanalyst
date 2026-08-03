@@ -112,8 +112,68 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         LOG.debug("CNMV parent layout = " + (p != null && p.getLayout() != null ? p.getLayout().getClass().getName() : "null"));
         LOG.debug("CNMV parent's parent = " + (p != null && p.getParent() != null ? p.getParent().getClass().getName() : "null"));
 
+        // Two-decimal display for the conformer amplitude spinner. Set here rather
+        // than in the form because the form owns the MODEL and regenerating
+        // initComponents() would drop an editor property added there by hand.
+        conformerAmplitudeSpinner.setEditor(
+                new javax.swing.JSpinner.NumberEditor(conformerAmplitudeSpinner, "0.00"));
+
+        // Publish the initial value so the controller and the widget agree before
+        // the user touches anything.
+        nmaController.setConformerAmplitude(getConformerAmplitudeValue());
+
         // Static tooltips, harmonised into Bundle.properties (see installTooltips()).
         installTooltips();
+    }
+
+    /**
+     * @return the TRAJECTORY amplitude currently shown in the spinner
+     */
+    public float getConformerAmplitudeValue() {
+        return ((Number) conformerAmplitudeSpinner.getValue()).floatValue();
+    }
+
+    /**
+     * Suppresses {@link #conformerAmplitudeSpinnerStateChanged} while the spinner
+     * is written programmatically. See setConformerAmplitudeValue.
+     */
+    private boolean suppressConformerAmplitudeEvents = false;
+
+    /**
+     * Writes a trajectory amplitude into the spinner, for workspace restore.
+     * <p>
+     * Same treatment as the SNMV screening slider: a suppression flag so the
+     * restore does not bounce back into the controller, clamping to the model's
+     * own bounds rather than throwing, and a WARN naming the offending value.
+     *
+     * @param value the restored trajectory amplitude
+     */
+    public void setConformerAmplitudeValue(float value) {
+        if (conformerAmplitudeSpinner == null) {
+            return;
+        }
+        javax.swing.SpinnerNumberModel model
+                = (javax.swing.SpinnerNumberModel) conformerAmplitudeSpinner.getModel();
+        double min = ((Number) model.getMinimum()).doubleValue();
+        double max = ((Number) model.getMaximum()).doubleValue();
+
+        double clamped = value;
+        if (clamped < min || clamped > max) {
+            clamped = Math.max(min, Math.min(max, clamped));
+            LOG.warn("Restored trajectory amplitude " + value + " is outside the spinner range ["
+                    + min + ", " + max + "]; clamped to " + clamped
+                    + ". Conformers generated at the stored value are not reproducible"
+                    + " from this workspace.");
+        }
+
+        suppressConformerAmplitudeEvents = true;
+        try {
+            conformerAmplitudeSpinner.setValue(clamped);
+        } finally {
+            suppressConformerAmplitudeEvents = false;
+        }
+
+        nmaController.setConformerAmplitude((float) clamped);
     }
 
     /**
@@ -171,6 +231,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         tunnelPropertyCombinedLabel = new javax.swing.JLabel();
         detailedHeadersCheckBox = new javax.swing.JCheckBox();
         includeRigidWallMotionCheckBox = new javax.swing.JCheckBox();
+        conformerAmplitudeLabel = new javax.swing.JLabel();
+        conformerAmplitudeSpinner = new javax.swing.JSpinner();
         combinationReadoutLabel = new javax.swing.JLabel();
         combineNMAPanel1 = new cz.caver.nma.gui.CombineNMAPanel();
 
@@ -209,6 +271,17 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             }
         });
 
+        org.openide.awt.Mnemonics.setLocalizedText(conformerAmplitudeLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.conformerAmplitudeLabel.text")); // NOI18N
+        conformerAmplitudeLabel.setToolTipText(org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.conformerAmplitudeLabel.toolTipText")); // NOI18N
+
+        conformerAmplitudeSpinner.setModel(new javax.swing.SpinnerNumberModel(5.0d, -30.0d, 30.0d, 0.01d));
+        conformerAmplitudeSpinner.setToolTipText(org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.conformerAmplitudeSpinner.toolTipText")); // NOI18N
+        conformerAmplitudeSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent evt) {
+                conformerAmplitudeSpinnerStateChanged(evt);
+            }
+        });
+
         org.openide.awt.Mnemonics.setLocalizedText(combinationReadoutLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.combinationReadoutLabel.text")); // NOI18N
 
         javax.swing.GroupLayout nmaTunnelPanelLayout = new javax.swing.GroupLayout(nmaTunnelPanel);
@@ -228,6 +301,11 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addComponent(detailedHeadersCheckBox))
                     .addComponent(includeRigidWallMotionCheckBox)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(conformerAmplitudeLabel)
+                        .addGap(10, 10, 10)
+                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(0, 0, Short.MAX_VALUE))
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 254, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(0, 0, Short.MAX_VALUE)))
                 .addContainerGap())
@@ -244,6 +322,10 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addComponent(compositionButton)))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(includeRigidWallMotionCheckBox)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(conformerAmplitudeLabel)
+                    .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addComponent(combinationReadoutLabel))
         );
@@ -327,6 +409,21 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         WallSwaySupport.applyToggle(nmaController, includeRigidWallMotionCheckBox.isSelected());
     }//GEN-LAST:event_includeRigidWallMotionCheckBoxActionPerformed
 
+    private void conformerAmplitudeSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_conformerAmplitudeSpinnerStateChanged
+        // Programmatic writes (workspace restore) must not bounce back.
+        if (suppressConformerAmplitudeEvents) {
+            return;
+        }
+        // Publish to the controller ONLY. Deliberately no chart recompute, no cache
+        // invalidation and no repaint: this amplitude governs generated conformers,
+        // and the chart cells were computed at the SNMV screening amplitude. Making
+        // this trigger a rebuild would invalidate the very chart the user is about
+        // to select a column from.
+        nmaController.setConformerAmplitude(getConformerAmplitudeValue());
+        // The hover readout multiplies K by this value, so refresh it in place.
+        updateCombinationReadout();
+    }//GEN-LAST:event_conformerAmplitudeSpinnerStateChanged
+
     /**
      * Re-evaluates the wall-sway checkbox enabled state, tooltip and tick from the
      * current combined property, COMBINE dataset and shared flag. Called on
@@ -345,6 +442,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private javax.swing.JComboBox<GenericProperty> combinedChartComboBox;
     private javax.swing.JButton compositionButton;
     private javax.swing.JCheckBox detailedHeadersCheckBox;
+    private javax.swing.JLabel conformerAmplitudeLabel;
+    private javax.swing.JSpinner conformerAmplitudeSpinner;
     private javax.swing.JCheckBox includeRigidWallMotionCheckBox;
     private javax.swing.JPanel nmaTunnelPanel;
     private javax.swing.JLabel tunnelPropertyCombinedLabel;

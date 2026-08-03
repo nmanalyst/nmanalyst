@@ -5033,6 +5033,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + (activeComb.getPhases().isEmpty() ? "unsigned" : "phases=" + activeComb.getPhases()));
             }
 
+            // THE ONLY PLACE THE TRAJECTORY AMPLITUDE ENTERS THE MODEL.
+            // Stamped onto the trajectory object immediately before the sweep, and
+            // read back only by ModeTrajectory.effectiveSweepAmplitude(). It is a
+            // separate field from ModeTrajectory.amplitude precisely so that setting
+            // it cannot alter TunnelChartResult's cache identity and invalidate the
+            // chart this column was chosen from.
+            modeTraj.setConformerAmplitude(getConformerAmplitude());
+            LOG_NMA.info("computeCombineFromChart: screening amplitude "
+                    + modeTraj.getAmplitude() + " (chart, unchanged), trajectory amplitude "
+                    + getConformerAmplitude() + " (conformers)");
+
             return modeTraj.compTrajectoryUnified(
                     activeComb.getNmaSet(),
                     progress);
@@ -28819,12 +28830,240 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.previousStructure = previousStructure;
     }
 
+    /**
+     * SCREENING amplitude. Drives the SNMV chart and the CNMV cell computation.
+     * Set by the half-unit slider on SingleNMATopComponent.
+     * <p>
+     * Do NOT use this for conformer generation; see {@link #getConformerAmplitude}.
+     */
     public float getAmplitude2SliderValue() {
         return amplitude2SliderValue;
     }
 
     public void setAmplitude2SliderValue(float amplitude2SliderValue) {
         this.amplitude2SliderValue = amplitude2SliderValue;
+    }
+
+    /**
+     * TRAJECTORY amplitude. Drives conformer generation ONLY. Set by the spinner
+     * on CombineNMATopComponent, typed by the user as target RMSD divided by K.
+     * <p>
+     * MUST NOT be read by any chart-building path. If it were, setting it would
+     * change {@code TunnelChartResult}'s cache identity and silently invalidate
+     * the chart the user selected their column from. The only consumer is
+     * {@code computeCombineFromChart}, which stamps it onto the ModeTrajectory
+     * just before the sweep; {@code ModeTrajectory.effectiveSweepAmplitude()} is
+     * then the only reader.
+     * <p>
+     * Default 5.0 matches the spinner's initial value so the two agree before the
+     * user touches anything.
+     */
+    private volatile float conformerAmplitude = 5.0f;
+
+    public float getConformerAmplitude() {
+        return conformerAmplitude;
+    }
+
+    /**
+     * Cache of predicted K values, keyed by CANONICAL sign pattern.
+     * <p>
+     * K does not depend on the amplitude, so it survives an amplitude change and
+     * only the displayed product has to be recomputed. It does depend on the mode
+     * set and the structure, which {@link #columnKCacheGeneration} tracks.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Double> columnKCache
+            = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Identity of the (structure, ordered mode set) the cache was built for. Any
+     * change clears it.
+     */
+    private volatile String columnKCacheGeneration = null;
+
+    /**
+     * Predicted K for a CNMV column: the Calpha RMSD per unit of trajectory
+     * amplitude, in Angstrom.
+     * <pre>
+     *     K = 10 * sqrt( (1/N) * sum over Calpha a of | sum_i s_i * v_i[a] |^2 )
+     * </pre>
+     * Computed exactly as in the [CONFORMER_PROVENANCE] block: NO 1/sqrt(M), the
+     * factor 10 converting NMA.getVibrationalAtomMap()'s nanometres to Angstrom,
+     * and the same Calpha set (all Calpha of the computed chains, non-solvent,
+     * amino acid, alternate-location matching).
+     * <p>
+     * PURE READ. It touches only map lookups, a stream filter over atoms, and
+     * NMA.getVibrationalAtomMap(). It mutates no controller field except this
+     * cache, and it does NOT reach compSphereVecLocal directly or transitively, so
+     * none of sphereDispMap, sphereAtomMap or sphereResidueMapByStruct is
+     * disturbed. It triggers no trajectory computation and computes no snapshot.
+     *
+     * @return K in Angstrom per unit amplitude, or {@code null} when it cannot be
+     * computed, so callers can say so rather than showing a misleading zero
+     */
+    /**
+     * THE SINGLE IMPLEMENTATION OF K. Both the CNMV column-header tooltip and the
+     * [CONFORMER_PROVENANCE] block call this, so the two can never drift apart.
+     * <pre>
+     *     K = 10 * sqrt( (1/N) * sum over Calpha a of | sum_i s_i * v_i[a] |^2 )
+     * </pre>
+     * NO 1/sqrt(M). The factor 10 converts NMA.getVibrationalAtomMap()'s
+     * nanometres to Angstrom.
+     * <p>
+     * Static and pure: it reads only the arguments and
+     * {@code NMA.getVibrationalAtomMap()}, mutates nothing, and cannot reach
+     * {@code compSphereVecLocal}.
+     *
+     * @param orderedModes the modes, in a fixed order
+     * @param signs the per-mode signs, parallel to {@code orderedModes}
+     * @param calphaAtoms the Calpha set to average over
+     * @return {@code {K, usedCalphaCount}}, or {@code null} when K cannot be
+     * computed, so callers can say so rather than showing a misleading zero
+     */
+    public static double[] predictedKFromCalphas(List<NMA> orderedModes, List<Float> signs,
+            List<Atom> calphaAtoms) {
+        if (orderedModes == null || signs == null || calphaAtoms == null
+                || orderedModes.isEmpty() || signs.size() != orderedModes.size()
+                || calphaAtoms.isEmpty()) {
+            return null;
+        }
+        double sumSq = 0d;
+        int used = 0;
+        for (Atom ca : calphaAtoms) {
+            float dx = 0f, dy = 0f, dz = 0f;
+            boolean complete = true;
+            for (int i = 0; i < orderedModes.size(); i++) {
+                NMA nm = orderedModes.get(i);
+                Map<Atom, Vector3f> vmap = (nm == null) ? null : nm.getVibrationalAtomMap();
+                Vector3f v = (vmap == null) ? null : vmap.get(ca);
+                if (v == null) {
+                    complete = false;   // Calpha outside this mode's atom set
+                    break;
+                }
+                Float sgn = signs.get(i);
+                float s = (sgn != null && sgn < 0f) ? -1f : 1f;
+                dx += s * v.x;
+                dy += s * v.y;
+                dz += s * v.z;
+            }
+            if (complete) {
+                sumSq += (double) dx * dx + (double) dy * dy + (double) dz * dz;
+                used++;
+            }
+        }
+        if (used == 0) {
+            return null;
+        }
+        return new double[]{10d * Math.sqrt(sumSq / used), used};
+    }
+
+    /**
+     * THE SINGLE RESOLUTION of the Calpha set K is averaged over.
+     * <p>
+     * It must match what the conformer trajectory actually displaces, because K
+     * predicts that conformer's RMSD. The CNMV trajectory runs on the
+     * ModeTrajectory from {@code getTopCompModeTrajectory}, which
+     * {@code NMATopComponent.testModeTrajectory()} builds with
+     * {@code .chains(getActiveChainListByStruct(structure))}. So
+     * activeChainListByStruct is the authority here, NOT
+     * tempComputedForChainListByStruct: those are two separate maps, written by
+     * different code, and on a multi-chain structure whose NMA covered a subset
+     * they can hold different chain sets. Reading the wrong one would make the
+     * tooltip's K disagree with the conformer's, which is exactly how a user ends
+     * up generating at the wrong RMSD.
+     * <p>
+     * tempComputedForChainListByStruct is kept only as a fallback for the case
+     * where no active chain list has been established yet.
+     *
+     * @return the Calpha set, or an empty list when neither source is available
+     */
+    public List<Atom> getCalphaAtomsForPredictedK(Structure struct) {
+        if (struct == null) {
+            return new ArrayList<>();
+        }
+        List<Atom> allAtoms = getStructureAllAtoms(struct);
+        List<Chain> activeChains = getActiveChainListByStruct(struct);
+        if (activeChains != null && !activeChains.isEmpty()) {
+            return getStructureCAlphaAtomsByChain(struct, activeChains, allAtoms);
+        }
+        List<String> chainStrings = getTempComputedForChainListByStruct(struct);
+        if (chainStrings != null && !chainStrings.isEmpty()) {
+            LOG_NMA.debug("getCalphaAtomsForPredictedK: no active chain list for "
+                    + struct.getName() + "; falling back to the computed-for chain list");
+            return getStructureCAlphaAtomsByChainString(chainStrings, allAtoms);
+        }
+        return new ArrayList<>();
+    }
+
+    public Double getPredictedK(NMACombination comb) {
+        try {
+            if (comb == null || comb.getNmaSet() == null || comb.getNmaSet().isEmpty()) {
+                return null;
+            }
+            Structure struct = comb.getStructure();
+            if (struct == null) {
+                return null;
+            }
+            List<NMA> modes = new ArrayList<>(comb.getNmaSet());
+            List<Float> phases = comb.getPhases();
+            if (phases == null || phases.size() != modes.size()) {
+                return null;
+            }
+
+            StringBuilder gen = new StringBuilder(struct.getName()).append('|');
+            for (NMA m : modes) {
+                gen.append(m.getNumber()).append(',');
+            }
+            String generation = gen.toString();
+            if (!generation.equals(columnKCacheGeneration)) {
+                columnKCache.clear();
+                columnKCacheGeneration = generation;
+            }
+
+            // K(s) == K(-s), because K is the magnitude of a signed sum: negating
+            // every sign negates the summed vector and leaves its norm unchanged.
+            // Normalising the leading sign to '+' therefore lets the two mirror
+            // columns share one cache entry, halving a 2^M column set to at most
+            // 2^(M-1) distinct computations.
+            boolean flip = phases.get(0) != null && Math.signum(phases.get(0)) == -1f;
+            StringBuilder sig = new StringBuilder(modes.size());
+            for (Float p : phases) {
+                boolean neg = p != null && Math.signum(p) == -1f;
+                sig.append((neg ^ flip) ? '-' : '+');
+            }
+            String key = sig.toString();
+
+            Double cached = columnKCache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+
+            List<Atom> calphas = getCalphaAtomsForPredictedK(struct);
+            if (calphas.isEmpty()) {
+                return null;
+            }
+
+            // Signs in the canonical orientation, matching the cache key.
+            List<Float> signs = new ArrayList<>(modes.size());
+            for (Float p : phases) {
+                boolean neg = p != null && Math.signum(p) == -1f;
+                signs.add((neg ^ flip) ? -1f : 1f);
+            }
+
+            double[] result = predictedKFromCalphas(modes, signs, calphas);
+            if (result == null) {
+                return null;
+            }
+            double k = result[0];
+            columnKCache.put(key, k);
+            return k;
+        } catch (RuntimeException ex) {
+            LOG_NMA.debug("getPredictedK failed: " + ex);
+            return null;
+        }
+    }
+
+    public void setConformerAmplitude(float conformerAmplitude) {
+        this.conformerAmplitude = conformerAmplitude;
     }
 
     public int getTrajectoryAmplitudeSliderValue() {
@@ -33018,6 +33257,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 storableCombineNMAChart.amplitude = getAmplitude2SliderValue();
+                // The trajectory amplitude lives on the CNMV, so it is persisted with
+                // the CNMV chart only. StorableNMAChart keeps carrying the screening
+                // amplitude alone, which is the one the SNMV owns.
+                storableCombineNMAChart.conformerAmplitude = getConformerAmplitude();
 
                 // Stores the cursors. TODO currently support just for one
                 /*cursors.keySet().forEach((cursor) -> {
@@ -41843,6 +42086,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private void updateCombineChartSettings(StorableCombineNMAChart storableCombineNMAChart, Structure structure) {
         setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableCombineNMAChart.chartComboBoxString));
+
+        // Restore the TRAJECTORY amplitude into both the controller and the CNMV
+        // spinner. Same treatment as the SNMV screening slider: on the EDT because
+        // workspace load runs off it, and via the widget setter so the suppression
+        // flag, clamping and logging all apply.
+        final float restoredConformerAmplitude = storableCombineNMAChart.conformerAmplitude;
+        SwingUtilities.invokeLater(() -> {
+            WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+            CombineNMATopComponent cnmvTc
+                    = (CombineNMATopComponent) wm.findTopComponent("CombineNMATopComponent");
+            if (cnmvTc == null) {
+                return;
+            }
+            if (restoredConformerAmplitude == 0f) {
+                // Zero means the workspace predates this field: XStream leaves the
+                // float at 0.0f. A genuine zero trajectory amplitude is not a
+                // meaningful saved state either, since it generates a null sweep.
+                LOG_NMA.info("Workspace carries no trajectory amplitude (stored value 0.0);"
+                        + " leaving the CNMV conformer spinner at its default. This workspace"
+                        + " predates the screening/trajectory amplitude split, so any conformers"
+                        + " in it were generated at the screening amplitude.");
+                return;
+            }
+            cnmvTc.setConformerAmplitudeValue(restoredConformerAmplitude);
+            LOG_NMA.info("Restored CNMV trajectory amplitude " + restoredConformerAmplitude
+                    + " into the spinner");
+        });
     }
 
     private Promise<Void> loadAndProcessSingleNMAFile(File file, Structure structure, Tunnel storedActiveTunnel,
