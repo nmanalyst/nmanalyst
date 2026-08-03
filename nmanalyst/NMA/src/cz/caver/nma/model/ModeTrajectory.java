@@ -775,6 +775,90 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         //+ (thermalWeighting ? "thermal 1/f" : "uniform")
         );
 
+        // ===== Conformer provenance record =====
+        // States what was GENERATED. K and the rmsd figure are PREDICTIONS from the
+        // linear model; nothing here reads generated coordinates, so neither is a
+        // measurement. Any RMSD cited must be measured externally from the exported
+        // PDB files.
+        //
+        // No 1/sqrt(M) on K. That factor belongs to the CNMV chart's overlap metric
+        // (NMAController, "CNMV amplitude scaling"), not to this path, whose per-mode
+        // coefficient is coeff * sign -- see the loop immediately below.
+        // vibrationalAtomMap is in nanometres, hence the factor 10.
+        try {
+            int modesConverted = 0;
+            for (NMA nm : orderedModes) {
+                if (Boolean.TRUE.equals(nm.getIsVibrational())) {
+                    modesConverted++;
+                }
+            }
+
+            double sumSq = 0d;
+            int usedCalphas = 0;
+            for (Atom ca : calphaAtomsByChain) {
+                float dx = 0f, dy = 0f, dz = 0f;
+                boolean complete = true;
+                for (NMA nm : orderedModes) {
+                    Map<Atom, Vector3f> vmap = nm.getVibrationalAtomMap();
+                    Vector3f v = (vmap == null) ? null : vmap.get(ca);
+                    if (v == null) {
+                        complete = false;   // Ca outside this mode's atom set
+                        break;
+                    }
+                    float s = modeSign.getOrDefault(nm, 1f);
+                    dx += s * v.x;
+                    dy += s * v.y;
+                    dz += s * v.z;
+                }
+                if (complete) {
+                    sumSq += (double) dx * dx + (double) dy * dy + (double) dz * dz;
+                    usedCalphas++;
+                }
+            }
+            double k = usedCalphas > 0 ? 10d * Math.sqrt(sumSq / usedCalphas) : Double.NaN;
+
+            // The applied sweep, printed from coeffArray itself. Never reconstructed
+            // from trajRangeNegPos and amplitude: a reconstruction can drift from what
+            // was actually applied, and logTrajFrame already carries that defect.
+            StringBuilder coeffs = new StringBuilder();
+            for (int f = 0; f < coeffArray.length; f++) {
+                if (f > 0) {
+                    coeffs.append(' ');
+                }
+                coeffs.append(f).append(':').append(String.format("%.4f", coeffArray[f]));
+            }
+
+            log.info("[CONFORMER_PROVENANCE]"
+                    + " structure=" + this.structure.getName()
+                    + " tunnel=" + (this.tunnel == null ? "none" : this.tunnel.getName())
+                    + " tunnelId=" + (this.tunnel == null ? -1 : this.tunnel.getId())
+                    + " modes=" + verify
+                    + " M=" + orderedModes.size()
+                    + " modesVibrational=" + modesConverted + "/" + orderedModes.size()
+                    + " calphas=" + usedCalphas + "/" + calphaAtomsByChain.size()
+                    + " amplitudeNominal=" + this.amplitude
+                    + String.format(" amplitudeChartEffective=%.6f",
+                            this.amplitude / Math.sqrt(orderedModes.size()))
+                    + String.format(" K_PREDICTED=%.6f", k)
+                    + String.format(" rmsdAtFullAmplitude_PREDICTED=%.4f", this.amplitude * k)
+                    + " forwardFrames=" + coeffArray.length
+                    + " forwardCoeffs=[" + coeffs + "]"
+                    + " exportedFrames=" + (2 * coeffArray.length - 1)
+                    + " exportMap=1based_i<=N?fwd[i-1]:fwd[2N-1-i]"
+                    // Both Kabsch windows. They are INDEPENDENT static fields with
+                    // independent setters reached from two different panels
+                    // (NMATopComponent sets the trajectory span, the Suggest settings
+                    // dialog in SingleNMATopComponent sets the chart one), so they can
+                    // diverge within a session. trajectorySpan governs THIS conformer's
+                    // side-chain reconstruction; kabschSpan governs the chart's. A
+                    // conformer is not reproducible without both.
+                    + " trajectorySpan=" + getTrajectoryNeighborSpan()
+                    + " kabschSpan=" + getKabschNeighborSpan());
+        } catch (RuntimeException ex) {
+            log.warn("[CONFORMER_PROVENANCE] not computed: " + ex);
+        }
+        // ===== end provenance record =====
+
         for (double coeff : coeffArray) {
             if (Thread.currentThread().isInterrupted()) {
                 log.info("Trajectory computation interrupted at coefficient " + coeff);
@@ -790,6 +874,37 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             // THERMAL OWNERSHIP: see NMAController CNMV note. The vibrational vectors used by
             // computeSnapshot already carry 1/omega; the previous modeWeight (~ 1/omega) double-
             // counted it (-> 1/omega^2), over-driving soft modes in the animation. Uniform coeff.
+            //
+            // ============ AMPLITUDE SCALING SITE 2 of 2: THE TRAJECTORY ============
+            // THE TWO PATHS SCALE DIFFERENTLY. THIS IS DELIBERATE. DO NOT "FIX" ONE
+            // TO MATCH THE OTHER.
+            //
+            // Here (conformer trajectory): per-mode coefficient = coeff * sign, with
+            // NO division by sqrt(M).
+            // There (CNMV chart): per-mode coefficient = +/- amplitude / sqrt(M). See
+            // NMAController, the "CNMV amplitude scaling" site where
+            // scaledAmplitude = amplitude / Math.sqrt(combinedModeCount), which
+            // carries the mirror of this comment.
+            //
+            // So a CNMV cell and the conformer generated by clicking that same cell
+            // sit at DIFFERENT TOTAL DISPLACEMENT for the same amplitude slider
+            // value: this path is sqrt(M) times larger. For a four-mode combination
+            // that is a factor of two.
+            //
+            // HISTORY, because the asymmetry is emergent rather than designed:
+            //   - 1c97f4547 (2026-06-09) replaced an UNRESET ACCUMULATOR here. The
+            //     old code did divCpt = divCpt + (coeff / nmaList.size()) inside the
+            //     per-mode loop without resetting divCpt, giving the k-th mode a
+            //     coefficient of k*coeff/M rather than coeff.
+            //   - 476a03c3a (2026-02-22) added the CHART's sqrt(M) division; its
+            //     parent used Float[]{amplitude, -amplitude}, i.e. no scaling.
+            // Neither commit touched the other path. Conformers from before
+            // 2026-06-09 are NOT comparable to current output and must be
+            // REGENERATED, not rescaled: the old per-mode ramp means they are not
+            // even rescalings of what this code now produces.
+            //
+            // Making these two agree would silently change the generated physics for
+            // every conformer the project has produced since.
             List<Float> coeffFloatList = new ArrayList<>(orderedModes.size());
             for (NMA nm : orderedModes) {
                 float s = modeSign.getOrDefault(nm, 1f);
@@ -930,6 +1045,49 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 + allSnapshots.size() + " total snapshots. Main index: " + mainindex
                 + (skippedSnapshots.get() > 0 ? " (" + skippedSnapshots.get() + " skipped)" : ""));
 
+        // ===== Conformer provenance: the ACHIEVED sweep =====
+        // [CONFORMER_PROVENANCE] above is emitted BEFORE the loop and therefore
+        // reports what was INTENDED. If any coefficient failed to produce a
+        // snapshot, the achieved frame count and the whole exported-frame mapping
+        // shift, and that earlier line would be silently wrong.
+        //
+        // THIS LINE IS THE AUTHORITATIVE RECORD. The pair is the record: intended
+        // above, achieved here. Read this one when annotating exported files.
+        try {
+            StringBuilder appliedCoeffs = new StringBuilder();
+            for (int f = 0; f < successfulCoeffs.size(); f++) {
+                if (f > 0) {
+                    appliedCoeffs.append(' ');
+                }
+                appliedCoeffs.append(f).append(':')
+                        .append(String.format("%.4f", successfulCoeffs.get(f)));
+            }
+            boolean mismatch = successfulCoeffs.size() != coeffArray.length;
+
+            log.info("[CONFORMER_PROVENANCE_DONE]"
+                    + " structure=" + this.structure.getName()
+                    + " tunnel=" + (this.tunnel == null ? "none" : this.tunnel.getName())
+                    + " intendedFrames=" + coeffArray.length
+                    + " achievedFrames=" + successfulCoeffs.size()
+                    + " skipped=" + skippedSnapshots.get()
+                    + " MISMATCH=" + mismatch
+                    + " appliedCoeffs=[" + appliedCoeffs + "]"
+                    + " forwardSnapshots=" + forwardSnapshots.size()
+                    + " mirroredSnapshots=" + reversedSnapshots.size()
+                    + " exportedFrames=" + allSnapshots.size()
+                    + " zeroCoeffFrame=" + mainindex
+                    + (mismatch
+                            ? " WARNING: the exported-frame mapping in [CONFORMER_PROVENANCE]"
+                            + " is INVALID for this run; use appliedCoeffs above"
+                            : ""));
+            if (mismatch && !skippedCoeffDetails.isEmpty()) {
+                log.warn("[CONFORMER_PROVENANCE_DONE] skipped coefficients: " + skippedCoeffDetails);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("[CONFORMER_PROVENANCE_DONE] not computed: " + ex);
+        }
+        // ===== end achieved-sweep record =====
+
         return new EDTStructureModifier.TrajectoryModificationResult(
                 allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot,
                 skippedSnapshots.get(), totalSteps, skippedCoeffDetails);
@@ -984,6 +1142,22 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * Sign per mode from the active combination's phases. Preserves the
      * EXISTING positional contract (phases[i] ↔ orderedModes[i]); it does not
      * change phase semantics, only isolates the amplitude fix.
+     */
+    /**
+     * Builds the per-mode sign map from a combination's phase list.
+     * <p>
+     * DISCARDING THE PHASE MAGNITUDES IS DELIBERATE, and it predates the
+     * 1c97f4547 refactor that extracted this method (hence the "exact old
+     * semantics" note below). The magnitudes carry no per-mode information:
+     * the CNMV chart builds every phase list as +/- amplitude / sqrt(M), so
+     * every entry has the SAME magnitude and only the sign differs between
+     * modes. Taking Math.signum is not a loss.
+     * <p>
+     * It is also not a scale the trajectory could use even if it wanted to: the
+     * trajectory's own per-mode coefficient is coeff * sign with no sqrt(M)
+     * division, so reusing the stored magnitude here would silently import the
+     * chart's scaling into the conformer path. See the two AMPLITUDE SCALING
+     * SITE comments, in compTrajectoryUnified and in NMAController.
      */
     private Map<NMA, Float> buildSignMap(List<NMA> orderedModes, NMACombination comb) {
         Map<NMA, Float> sign = new HashMap<>(orderedModes.size() * 2);
