@@ -31,11 +31,36 @@ public class MatrixPlot extends AbstractVisPlot<IMatrixDataset> {
      */
     protected double BLOCK_HEIGHT;
     /**
-     * TODO
+     * Width reserved for the row-axis labels.
+     * <p>
+     * WARNING, FIGURE REPRODUCIBILITY: this field ONLY EVER GROWS. It is
+     * initialised to 0 and updated in draw() exclusively via
+     * {@code Math.max(stringWidth(rowKey), LEFT_AXIS_SIZE)}, and is NEVER RESET
+     * between draws or between datasets. Once a dataset with wider row labels has
+     * been displayed, this value stays at that maximum for the lifetime of the
+     * plot instance.
+     * <p>
+     * Consequence: the matrix width, the block pitch, and the position of the row
+     * label strip all depend on WHAT WAS LOADED EARLIER IN THE SESSION, not only on
+     * the data currently shown. Two sessions that display the same dataset can
+     * produce different plot geometry, and a figure captured after browsing a
+     * wider-labelled dataset will not match one captured from a fresh start.
+     * <p>
+     * For any published figure, capture from a freshly started session with only
+     * the dataset of interest loaded.
      */
     public float LEFT_AXIS_SIZE = 0;
     /**
-     * TODO
+     * Height reserved for the column-axis labels.
+     * <p>
+     * WARNING, FIGURE REPRODUCIBILITY: same monotonic-growth behaviour as
+     * {@link #LEFT_AXIS_SIZE}. Updated only via
+     * {@code Math.max(stringWidth(columnKey), TOP_AXIS_SIZE)} and never reset.
+     * <p>
+     * This one additionally sets the y origin of the row band, since row j is drawn
+     * at {@code area.getY() + TOP_AXIS_SIZE + 2*INNER_AXIS_OFFSET + j*BLOCK_HEIGHT},
+     * so a stale larger value shifts every row downward for the rest of the session
+     * and moves the sphere-header hit-test bands with it.
      */
     public float TOP_AXIS_SIZE = 0;
 
