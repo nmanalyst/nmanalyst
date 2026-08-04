@@ -367,6 +367,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private void syncAmplitudeRangeLabels() {
         jLabel1.setText(String.format("%.1f", amplitudeSlider2.getMinimum() / AMPLITUDE_UNITS_PER_STEP));
         jLabel2.setText(String.format("%.1f", amplitudeSlider2.getMaximum() / AMPLITUDE_UNITS_PER_STEP));
+        // The mode-range MINIMUM comes from the slider model too, for the same
+        // reason. It is +1 because mode numbers are 1-based in the UI, matching
+        // getModeSliderValue(). The MAXIMUM is not set here: it is per-structure
+        // data, written by the maxModeValueByStruct path in refresh().
+        jLabel3.setText(String.format("%d", nmaSlider2.getMinimum() + 1));
     }
 
     private void handleSuggestionError(Throwable throwable, Structure structure, String type) {
@@ -491,11 +496,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel1.text")); // NOI18N
 
+        jLabel2.setHorizontalAlignment(javax.swing.SwingConstants.RIGHT);
         org.openide.awt.Mnemonics.setLocalizedText(jLabel2, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel2.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel3.text")); // NOI18N
         jLabel3.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.jLabel3.toolTipText")); // NOI18N
 
+        maxModeSlider1.setHorizontalAlignment(javax.swing.SwingConstants.RIGHT);
         org.openide.awt.Mnemonics.setLocalizedText(maxModeSlider1, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.maxModeSlider1.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(selectTunnelResJButton, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.selectTunnelResJButton.text")); // NOI18N
@@ -525,9 +532,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                             .addComponent(amplitudeSlider2, 60, 180, javax.swing.GroupLayout.PREFERRED_SIZE))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addComponent(jLabel1)
-                        .addGap(20, 90, 90)
-                        .addComponent(jLabel2)
+                        .addComponent(jLabel1, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(jLabel2, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 12, Short.MAX_VALUE)))
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
@@ -536,9 +542,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                         .addComponent(modeLabel))
                     .addComponent(nmaSlider2, 60, 180, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addComponent(jLabel3)
-                        .addGap(20, 90, 90)
-                        .addComponent(maxModeSlider1)))
+                        .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(maxModeSlider1, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 12, Short.MAX_VALUE)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(spheresButton, javax.swing.GroupLayout.PREFERRED_SIZE, 200, javax.swing.GroupLayout.PREFERRED_SIZE)

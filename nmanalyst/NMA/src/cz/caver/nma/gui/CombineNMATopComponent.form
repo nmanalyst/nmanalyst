@@ -60,26 +60,30 @@
               <Group type="102" attributes="0">
                   <EmptySpace max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
+                      <Component id="compositionButton" min="-2" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
-                          <Component id="tunnelPropertyCombinedLabel" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace min="-2" pref="10" max="-2" attributes="0"/>
-                          <Component id="combinedChartComboBox" min="-2" pref="141" max="-2" attributes="0"/>
-                          <EmptySpace type="unrelated" max="32767" attributes="0"/>
-                          <Component id="compositionButton" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace pref="33" max="32767" attributes="0"/>
+                          <Component id="includeRigidWallMotionCheckBox" min="-2" max="-2" attributes="0"/>
+                          <EmptySpace type="unrelated" max="-2" attributes="0"/>
                           <Component id="detailedHeadersCheckBox" min="-2" max="-2" attributes="0"/>
                       </Group>
-                      <Component id="includeRigidWallMotionCheckBox" min="-2" max="-2" attributes="0"/>
+                  </Group>
+                  <EmptySpace type="unrelated" max="-2" attributes="0"/>
+                  <Group type="103" groupAlignment="0" attributes="0">
+                      <Group type="102" alignment="0" attributes="0">
+                          <Component id="tunnelPropertyCombinedLabel" min="-2" max="-2" attributes="0"/>
+                          <EmptySpace min="-2" pref="8" max="-2" attributes="0"/>
+                          <Component id="combinedChartComboBox" min="-2" pref="141" max="-2" attributes="0"/>
+                      </Group>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="conformerAmplitudeLabel" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace min="-2" pref="10" max="-2" attributes="0"/>
-                          <Component id="conformerAmplitudeSpinner" min="-2" pref="90" max="-2" attributes="0"/>
-                          <EmptySpace min="0" pref="0" max="32767" attributes="0"/>
+                          <EmptySpace min="-2" pref="8" max="-2" attributes="0"/>
+                          <Component id="conformerAmplitudeSpinner" min="-2" pref="80" max="-2" attributes="0"/>
                       </Group>
-                      <Group type="102" alignment="0" attributes="0">
-                          <Component id="combinationReadoutLabel" min="-2" pref="254" max="-2" attributes="0"/>
-                          <EmptySpace min="0" pref="0" max="32767" attributes="0"/>
-                      </Group>
+                  </Group>
+                  <EmptySpace type="unrelated" max="32767" attributes="0"/>
+                  <Group type="103" groupAlignment="0" attributes="0">
+                      <Component id="combinationReadoutLabel" min="60" pref="180" max="32767" attributes="0"/>
+                      <Component id="rmsdReadoutLabel" min="60" pref="180" max="32767" attributes="0"/>
                   </Group>
                   <EmptySpace max="-2" attributes="0"/>
               </Group>
@@ -90,22 +94,20 @@
               <Group type="102" alignment="0" attributes="0">
                   <EmptySpace min="-2" pref="4" max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="3" attributes="0">
-                      <Component id="detailedHeadersCheckBox" alignment="3" min="-2" max="-2" attributes="0"/>
-                      <Group type="103" alignment="3" groupAlignment="3" attributes="0">
-                          <Component id="combinedChartComboBox" alignment="3" min="-2" max="-2" attributes="0"/>
-                          <Component id="tunnelPropertyCombinedLabel" alignment="3" min="-2" max="-2" attributes="0"/>
-                          <Component id="compositionButton" alignment="3" min="-2" max="-2" attributes="0"/>
-                      </Group>
+                      <Component id="combinedChartComboBox" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="tunnelPropertyCombinedLabel" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="compositionButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="combinationReadoutLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                   </Group>
-                  <EmptySpace max="-2" attributes="0"/>
-                  <Component id="includeRigidWallMotionCheckBox" min="-2" max="-2" attributes="0"/>
                   <EmptySpace max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="3" attributes="0">
+                      <Component id="includeRigidWallMotionCheckBox" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="detailedHeadersCheckBox" alignment="3" min="-2" max="-2" attributes="0"/>
                       <Component id="conformerAmplitudeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                       <Component id="conformerAmplitudeSpinner" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="rmsdReadoutLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                   </Group>
-                  <EmptySpace max="32767" attributes="0"/>
-                  <Component id="combinationReadoutLabel" min="-2" max="-2" attributes="0"/>
+                  <EmptySpace min="-2" pref="4" max="-2" attributes="0"/>
               </Group>
           </Group>
         </DimensionLayout>
@@ -191,6 +193,13 @@
           <Properties>
             <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
               <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.combinationReadoutLabel.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+          </Properties>
+        </Component>
+        <Component class="javax.swing.JLabel" name="rmsdReadoutLabel">
+          <Properties>
+            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.rmsdReadoutLabel.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
           </Properties>
         </Component>

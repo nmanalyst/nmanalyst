@@ -124,6 +124,192 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
         // Static tooltips, harmonised into Bundle.properties (see installTooltips()).
         installTooltips();
+
+        // Responsive readout placement. Re-evaluated whenever the panel is resized;
+        // updateCombinationReadout() calls it too, because the readout's width
+        // depends on the text, which changes with what is hovered.
+        nmaTunnelPanel.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                updateReadoutPlacement();
+            }
+        });
+        javax.swing.SwingUtilities.invokeLater(this::updateReadoutPlacement);
+    }
+
+    /**
+     * Whether the readout labels are currently on their own bottom row.
+     * {@code null} until the first placement decision is made.
+     */
+    private Boolean readoutAtBottom = null;
+
+    /**
+     * Extra pixels the panel must gain before the readout is allowed back to the
+     * right. Without it the layout can flap between the two arrangements on a
+     * one-pixel drag, because moving the readout changes the width required.
+     */
+    private static final int READOUT_PLACEMENT_HYSTERESIS = 16;
+
+    /**
+     * Chooses between the two readout arrangements and rebuilds the layout when
+     * the choice changes.
+     * <p>
+     * WIDE: readouts stacked in a third column on the right, Combination above
+     * predicted RMSD.<br>
+     * NARROW: readouts on their own row along the bottom, side by side,
+     * Combination first.
+     * <p>
+     * GroupLayout cannot reflow, so the two arrangements are two different
+     * layouts and this method swaps between them. The form defines the WIDE one,
+     * which is also what {@code initComponents()} installs, so the form editor
+     * shows the real default; NARROW exists only at runtime.
+     */
+    private void updateReadoutPlacement() {
+        if (nmaTunnelPanel == null || combinationReadoutLabel == null || rmsdReadoutLabel == null) {
+            return;
+        }
+        int available = nmaTunnelPanel.getWidth();
+        if (available <= 0) {
+            return;   // not laid out yet; the invokeLater in init() will retry
+        }
+
+        // Width the WIDE arrangement needs, measured from the components rather
+        // than assumed, so it tracks the live readout text and the platform font.
+        int colA = Math.max(pref(compositionButton),
+                pref(includeRigidWallMotionCheckBox) + 12 + pref(detailedHeadersCheckBox));
+        int colB = Math.max(pref(tunnelPropertyCombinedLabel) + 8 + 141,
+                pref(conformerAmplitudeLabel) + 8 + 80);
+        int colC = Math.max(pref(combinationReadoutLabel), pref(rmsdReadoutLabel));
+        java.awt.Insets in = nmaTunnelPanel.getInsets();
+        int needed = in.left + in.right + 24 + colA + 12 + colB + 12 + colC;
+
+        boolean wantBottom;
+        if (readoutAtBottom == null) {
+            wantBottom = available < needed;
+        } else if (readoutAtBottom) {
+            // Only return to the right once there is comfortably enough room.
+            wantBottom = available < needed + READOUT_PLACEMENT_HYSTERESIS;
+        } else {
+            wantBottom = available < needed;
+        }
+
+        if (readoutAtBottom != null && readoutAtBottom == wantBottom) {
+            return;
+        }
+        readoutAtBottom = wantBottom;
+        rebuildTunnelPanelLayout(wantBottom);
+        nmaTunnelPanel.revalidate();
+        nmaTunnelPanel.repaint();
+    }
+
+    private static int pref(javax.swing.JComponent c) {
+        return (c == null) ? 0 : c.getPreferredSize().width;
+    }
+
+    /**
+     * Builds either readout arrangement. See {@link #updateReadoutPlacement()}.
+     *
+     * @param readoutOnBottomRow {@code true} for the NARROW arrangement
+     */
+    private void rebuildTunnelPanelLayout(boolean readoutOnBottomRow) {
+        javax.swing.GroupLayout l = new javax.swing.GroupLayout(nmaTunnelPanel);
+        nmaTunnelPanel.setLayout(l);
+
+        if (!readoutOnBottomRow) {
+            l.setHorizontalGroup(
+                l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGroup(l.createSequentialGroup()
+                    .addContainerGap()
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addComponent(compositionButton)
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(includeRigidWallMotionCheckBox)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(detailedHeadersCheckBox)))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(tunnelPropertyCombinedLabel)
+                            .addGap(8, 8, 8)
+                            .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(conformerAmplitudeLabel)
+                            .addGap(8, 8, 8)
+                            .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addComponent(combinationReadoutLabel, 60, 180, Short.MAX_VALUE)
+                        .addComponent(rmsdReadoutLabel, 60, 180, Short.MAX_VALUE))
+                    .addContainerGap())
+            );
+            l.setVerticalGroup(
+                l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGroup(l.createSequentialGroup()
+                    .addGap(4, 4, 4)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(compositionButton)
+                        .addComponent(tunnelPropertyCombinedLabel)
+                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(combinationReadoutLabel))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(includeRigidWallMotionCheckBox)
+                        .addComponent(detailedHeadersCheckBox)
+                        .addComponent(conformerAmplitudeLabel)
+                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(rmsdReadoutLabel))
+                    .addGap(4, 4, 4))
+            );
+        } else {
+            l.setHorizontalGroup(
+                l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGroup(l.createSequentialGroup()
+                    .addContainerGap()
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(compositionButton)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(tunnelPropertyCombinedLabel)
+                            .addGap(8, 8, 8)
+                            .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGap(0, 0, Short.MAX_VALUE))
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(includeRigidWallMotionCheckBox)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(detailedHeadersCheckBox)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(conformerAmplitudeLabel)
+                            .addGap(8, 8, 8)
+                            .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGap(0, 0, Short.MAX_VALUE))
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(rmsdReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGap(0, 0, Short.MAX_VALUE)))
+                    .addContainerGap())
+            );
+            l.setVerticalGroup(
+                l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                .addGroup(l.createSequentialGroup()
+                    .addGap(4, 4, 4)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(compositionButton)
+                        .addComponent(tunnelPropertyCombinedLabel)
+                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(includeRigidWallMotionCheckBox)
+                        .addComponent(detailedHeadersCheckBox)
+                        .addComponent(conformerAmplitudeLabel)
+                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(combinationReadoutLabel)
+                        .addComponent(rmsdReadoutLabel))
+                    .addGap(4, 4, 4))
+            );
+        }
     }
 
     /**
@@ -202,6 +388,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             return;
         }
         String text = " Combination: — ";
+        String rmsdText = " predicted RMSD: — ";
+        String tip = null;
         if (combineNMAPanel1 != null
                 && combineNMAPanel1.getChart() != null
                 && combineNMAPanel1.getChart().getPlot() instanceof CombineNMAPlot) {
@@ -211,14 +399,64 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 combo = plot.findSelectedCombination();
             }
             if (combo != null) {
-                text = " Combination: " + plot.formatCombination(combo) + " ";
+                // VISIBLE text is kept short: the combination and its predicted RMSD,
+                // nothing more. This label shares row 2 with the wall-sway checkbox
+                // and the conformer amplitude spinner, so anything longer forces the
+                // whole top component wider than the chart needs.
+                //
+                // K and the Calpha count still matter for auditing against
+                // [CONFORMER_PROVENANCE]: both go through
+                // NMAController.predictedKFromCalphas so the formula cannot drift,
+                // but activeChainListByStruct and tempComputedForChainListByStruct
+                // are independent maps and a stale one would show up as a different
+                // Calpha count. They therefore live on this label's own TOOLTIP
+                // rather than on screen. Nothing is lost, and the row stays narrow.
+                //
+                // Pure read: no controller-field mutation, no trajectory, no
+                // snapshot, and compSphereVecLocal is not reached.
+                text = " Combination: " + plot.formatCombination(combo);
+                Double k = nmaController.getPredictedK(combo);
+                if (k == null || Double.isNaN(k)) {
+                    rmsdText = " predicted RMSD: n/a";
+                    tip = "Predicted RMSD not available: the modes are not converted to"
+                            + " vibrational, or there is no Calpha overlap with the computed chains.";
+                } else {
+                    float trajAmp = nmaController.getConformerAmplitude();
+                    rmsdText = String.format(" predicted RMSD %.3f A", Math.abs(trajAmp) * k);
+                    tip = String.format("<html>Combination %s<br>"
+                            + "PREDICTED Calpha RMSD %.4f A at conformer amplitude %.2f<br>"
+                            + "K = %.6f A per unit amplitude, over %d Calpha<br>"
+                            + "<i>prediction from the linear model, not a measurement</i></html>",
+                            plot.formatCombination(combo), Math.abs(trajAmp) * k, trajAmp, k,
+                            nmaController.getCalphaAtomsForPredictedK(combo.getStructure()).size());
+                }
             }
         }
         final String finalText = text;
-        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+        final String finalRmsd = rmsdText;
+        // Either label clips to "..." on a narrow panel, and the audit detail (K,
+        // the Calpha count) is deliberately not on screen at all, so the same full
+        // tooltip goes on BOTH. Falls back to the visible text when there is no
+        // combination to describe.
+        final String finalTip = (tip != null) ? tip : finalText.trim();
+        Runnable apply = () -> {
             combinationReadoutLabel.setText(finalText);
+            combinationReadoutLabel.setToolTipText(finalTip);
+            if (rmsdReadoutLabel != null) {
+                rmsdReadoutLabel.setText(finalRmsd);
+                rmsdReadoutLabel.setToolTipText(finalTip);
+            }
+        };
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+            apply.run();
+            // The readout's width depends on the text just set, so the wide/narrow
+            // decision has to be re-taken here and not only on resize.
+            updateReadoutPlacement();
         } else {
-            javax.swing.SwingUtilities.invokeLater(() -> combinationReadoutLabel.setText(finalText));
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                apply.run();
+                updateReadoutPlacement();
+            });
         }
     }
 
@@ -234,6 +472,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         conformerAmplitudeLabel = new javax.swing.JLabel();
         conformerAmplitudeSpinner = new javax.swing.JSpinner();
         combinationReadoutLabel = new javax.swing.JLabel();
+        rmsdReadoutLabel = new javax.swing.JLabel();
         combineNMAPanel1 = new cz.caver.nma.gui.CombineNMAPanel();
 
         setMaximumSize(new java.awt.Dimension(360, 2147483647));
@@ -284,6 +523,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
         org.openide.awt.Mnemonics.setLocalizedText(combinationReadoutLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.combinationReadoutLabel.text")); // NOI18N
 
+        org.openide.awt.Mnemonics.setLocalizedText(rmsdReadoutLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.rmsdReadoutLabel.text")); // NOI18N
+
         javax.swing.GroupLayout nmaTunnelPanelLayout = new javax.swing.GroupLayout(nmaTunnelPanel);
         nmaTunnelPanel.setLayout(nmaTunnelPanelLayout);
         nmaTunnelPanelLayout.setHorizontalGroup(
@@ -291,23 +532,25 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addContainerGap()
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(compositionButton)
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(includeRigidWallMotionCheckBox)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(detailedHeadersCheckBox)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(tunnelPropertyCombinedLabel)
-                        .addGap(10, 10, 10)
-                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addComponent(compositionButton)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 33, Short.MAX_VALUE)
-                        .addComponent(detailedHeadersCheckBox))
-                    .addComponent(includeRigidWallMotionCheckBox)
+                        .addGap(8, 8, 8)
+                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(conformerAmplitudeLabel)
-                        .addGap(10, 10, 10)
-                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(0, 0, Short.MAX_VALUE))
-                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                        .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 254, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addGap(0, 0, Short.MAX_VALUE)))
+                        .addGap(8, 8, 8)
+                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(combinationReadoutLabel, 60, 180, Short.MAX_VALUE)
+                    .addComponent(rmsdReadoutLabel, 60, 180, Short.MAX_VALUE))
                 .addContainerGap())
         );
         nmaTunnelPanelLayout.setVerticalGroup(
@@ -315,19 +558,18 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addGap(4, 4, 4)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(detailedHeadersCheckBox)
-                    .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addComponent(tunnelPropertyCombinedLabel)
-                        .addComponent(compositionButton)))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(includeRigidWallMotionCheckBox)
+                    .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(tunnelPropertyCombinedLabel)
+                    .addComponent(compositionButton)
+                    .addComponent(combinationReadoutLabel))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(includeRigidWallMotionCheckBox)
+                    .addComponent(detailedHeadersCheckBox)
                     .addComponent(conformerAmplitudeLabel)
-                    .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(combinationReadoutLabel))
+                    .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(rmsdReadoutLabel))
+                .addGap(4, 4, 4))
         );
 
         javax.swing.GroupLayout combineNMAPanel1Layout = new javax.swing.GroupLayout(combineNMAPanel1);
@@ -438,6 +680,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel combinationReadoutLabel;
+    private javax.swing.JLabel rmsdReadoutLabel;
     private cz.caver.nma.gui.CombineNMAPanel combineNMAPanel1;
     private javax.swing.JComboBox<GenericProperty> combinedChartComboBox;
     private javax.swing.JButton compositionButton;

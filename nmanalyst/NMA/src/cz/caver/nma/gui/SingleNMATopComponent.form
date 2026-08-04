@@ -88,9 +88,8 @@
                       </Group>
                       <Component id="amplitudeSlider2" min="60" pref="180" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
-                          <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace min="20" pref="90" max="90" attributes="0"/>
-                          <Component id="jLabel2" min="-2" max="-2" attributes="0"/>
+                          <Component id="jLabel1" min="-2" pref="90" max="-2" attributes="0"/>
+                          <Component id="jLabel2" min="-2" pref="90" max="-2" attributes="0"/>
                       </Group>
                   </Group>
                   <EmptySpace pref="12" max="32767" attributes="0"/>
@@ -102,9 +101,8 @@
                       </Group>
                       <Component id="nmaSlider2" min="60" pref="180" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
-                          <Component id="jLabel3" min="-2" max="-2" attributes="0"/>
-                          <EmptySpace min="20" pref="90" max="90" attributes="0"/>
-                          <Component id="maxModeSlider1" min="-2" max="-2" attributes="0"/>
+                          <Component id="jLabel3" min="-2" pref="90" max="-2" attributes="0"/>
+                          <Component id="maxModeSlider1" min="-2" pref="90" max="-2" attributes="0"/>
                       </Group>
                   </Group>
                   <EmptySpace pref="12" max="32767" attributes="0"/>
@@ -258,6 +256,9 @@
         </Component>
         <Component class="javax.swing.JLabel" name="jLabel2">
           <Properties>
+            <Property name="horizontalAlignment" type="int" editor="org.netbeans.beaninfo.editors.IntEditor">
+              <IntValue value="4"/>
+            </Property>
             <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
               <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.jLabel2.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
@@ -275,6 +276,9 @@
         </Component>
         <Component class="javax.swing.JLabel" name="maxModeSlider1">
           <Properties>
+            <Property name="horizontalAlignment" type="int" editor="org.netbeans.beaninfo.editors.IntEditor">
+              <IntValue value="4"/>
+            </Property>
             <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
               <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.maxModeSlider1.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
