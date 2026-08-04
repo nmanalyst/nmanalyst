@@ -9,6 +9,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.Properties;
 import org.junit.Assume;
 import org.junit.Test;
@@ -65,12 +67,43 @@ public class NMAChartGoldenRegressionTest {
     private static final String KEY_TUNNEL = "tunnel";
     private static final String KEY_REFERENCE_SNAPSHOT = "reference.snapshot.id";
 
+    /**
+     * Machine-readable identity keys, as opposed to the prose {@code structure}
+     * and {@code tunnel} keys which are for humans.
+     *
+     * <p>These exist because a CNMV {@code .dat} carries NO structure name and NO
+     * tunnel id anywhere in its bytes. The only place the tunnel identity lives is
+     * the exporter's filename, so the candidate's PATH has to be validated, and
+     * these are what it is validated against.</p>
+     */
+    private static final String KEY_STRUCTURE_DIR = "structure.dir";
+    private static final String KEY_TUNNEL_INDEX = "tunnel.index";
+
     private static final String DAT_SUFFIX = ".dat";
     private static final String MANIFEST_SUFFIX = ".properties";
     private static final String SPHERE_SUFFIX = ".sphere";
 
     private static final String CANDIDATE_PROPERTY = "nma.candidate.dat";
     private static final String GOLDEN_PROPERTY = "nma.golden.dat";
+
+    /**
+     * Opt-in strictness: with {@code -Dnma.candidate.required=true} an absent
+     * candidate FAILS instead of skipping.
+     *
+     * <p>Why this is opt-in rather than the default: {@code MODULE=NMA bash
+     * build-nma.sh test} is the routine compile-and-test command, run many times
+     * a day with no candidate in hand. A permanently red suite is one nobody
+     * reads. So the default run is green but LOUD (see
+     * {@link #warnComparisonDidNotRun}), and this flag is what a release gate or
+     * a deliberate verification run sets to make the absence fatal.</p>
+     */
+    private static final String CANDIDATE_REQUIRED_PROPERTY = "nma.candidate.required";
+
+    /**
+     * Whole-workspace mode: point at a {@code .cws} and let the test find the
+     * right chart itself. Takes precedence over {@link #CANDIDATE_PROPERTY}.
+     */
+    private static final String CANDIDATE_WORKSPACE_PROPERTY = "nma.candidate.workspace";
 
     /**
      * Resolves the golden {@code .dat}. Order: {@code -Dnma.golden.dat}, then the
@@ -129,6 +162,89 @@ public class NMAChartGoldenRegressionTest {
     }
 
     /**
+     * Resolves the candidate out of a whole workspace, so the path never has to be
+     * picked by hand.
+     *
+     * <p>RESOLUTION RULE: extract every {@code *_combine-nma_tunnel_*.dat} the
+     * workspace holds, then select the ONE whose structure directory and tunnel
+     * index equal the manifest's {@code structure.dir} and {@code tunnel.index}.
+     * A workspace holding several structures is therefore never ambiguous — the
+     * manifest says which one is wanted. No match, or more than one, is a hard
+     * failure listing every chart that WAS found.</p>
+     *
+     * <p>Accepts a {@code .cws}, a directory holding an extracted {@code data}
+     * member, or a directory already containing the structure directories.</p>
+     */
+    private static File resolveCandidateFromWorkspace(File golden, Properties manifest)
+            throws IOException {
+        String path = System.getProperty(CANDIDATE_WORKSPACE_PROPERTY);
+        if (path == null || path.isEmpty()) {
+            return null;
+        }
+        File workspace = new File(path);
+        if (!workspace.exists()) {
+            throw new AssertionError("-D" + CANDIDATE_WORKSPACE_PROPERTY
+                    + " does not exist: " + workspace.getAbsolutePath());
+        }
+
+        String structureDir = requireValue(manifest, golden, KEY_STRUCTURE_DIR);
+        int tunnelIndex = requireInt(manifest, golden, KEY_TUNNEL_INDEX);
+
+        File extractDir = Files.createTempDirectory("nma-candidate").toFile();
+        extractDir.deleteOnExit();
+        List<NMAChartDatComparator.WorkspaceChart> charts
+                = NMAChartDatComparator.extractCombineCharts(workspace, extractDir);
+
+        NMAChartDatComparator.WorkspaceChart chart;
+        try {
+            chart = NMAChartDatComparator.selectChart(charts, structureDir, tunnelIndex);
+        } catch (IOException e) {
+            throw new AssertionError("cannot resolve a candidate from "
+                    + workspace.getAbsolutePath() + ": " + e.getMessage()
+                    + "\nExpected structure.dir='" + structureDir + "' tunnel.index="
+                    + tunnelIndex + " from " + manifestFor(golden).getName() + ".", e);
+        }
+        System.err.println("Resolved candidate from workspace: " + chart.entryPath);
+        return chart.datFile;
+    }
+
+    /**
+     * Announces on stderr that the comparison did NOT run, then either fails or
+     * skips depending on {@link #CANDIDATE_REQUIRED_PROPERTY}.
+     *
+     * <p>A green suite that compared nothing is worse than no suite: the run
+     * prints {@code OK (N tests)} and the reader concludes the chart values are
+     * unchanged when in fact nothing was read. The banner exists so that
+     * conclusion cannot be drawn by accident, and it is printed here rather than
+     * only in the shell wrapper so it survives running JUnit directly.</p>
+     */
+    private static void warnComparisonDidNotRun() {
+        String banner
+                = "\n"
+                + "################################################################################\n"
+                + "#  NMA GOLDEN CHART COMPARISON DID NOT RUN                                      #\n"
+                + "#                                                                              #\n"
+                + "#  No candidate .dat was supplied, so NO chart value was compared against the   #\n"
+                + "#  golden. A passing run does NOT mean the chart data is unchanged.             #\n"
+                + "#                                                                              #\n"
+                + "#  To actually compare:                                                        #\n"
+                + "#    CANDIDATE=/abs/path/outp_combine-nma_tunnel_2.dat \\                        #\n"
+                + "#      MODULE=NMA bash build-nma.sh test                                        #\n"
+                + "#                                                                              #\n"
+                + "#  To make the absence fatal (release gate): CANDIDATE_REQUIRED=1               #\n"
+                + "################################################################################\n";
+        System.err.println(banner);
+
+        if (Boolean.parseBoolean(System.getProperty(CANDIDATE_REQUIRED_PROPERTY))) {
+            throw new AssertionError("-D" + CANDIDATE_REQUIRED_PROPERTY + " is set, but no -D"
+                    + CANDIDATE_PROPERTY + " was given, so the golden comparison could not run."
+                    + " Supply a candidate .dat or drop the requirement.");
+        }
+        Assume.assumeTrue("no candidate supplied (set -D" + CANDIDATE_PROPERTY + "=/abs/path.dat)",
+                false);
+    }
+
+    /**
      * The manifest describing the given golden: the sibling file with the
      * {@code .dat} suffix replaced by {@code .properties}. Derived from the
      * resolved golden, so a {@code -Dnma.golden.dat} override brings its own
@@ -170,6 +286,71 @@ public class NMAChartGoldenRegressionTest {
                     + "\nA comment-only or truncated manifest cannot describe the golden.");
         }
         return props;
+    }
+
+    private static final String KEY_AMPLITUDE = "amplitude";
+    private static final String KEY_MODES = "modes";
+    private static final String KEY_OVERLAP_VARIANT = "overlap.variant";
+
+    /**
+     * The parameters the golden was computed at, formatted for a human to check by
+     * eye. Appended to EVERY failure message.
+     *
+     * <p>WHY. Three of these — amplitude, reference snapshot, wall-sway state —
+     * are NOT written to the {@code .dat}, so no gate can verify them. The best
+     * the harness can do is put them in front of the operator at the moment a
+     * failure appears, so a parameter mismatch can be recognised without opening
+     * the manifest. Every value is read from the manifest, so it cannot drift
+     * from the fixture it describes.</p>
+     */
+    private static String goldenParameters(Properties manifest, File golden) {
+        return "\nThe golden was computed at these parameters — check the candidate against them:"
+                + "\n  structure          " + optional(manifest, KEY_STRUCTURE_DIR)
+                + "   (" + optional(manifest, KEY_STRUCTURE) + ")"
+                + "\n  tunnel             " + optional(manifest, KEY_TUNNEL_INDEX)
+                + "   (" + optional(manifest, KEY_TUNNEL) + ")"
+                + "\n  modes              " + optional(manifest, KEY_MODES) + "   (as displayed in the UI)"
+                + "\n  SCREENING amplitude " + optional(manifest, KEY_AMPLITUDE)
+                + "   (the SNMV slider; the CNMV conformer amplitude does NOT affect the chart)"
+                + "\n  reference snapshot " + optional(manifest, KEY_REFERENCE_SNAPSHOT)
+                + "\n  wall sway          " + optional(manifest, KEY_OVERLAP_VARIANT)
+                + "\nThe first three are checkable from the file; the last three are NOT stored in"
+                + " the .dat and can only be confirmed by how the candidate was computed."
+                + "\n  (from " + manifestFor(golden).getName() + ")";
+    }
+
+    /**
+     * The headline sentence for a value-column difference: is this an operator
+     * error or a code change? See
+     * {@link NMAChartDatComparator#classifyColumnPattern} for the calibration.
+     */
+    private static String triage(ComparisonResult result) {
+        if (result.columnPattern() == NMAChartDatComparator.ColumnPattern.PARAMETER_MISMATCH_LIKELY) {
+            return "TRIAGE: ALL FOUR columns moved, and substantially. This pattern is far more"
+                    + " consistent with a PARAMETER MISMATCH than with a code regression — the"
+                    + " candidate was very likely computed at different settings than the golden."
+                    + "\n  Check these three first, in this order. NONE of them is stored in the"
+                    + " .dat, so no gate can verify them for you:"
+                    + "\n    1. SCREENING amplitude (the SNMV slider) — the commonest error;"
+                    + " computing at 7 against a golden at 6 produces exactly this pattern."
+                    + "\n    2. Reference snapshot — it must be the undeformed frame."
+                    + "\n    3. Wall-sway state — the golden is the deformation variant."
+                    + "\n  IF ALL THREE CHECK OUT, this triage is wrong: treat the difference as a"
+                    + " REGRESSION despite the pattern, and investigate the code. The triage reads"
+                    + " a shape, not a fact — a code change that genuinely moved all four columns"
+                    + " substantially would land here too, and this line is the way out of that"
+                    + " blind spot.\n";
+        }
+        return "TRIAGE: the difference is confined to a subset of columns (or is uniform but"
+                + " slight). This pattern is consistent with a GENUINE CODE CHANGE and should be"
+                + " treated as a regression until explained. A parameter mismatch moves every"
+                + " column at once; this did not.\n";
+    }
+
+    /** A manifest value for display, never failing: this is diagnostic text, not an oracle. */
+    private static String optional(Properties manifest, String key) {
+        String raw = manifest.getProperty(key);
+        return (raw == null || raw.trim().isEmpty()) ? "<not in manifest>" : raw.trim();
     }
 
     /** Reads a required manifest entry, failing with the key name when it is absent. */
@@ -263,11 +444,24 @@ public class NMAChartGoldenRegressionTest {
     }
 
     /**
-     * Compares a supplied candidate against the golden. Geometry is checked first:
-     * a sphere mismatch means a different tunnel or reference frame and is
-     * reported as such. Only then is the overlap (deformation) column checked, with
-     * the full per-column diagnostic on failure. Skips cleanly when either the
-     * golden or the candidate is absent.
+     * Compares a supplied candidate against the golden, in four ordered gates,
+     * EACH ABLE TO FAIL ON ITS OWN:
+     *
+     * <ol>
+     * <li>geometry — a {@code .sphere} mismatch means a different tunnel or
+     * reference frame, and is checked first because it explains every downstream
+     * difference;</li>
+     * <li>record count — a mismatch makes the columns incomparable cell for cell;</li>
+     * <li>all four value columns together — {@code overlap} is the test column but
+     * {@code radiusChange} is the quantity the case study rests on, so a control
+     * column moving alone must fail the test rather than only appear in the report
+     * of some other failure;</li>
+     * <li>non-column bytes — every column bit-identical yet the file differs, which
+     * for a CNMV {@code .dat} points at the per-record phase floats.</li>
+     * </ol>
+     *
+     * <p>Skips cleanly when the golden is absent. An absent CANDIDATE is announced
+     * loudly first; see {@link #warnComparisonDidNotRun}.</p>
      */
     @Test
     public void candidateMatchesGolden() throws Exception {
@@ -275,36 +469,143 @@ public class NMAChartGoldenRegressionTest {
         Assume.assumeTrue("no -D" + GOLDEN_PROPERTY + " given and no committed golden at "
                 + GOLDEN_RELATIVE_PATH, golden != null);
 
-        File candidate = resolveCandidate();
-        Assume.assumeTrue("no candidate supplied (set -D" + CANDIDATE_PROPERTY + "=/abs/path.dat)",
-                candidate != null);
-        assertTrue("candidate .dat does not exist: " + candidate, candidate.isFile());
-        assertTrue("candidate .sphere missing next to .dat: " + candidate.getPath() + SPHERE_SUFFIX,
-                new File(candidate.getPath() + SPHERE_SUFFIX).isFile());
-
-        // The provenance quoted in the geometry-failure advice comes from the manifest
-        // too, so it cannot go stale against the fixture it describes.
+        // The provenance quoted in the failure advice comes from the manifest too, so
+        // it cannot go stale against the fixture it describes.
         Properties manifest = loadManifest(golden);
         String structure = requireValue(manifest, golden, KEY_STRUCTURE);
         String tunnel = requireValue(manifest, golden, KEY_TUNNEL);
         String referenceSnapshot = requireValue(manifest, golden, KEY_REFERENCE_SNAPSHOT);
+        String expectedStructureDir = requireValue(manifest, golden, KEY_STRUCTURE_DIR);
+        int expectedTunnelIndex = requireInt(manifest, golden, KEY_TUNNEL_INDEX);
+
+        File candidate = resolveCandidateFromWorkspace(golden, manifest);
+        if (candidate == null) {
+            candidate = resolveCandidate();
+        }
+        if (candidate == null) {
+            warnComparisonDidNotRun();
+        }
+        assertTrue("candidate .dat does not exist: " + candidate, candidate.isFile());
+        assertTrue("candidate .sphere missing next to .dat: " + candidate.getPath() + SPHERE_SUFFIX,
+                new File(candidate.getPath() + SPHERE_SUFFIX).isFile());
 
         ComparisonResult result = NMAChartDatComparator.compare(candidate, golden);
 
-        // Geometry first. A mismatch here means the wrong tunnel or reference frame.
-        if (!result.sphereBitIdentical()) {
-            fail("SPHERE geometry differs from golden: the candidate was computed on a different"
-                    + " tunnel or a different reference frame. Check that the reference snapshot is"
-                    + " the undeformed frame (ID " + referenceSnapshot + " on structure " + structure
-                    + ", tunnel " + tunnel + ").\n" + result.report());
+        // GATE 0. IS THIS EVEN THE RIGHT FILE? Runs before everything, because every
+        // later gate compares values, and values compared across two different charts
+        // differ for a reason that has nothing to do with a regression.
+        //
+        // Two independent checks, because neither alone is sufficient:
+        //   (a) CONTENT identity — chart type, shape and mode set, all read from the
+        //       two files. Catches a wrong structure, a wrong mode set, a wrong chart
+        //       type, and a tunnel with a different sphere count.
+        //   (b) PATH identity — the exporter's filename. This is the ONLY thing that
+        //       distinguishes two tunnels of the SAME structure with the SAME mode
+        //       set: measured, outp_combine-nma_tunnel_1.dat and the tunnel_2 golden
+        //       agree on every header field (64 combinations, 64 spheres, modes
+        //       [10,21,22,29,48,73]) and differ only in their values, which read as a
+        //       regression.
+        if (!result.identityMatches()) {
+            fail("WRONG FILE: the candidate is not the same chart as the golden.\n  "
+                    + String.join("\n  ", result.identityMismatches)
+                    + "\nExpected the CNMV of structure '" + expectedStructureDir + "' tunnel "
+                    + expectedTunnelIndex + ". This is a wrong-file error, NOT a regression.\n"
+                    + goldenParameters(manifest, golden) + "\n" + result.report());
         }
 
-        // Then the overlap (deformation) column.
-        if (!result.recordCountMatches || !result.overlap.bitIdentical) {
-            fail("SPHERE OVERLAP (deformation) differs from golden. An overlap-only difference means"
-                    + " the overlap computation changed; a control-column difference"
-                    + " (radius/radiusChange/fluctuation) means a broader geometry or pipeline"
-                    + " difference.\n" + result.report());
+        NMAChartDatComparator.ExporterPath candidateId
+                = NMAChartDatComparator.parseExporterFilename(candidate.getName());
+        if (candidateId == null) {
+            fail("WRONG FILE: cannot verify the candidate's identity from its name '"
+                    + candidate.getName() + "'.\nThe tunnel index exists NOWHERE in the .dat"
+                    + " bytes — only in the exporter's filename — so a renamed candidate cannot"
+                    + " be told apart from the same chart on another tunnel. Keep the exported"
+                    + " name <structure>_combine-nma_tunnel_<N>.dat, or use -D"
+                    + CANDIDATE_WORKSPACE_PROPERTY + "=<workspace.cws> and let the test find it.");
+        }
+        boolean structureMatches = expectedStructureDir.equals(candidateId.structureDir);
+        boolean tunnelMatches = expectedTunnelIndex == candidateId.tunnelIndex;
+
+        // LEGACY NAMING TOLERANCE. The exporter writes tunnel.getId() — the CAVER
+        // cluster id, stable across save/load — at both CNMV and SNMV export sites,
+        // with no branch. But the LOADER carries an internal-id fallback documented
+        // as a guard for "the case where the save side was using getInternalId()
+        // (which would be a save-side bug)". A workspace written by such a build
+        // would carry a volatile internal id in its filename, and this gate would
+        // then raise a WRONG FILE on a file that is in fact the right tunnel.
+        //
+        // The .sphere settles it. It is the tunnel's sphere set at the reference
+        // frame; byte-identity proves the same tunnel AND the same reference frame,
+        // which no filename convention can fake. So when only the tunnel index
+        // disagrees and the geometry is byte-identical, this is a legacy name, not
+        // a wrong file: warn and continue. Anything else still fails.
+        if (structureMatches && !tunnelMatches && result.sphereBitIdentical()) {
+            System.err.println("WARNING: the candidate's filename says tunnel "
+                    + candidateId.tunnelIndex + " but the golden describes tunnel "
+                    + expectedTunnelIndex + ", yet the .dat.sphere geometry is BYTE-IDENTICAL."
+                    + " That proves the same tunnel and the same reference frame, so this is a"
+                    + " legacy filename written with Tunnel.getInternalId() instead of getId()"
+                    + " (a save-side bug the loader also tolerates), not a wrong file."
+                    + " Continuing with the comparison.\n  path: " + candidate.getAbsolutePath());
+        } else if (!structureMatches || !tunnelMatches) {
+            fail("WRONG FILE: the candidate names a different chart than the golden describes."
+                    + "\n  expected: structure='" + expectedStructureDir + "' tunnel="
+                    + expectedTunnelIndex
+                    + "\n  given:    structure='" + candidateId.structureDir + "' tunnel="
+                    + candidateId.tunnelIndex
+                    + "\n  path:     " + candidate.getAbsolutePath()
+                    + "\nThis is a wrong-file error, NOT a regression. The .dat carries no"
+                    + " structure name and no tunnel id, so the filename is the only evidence,"
+                    + " and the .dat.sphere geometry does NOT match either — so this is not the"
+                    + " legacy internal-id naming case."
+                    + goldenParameters(manifest, golden) + "\n" + result.report());
+        }
+
+        // GATE 1. Geometry. Identity now holds, so this can say what it means:
+        // the reference frame moved. It is no longer ambiguous with a wrong tunnel.
+        if (!result.sphereBitIdentical()) {
+            fail("SPHERE geometry differs from golden, and the candidate IS the right structure"
+                    + " and tunnel (gate 0 passed). So the reference frame moved: check that it is"
+                    + " the undeformed frame (ID " + referenceSnapshot + " on structure " + structure
+                    + ", tunnel " + tunnel + ").\n" + goldenParameters(manifest, golden) + "\n" + result.report());
+        }
+
+        // GATE 2. Record count, before any cell-for-cell claim is made about columns.
+        if (!result.recordCountMatches) {
+            fail("RECORD COUNT differs from golden: candidate=" + result.candidateItemCount
+                    + " golden=" + result.goldenItemCount + ". The chart shape changed (mode"
+                    + " combination count or sphere count), so the column verdicts below compare"
+                    + " only the overlapping prefix and are not conclusive.\n" + goldenParameters(manifest, golden) + "\n" + result.report());
+        }
+
+        // GATE 3. ALL FOUR value columns, collected so that one message names every
+        // column that moved. radiusChange is a CONTROL column but it is the quantity
+        // the case study rests on, so it fails the test on its own.
+        List<String> differing = result.differingColumnNames();
+        if (!differing.isEmpty()) {
+            fail("VALUE COLUMNS differ from golden: " + differing
+                    + "\n\n" + triage(result)
+                    + "\n  overlap alone       -> the deformation computation changed."
+                    + "\n  radiusChange alone  -> the sphere-radius-change quantity moved; this is"
+                    + " the case-study quantity, treat it as a regression until explained."
+                    + "\n  radius/fluctuation  -> a broader geometry or pipeline difference."
+                    + "\n" + goldenParameters(manifest, golden) + "\n" + result.report());
+        }
+
+        // GATE 4. Bytes the column comparison cannot see. The parser reads and
+        // discards the CNMV per-record phase floats, so this CRC check is the ONLY
+        // evidence that they, the mode-number ints, or the header moved.
+        if (result.datVerdict() == NMAChartDatComparator.DatVerdict.NON_COLUMN_BYTES_DIFFER) {
+            fail("NON-COLUMN BYTES differ from golden: every value column is bit-identical and the"
+                    + " record count matches, yet the .dat CRC32 moved (candidate="
+                    + result.candidateDatCrc + " golden=" + result.goldenDatCrc + ")."
+                    + " For a CNMV .dat the bytes outside the four columns are the per-record phase"
+                    + " floats, the combination's mode-number ints, and the header strings. The"
+                    + " phase floats are the likely cause: they are the only per-record field the"
+                    + " parser discards, and their ORDER changed in 79a6695bd (explicit"
+                    + " mode-to-phase binding, replacing HashMap value order). A difference here is"
+                    + " a metadata-ordering change, NOT a change to any computed value.\n"
+                    + goldenParameters(manifest, golden) + "\n" + result.report());
         }
     }
 }
