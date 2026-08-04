@@ -197,35 +197,28 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
         // Predicted-RMSD readout, on HOVER.
         //
         // It cannot live next to the conformer amplitude control as a live readout
-        // for the selected column, because the click that selects a column is the
+        // for the SELECTED column, because the click that selects a column is the
         // same click that launches the trajectory asynchronously (see
         // onSelectionChanged below). There is no "selected but not yet computing"
         // state to read from, so hover is the only point at which the user can see
         // a column's number before committing to it.
         //
+        // ONE LINE, RMSD ONLY. The combination itself is already shown by the
+        // panel's own readout label, which the same hover updates, so repeating it
+        // here made the tooltip wide enough to overhang the chart. K and the Calpha
+        // count also live on that label; the tooltip carries only the number the
+        // user is hovering to find.
+        //
         // Pure read: getPredictedK touches only map lookups, an atom stream filter
         // and NMA.getVibrationalAtomMap(). It does not reach compSphereVecLocal, it
         // starts no trajectory and it computes no snapshot.
-        String readout;
         Double k = nmaController.getPredictedK(this);
         if (k == null || Double.isNaN(k)) {
-            readout = "<br>K: NOT AVAILABLE (modes not converted to vibrational,"
-                    + " or no Calpha overlap with the computed chains)";
-        } else {
-            float trajAmp = nmaController.getConformerAmplitude();
-            // The Calpha count is shown so that a disagreement with the count in
-            // [CONFORMER_PROVENANCE] is visible rather than silent. Both now use
-            // NMAController.predictedKFromCalphas, so the formula cannot drift, but
-            // the two chain-list maps (activeChainListByStruct and
-            // tempComputedForChainListByStruct) are independent and a stale one
-            // would show up here as a different N.
-            readout = String.format("<br>K = %.6f A per unit amplitude (over %d Calpha)"
-                    + "<br>PREDICTED Calpha RMSD at trajectory amplitude %.2f: %.4f A"
-                    + "<br><i>prediction from the linear model, not a measurement</i>",
-                    k, nmaController.getCalphaAtomsForPredictedK(getStructure()).size(),
-                    trajAmp, Math.abs(trajAmp) * k);
+            return "Hovered combination: predicted RMSD not available";
         }
-        return "<html>" + sb.toString() + readout + "</html>";
+        float trajAmp = nmaController.getConformerAmplitude();
+        return String.format("Hovered combination: predicted Calpha RMSD %.3f A at amplitude %.2f",
+                Math.abs(trajAmp) * k, trajAmp);
     }
 
     @Override
