@@ -11540,7 +11540,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                                 synchronized (NMAController.this) {
                                     // Use the context snapshot for late validation safety net
-                                    displayPreparedDataset(preparedDataset, NMADataType.NMA, contextSnapshot);
+                                    displayPreparedDataset(preparedDataset, NMADataType.NMA,
+                                            contextSnapshot, computationKey);
                                 }
                             });
                         }));
@@ -11624,8 +11625,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Sets the dataset and updates the UI
      */
+    /**
+     * Displays a dataset that has already been prepared, and RECORDS the key it
+     * came from as the displayed variant for its tunnel.
+     *
+     * @param dataset the prepared dataset
+     * @param dataType which chart it belongs to
+     * @param contextSnapshot the late-validation snapshot
+     * @param displayedKey the cache key this dataset was fetched with. Passed in
+     * rather than read from a field so it travels WITH the dataset it describes;
+     * see {@link #recordDisplayedChartKey}. May be null only if a future caller has
+     * genuinely no key, in which case nothing is recorded.
+     */
     private void displayPreparedDataset(NMADataset dataset, NMADataType dataType,
-            ComputationContextSnapshot contextSnapshot) {
+            ComputationContextSnapshot contextSnapshot, TunnelChartResult displayedKey) {
         if (dataset == null) {
             return;
         }
@@ -11642,6 +11655,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (dataset.getVisibleItems().size() < dataset.getDataItems().size()) {
                 dataset.showDataItems();
             }
+
+            // Record BEFORE displaying, so the record cannot lag the screen.
+            //
+            // WHY THIS MATTERS HERE ABOVE ALL. This is the SNMV CACHE-HIT display:
+            // the user recomputes at a mode range already in the cache and the
+            // variant is served instantly instead of recomputed. That instant swap
+            // is the whole point of keeping several SNMV variants cached, so it is
+            // also the flow most likely to move what is on screen. Without this
+            // line the record LAGS the screen — it keeps pointing at whatever was
+            // displayed before this hit. Compute at 200, then at 20 (a cache hit),
+            // then save: the screen shows the 20 chart, the record still says 200,
+            // and the export writes the 200 chart at LEVEL 1, confidently. The file
+            // then disagrees with the screen with no warning anywhere.
+            recordDisplayedChartKey(displayedKey);
 
             // Set the dataset
             setDataset(dataType, dataset);
