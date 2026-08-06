@@ -1101,6 +1101,46 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
 
     private final AtomicBoolean cancellationRequested = new AtomicBoolean(false);
+
+    /**
+     * The cache key of the chart dataset most recently made the DISPLAYED one,
+     * per structure and per tunnel: {@code structure -> tunnel internalId -> key}.
+     * SNMV and CNMV are tracked separately.
+     * <p>
+     * WHY THIS EXISTS. The SNMV cache deliberately holds SEVERAL variants per
+     * tunnel — one per mode range and amplitude — because an SNMV can span
+     * thousands of modes and flipping between two already-computed variants
+     * without recomputing is a feature. But the workspace export writes ONE file
+     * per tunnel ({@code <structure>_single-nma_tunnel_<CAVER id>.dat}), so it has
+     * to choose which variant that file holds. It used to take whichever the
+     * {@code ConcurrentHashMap} iterator produced first, which is arbitrary: a
+     * workspace saved with the mode-range slider at 183 was found on disk holding
+     * a 14-mode chart, i.e. the modeRange-20 variant (14 = 20 - 6 trivial modes).
+     * <p>
+     * THIS IS A RECORD, NOT A RECONSTRUCTION. The key stored here is the key that
+     * was actually in hand when the dataset was fetched or cached at that display
+     * site. It is never rebuilt at save time from whatever the sliders happen to
+     * read: {@code getOrCreateModeExploration} would fabricate a ModeExploration
+     * from the current widget state, and {@code getLatestModeExploration}
+     * describes the most recent compute rather than the parameters of any
+     * particular cached dataset. Both are reconstruction, and reconstruction has
+     * already cost this project twice — {@code logTrajFrame} deriving its
+     * per-frame coefficient, and the golden manifest naming an inferred source
+     * workspace. The pattern followed here is
+     * {@code FluctuationPanel.currentlyDisplayedStructure}, set at the moment the
+     * dataset is recomputed.
+     * <p>
+     * Keyed by tunnel internalId, not CAVER id, because that is the identity
+     * {@link TunnelChartResult#equals} itself uses. It is volatile across loads,
+     * which is fine: this map lives and dies with the cache it describes.
+     */
+    private final Map<Structure, Map<Integer, TunnelChartResult>> displayedSnmvKeyByStructAndTunnel
+            = new ConcurrentHashMap<>();
+
+    /** CNMV counterpart of {@link #displayedSnmvKeyByStructAndTunnel}. */
+    private final Map<Structure, Map<Integer, TunnelChartResult>> displayedCnmvKeyByStructAndTunnel
+            = new ConcurrentHashMap<>();
+
     private final HashMap<String, File> originalTrajectorySourceByStructName = new HashMap<>();
     /**
      * Tracking map to know when structures and normal modes are loaded
@@ -9491,6 +9531,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Optional<NMACombinationDataset> cachedDataset = chartCacheManager.getCNMVDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                         LOG_NMA.info("Using cached CNMV dataset for: " + computationKey);
+                        recordDisplayedChartKey(computationKey);
 
                         final NMACombinationDataset dataset = cachedDataset.get();
 
@@ -9873,6 +9914,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Now safe to display
+                        recordDisplayedChartKey(computationKey);
                         setDataset(NMADataType.COMBINE, finalDataset);
 
                         // Force complete chart rebuild with correct property ranges
@@ -12341,6 +12383,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     synchronizeCacheData(tunnelChartResult, tempDataset);
 
                     // Then set as current dataset
+                    recordDisplayedChartKey(tunnelChartResult);
                     setDataset(dataType, tempDataset);
 
                     LOG_NMA.info("Updated progressive results with " + tempDataset.getDataItems().size() + " items");
@@ -12839,6 +12882,45 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ============ Shared generation tracking ============
         private final ConcurrentHashMap<TunnelChartResult, Long> cacheGenerations = new ConcurrentHashMap<>();
 
+        /**
+         * Monotonic per-WRITE counter, and the sequence number each entry was
+         * written at.
+         * <p>
+         * Distinct from {@link #cacheGenerations}, which holds the WORKSPACE
+         * generation and is bumped on workspace load, not on every put: two
+         * variants cached in one session share a generation and cannot be ordered
+         * by it. The export has to break exactly that tie when it chooses which
+         * cached variant a tunnel's single file holds, and a tie-break that never
+         * fires is no tie-break at all. This counter makes "most recently cached"
+         * a real, deterministic answer, so the same workspace saves the same chart
+         * twice running. The generation counter is left alone; other code depends
+         * on it.
+         * <p>
+         * <b>INVARIANT — {@code cacheSequenceNumbers} is a PARALLEL MAP and must
+         * stay in step with {@link #snmvDatasets} and {@link #cnmvDatasets}.</b>
+         * Every key present in either dataset map must have an entry here, and no
+         * entry may outlive its dataset. Concretely:
+         * <ul>
+         * <li>every path that PUTS into a dataset map must stamp a sequence here —
+         * today that is {@link #putSNMVDataset} and {@link #putCNMVDataset}, which
+         * are the only writers;</li>
+         * <li><b>every path that REMOVES from a dataset map must clear the entry
+         * here too</b>, next to the existing {@code cacheGenerations.remove(key)}.
+         * That is the failure mode to watch: a removal that forgets this map leaks
+         * a sequence number for a key whose dataset is gone, and if that key is
+         * ever re-cached the stale value makes "most recently cached" wrong.</li>
+         * </ul>
+         * A leak is silent — it degrades the export's level-2 choice rather than
+         * throwing — so it will not surface in a test. Treat
+         * {@code cacheGenerations.remove} as the marker: wherever it appears, this
+         * map must be cleared on the same line or the next.
+         * <p>
+         * The parallel-map shape is a deliberate trade for keeping the change
+         * contained; see the report accompanying this commit for the alternative.
+         */
+        private final AtomicLong cacheWriteSequence = new AtomicLong();
+        private final ConcurrentHashMap<TunnelChartResult, Long> cacheSequenceNumbers = new ConcurrentHashMap<>();
+
         public ChartCacheManager(MemoryMonitor memoryMonitor) {
             this.memoryMonitor = memoryMonitor;
             this.maxCacheSize = Runtime.getRuntime().maxMemory() / 4;
@@ -12875,6 +12957,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (TunnelChartResult key : toRemove) {
                 snmvDatasets.remove(key);
                 cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
+                cacheSequenceNumbers.remove(key);
             }
 
             if (!toRemove.isEmpty()) {
@@ -12926,6 +13010,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             snmvDatasets.put(key, dataset);
             cacheGenerations.put(key, currentGeneration);
+            cacheSequenceNumbers.put(key, cacheWriteSequence.incrementAndGet());
 
             LOG_NMA.info("ChartCacheManager: Cached SNMV dataset for " + key
                     + " at generation " + currentGeneration);
@@ -12937,6 +13022,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         public void removeSNMVDataset(TunnelChartResult key) {
             snmvDatasets.remove(key);
             cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
         }
 
         // -------------------------------------------------------------------------
@@ -12954,6 +13040,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (TunnelChartResult key : toRemove) {
                 cnmvDatasets.remove(key);
                 cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
+                cacheSequenceNumbers.remove(key);
             }
 
             if (!toRemove.isEmpty()) {
@@ -13006,6 +13094,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             cnmvDatasets.put(key, dataset);
             cacheGenerations.put(key, currentGeneration);
+            cacheSequenceNumbers.put(key, cacheWriteSequence.incrementAndGet());
 
             LOG_NMA.info("ChartCacheManager: Cached CNMV dataset for " + key
                     + " at generation " + currentGeneration);
@@ -13017,6 +13106,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         public void removeCNMVDataset(TunnelChartResult key) {
             cnmvDatasets.remove(key);
             cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
         }
 
         // -------------------------------------------------------------------------
@@ -13031,6 +13121,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return true;  // No generation tracked, allow access
             }
             return cachedGeneration == computationRegistry.getCurrentGeneration();
+        }
+
+        /**
+         * The workspace generation an entry was cached at, or null if untracked.
+         * <p>
+         * CAVEAT for callers using this to rank sibling entries: this is the
+         * WORKSPACE generation, bumped on workspace load, NOT a per-put counter.
+         * Two variants cached in the same session therefore carry the SAME value
+         * and cannot be ordered by it. It only separates entries that survived
+         * across a load from entries cached afterwards.
+         */
+        public Long getCacheGeneration(TunnelChartResult key) {
+            return cacheGenerations.get(key);
+        }
+
+        /**
+         * The monotonic write sequence number of an entry, or null if untracked.
+         * Higher means cached more recently, within this session.
+         */
+        public Long getCacheWriteSequence(TunnelChartResult key) {
+            return cacheSequenceNumbers.get(key);
         }
 
         /**
@@ -13074,6 +13185,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     cnmvRemoved++;
                 }
                 cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
+                cacheSequenceNumbers.remove(key);
             }
 
             if (snmvRemoved > 0 || cnmvRemoved > 0) {
@@ -13111,6 +13224,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 snmvDatasets.remove(key);
                 cnmvDatasets.remove(key);
                 cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
+                cacheSequenceNumbers.remove(key);
             }
 
             if (!toRemove.isEmpty()) {
@@ -13156,6 +13271,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 snmvDatasets.remove(key);
                 cnmvDatasets.remove(key);
                 cacheGenerations.remove(key);
+            cacheSequenceNumbers.remove(key);
+                cacheSequenceNumbers.remove(key);
             }
 
             System.gc();
@@ -14348,6 +14465,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " (ID:" + cacheKey.getTunnel().getInternalId() + ") with "
                         + dataset.getDataItems().size() + " items");
 
+                recordDisplayedChartKey(cacheKey);
                 setDataset(dataType, dataset);
                 setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                 enableSingleNMACursors();
@@ -29183,6 +29301,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.modeSliderValue = modeSliderValue;
     }
 
+
     public Integer getModeSliderValue() {
         return this.modeSliderValue;
     }
@@ -30658,6 +30777,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             NMADataset dataset = chartCacheManager.getSnmvDatasetsMap().get(chartResult);
 
             if (dataset != null && !dataset.isEmpty()) {
+                recordDisplayedChartKey(chartResult);
                 setDataset(NMADataType.NMA, dataset);
                 fireActiveNMACombinationsChangedEvent(structure, getActiveCombinationByStruct(structure), false);
                 LOG_NMA.debug("Set NMA dataset for structure: " + structure.getName()
@@ -30682,6 +30802,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             NMACombinationDataset dataset = chartCacheManager.getCnmvDatasetsMap().get(chartResult);
 
             if (dataset != null && !dataset.isEmpty()) {
+                recordDisplayedChartKey(chartResult);
                 setDataset(NMADataType.COMBINE, dataset);
                 LOG_NMA.debug("Set COMBINE dataset for structure: " + structure.getName()
                         + " with " + dataset.getDataItems().size() + " items");
@@ -31924,26 +32045,47 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // === KEY CHANGE: Iterate over ALL cached SNMV entries for this structure ===
-            int tunnelCount = 0;
+            // === Group this structure's cached SNMV entries BY TUNNEL, then choose ===
+            //
+            // The SNMV cache holds several variants per tunnel on purpose (one per
+            // mode range and amplitude), but one file is written per tunnel. The old
+            // loop took whichever variant the map iterator produced first and skipped
+            // the rest at DEBUG level; that silently saved a modeRange-20 chart from a
+            // workspace whose slider read 183. Grouping first lets the choice be
+            // deliberate and the drops loud. See selectChartVariantToExport.
+            Map<Integer, List<TunnelChartResult>> snmvKeysByTunnel = new LinkedHashMap<>();
             for (Map.Entry<TunnelChartResult, NMADataset> cacheEntry : chartCacheManager.getSnmvDatasetsMap().entrySet()) {
-                TunnelChartResult tunnelChartResult = cacheEntry.getKey();
-                NMADataset datasetToSave = cacheEntry.getValue();
+                TunnelChartResult candidateKey = cacheEntry.getKey();
+                NMADataset candidateDataset = cacheEntry.getValue();
 
-                // Only process entries for THIS structure
-                if (!tunnelChartResult.getStructure().equals(structure)) {
+                if (candidateKey.getStructure() == null
+                        || !candidateKey.getStructure().equals(structure)
+                        || candidateKey.getTunnel() == null) {
                     continue;
                 }
-
-                // Skip if dataset is null or empty
-                if (datasetToSave == null || datasetToSave.isEmpty()) {
+                if (candidateDataset == null || candidateDataset.isEmpty()) {
                     LOG_NMA.warn("Skipping empty SNMV dataset for tunnel: "
-                            + tunnelChartResult.getTunnel().getName());
+                            + candidateKey.getTunnel().getName());
+                    continue;
+                }
+                snmvKeysByTunnel
+                        .computeIfAbsent(candidateKey.getTunnel().getInternalId(), k -> new ArrayList<>())
+                        .add(candidateKey);
+            }
+
+            int tunnelCount = 0;
+            for (Map.Entry<Integer, List<TunnelChartResult>> perTunnel : snmvKeysByTunnel.entrySet()) {
+                Tunnel tunnel = perTunnel.getValue().get(0).getTunnel();
+                TunnelChartResult tunnelChartResult
+                        = selectChartVariantToExport(perTunnel.getValue(), false, structure, tunnel);
+                NMADataset datasetToSave = chartCacheManager.getSnmvDatasetsMap().get(tunnelChartResult);
+                if (datasetToSave == null || datasetToSave.isEmpty()) {
+                    LOG_NMA.warn("Selected SNMV variant vanished from the cache for tunnel "
+                            + tunnel.getName() + " (" + describeChartVariant(tunnelChartResult)
+                            + ") - skipping");
                     continue;
                 }
 
-                tunnelCount++;
-                Tunnel tunnel = tunnelChartResult.getTunnel();
                 String tunnelSuffix = "_tunnel_" + tunnel.getId();
 
                 // Create unique filename per tunnel
@@ -31952,6 +32094,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.debug("Skipping already processed: " + fileTypeKey);
                     continue;
                 }
+                // Claim the path BEFORE writing. Claiming it only on success left the
+                // guard unset after a failed write, so a later entry could overwrite
+                // the same file and the on-disk chart would be neither one deliberately.
+                processedFiles.add(fileTypeKey);
+                // Counted here, after every skip, so the closing "Exported N datasets"
+                // line cannot claim more than were actually written.
+                tunnelCount++;
 
                 File dataFile = new File(structureDir, cleanStructureName + "_single-nma" + tunnelSuffix + ".dat");
 
@@ -32028,32 +32177,57 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // === KEY CHANGE: Iterate over ALL cached CNMV entries for this structure ===
-            int tunnelCount = 0;
+            // === Group this structure's cached CNMV entries BY TUNNEL, then choose ===
+            //
+            // Deliberately the same shape as the SNMV block above, even though a
+            // genuine CNMV compute evicts its siblings (computeCompositionChart_2,
+            // removeCNMVDatasetMatching) so the collision should be unreachable here.
+            // Two paths write the CNMV cache WITHOUT passing that eviction — the
+            // workspace-load path and synchronizeCacheData — and parallel code that
+            // diverges is how this class of bug comes back.
+            Map<Integer, List<TunnelChartResult>> cnmvKeysByTunnel = new LinkedHashMap<>();
             for (Map.Entry<TunnelChartResult, NMACombinationDataset> cacheEntry : chartCacheManager.getCnmvDatasetsMap().entrySet()) {
-                TunnelChartResult tunnelChartResult = cacheEntry.getKey();
-                NMACombinationDataset datasetToSave = cacheEntry.getValue();
+                TunnelChartResult candidateKey = cacheEntry.getKey();
+                NMACombinationDataset candidateDataset = cacheEntry.getValue();
 
-                // Only process entries for THIS structure
-                if (!tunnelChartResult.getStructure().equals(structure)) {
+                if (candidateKey.getStructure() == null
+                        || !candidateKey.getStructure().equals(structure)
+                        || candidateKey.getTunnel() == null) {
                     continue;
                 }
-
-                // Skip if dataset is null or empty
-                if (datasetToSave == null || datasetToSave.isEmpty()) {
+                if (candidateDataset == null || candidateDataset.isEmpty()) {
                     LOG_NMA.warn("Skipping empty CNMV dataset for tunnel: "
-                            + tunnelChartResult.getTunnel().getName());
+                            + candidateKey.getTunnel().getName());
+                    continue;
+                }
+                cnmvKeysByTunnel
+                        .computeIfAbsent(candidateKey.getTunnel().getInternalId(), k -> new ArrayList<>())
+                        .add(candidateKey);
+            }
+
+            int tunnelCount = 0;
+            for (Map.Entry<Integer, List<TunnelChartResult>> perTunnel : cnmvKeysByTunnel.entrySet()) {
+                Tunnel tunnel = perTunnel.getValue().get(0).getTunnel();
+                TunnelChartResult tunnelChartResult
+                        = selectChartVariantToExport(perTunnel.getValue(), true, structure, tunnel);
+                NMACombinationDataset datasetToSave
+                        = chartCacheManager.getCnmvDatasetsMap().get(tunnelChartResult);
+                if (datasetToSave == null || datasetToSave.isEmpty()) {
+                    LOG_NMA.warn("Selected CNMV variant vanished from the cache for tunnel "
+                            + tunnel.getName() + " (" + describeChartVariant(tunnelChartResult)
+                            + ") - skipping");
                     continue;
                 }
 
-                tunnelCount++;
-                Tunnel tunnel = tunnelChartResult.getTunnel();
                 String tunnelSuffix = "_tunnel_" + tunnel.getId();
 
                 String fileTypeKey = cleanStructureName + "_combine-nma" + tunnelSuffix;
                 if (processedFiles.contains(fileTypeKey)) {
                     continue;
                 }
+                // Claim before writing, and count after every skip; see the SNMV block.
+                processedFiles.add(fileTypeKey);
+                tunnelCount++;
 
                 File dataFile = new File(structureDir, cleanStructureName + "_combine-nma" + tunnelSuffix + ".dat");
 
@@ -41563,6 +41737,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (isDisplayTunnel) {
                         LOG_NMA.info("Setting SNMV dataset as displayed for display tunnel: " + tunnel.getName());
 
+                        recordDisplayedChartKey(tunnelChartResult);
                         Structure selectedStruct = getSelectedStructure();
                         if (selectedStruct != null && selectedStruct.equals(structure)) {
                             setDataset(NMADataType.NMA, loadedDataset);
@@ -41993,6 +42168,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 if (isDisplayTunnel && getSelectedStructure().equals(structure)) {
                     LOG_NMA.info("Setting CNMV dataset as displayed for display tunnel: " + tunnel.getName());
+                    recordDisplayedChartKey(tunnelChartResult);
                     setDataset(NMADataType.COMBINE, nmaDatasetLoaded);
 
                     SwingUtilities.invokeLater(() -> {
@@ -42954,6 +43130,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Schedule dataset setting
                 final NMADataset datasetToSet = foundDataset;
                 SwingUtilities.invokeLater(() -> {
+                    // Deliberately does NOT update the displayed-variant record: this is
+                    // a diagnostic repair path, and letting it rewrite provenance would
+                    // mean a recovery action decides what a workspace saves. The cost is
+                    // that the record can now disagree with what is on screen, so say so
+                    // loudly rather than leave the divergence silent.
+                    LOG_NMA.warn("Displaying an SNMV dataset from a repair path without recording"
+                            + " it as the displayed variant: tunnel " + tunnel.getName()
+                            + ", " + datasetToSet.getDataItems().size() + " items. The export's"
+                            + " recorded variant for this tunnel may now differ from what is on"
+                            + " screen; check the 'SNMV export selection' line at save time.");
                     LOG_NMA.info("Setting dataset from cache for tunnel: " + tunnel.getName());
                     // Ensure lookup tables are rebuilt before setting
                     datasetToSet.rebuildLookupTables();
@@ -43351,6 +43537,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             if (getSelectedStructure().equals(structure)) {
                                 LOG_NMA.info("Setting dataset from workspace load for " + structure.getName());
+                                recordDisplayedChartKey(tunnelChartResultFromModeExpl);
                                 setDataset(NMADataType.NMA, loadedDataset);
                                 scheduleChartRefresh(structure, loadedDataset);
                             }
@@ -43394,6 +43581,165 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return Optional.empty();
         }
         return chartCacheManager.getSNMVDataset(key);
+    }
+
+    /**
+     * Records the key of the chart dataset just made the DISPLAYED one, so the
+     * workspace export can write the variant the user was actually looking at.
+     * <p>
+     * Call this from a site that already HOLDS the key it used to fetch or cache
+     * the dataset. Do not call it with a key built on the spot; see
+     * {@link #displayedSnmvKeyByStructAndTunnel} for why.
+     *
+     * @param key the key that produced the dataset being displayed; ignored if null
+     */
+    private void recordDisplayedChartKey(TunnelChartResult key) {
+        if (key == null || key.getStructure() == null || key.getTunnel() == null) {
+            return;
+        }
+        Map<Structure, Map<Integer, TunnelChartResult>> target
+                = key.getIsCombined() ? displayedCnmvKeyByStructAndTunnel : displayedSnmvKeyByStructAndTunnel;
+        target.computeIfAbsent(key.getStructure(), s -> new ConcurrentHashMap<>())
+                .put(key.getTunnel().getInternalId(), key);
+        LOG_NMA.debug("Recorded displayed " + (key.getIsCombined() ? "CNMV" : "SNMV")
+                + " key for tunnel " + key.getTunnel().getName()
+                + ": modeRange=" + key.getModeRange() + " amplitude=" + key.getAmplitude());
+    }
+
+    /**
+     * The recorded displayed key for a structure and tunnel, or null if no dataset
+     * for that tunnel has been displayed in this session.
+     */
+    private TunnelChartResult getRecordedDisplayedChartKey(boolean combined, Structure structure,
+            int tunnelInternalId) {
+        Map<Structure, Map<Integer, TunnelChartResult>> source
+                = combined ? displayedCnmvKeyByStructAndTunnel : displayedSnmvKeyByStructAndTunnel;
+        Map<Integer, TunnelChartResult> byTunnel = source.get(structure);
+        return (byTunnel == null) ? null : byTunnel.get(tunnelInternalId);
+    }
+
+    /** Compact description of a cache key for the export's selection logging. */
+    private static String describeChartVariant(TunnelChartResult key) {
+        return "modeRange=" + key.getModeRange() + " amplitude=" + key.getAmplitude();
+    }
+
+    /**
+     * Chooses WHICH cached chart variant the workspace export writes for one
+     * tunnel, and says loudly what it dropped.
+     * <p>
+     * The export writes one file per tunnel by design — the filename convention
+     * and the record layout are unchanged — but the cache is keyed on the full
+     * {@link TunnelChartResult}, so several variants of the same tunnel can be
+     * present. For the SNMV that is deliberate: recomputing a chart spanning
+     * thousands of modes is expensive, so flipping the mode range between two
+     * already-computed variants is a feature. Something still has to choose.
+     * <p>
+     * Selection order:
+     * <ol>
+     * <li>the RECORDED key of the variant last displayed for this tunnel, looked
+     * up by exact key. This is the answer whenever the user saved what they were
+     * looking at, which is the case that matters;</li>
+     * <li>the highest cache generation. Weak by construction — see
+     * {@link ChartCacheManager#getCacheGeneration}, the value is the workspace
+     * generation, so same-session variants tie and fall through;</li>
+     * <li>the previous behaviour, first in iteration order, which is arbitrary.</li>
+     * </ol>
+     * Levels 2 and 3 log at WARN with distinct messages. The old code logged the
+     * collision at DEBUG, which is why a workspace silently saved the wrong chart.
+     *
+     * @param candidates every cached entry for one structure and tunnel, in
+     * iteration order; must not be empty
+     * @param combined true for CNMV, false for SNMV
+     * @param structure the structure being exported
+     * @param tunnel the tunnel being exported
+     * @return the key to write; never null
+     */
+    private TunnelChartResult selectChartVariantToExport(List<TunnelChartResult> candidates,
+            boolean combined, Structure structure, Tunnel tunnel) {
+        String kind = combined ? "CNMV" : "SNMV";
+
+        // LEVEL 1: the recorded displayed key.
+        TunnelChartResult recorded
+                = getRecordedDisplayedChartKey(combined, structure, tunnel.getInternalId());
+        if (recorded != null && candidates.contains(recorded)) {
+            logExportSelection(kind, tunnel, recorded, candidates,
+                    "LEVEL 1 (recorded displayed variant)", false);
+            return recorded;
+        }
+
+        if (candidates.size() == 1) {
+            logExportSelection(kind, tunnel, candidates.get(0), candidates,
+                    "LEVEL 1 (only one cached variant)", false);
+            return candidates.get(0);
+        }
+
+        // LEVEL 2: highest write sequence, i.e. most recently cached. Deterministic:
+        // cacheWriteSequence is a per-put counter, so two variants never tie.
+        TunnelChartResult best = null;
+        long bestSequence = Long.MIN_VALUE;
+        boolean sequencesTie = true;
+        for (TunnelChartResult candidate : candidates) {
+            Long sequence = chartCacheManager.getCacheWriteSequence(candidate);
+            long value = (sequence == null) ? Long.MIN_VALUE : sequence;
+            if (best == null) {
+                best = candidate;
+                bestSequence = value;
+            } else if (value > bestSequence) {
+                best = candidate;
+                bestSequence = value;
+                sequencesTie = false;
+            } else if (value != bestSequence) {
+                sequencesTie = false;
+            }
+        }
+
+        if (!sequencesTie) {
+            logExportSelection(kind, tunnel, best, candidates,
+                    "LEVEL 2 (most recently cached; no displayed variant was recorded"
+                    + " for this tunnel)", true);
+            return best;
+        }
+
+        // LEVEL 3: arbitrary. Only reachable when no entry carries a sequence number,
+        // which means the cache was populated by a path that bypassed putSNMVDataset
+        // or putCNMVDataset.
+        TunnelChartResult first = candidates.get(0);
+        logExportSelection(kind, tunnel, first, candidates,
+                "LEVEL 3 (ARBITRARY map iteration order: no displayed variant recorded and"
+                + " no write sequence on any candidate). The saved chart may not be the one"
+                + " that was on screen", true);
+        return first;
+    }
+
+    /**
+     * The always-on record of WHICH chart variant a workspace actually contains.
+     * <p>
+     * Emitted on every export, for every tunnel, at every selection level —
+     * including level 1, where nothing is wrong. That is the point: the mapping
+     * from a saved workspace to the parameters of the chart inside it existed
+     * nowhere before, so a mismatch could only be found by unpacking the file and
+     * reading the header. Now it is in the log at save time.
+     * <p>
+     * Levels 2 and 3 additionally WARN, because there the choice is a fallback.
+     */
+    private void logExportSelection(String kind, Tunnel tunnel, TunnelChartResult chosen,
+            List<TunnelChartResult> candidates, String level, boolean warn) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(kind).append(" export selection for tunnel ").append(tunnel.getName())
+                .append(" (CAVER id ").append(tunnel.getId()).append("): ")
+                .append(candidates.size()).append(" cached variant(s), one file written — ")
+                .append(level).append('.')
+                .append("\n  WRITING: ").append(describeChartVariant(chosen));
+        for (TunnelChartResult candidate : candidates) {
+            if (!candidate.equals(chosen)) {
+                sb.append("\n  NOT WRITTEN: ").append(describeChartVariant(candidate));
+            }
+        }
+        if (warn) {
+            LOG_NMA.warn(sb.toString());
+        } else {
+            LOG_NMA.info(sb.toString());
+        }
     }
 
     /**
