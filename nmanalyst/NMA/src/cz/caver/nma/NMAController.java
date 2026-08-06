@@ -27737,6 +27737,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // First look for single mode dataset
         boolean foundSingleModeDataset = false;
         NMADataset singleModeDataset = null;
+        // Set when the precise lookup found a cached entry but validation discarded
+        // it as belonging to a superseded workspace generation. See the else branch
+        // below: without this the user sees an empty chart and no explanation.
+        boolean staleSingleEntryEvicted = false;
 
         // ============ PRIMARY: validated access with the PRECISE key ============
         //
@@ -27755,8 +27759,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.debug("Searching chartCacheManager with validated access, key: " + cacheKey);
 
+            // Was there an entry BEFORE validation? getSNMVDataset evicts on a
+            // generation or structure mismatch and then returns empty, which is
+            // indistinguishable from "nothing was ever cached" unless we look first.
+            // The difference matters to the user: one means recompute, the other
+            // means you never computed it.
+            boolean entryPresentBeforeValidation
+                    = chartCacheManager.getSnmvDatasetsMap().containsKey(cacheKey);
+
             // Use validated getSNMVDataset which checks generation
             Optional<NMADataset> cachedDataset = chartCacheManager.getSNMVDataset(cacheKey);
+            if (!cachedDataset.isPresent() && entryPresentBeforeValidation) {
+                staleSingleEntryEvicted = true;
+            }
             if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                 NMADataset dataset = cachedDataset.get();
                 if (hasRequiredProperties(dataset)) {
@@ -27851,6 +27866,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             setDataset(NMADataType.NMA, null);
             LOG_NMA.info("Cleared single mode dataset for tunnel: " + tunnel.getName()
                     + " as no valid data was found");
+            if (staleSingleEntryEvicted) {
+                // A blank chart with no explanation reads as a crash. Before the
+                // precise-key inversion this path would have shown the stale chart
+                // instead, which was wrong but at least visible. Say what happened
+                // and what to do, in the same StatusDisplayer idiom as the
+                // sphere-header miss message in SingleNMAPanel.
+                LOG_NMA.warn("SNMV cached chart for tunnel " + tunnel.getName()
+                        + " belonged to a superseded workspace generation and was discarded;"
+                        + " the chart is now empty until it is recomputed.");
+                StatusDisplayer.getDefault().setStatusText(
+                        "The cached single-mode chart for tunnel " + tunnel.getName()
+                        + " was computed in a previous workspace generation and has been"
+                        + " discarded. Recompute it to display the chart.");
+            }
         }
 
         // ============ Update ModeExploration for combined mode ============
@@ -27862,6 +27891,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         boolean foundCombinedModeDataset = false;
         NMADataset combinedModeDataset = null;
+        // CNMV counterpart of staleSingleEntryEvicted; see that field.
+        boolean staleCombinedEntryEvicted = false;
 
         // ============ PRIMARY: validated access with the PRECISE key ============
         // Same inversion as the SNMV half above, for the same reason. The CNMV is
@@ -27875,7 +27906,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.debug("Searching chartCacheManager for combined dataset with key: " + cacheKey);
 
+            boolean entryPresentBeforeValidation
+                    = chartCacheManager.getCnmvDatasetsMap().containsKey(cacheKey);
+
             Optional<NMACombinationDataset> cachedCombinedDataset = chartCacheManager.getCNMVDataset(cacheKey);
+            if (!cachedCombinedDataset.isPresent() && entryPresentBeforeValidation) {
+                staleCombinedEntryEvicted = true;
+            }
             if (cachedCombinedDataset.isPresent() && !cachedCombinedDataset.get().isEmpty()) {
                 NMADataset dataset = cachedCombinedDataset.get();  // NMACombinationDataset extends NMADataset
                 if (hasRequiredProperties(dataset)) {
@@ -27960,6 +27997,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             setDataset(NMADataType.COMBINE, null);
             LOG_NMA.info("Cleared combined mode dataset for tunnel: " + tunnel.getName()
                     + " as no valid data was found");
+            if (staleCombinedEntryEvicted) {
+                LOG_NMA.warn("CNMV cached chart for tunnel " + tunnel.getName()
+                        + " belonged to a superseded workspace generation and was discarded;"
+                        + " the chart is now empty until it is recomputed.");
+                StatusDisplayer.getDefault().setStatusText(
+                        "The cached combined-mode chart for tunnel " + tunnel.getName()
+                        + " was computed in a previous workspace generation and has been"
+                        + " discarded. Recompute it to display the chart.");
+            }
         }
 
         // Verify final state with enhanced checks
