@@ -29301,6 +29301,92 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.modeSliderValue = modeSliderValue;
     }
 
+    /**
+     * A mode range restored from a workspace that has not yet reached the SNMV
+     * slider, or null when there is nothing outstanding.
+     * <p>
+     * WHY A PENDING VALUE RATHER THAN A DIRECT WRITE. Two orderings during
+     * workspace load can each destroy a directly-written value, and neither is
+     * guaranteed either way:
+     * <ul>
+     * <li>The slider's per-structure MAXIMUM is raised from
+     * {@code setMaxModeValueToSliderAndLabel}, called only from the
+     * {@code nmaResultAdded} / {@code activeNMASetsChanged} /
+     * {@code activeStructuresAdded} / {@code nmaBatchProcessingComplete}
+     * callbacks. Until one of those fires the model maximum is the form default
+     * 99, so writing a restored 183 would have {@code JSlider} clamp it to 99.</li>
+     * <li>{@code SingleNMATopComponent} is {@code PERSISTENCE_ALWAYS} with
+     * {@code openAtStartup = false}, so it can be constructed AFTER
+     * {@code updateChartSettings} has run — and its {@code init()} pushes the
+     * widget's default straight into {@link #setModeSliderValue}, silently
+     * rewriting a restored 183 back to 20. Every {@code TunnelChartResult} built
+     * afterwards then carries the wrong {@code modeRange}.</li>
+     * </ul>
+     * Holding the value here and applying it once the maximum is known makes both
+     * orderings converge on the restored value instead of racing.
+     * <p>
+     * WHY KEYED BY STRUCTURE. A single field would leak across workspaces. A value
+     * left pending from workspace A is applied the next time
+     * {@code setMaxModeValueToSliderAndLabel} fires, and that fires on STRUCTURE
+     * ACTIVATION — so a mode range saved for one structure would silently land on
+     * a different one. Keyed by structure, a stale entry can only ever reach the
+     * structure it came from.
+     */
+    private final Map<Structure, Integer> pendingRestoredModeRangeByStruct = new ConcurrentHashMap<>();
+
+    /** Records a mode range restored from a workspace, to be applied to that structure's slider. */
+    public void setPendingRestoredModeRange(Structure structure, Integer modeRange) {
+        if (structure == null || modeRange == null) {
+            return;
+        }
+        pendingRestoredModeRangeByStruct.put(structure, modeRange);
+    }
+
+    /**
+     * Returns a structure's outstanding restored mode range and clears it, so it is
+     * applied once and a later user edit is never overwritten.
+     * <p>
+     * ONLY call this when the value is actually going to be applied WITHOUT being
+     * clamped. Consuming it on a best-effort attempt that then clamps destroys the
+     * restore: the value is gone, so the later max-raising path finds nothing and
+     * the slider is left holding the clamped number forever. Use
+     * {@link #peekPendingRestoredModeRange} to look without consuming.
+     *
+     * @param structure the structure whose restore is being applied
+     * @return the pending value, or null if none
+     */
+    public Integer consumePendingRestoredModeRange(Structure structure) {
+        return (structure == null) ? null : pendingRestoredModeRangeByStruct.remove(structure);
+    }
+
+    /** @return a structure's outstanding restored mode range WITHOUT clearing it, or null. */
+    public Integer peekPendingRestoredModeRange(Structure structure) {
+        return (structure == null) ? null : pendingRestoredModeRangeByStruct.get(structure);
+    }
+
+    /** @return true while any restored mode range is still waiting to reach the slider. */
+    public boolean hasAnyPendingRestoredModeRange() {
+        return !pendingRestoredModeRangeByStruct.isEmpty();
+    }
+
+    /**
+     * Warns about any restored mode range a completed load never managed to apply.
+     * <p>
+     * The deferral in the best-effort push is silent by design, so without this a
+     * restore that never lands leaves NO trace: the slider simply shows its default
+     * and the workspace looks like it was saved that way. Reaching here means the
+     * slider maximum was never raised for that structure, i.e.
+     * {@code setMaxModeValueToSliderAndLabel} never ran for it.
+     */
+    private void warnAboutUnappliedModeRangeRestores() {
+        for (Map.Entry<Structure, Integer> entry : pendingRestoredModeRangeByStruct.entrySet()) {
+            LOG_NMA.warn("Workspace load finished with an UNAPPLIED restored mode range: "
+                    + entry.getValue() + " for structure "
+                    + (entry.getKey() == null ? "<null>" : entry.getKey().getName())
+                    + ". The SNMV slider still holds its default, so any chart computed now uses"
+                    + " the default mode range, not the one this workspace was saved with.");
+        }
+    }
 
     public Integer getModeSliderValue() {
         return this.modeSliderValue;
@@ -36943,6 +37029,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     setGlobalUIUpdatesEnabled(true);
                                     if (loadingContextManager.isLoadingWorkspace()) {
                                         loadingContextManager.endWorkspaceLoading();
+                                        warnAboutUnappliedModeRangeRestores();
                                     }
                                     computationRegistry.completeWorkspaceTransition();
                                     return;
@@ -36983,6 +37070,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     setGlobalUIUpdatesEnabled(true);
                                     if (loadingContextManager.isLoadingWorkspace()) {
                                         loadingContextManager.endWorkspaceLoading();
+                                        warnAboutUnappliedModeRangeRestores();
                                     }
                                     computationRegistry.completeWorkspaceTransition();
                                     return;
@@ -37038,6 +37126,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                                 // ONLY NOW end the loading context after ALL loading is done
                                 loadingContextManager.endWorkspaceLoading();
+                                warnAboutUnappliedModeRangeRestores();
 
                                 // Apply any remaining batched selections
                                 batchProcessor.applyAllPendingSelections();
@@ -37127,6 +37216,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 // Ensure loading context is ended even on error
                                 if (loadingContextManager.isLoadingWorkspace()) {
                                     loadingContextManager.endWorkspaceLoading();
+                                    warnAboutUnappliedModeRangeRestores();
                                 }
                             }
                         });
@@ -42247,6 +42337,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         setModeSliderValue(storableNMAChart.nmaSlider);
         setAmplitude2SliderValue(storableNMAChart.amplitudeSlider);
 
+        // Hold the restored mode range until the SNMV slider's per-structure maximum
+        // exists. The best-effort push below covers the case where the TopComponent
+        // is already up and the maximum already raised; when it is not, the pending
+        // value survives and setMaxModeValueToSliderAndLabel applies it. See
+        // pendingRestoredModeRange for the two orderings this defends against.
+        setPendingRestoredModeRange(structure, storableNMAChart.nmaSlider);
+
         // Push the restored amplitude into the SNMV spinner as well. Restoring only
         // the controller field leaves the widget at its 5.00 default, and the first
         // touch of the spinner would then overwrite the controller with 5.00 and
@@ -42260,6 +42357,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (snmvTc == null) {
                 return;
             }
+            // Push the mode range FIRST, before any amplitude-specific early return
+            // below: the two are independent, and a workspace that predates amplitude
+            // persistence still has a mode range worth restoring.
+            //
+            // BEST EFFORT, AND IT MUST NOT CONSUME ON FAILURE. This runs while the
+            // slider maximum may still be the form default 99, so a restored 183
+            // would clamp. If the pending value were consumed there, the later
+            // max-raising path would find nothing pending and the slider would keep
+            // the clamped 99 permanently -- the restore destroyed by the mechanism
+            // meant to protect it. tryRestoreModeSliderValue applies only when the
+            // value fits the CURRENT model and reports whether it did; the pending
+            // value is cleared only on success.
+            Integer pendingModeRange = peekPendingRestoredModeRange(structure);
+            if (pendingModeRange != null) {
+                if (snmvTc.tryRestoreModeSliderValue(pendingModeRange)) {
+                    consumePendingRestoredModeRange(structure);
+                    LOG_NMA.info("Restored SNMV mode range " + pendingModeRange + " into the slider");
+                } else {
+                    LOG_NMA.info("Deferring the restored SNMV mode range " + pendingModeRange
+                            + ": the slider maximum is still its default and the value would clamp."
+                            + " setMaxModeValueToSliderAndLabel will apply it.");
+                }
+            }
+
             if (restoredAmplitude == 0f) {
                 // Zero means the workspace predates the amplitude being stored, or was
                 // written before this field existed: XStream leaves the float at 0.0f.

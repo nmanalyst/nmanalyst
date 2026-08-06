@@ -159,7 +159,18 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         tunnelController.addTunnelEventListener(this);
         workspaceController.addWorkspaceStateListener(this);
 
-        nmaController.setModeSliderValue(this.getModeSliderValue());
+        // Seed the controller from the widget defaults, EXCEPT when a workspace
+        // restore is already outstanding. This TopComponent is PERSISTENCE_ALWAYS
+        // with openAtStartup=false, so it can be constructed after
+        // updateChartSettings has run; pushing the default 20 in at that point
+        // silently discarded the restored mode range and every TunnelChartResult
+        // built afterwards carried the wrong modeRange.
+        if (!nmaController.hasAnyPendingRestoredModeRange()) {
+            nmaController.setModeSliderValue(this.getModeSliderValue());
+        } else {
+            LOG_NMA.info("Skipping the mode-range seed from widget defaults: a restored value"
+                    + " is pending and will be applied once the slider maximum is known.");
+        }
         nmaController.setAmplitude2SliderValue(this.getAmplitudeSlider2Value());
 
         // Derive the min/max labels from the slider model. Set here rather than in
@@ -357,6 +368,110 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // matters when clamping or snapping changed the value, but leaving them to
         // diverge is exactly the bug this method fixes.
         nmaController.setAmplitude2SliderValue((float) snapped);
+    }
+
+    /**
+     * Suppresses {@link #nmaSlider2StateChanged} while the mode-range slider is
+     * written programmatically. See {@link #setModeSliderValue}.
+     */
+    private boolean suppressModeSliderEvents = false;
+
+    /**
+     * Writes a mode range into the slider, for workspace restore.
+     * <p>
+     * WHY THIS EXISTS. The same defect the amplitude had: updateChartSettings
+     * restored StorableNMAChart.nmaSlider into the controller field and nothing
+     * pushed it into the widget, so a workspace saved at mode range 183 reopened
+     * showing 20 — the form default 19, displayed +1.
+     * <p>
+     * The bounds come from the slider's own model rather than repeated constants,
+     * so they cannot drift from the .form definition. A value above the model
+     * maximum is CLAMPED AND LOGGED rather than silently truncated, which is what
+     * a bare JSlider.setValue would do: the per-structure maximum is installed
+     * later by setMaxModeValueToSliderAndLabel, so a too-early write would land on
+     * the form default of 99 with no trace.
+     *
+     * @param value the restored mode range, as the UI displays it (1-based)
+     */
+    public void setModeSliderValue(int value) {
+        if (nmaSlider2 == null) {
+            return;
+        }
+        // getModeSliderValue() returns the backing value + 1, so the displayed
+        // bounds are the model bounds + 1. Mode numbers are 1-based in the UI.
+        int min = nmaSlider2.getMinimum() + 1;
+        int max = nmaSlider2.getMaximum() + 1;
+
+        int clamped = value;
+        if (clamped < min || clamped > max) {
+            clamped = Math.max(min, Math.min(max, clamped));
+            LOG_NMA.warn("Restored mode range " + value + " is outside the slider range ["
+                    + min + ", " + max + "]; clamped to " + clamped
+                    + ". If this fired during workspace load the per-structure maximum had not"
+                    + " been installed yet and the chart key will carry the clamped value.");
+        }
+
+        suppressModeSliderEvents = true;
+        try {
+            nmaSlider2.setValue(clamped - 1);
+            modeLabel.setText(String.format("%d", clamped));
+        } finally {
+            suppressModeSliderEvents = false;
+        }
+
+        // Keep the controller consistent with what the widget now shows. Only
+        // matters when clamping changed the value, but leaving them to diverge is
+        // exactly the bug this method fixes.
+        nmaController.setModeSliderValue(clamped);
+    }
+
+    /**
+     * Applies a restored mode range ONLY if the slider model can represent it
+     * exactly, so a best-effort attempt made before the per-structure maximum is
+     * installed cannot destroy the restore by clamping.
+     *
+     * @param value the restored mode range, as the UI displays it
+     * @return true if the slider now holds exactly {@code value}; false if the
+     * current model cannot represent it and nothing was changed
+     */
+    public boolean tryRestoreModeSliderValue(int value) {
+        if (nmaSlider2 == null) {
+            return false;
+        }
+        int min = nmaSlider2.getMinimum() + 1;
+        int max = nmaSlider2.getMaximum() + 1;
+        if (value < min || value > max) {
+            // Deliberately silent: this is a probe, not a failure. The caller logs
+            // the deferral, and setModeSliderValue keeps the WARN for the case where
+            // the maximum IS final and the value genuinely does not fit.
+            return false;
+        }
+        setModeSliderValue(value);
+        return true;
+    }
+
+    /**
+     * Applies any mode range still outstanding from a workspace restore, now that
+     * the per-structure maximum is known.
+     * <p>
+     * Called from {@link #setMaxModeValueToSliderAndLabel} because that is the
+     * moment the model maximum stops being the form default 99. Consuming the
+     * value means a later user edit is never overwritten. A clamp HERE is real and
+     * warns, because the maximum is now the structure's own mode count: it means
+     * the workspace was saved on a structure with more modes than this one has.
+     * <p>
+     * Scoped to {@code structure}: the pending map is keyed by structure precisely
+     * so a value left over from another workspace cannot land here.
+     *
+     * @param structure the structure whose maximum has just been installed
+     */
+    private void applyPendingModeRangeRestore(Structure structure) {
+        Integer pending = nmaController.consumePendingRestoredModeRange(structure);
+        if (pending != null) {
+            LOG_NMA.info("Applying restored mode range " + pending
+                    + " to the SNMV slider now that its maximum is " + nmaSlider2.getMaximum());
+            setModeSliderValue(pending);
+        }
     }
 
     /**
@@ -1274,6 +1389,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }//GEN-LAST:event_spheresButtonActionPerformed
 
     private void nmaSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSlider2StateChanged
+        // Programmatic writes (workspace restore) must not bounce straight back
+        // into the controller. setModeSliderValue updates the label itself.
+        if (suppressModeSliderEvents) {
+            return;
+        }
         this.modeLabel.setText(String.format("%d", this.getModeSliderValue()));
         nmaController.setModeSliderValue(this.getModeSliderValue());
     }//GEN-LAST:event_nmaSlider2StateChanged
@@ -1647,12 +1767,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 initTextLabel(maxModeSlider1, String.format("%d", size));
                 nmaSlider2.setMaximum(size);
                 maxModeValueByStruct.put(structure, size);
+                applyPendingModeRangeRestore(structure);
             } else {
                 initTextLabel(maxModeSlider1, "max");
             }
         } else {
             initTextLabel(maxModeSlider1, String.format("%d", maxModeValueByStruct.get(structure)));
             nmaSlider2.setMaximum(maxModeValueByStruct.get(structure));
+            applyPendingModeRangeRestore(structure);
         }
     }
 
