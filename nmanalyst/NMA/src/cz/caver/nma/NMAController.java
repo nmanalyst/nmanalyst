@@ -1134,12 +1134,51 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * {@link TunnelChartResult#equals} itself uses. It is volatile across loads,
      * which is fine: this map lives and dies with the cache it describes.
      */
-    private final Map<Structure, Map<Integer, TunnelChartResult>> displayedSnmvKeyByStructAndTunnel
+    private final Map<Structure, Map<Integer, DisplayedChartRecord>> displayedSnmvRecordByStructAndTunnel
             = new ConcurrentHashMap<>();
 
-    /** CNMV counterpart of {@link #displayedSnmvKeyByStructAndTunnel}. */
-    private final Map<Structure, Map<Integer, TunnelChartResult>> displayedCnmvKeyByStructAndTunnel
+    /** CNMV counterpart of {@link #displayedSnmvRecordByStructAndTunnel}. */
+    private final Map<Structure, Map<Integer, DisplayedChartRecord>> displayedCnmvRecordByStructAndTunnel
             = new ConcurrentHashMap<>();
+
+    /**
+     * How the displayed variant was chosen, carried WITH the recorded key.
+     * <p>
+     * The export echoes this at level 1 so "recorded displayed variant" cannot read
+     * as certainty when the underlying pick was a fallback guess.
+     */
+    public enum DisplayProvenance {
+        /** Fetched with a key matching the current exploration exactly. */
+        PRECISE_KEY,
+        /** Chosen by the loose structure-and-tunnel fallback; deterministic, not necessarily parameter-correct. */
+        LOOSE_FALLBACK,
+        /** Recorded by a site that does not distinguish; treated as precise for reporting. */
+        UNSPECIFIED
+    }
+
+    /**
+     * What was displayed for one structure and tunnel: the key, and how that key
+     * was chosen.
+     * <p>
+     * ONE VALUE, NOT TWO PARALLEL MAPS. The provenance describes this exact key, so
+     * binding them in a single immutable object makes it impossible for a future
+     * recording or clearing site to update one and forget the other — the failure
+     * mode the {@code cacheSequenceNumbers} invariant has to be documented against,
+     * because there the map values are domain types used by plots, exporters and
+     * the workspace writer and cannot carry bookkeeping. These maps have no such
+     * constraint: they are private to this controller and read only by
+     * {@link #recordDisplayedChartKey} and {@link #getRecordedDisplayedChart}.
+     */
+    private static final class DisplayedChartRecord {
+
+        final TunnelChartResult key;
+        final DisplayProvenance provenance;
+
+        DisplayedChartRecord(TunnelChartResult key, DisplayProvenance provenance) {
+            this.key = key;
+            this.provenance = (provenance == null) ? DisplayProvenance.UNSPECIFIED : provenance;
+        }
+    }
 
     private final HashMap<String, File> originalTrajectorySourceByStructName = new HashMap<>();
     /**
@@ -9531,7 +9570,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Optional<NMACombinationDataset> cachedDataset = chartCacheManager.getCNMVDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                         LOG_NMA.info("Using cached CNMV dataset for: " + computationKey);
-                        recordDisplayedChartKey(computationKey);
+                        recordDisplayedChartKey(computationKey, DisplayProvenance.PRECISE_KEY);
 
                         final NMACombinationDataset dataset = cachedDataset.get();
 
@@ -9914,7 +9953,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Now safe to display
-                        recordDisplayedChartKey(computationKey);
+                        recordDisplayedChartKey(computationKey, DisplayProvenance.PRECISE_KEY);
                         setDataset(NMADataType.COMBINE, finalDataset);
 
                         // Force complete chart rebuild with correct property ranges
@@ -11668,7 +11707,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // then save: the screen shows the 20 chart, the record still says 200,
             // and the export writes the 200 chart at LEVEL 1, confidently. The file
             // then disagrees with the screen with no warning anywhere.
-            recordDisplayedChartKey(displayedKey);
+            recordDisplayedChartKey(displayedKey, DisplayProvenance.PRECISE_KEY);
 
             // Set the dataset
             setDataset(dataType, dataset);
@@ -12410,7 +12449,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     synchronizeCacheData(tunnelChartResult, tempDataset);
 
                     // Then set as current dataset
-                    recordDisplayedChartKey(tunnelChartResult);
+                    recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                     setDataset(dataType, tempDataset);
 
                     LOG_NMA.info("Updated progressive results with " + tempDataset.getDataItems().size() + " items");
@@ -14492,7 +14531,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " (ID:" + cacheKey.getTunnel().getInternalId() + ") with "
                         + dataset.getDataItems().size() + " items");
 
-                recordDisplayedChartKey(cacheKey);
+                recordDisplayedChartKey(cacheKey, DisplayProvenance.PRECISE_KEY);
                 setDataset(dataType, dataset);
                 setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                 enableSingleNMACursors();
@@ -27779,6 +27818,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " (ID:" + tunnel.getInternalId() + "): PRECISE key match, "
                             + describeChartVariant(cacheKey) + ", "
                             + dataset.getDataItems().size() + " items");
+                    recordDisplayedChartKey(cacheKey, DisplayProvenance.PRECISE_KEY);
                     singleModeDataset = dataset;
                     foundSingleModeDataset = true;
                 }
@@ -27824,6 +27864,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " (ID:" + tunnel.getInternalId() + "): FALLBACK loose scan chose "
                             + describeChartVariant(chosen) + " from " + looseCandidates.size()
                             + " candidate(s), " + dataset.getDataItems().size() + " items");
+                    recordDisplayedChartKey(chosen, DisplayProvenance.LOOSE_FALLBACK);
                     singleModeDataset = dataset;
                     foundSingleModeDataset = true;
                 }
@@ -27920,6 +27961,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " (ID:" + tunnel.getInternalId() + "): PRECISE key match, "
                             + describeChartVariant(cacheKey) + ", "
                             + dataset.getDataItems().size() + " items");
+                    recordDisplayedChartKey(cacheKey, DisplayProvenance.PRECISE_KEY);
                     combinedModeDataset = dataset;
                     foundCombinedModeDataset = true;
                 }
@@ -27957,6 +27999,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + describeChartVariant(chosen) + " from "
                             + looseCombinedCandidates.size() + " candidate(s), "
                             + dataset.getDataItems().size() + " items");
+                    recordDisplayedChartKey(chosen, DisplayProvenance.LOOSE_FALLBACK);
                     combinedModeDataset = dataset;
                     foundCombinedModeDataset = true;
                 }
@@ -28320,6 +28363,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (dataset != null && !dataset.isEmpty()) {
             LOG_NMA.info("processDatasetType: Found dataset for " + dataType
                     + " with " + dataset.getDataItems().size() + " items");
+            // targetKey is a precise buildTargetKey match and this dataset came from
+            // findDataset(targetKey), so the record is exact.
+            recordDisplayedChartKey(targetKey, DisplayProvenance.PRECISE_KEY);
             applyDataset(dataType, dataset);
         } else {
             LOG_NMA.debug("processDatasetType: No dataset found via findDataset, falling back to applyDatasetForTunnelContext");
@@ -30993,7 +31039,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             NMADataset dataset = chartCacheManager.getSnmvDatasetsMap().get(chartResult);
 
             if (dataset != null && !dataset.isEmpty()) {
-                recordDisplayedChartKey(chartResult);
+                recordDisplayedChartKey(chartResult, DisplayProvenance.PRECISE_KEY);
                 setDataset(NMADataType.NMA, dataset);
                 fireActiveNMACombinationsChangedEvent(structure, getActiveCombinationByStruct(structure), false);
                 LOG_NMA.debug("Set NMA dataset for structure: " + structure.getName()
@@ -31018,7 +31064,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             NMACombinationDataset dataset = chartCacheManager.getCnmvDatasetsMap().get(chartResult);
 
             if (dataset != null && !dataset.isEmpty()) {
-                recordDisplayedChartKey(chartResult);
+                recordDisplayedChartKey(chartResult, DisplayProvenance.PRECISE_KEY);
                 setDataset(NMADataType.COMBINE, dataset);
                 LOG_NMA.debug("Set COMBINE dataset for structure: " + structure.getName()
                         + " with " + dataset.getDataItems().size() + " items");
@@ -41957,7 +42003,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (isDisplayTunnel) {
                         LOG_NMA.info("Setting SNMV dataset as displayed for display tunnel: " + tunnel.getName());
 
-                        recordDisplayedChartKey(tunnelChartResult);
+                        recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                         Structure selectedStruct = getSelectedStructure();
                         if (selectedStruct != null && selectedStruct.equals(structure)) {
                             setDataset(NMADataType.NMA, loadedDataset);
@@ -42388,7 +42434,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 if (isDisplayTunnel && getSelectedStructure().equals(structure)) {
                     LOG_NMA.info("Setting CNMV dataset as displayed for display tunnel: " + tunnel.getName());
-                    recordDisplayedChartKey(tunnelChartResult);
+                    recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                     setDataset(NMADataType.COMBINE, nmaDatasetLoaded);
 
                     SwingUtilities.invokeLater(() -> {
@@ -43788,7 +43834,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             if (getSelectedStructure().equals(structure)) {
                                 LOG_NMA.info("Setting dataset from workspace load for " + structure.getName());
-                                recordDisplayedChartKey(tunnelChartResultFromModeExpl);
+                                recordDisplayedChartKey(tunnelChartResultFromModeExpl, DisplayProvenance.PRECISE_KEY);
                                 setDataset(NMADataType.NMA, loadedDataset);
                                 scheduleChartRefresh(structure, loadedDataset);
                             }
@@ -43838,34 +43884,49 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Records the key of the chart dataset just made the DISPLAYED one, so the
      * workspace export can write the variant the user was actually looking at.
      * <p>
-     * Call this from a site that already HOLDS the key it used to fetch or cache
-     * the dataset. Do not call it with a key built on the spot; see
-     * {@link #displayedSnmvKeyByStructAndTunnel} for why.
+     * <b>THE CONTRACT: the record says WHAT WAS DISPLAYED, whatever chose it, and
+     * that is what keeps the saved file and the screen in agreement.</b> A key
+     * picked by the loose fallback is recorded just as a precisely matched one is,
+     * because the alternative — recording only confident choices — would let the
+     * export write something the user never saw. Any uncertainty belongs to the
+     * SELECTION, which warns for itself in {@link #selectChartVariant}, not to the
+     * record.
+     * <p>
+     * This does not weaken the no-reconstruction rule. The key stored here is the
+     * actual key of the actual displayed dataset, held at the display site; it is
+     * never rebuilt at save time from whatever the sliders then read. See
+     * {@link #displayedSnmvRecordByStructAndTunnel}.
      *
      * @param key the key that produced the dataset being displayed; ignored if null
+     * @param provenance how that key was chosen, echoed by the export so a level-1
+     * selection cannot sound certain when the underlying choice was a guess
      */
-    private void recordDisplayedChartKey(TunnelChartResult key) {
+    private void recordDisplayedChartKey(TunnelChartResult key, DisplayProvenance provenance) {
         if (key == null || key.getStructure() == null || key.getTunnel() == null) {
             return;
         }
-        Map<Structure, Map<Integer, TunnelChartResult>> target
-                = key.getIsCombined() ? displayedCnmvKeyByStructAndTunnel : displayedSnmvKeyByStructAndTunnel;
+        Map<Structure, Map<Integer, DisplayedChartRecord>> target
+                = key.getIsCombined() ? displayedCnmvRecordByStructAndTunnel
+                        : displayedSnmvRecordByStructAndTunnel;
         target.computeIfAbsent(key.getStructure(), s -> new ConcurrentHashMap<>())
-                .put(key.getTunnel().getInternalId(), key);
+                .put(key.getTunnel().getInternalId(),
+                        new DisplayedChartRecord(key, provenance));
+
         LOG_NMA.debug("Recorded displayed " + (key.getIsCombined() ? "CNMV" : "SNMV")
                 + " key for tunnel " + key.getTunnel().getName()
-                + ": modeRange=" + key.getModeRange() + " amplitude=" + key.getAmplitude());
+                + ": modeRange=" + key.getModeRange() + " amplitude=" + key.getAmplitude()
+                + " (" + provenance + ")");
     }
 
     /**
-     * The recorded displayed key for a structure and tunnel, or null if no dataset
-     * for that tunnel has been displayed in this session.
+     * What was displayed for a structure and tunnel — key and provenance together —
+     * or null if no dataset for that tunnel has been displayed in this session.
      */
-    private TunnelChartResult getRecordedDisplayedChartKey(boolean combined, Structure structure,
+    private DisplayedChartRecord getRecordedDisplayedChart(boolean combined, Structure structure,
             int tunnelInternalId) {
-        Map<Structure, Map<Integer, TunnelChartResult>> source
-                = combined ? displayedCnmvKeyByStructAndTunnel : displayedSnmvKeyByStructAndTunnel;
-        Map<Integer, TunnelChartResult> byTunnel = source.get(structure);
+        Map<Structure, Map<Integer, DisplayedChartRecord>> source
+                = combined ? displayedCnmvRecordByStructAndTunnel : displayedSnmvRecordByStructAndTunnel;
+        Map<Integer, DisplayedChartRecord> byTunnel = source.get(structure);
         return (byTunnel == null) ? null : byTunnel.get(tunnelInternalId);
     }
 
@@ -43919,11 +43980,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         String kind = combined ? "CNMV" : "SNMV";
 
         // LEVEL 1: the recorded displayed key.
-        TunnelChartResult recorded
-                = getRecordedDisplayedChartKey(combined, structure, tunnel.getInternalId());
+        //
+        // The provenance is echoed because "recorded displayed variant" would
+        // otherwise read as certainty in every case. The record is always faithful
+        // -- it says what was on screen -- but WHAT PUT IT on screen may itself have
+        // been a fallback guess, and the export line is where that has to surface.
+        DisplayedChartRecord displayed
+                = getRecordedDisplayedChart(combined, structure, tunnel.getInternalId());
+        TunnelChartResult recorded = (displayed == null) ? null : displayed.key;
         if (recorded != null && candidates.contains(recorded)) {
-            logChartVariantSelection(kind, purpose, tunnel, recorded, candidates,
-                    "LEVEL 1 (recorded displayed variant)", false);
+            DisplayProvenance provenance = displayed.provenance;
+            String level = (provenance == DisplayProvenance.LOOSE_FALLBACK)
+                    ? "LEVEL 1 (recorded displayed variant, but that variant was itself chosen by"
+                    + " the LOOSE FALLBACK, so it may not match the parameters in the UI)"
+                    : "LEVEL 1 (recorded displayed variant, precise key match)";
+            logChartVariantSelection(kind, purpose, tunnel, recorded, candidates, level,
+                    provenance == DisplayProvenance.LOOSE_FALLBACK);
             return recorded;
         }
 
