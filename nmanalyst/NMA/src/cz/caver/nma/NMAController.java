@@ -25847,7 +25847,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .isCombined(isCombined)
                 .chains(new ArrayList<>(structure.getChains(new HashSet<>(getTempComputedForChainListByStruct(structure)))))
                 .amplitude((float) getAmplitude2SliderValue())
-                .modeRange(getTrajectoryAmplitudeSliderValue());
+                .modeRange(getSnmvModeRangeSliderValue());
 
         int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
         TunnelSnapshot currentInitialTunnelSnapshot = activeTunnel.getTunnelSnapshotById(currentInitialTunnelSnapshotId);
@@ -26089,7 +26089,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .isCombined(isCombined)
                 .chains(chains)
                 .amplitude((float) getAmplitude2SliderValue())
-                .modeRange(getTrajectoryAmplitudeSliderValue());
+                .modeRange(getSnmvModeRangeSliderValue());
 
         int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
         TunnelSnapshot currentInitialTunnelSnapshot = tunnel.getTunnelSnapshotById(currentInitialTunnelSnapshotId);
@@ -29066,7 +29066,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.conformerAmplitude = conformerAmplitude;
     }
 
-    public int getTrajectoryAmplitudeSliderValue() {
+    /**
+     * The SNMV mode-range slider value: how many modes the single-mode chart
+     * spans, as the UI displays it.
+     * <p>
+     * Renamed from {@code getTrajectoryAmplitudeSliderValue}, which returned this
+     * same field and had nothing to do with any amplitude. The name was actively
+     * misleading once a real conformer amplitude arrived in this class with its
+     * own accessor ({@link #getConformerAmplitude}), and it reads as an amplitude
+     * at all three call sites: two feed {@code ModeExploration.modeRange} and one
+     * writes {@code StorableNMAChart.nmaSlider}.
+     * <p>
+     * The {@code Snmv} prefix is load-bearing: {@link #getModeRangeSliderValue(Structure)}
+     * already exists and means something else entirely — the NMA mode LIST's
+     * lower/upper bounds per structure, used by NMATopComponent and the
+     * fluctuation views. Naming this one {@code getModeRangeSliderValue()} would
+     * compile as an overload and read as the same concept. It is not.
+     *
+     * @return the mode range, 1-based as shown in the UI
+     */
+    public int getSnmvModeRangeSliderValue() {
         return modeSliderValue;
     }
 
@@ -33187,7 +33206,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 // ======== SingleNMATopComponent ==============================
-                storableNMAChart.nmaSlider = getTrajectoryAmplitudeSliderValue();
+                storableNMAChart.nmaSlider = getSnmvModeRangeSliderValue();
 
                 storableNMAChart.amplitudeSlider = getAmplitude2SliderValue();
 
