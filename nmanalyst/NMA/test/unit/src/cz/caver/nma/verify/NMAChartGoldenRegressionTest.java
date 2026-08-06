@@ -193,7 +193,7 @@ public class NMAChartGoldenRegressionTest {
         File extractDir = Files.createTempDirectory("nma-candidate").toFile();
         extractDir.deleteOnExit();
         List<NMAChartDatComparator.WorkspaceChart> charts
-                = NMAChartDatComparator.extractCombineCharts(workspace, extractDir);
+                = NMAChartDatComparator.extractCharts(workspace, extractDir);
 
         NMAChartDatComparator.WorkspaceChart chart;
         try {

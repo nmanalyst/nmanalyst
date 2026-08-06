@@ -163,20 +163,24 @@ public final class NMAChartDatComparator {
 
         public final String structureDir;
         public final int tunnelIndex;
+        /** Which exporter wrote it: {@link ChartType#CNMV} or {@link ChartType#SNMV}. */
+        public final ChartType chartKind;
 
-        ExporterPath(String structureDir, int tunnelIndex) {
+        ExporterPath(String structureDir, int tunnelIndex, ChartType chartKind) {
             this.structureDir = structureDir;
             this.tunnelIndex = tunnelIndex;
+            this.chartKind = chartKind;
         }
 
         @Override
         public String toString() {
-            return "structure='" + structureDir + "' tunnel=" + tunnelIndex;
+            return "structure='" + structureDir + "' tunnel=" + tunnelIndex + " kind=" + chartKind;
         }
     }
 
-    /** The fixed marker the exporter puts between the structure name and the tunnel index. */
+    /** The fixed markers the two exporters put between the structure name and the tunnel index. */
     private static final String COMBINE_MARKER = "_combine-nma_tunnel_";
+    private static final String SINGLE_MARKER = "_single-nma_tunnel_";
 
     /**
      * Recovers the structure directory and tunnel index from an exported CNMV
@@ -193,16 +197,36 @@ public final class NMAChartDatComparator {
      * guess
      */
     public static ExporterPath parseExporterFilename(String fileName) {
+        return parseWithMarker(fileName, COMBINE_MARKER, ChartType.CNMV);
+    }
+
+    /**
+     * Like {@link #parseExporterFilename} but accepts EITHER exporter's naming, so
+     * a workspace listing can enumerate SNMV charts too.
+     *
+     * <p>Deliberately a separate method: the regression test's wrong-file gate
+     * validates a CNMV candidate and must go on rejecting an SNMV filename
+     * outright, rather than accepting it and leaning on a later content check.</p>
+     *
+     * @param fileName a bare file name, not a path
+     * @return the parsed identity including which exporter wrote it, or null
+     */
+    public static ExporterPath parseAnyChartFilename(String fileName) {
+        ExporterPath combine = parseWithMarker(fileName, COMBINE_MARKER, ChartType.CNMV);
+        return (combine != null) ? combine : parseWithMarker(fileName, SINGLE_MARKER, ChartType.SNMV);
+    }
+
+    private static ExporterPath parseWithMarker(String fileName, String marker, ChartType kind) {
         if (fileName == null || !fileName.endsWith(DAT_SUFFIX)) {
             return null;
         }
         String stem = fileName.substring(0, fileName.length() - DAT_SUFFIX.length());
-        int marker = stem.lastIndexOf(COMBINE_MARKER);
-        if (marker <= 0) {
+        int at = stem.lastIndexOf(marker);
+        if (at <= 0) {
             return null;
         }
-        String structure = stem.substring(0, marker);
-        String index = stem.substring(marker + COMBINE_MARKER.length());
+        String structure = stem.substring(0, at);
+        String index = stem.substring(at + marker.length());
         if (structure.isEmpty() || index.isEmpty()) {
             return null;
         }
@@ -212,7 +236,7 @@ public final class NMAChartDatComparator {
             }
         }
         try {
-            return new ExporterPath(structure, Integer.parseInt(index));
+            return new ExporterPath(structure, Integer.parseInt(index), kind);
         } catch (NumberFormatException e) {
             return null;
         }
@@ -777,22 +801,26 @@ public final class NMAChartDatComparator {
 
         public final String structureDir;
         public final int tunnelIndex;
+        /** Which exporter wrote it, from the filename. */
+        public final ChartType chartKind;
         /** Path of the .dat inside the data zip, or relative to an extracted directory. */
         public final String entryPath;
         /** The extracted .dat on disk, ready to parse. */
         public final File datFile;
 
-        WorkspaceChart(String structureDir, int tunnelIndex, String entryPath, File datFile) {
+        WorkspaceChart(String structureDir, int tunnelIndex, ChartType chartKind,
+                String entryPath, File datFile) {
             this.structureDir = structureDir;
             this.tunnelIndex = tunnelIndex;
+            this.chartKind = chartKind;
             this.entryPath = entryPath;
             this.datFile = datFile;
         }
     }
 
-    private static boolean isCombineDat(String entryName) {
+    private static boolean isChartDat(String entryName) {
         String base = entryName.substring(entryName.lastIndexOf('/') + 1);
-        return parseExporterFilename(base) != null;
+        return parseAnyChartFilename(base) != null;
     }
 
     /**
@@ -807,7 +835,7 @@ public final class NMAChartDatComparator {
      * @throws IOException on read error, or when the workspace shape is not one of
      * the three recognized forms
      */
-    public static List<WorkspaceChart> extractCombineCharts(File workspace, File destDir)
+    public static List<WorkspaceChart> extractCharts(File workspace, File destDir)
             throws IOException {
         if (workspace == null || !workspace.exists()) {
             throw new IOException("workspace does not exist: " + workspace);
@@ -853,9 +881,9 @@ public final class NMAChartDatComparator {
             if (entry.isDirectory()) {
                 continue;
             }
-            boolean isDat = isCombineDat(name);
+            boolean isDat = isChartDat(name);
             boolean isSphere = name.endsWith(SPHERE_SUFFIX)
-                    && isCombineDat(name.substring(0, name.length() - SPHERE_SUFFIX.length()));
+                    && isChartDat(name.substring(0, name.length() - SPHERE_SUFFIX.length()));
             if (!isDat && !isSphere) {
                 continue;
             }
@@ -867,8 +895,8 @@ public final class NMAChartDatComparator {
             copyStream(zis, out);
             if (isDat) {
                 String base = name.substring(name.lastIndexOf('/') + 1);
-                ExporterPath id = parseExporterFilename(base);
-                found.add(new WorkspaceChart(id.structureDir, id.tunnelIndex, name, out));
+                ExporterPath id = parseAnyChartFilename(base);
+                found.add(new WorkspaceChart(id.structureDir, id.tunnelIndex, id.chartKind, name, out));
             }
         }
         return found;
@@ -889,11 +917,11 @@ public final class NMAChartDatComparator {
             if (child.isDirectory()) {
                 collectRecursively(root, child, found);
             } else {
-                ExporterPath id = parseExporterFilename(child.getName());
+                ExporterPath id = parseAnyChartFilename(child.getName());
                 if (id != null) {
                     String rel = child.getAbsolutePath()
                             .substring(root.getAbsolutePath().length()).replace(File.separatorChar, '/');
-                    found.add(new WorkspaceChart(id.structureDir, id.tunnelIndex,
+                    found.add(new WorkspaceChart(id.structureDir, id.tunnelIndex, id.chartKind,
                             rel.startsWith("/") ? rel.substring(1) : rel, child));
                 }
             }
@@ -930,7 +958,14 @@ public final class NMAChartDatComparator {
             String structureDir, int tunnelIndex) throws IOException {
         List<WorkspaceChart> matches = new ArrayList<>();
         for (WorkspaceChart chart : charts) {
-            if (chart.structureDir.equals(structureDir) && chart.tunnelIndex == tunnelIndex) {
+            // Filter on the chart KIND too. Now that the listing enumerates SNMV
+            // charts as well, a workspace holds outp_single-nma_tunnel_2.dat AND
+            // outp_combine-nma_tunnel_2.dat, which share a structure and tunnel
+            // index; without this the golden resolver would see two matches and
+            // hard-fail on a workspace that is perfectly fine.
+            if (chart.chartKind == ChartType.CNMV
+                    && chart.structureDir.equals(structureDir)
+                    && chart.tunnelIndex == tunnelIndex) {
                 matches.add(chart);
             }
         }
@@ -968,18 +1003,27 @@ public final class NMAChartDatComparator {
         if (args.length == 2 && "--list".equals(args[0])) {
             File temp = java.nio.file.Files.createTempDirectory("nma-ws-list").toFile();
             temp.deleteOnExit();
-            List<WorkspaceChart> charts = extractCombineCharts(new File(args[1]), temp);
+            List<WorkspaceChart> charts = extractCharts(new File(args[1]), temp);
             if (charts.isEmpty()) {
-                System.out.println("No exported CNMV chart in " + args[1]);
+                System.out.println("No exported NMA chart in " + args[1]);
                 return;
             }
-            System.out.printf("%-24s %-7s %-6s %-8s %-8s %s%n",
-                    "STRUCTURE", "TUNNEL", "TYPE", "COMBS", "SPHERES", "MODES (as displayed)");
+            System.out.printf("%-22s %-7s %-6s %-10s %-8s %s%n",
+                    "STRUCTURE", "TUNNEL", "TYPE", "MODES", "SPHERES", "MODE SET (as displayed)");
             for (WorkspaceChart chart : charts) {
                 ParsedChart parsed = parseDat(chart.datFile);
-                System.out.printf("%-24s %-7d %-6s %-8d %-8d %s%n",
-                        chart.structureDir, chart.tunnelIndex, parsed.type,
-                        parsed.modeCombinationCount, parsed.sphereCount, parsed.modesAsDisplayed());
+                // The same header int means different things per kind: for an SNMV it
+                // is the MODE COUNT, for a CNMV the number of mode COMBINATIONS. The
+                // SNMV number is the one that exposes a wrong-variant export — 14
+                // modes means the chart was computed at mode range 20, since the six
+                // trivial modes are dropped.
+                String modes = (parsed.type == ChartType.SNMV)
+                        ? String.valueOf(parsed.modeCombinationCount)
+                        : parsed.modeCombinationCount + " comb";
+                System.out.printf("%-22s %-7d %-6s %-10s %-8d %s%n",
+                        chart.structureDir, chart.tunnelIndex, parsed.type, modes,
+                        parsed.sphereCount,
+                        parsed.modeNumbers.length == 0 ? "-" : parsed.modesAsDisplayed());
             }
             return;
         }
