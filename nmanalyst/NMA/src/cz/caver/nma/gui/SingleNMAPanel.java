@@ -592,6 +592,18 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     public void notifyRenderingComplete(Rectangle2D plotArea) {
         sphereHeaderIndex.finalizeIndex(plotArea);
         modeHeaderIndex.finalizeIndex(plotArea);
+
+        // THE COMPLETION SIGNAL FOR THE DISPLAY INDICATOR.
+        //
+        // This runs as the last statement of SingleNMAPlot.draw, so by construction
+        // the draw has finished when we get here -- unlike a runnable posted after
+        // the dataset change, which the RepaintManager's coalescing lets overtake
+        // the paint entirely. endChartDisplayFeedback is idempotent and a no-op when
+        // no display is in flight, which matters because this callback also fires on
+        // every ordinary repaint (hover, resize, selection).
+        if (nmaController != null) {
+            nmaController.endChartDisplayFeedback("SingleNMAPlot.draw completed");
+        }
     }
 
     @Override

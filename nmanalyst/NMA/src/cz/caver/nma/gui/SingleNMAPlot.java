@@ -348,6 +348,13 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      */
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
+        // Wall-clock of the whole plot draw, including super.draw's cell loop.
+        // Logged only when it is slow enough to matter, so ordinary hover repaints
+        // do not flood the log. This is the measurement that settles whether the
+        // draw dominates the post-computation wait, or whether the time is going
+        // somewhere upstream.
+        final long drawStartMillis = System.currentTimeMillis();
+
         // === Reset render-state contract for the cursor overlay ===
         plotHasValidData = false;
         cellsRenderedThisFrame = false;
@@ -562,8 +569,25 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
         } finally {
             drawInProgress = false;
+            long drawMillis = System.currentTimeMillis() - drawStartMillis;
+            if (drawMillis >= DRAW_TIMING_LOG_THRESHOLD_MS) {
+                int columns = (dataset != null && dataset.getColumnKeys() != null)
+                        ? dataset.getColumnKeys().size() : -1;
+                int rows = (dataset != null && dataset.getRowKeys() != null)
+                        ? dataset.getRowKeys().size() : -1;
+                LOG.info("[DRAW_TIMING] SingleNMAPlot.draw took " + drawMillis + " ms for "
+                        + columns + " columns x " + rows + " rows = "
+                        + ((columns > 0 && rows > 0) ? columns * rows : -1) + " cells, "
+                        + cellsRenderedCount + " rendered");
+            }
         }
     }
+
+    /**
+     * Only log a draw that took at least this long. A full-chart draw for a large
+     * mode range is the case of interest; hover and selection repaints are not.
+     */
+    private static final long DRAW_TIMING_LOG_THRESHOLD_MS = 150L;
 
     // === Method to update rightLabelSphereArea with bounds awareness ===
     public void updateRightLabelSphereArea(Rectangle2D effectiveBounds) {

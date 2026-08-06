@@ -11709,6 +11709,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // then disagrees with the screen with no warning anywhere.
             recordDisplayedChartKey(displayedKey, DisplayProvenance.PRECISE_KEY);
 
+            // Hand the computation's progress bar over to a display one, BEFORE the
+            // dataset change that triggers the draw. Cleared from
+            // SingleNMAPlot.draw's completion callback, not from a runnable posted
+            // after this one -- see endChartDisplayFeedback's callers for why.
+            beginChartDisplayFeedback("Displaying chart ("
+                    + dataset.getDataItems().size() + " cells)");
+
             // Set the dataset
             setDataset(dataType, dataset);
 
@@ -11719,6 +11726,98 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " items (" + dataset.getVisibleItems().size() + " visible)");
         } catch (Exception ex) {
             LOG_NMA.error("Error displaying dataset: " + ex.getMessage(), ex);
+        }
+    }
+
+    // =========================================================================
+    // Chart DISPLAY feedback.
+    //
+    // The computation has a progress bar; the DISPLAY that follows it has none.
+    // For a large mode range the gap is long and silent: the computation bar
+    // disappears, the old chart stays on screen, the UI goes unresponsive while
+    // MatrixPlot.draw walks every cell on the EDT, and then the new columns appear
+    // all at once. Nothing tells the user the application is still working.
+    //
+    // This is indicator only. It does not touch the render, batch it, or move it
+    // off the EDT -- Swing painting cannot leave the EDT anyway. It hands over from
+    // the computation bar to a display bar so the wait is accounted for.
+    // =========================================================================
+
+    /** Non-null while a chart display is in flight; guarded by the EDT. */
+    private ProgressHandle chartDisplayProgress = null;
+
+    /** When the in-flight display began, for the hand-off timing log. */
+    private long chartDisplayStartMillis = 0L;
+
+    /**
+     * Starts the display indicator. EDT only.
+     *
+     * @param label what is being displayed, shown in the progress bar
+     */
+    private void beginChartDisplayFeedback(String label) {
+        // Several display paths reach here off the EDT (the workspace load runs on a
+        // worker, the tunnel-context rebind from event callbacks). Marshal rather
+        // than no-op: silently skipping was why the first version of this never
+        // fired on the fresh-compute path. The indicator still precedes the paint,
+        // because the paint is itself a queued repaint.
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> beginChartDisplayFeedback(label));
+            return;
+        }
+        if (chartDisplayProgress != null) {
+            // A display is already in flight; do not stack indicators.
+            return;
+        }
+        chartDisplayStartMillis = System.currentTimeMillis();
+        chartDisplayProgress = ProgressHandleFactory.createHandle(label);
+        chartDisplayProgress.start();
+        // Indeterminate: the draw is one uninterruptible call, so there is no
+        // fraction to report. Claiming a percentage here would be a lie.
+        chartDisplayProgress.switchToIndeterminate();
+        setChartWaitCursor(true);
+        LOG_NMA.info("[DISPLAY_PROGRESS] started: " + label);
+    }
+
+    /**
+     * Clears the display indicator. EDT only, idempotent, safe to call from a
+     * signal that also fires for ordinary repaints.
+     *
+     * @param reason where the completion signal came from, for the timing log
+     */
+    public void endChartDisplayFeedback(String reason) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> endChartDisplayFeedback(reason));
+            return;
+        }
+        if (chartDisplayProgress == null) {
+            return;
+        }
+        long elapsed = System.currentTimeMillis() - chartDisplayStartMillis;
+        try {
+            chartDisplayProgress.finish();
+        } finally {
+            chartDisplayProgress = null;
+            setChartWaitCursor(false);
+        }
+        LOG_NMA.info("[DISPLAY_PROGRESS] finished after " + elapsed + " ms (signal: " + reason + ")");
+    }
+
+    /** @return true while a chart display indicator is showing. */
+    public boolean isChartDisplayInProgress() {
+        return chartDisplayProgress != null;
+    }
+
+    /** Wait cursor on the application frame, so the whole window reads as busy. */
+    private void setChartWaitCursor(boolean waiting) {
+        try {
+            java.awt.Frame frame = WindowManager.getDefault().getMainWindow();
+            if (frame != null) {
+                frame.setCursor(waiting
+                        ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.WAIT_CURSOR)
+                        : java.awt.Cursor.getDefaultCursor());
+            }
+        } catch (Exception ex) {
+            LOG_NMA.debug("Could not set wait cursor: " + ex.getMessage());
         }
     }
 
@@ -12450,6 +12549,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // Then set as current dataset
                     recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
+                    beginChartDisplayFeedback("Displaying partial chart ("
+                            + tempDataset.getDataItems().size() + " cells)");
                     setDataset(dataType, tempDataset);
 
                     LOG_NMA.info("Updated progressive results with " + tempDataset.getDataItems().size() + " items");
@@ -13456,8 +13557,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Estimates computation feasibility without limiting scientific
      * functionality. Only provides warnings about potential memory issues.
      */
+    /**
+     * Diagnostic override forcing the "large computation" path on.
+     * <p>
+     * {@code -J-Dnma.force.large.computation=true} makes
+     * {@link #isComputationFeasible} report infeasible regardless of the estimate,
+     * which turns on {@code updateProgressiveResults} — the partial-display
+     * mechanism that is present but effectively never reached, because the heap
+     * estimate does not trip on an ordinary machine. DEFAULT IS UNCHANGED: absent
+     * the property, behaviour is exactly as before.
+     */
+    private static final String FORCE_LARGE_COMPUTATION_PROPERTY = "nma.force.large.computation";
+
     private boolean isComputationFeasible(Structure structure, NMAResult nmaResult, Tunnel tunnel) {
         if (structure == null || nmaResult == null || tunnel == null) {
+            return false;
+        }
+
+        if (Boolean.getBoolean(FORCE_LARGE_COMPUTATION_PROPERTY)) {
+            LOG_NMA.warn("[FORCE_LARGE] -D" + FORCE_LARGE_COMPUTATION_PROPERTY + " is set:"
+                    + " reporting the computation as INFEASIBLE to force the optimized path"
+                    + " and enable progressive display updates. This is a diagnostic override,"
+                    + " not a memory judgement.");
             return false;
         }
 
@@ -14532,6 +14653,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + dataset.getDataItems().size() + " items");
 
                 recordDisplayedChartKey(cacheKey, DisplayProvenance.PRECISE_KEY);
+                beginChartDisplayFeedback("Displaying chart ("
+                        + dataset.getDataItems().size() + " cells)");
                 setDataset(dataType, dataset);
                 setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                 enableSingleNMACursors();
@@ -27873,6 +27996,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Apply single mode dataset if found
         if (foundSingleModeDataset && singleModeDataset != null) {
+            beginChartDisplayFeedback("Displaying chart ("
+                    + singleModeDataset.getDataItems().size() + " cells)");
             LOG_NMA.info("Applying single mode dataset for tunnel: " + tunnel.getName()
                     + " (ID:" + tunnel.getInternalId() + ") with " + singleModeDataset.getDataItems().size() + " items");
 
@@ -42006,6 +42131,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                         Structure selectedStruct = getSelectedStructure();
                         if (selectedStruct != null && selectedStruct.equals(structure)) {
+                            beginChartDisplayFeedback("Displaying chart ("
+                                    + loadedDataset.getDataItems().size() + " cells)");
                             setDataset(NMADataType.NMA, loadedDataset);
                             setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                             enableSingleNMACursors();
