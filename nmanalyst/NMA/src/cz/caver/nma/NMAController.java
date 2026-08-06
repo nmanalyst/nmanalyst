@@ -27738,46 +27738,80 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         boolean foundSingleModeDataset = false;
         NMADataset singleModeDataset = null;
 
-        // ============ Search in chartCacheManager SNMV cache ============
-        for (TunnelChartResult key : chartCacheManager.getSnmvDatasetsMap().keySet()) {
-            if (key.getStructure().equals(structure)
-                    && key.getTunnel() != null
-                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+        // ============ PRIMARY: validated access with the PRECISE key ============
+        //
+        // BRANCH ORDER IS LOAD-BEARING. This precise lookup used to run SECOND, as a
+        // fallback for the loose scan below. That was backwards: the loose scan
+        // matches on structure and tunnel internal id ONLY -- no modeRange, no
+        // amplitude, no chainIds, no activeModeIndices -- took the first
+        // ConcurrentHashMap hit and stopped. On a multi-variant SNMV cache that put
+        // an ARBITRARY variant on screen, so switching tunnels could show the
+        // 20-mode chart while the sliders read 200, silently. Precise first, loose
+        // only when precise finds nothing.
+        ModeExploration singleModeExpl = getModeExplorationForTunnel(structure, tunnel, false);
+        if (singleModeExpl != null && singleModeExpl.getTunnel() != null
+                && singleModeExpl.getTunnel().getInternalId() == tunnel.getInternalId()) {
+            TunnelChartResult cacheKey = getTunnelChartResult(singleModeExpl);
 
-                NMADataset dataset = chartCacheManager.getSnmvDatasetsMap().get(key);
-                if (dataset != null && !dataset.getDataItems().isEmpty() && hasRequiredProperties(dataset)) {
-                    LOG_NMA.info("Found single mode dataset in chartCacheManager for tunnel: " + tunnel.getName()
-                            + " (ID:" + tunnel.getInternalId() + ") with " + dataset.getDataItems().size() + " items");
+            LOG_NMA.debug("Searching chartCacheManager with validated access, key: " + cacheKey);
+
+            // Use validated getSNMVDataset which checks generation
+            Optional<NMADataset> cachedDataset = chartCacheManager.getSNMVDataset(cacheKey);
+            if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
+                NMADataset dataset = cachedDataset.get();
+                if (hasRequiredProperties(dataset)) {
+                    LOG_NMA.info("SNMV display for tunnel " + tunnel.getName()
+                            + " (ID:" + tunnel.getInternalId() + "): PRECISE key match, "
+                            + describeChartVariant(cacheKey) + ", "
+                            + dataset.getDataItems().size() + " items");
                     singleModeDataset = dataset;
                     foundSingleModeDataset = true;
-                    break;
                 }
             }
+        } else {
+            LOG_NMA.debug("No ModeExploration available for cache key construction");
         }
 
-        // ============ Alternative: Use validated access via getSNMVDataset ============
+        // ============ FALLBACK: loose structure-and-tunnel scan ============
+        //
+        // Kept because onWorkspaceLoadFinished can reach here at a moment when the
+        // ModeExploration is not yet consistent, so the precise lookup legitimately
+        // finds nothing and this is the only way to get a chart on screen at all.
+        // But it now collects EVERY candidate and defers to selectChartVariant
+        // instead of taking whichever the iterator produced first, so the choice is
+        // deterministic and logged -- the same helper the export uses.
         if (!foundSingleModeDataset) {
-            // Build a cache key to search with
-            ModeExploration modeExpl = getModeExplorationForTunnel(structure, tunnel, false);  // or true for combined
-            if (modeExpl != null && modeExpl.getTunnel() != null
-                    && modeExpl.getTunnel().getInternalId() == tunnel.getInternalId()) {
-                TunnelChartResult cacheKey = getTunnelChartResult(modeExpl);
-
-                LOG_NMA.debug("Searching chartCacheManager with validated access, key: " + cacheKey);
-
-                // Use validated getSNMVDataset which checks generation
-                Optional<NMADataset> cachedDataset = chartCacheManager.getSNMVDataset(cacheKey);
-                if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
-                    NMADataset dataset = cachedDataset.get();
-                    if (hasRequiredProperties(dataset)) {
-                        LOG_NMA.info("Found single mode dataset via validated access for tunnel: " + tunnel.getName()
-                                + " (ID:" + tunnel.getInternalId() + ") with " + dataset.getDataItems().size() + " items");
-                        singleModeDataset = dataset;
-                        foundSingleModeDataset = true;
+            List<TunnelChartResult> looseCandidates = new ArrayList<>();
+            for (TunnelChartResult key : chartCacheManager.getSnmvDatasetsMap().keySet()) {
+                if (key.getStructure() != null && key.getStructure().equals(structure)
+                        && key.getTunnel() != null
+                        && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+                    NMADataset dataset = chartCacheManager.getSnmvDatasetsMap().get(key);
+                    if (dataset != null && !dataset.getDataItems().isEmpty()
+                            && hasRequiredProperties(dataset)) {
+                        looseCandidates.add(key);
                     }
                 }
-            } else {
-                LOG_NMA.debug("No ModeExploration available for cache key construction");
+            }
+            if (looseCandidates.size() > 1) {
+                LOG_NMA.warn("SNMV display for tunnel " + tunnel.getName()
+                        + " fell back to the loose scan with " + looseCandidates.size()
+                        + " cached variants to choose between. The precise key found nothing, so"
+                        + " the chart about to be shown may not match the current mode range and"
+                        + " amplitude. See the selection line that follows for what was chosen.");
+            }
+            if (!looseCandidates.isEmpty()) {
+                TunnelChartResult chosen
+                        = selectChartVariant(looseCandidates, false, structure, tunnel, "display");
+                NMADataset dataset = chartCacheManager.getSnmvDatasetsMap().get(chosen);
+                if (dataset != null && !dataset.getDataItems().isEmpty()) {
+                    LOG_NMA.info("SNMV display for tunnel " + tunnel.getName()
+                            + " (ID:" + tunnel.getInternalId() + "): FALLBACK loose scan chose "
+                            + describeChartVariant(chosen) + " from " + looseCandidates.size()
+                            + " candidate(s), " + dataset.getDataItems().size() + " items");
+                    singleModeDataset = dataset;
+                    foundSingleModeDataset = true;
+                }
             }
         }
 
@@ -27829,42 +27863,65 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         boolean foundCombinedModeDataset = false;
         NMADataset combinedModeDataset = null;
 
-        for (TunnelChartResult key : combinationPrecomputedDatasets.keySet()) {
-            if (key.getStructure().equals(structure)
-                    && key.getTunnel() != null
-                    && key.getTunnel().getInternalId() == tunnel.getInternalId() //&& key.isCombined() -- TODO: Method should be implemented in TunnelChartResult?
-                    ) {
+        // ============ PRIMARY: validated access with the PRECISE key ============
+        // Same inversion as the SNMV half above, for the same reason. The CNMV is
+        // less exposed in practice because a genuine CNMV compute evicts its
+        // siblings, but the loose scan below reads combinationPrecomputedDatasets,
+        // which that eviction does NOT touch, so multiple variants can sit there.
+        ModeExploration combinedModeExpl = getModeExplorationForTunnel(structure, tunnel, true);
+        if (combinedModeExpl != null && combinedModeExpl.getTunnel() != null
+                && combinedModeExpl.getTunnel().getInternalId() == tunnel.getInternalId()) {
+            TunnelChartResult cacheKey = getTunnelChartResult(combinedModeExpl);
 
-                NMADataset dataset = combinationPrecomputedDatasets.get(key);
-                if (dataset != null && !dataset.getDataItems().isEmpty()
-                        && hasRequiredProperties(dataset)) {
-                    LOG_NMA.info("Found combined mode dataset for tunnel: " + tunnel.getName()
-                            + " (ID:" + tunnel.getInternalId() + ") with " + dataset.getDataItems().size() + " items");
+            LOG_NMA.debug("Searching chartCacheManager for combined dataset with key: " + cacheKey);
+
+            Optional<NMACombinationDataset> cachedCombinedDataset = chartCacheManager.getCNMVDataset(cacheKey);
+            if (cachedCombinedDataset.isPresent() && !cachedCombinedDataset.get().isEmpty()) {
+                NMADataset dataset = cachedCombinedDataset.get();  // NMACombinationDataset extends NMADataset
+                if (hasRequiredProperties(dataset)) {
+                    LOG_NMA.info("CNMV display for tunnel " + tunnel.getName()
+                            + " (ID:" + tunnel.getInternalId() + "): PRECISE key match, "
+                            + describeChartVariant(cacheKey) + ", "
+                            + dataset.getDataItems().size() + " items");
                     combinedModeDataset = dataset;
                     foundCombinedModeDataset = true;
-                    break;
                 }
             }
         }
 
-        // ============ NEW: Also search in chartCacheManager for combined datasets ============
+        // ============ FALLBACK: loose scan of combinationPrecomputedDatasets ============
         if (!foundCombinedModeDataset) {
-            ModeExploration modeExpl = getModeExplorationForTunnel(structure, tunnel, true);  // or true for combined
-            if (modeExpl != null && modeExpl.getTunnel() != null
-                    && modeExpl.getTunnel().getInternalId() == tunnel.getInternalId()) {
-                TunnelChartResult cacheKey = getTunnelChartResult(modeExpl);
-
-                LOG_NMA.debug("Searching chartCacheManager for combined dataset with key: " + cacheKey);
-
-                Optional<NMACombinationDataset> cachedCombinedDataset = chartCacheManager.getCNMVDataset(cacheKey);
-                if (cachedCombinedDataset.isPresent() && !cachedCombinedDataset.get().isEmpty()) {
-                    NMADataset dataset = cachedCombinedDataset.get();  // NMACombinationDataset extends NMADataset
-                    if (hasRequiredProperties(dataset)) {
-                        LOG_NMA.info("Found combined mode dataset in chartCacheManager for tunnel: " + tunnel.getName()
-                                + " (ID:" + tunnel.getInternalId() + ") with " + dataset.getDataItems().size() + " items");
-                        combinedModeDataset = dataset;
-                        foundCombinedModeDataset = true;
+            List<TunnelChartResult> looseCombinedCandidates = new ArrayList<>();
+            for (TunnelChartResult key : combinationPrecomputedDatasets.keySet()) {
+                if (key.getStructure() != null && key.getStructure().equals(structure)
+                        && key.getTunnel() != null
+                        && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+                    NMADataset dataset = combinationPrecomputedDatasets.get(key);
+                    if (dataset != null && !dataset.getDataItems().isEmpty()
+                            && hasRequiredProperties(dataset)) {
+                        looseCombinedCandidates.add(key);
                     }
+                }
+            }
+            if (looseCombinedCandidates.size() > 1) {
+                LOG_NMA.warn("CNMV display for tunnel " + tunnel.getName()
+                        + " fell back to the loose scan with " + looseCombinedCandidates.size()
+                        + " cached variants to choose between. The precise key found nothing, so"
+                        + " the chart about to be shown may not match the current parameters."
+                        + " See the selection line that follows for what was chosen.");
+            }
+            if (!looseCombinedCandidates.isEmpty()) {
+                TunnelChartResult chosen = selectChartVariant(
+                        looseCombinedCandidates, true, structure, tunnel, "display");
+                NMADataset dataset = combinationPrecomputedDatasets.get(chosen);
+                if (dataset != null && !dataset.getDataItems().isEmpty()) {
+                    LOG_NMA.info("CNMV display for tunnel " + tunnel.getName()
+                            + " (ID:" + tunnel.getInternalId() + "): FALLBACK loose scan chose "
+                            + describeChartVariant(chosen) + " from "
+                            + looseCombinedCandidates.size() + " candidate(s), "
+                            + dataset.getDataItems().size() + " items");
+                    combinedModeDataset = dataset;
+                    foundCombinedModeDataset = true;
                 }
             }
         }
@@ -32165,7 +32222,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // loop took whichever variant the map iterator produced first and skipped
             // the rest at DEBUG level; that silently saved a modeRange-20 chart from a
             // workspace whose slider read 183. Grouping first lets the choice be
-            // deliberate and the drops loud. See selectChartVariantToExport.
+            // deliberate and the drops loud. See selectChartVariant.
             Map<Integer, List<TunnelChartResult>> snmvKeysByTunnel = new LinkedHashMap<>();
             for (Map.Entry<TunnelChartResult, NMADataset> cacheEntry : chartCacheManager.getSnmvDatasetsMap().entrySet()) {
                 TunnelChartResult candidateKey = cacheEntry.getKey();
@@ -32190,7 +32247,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (Map.Entry<Integer, List<TunnelChartResult>> perTunnel : snmvKeysByTunnel.entrySet()) {
                 Tunnel tunnel = perTunnel.getValue().get(0).getTunnel();
                 TunnelChartResult tunnelChartResult
-                        = selectChartVariantToExport(perTunnel.getValue(), false, structure, tunnel);
+                        = selectChartVariant(perTunnel.getValue(), false, structure, tunnel, "export");
                 NMADataset datasetToSave = chartCacheManager.getSnmvDatasetsMap().get(tunnelChartResult);
                 if (datasetToSave == null || datasetToSave.isEmpty()) {
                     LOG_NMA.warn("Selected SNMV variant vanished from the cache for tunnel "
@@ -32322,7 +32379,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (Map.Entry<Integer, List<TunnelChartResult>> perTunnel : cnmvKeysByTunnel.entrySet()) {
                 Tunnel tunnel = perTunnel.getValue().get(0).getTunnel();
                 TunnelChartResult tunnelChartResult
-                        = selectChartVariantToExport(perTunnel.getValue(), true, structure, tunnel);
+                        = selectChartVariant(perTunnel.getValue(), true, structure, tunnel, "export");
                 NMACombinationDataset datasetToSave
                         = chartCacheManager.getCnmvDatasetsMap().get(tunnelChartResult);
                 if (datasetToSave == null || datasetToSave.isEmpty()) {
@@ -43772,8 +43829,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Chooses WHICH cached chart variant the workspace export writes for one
-     * tunnel, and says loudly what it dropped.
+     * Chooses WHICH cached chart variant to use for one tunnel, and says loudly
+     * what it passed over.
+     * <p>
+     * Shared by BOTH paths deliberately: the workspace export ({@code purpose =
+     * "export"}) deciding which variant a tunnel's single file holds, and the
+     * display fallback in {@code applyDatasetForTunnelContext}
+     * ({@code purpose = "display"}) deciding which variant goes on screen when the
+     * precise key-matched lookup found nothing. Those were two separate
+     * arbitrary-iteration-order decisions, and because both were arbitrary they
+     * often agreed by luck, which is why the export defect was hard to see. One
+     * piece of code now makes the decision on the read path and the write path.
      * <p>
      * The export writes one file per tunnel by design — the filename convention
      * and the record layout are unchanged — but the cache is keyed on the full
@@ -43802,21 +43868,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param tunnel the tunnel being exported
      * @return the key to write; never null
      */
-    private TunnelChartResult selectChartVariantToExport(List<TunnelChartResult> candidates,
-            boolean combined, Structure structure, Tunnel tunnel) {
+    private TunnelChartResult selectChartVariant(List<TunnelChartResult> candidates,
+            boolean combined, Structure structure, Tunnel tunnel, String purpose) {
         String kind = combined ? "CNMV" : "SNMV";
 
         // LEVEL 1: the recorded displayed key.
         TunnelChartResult recorded
                 = getRecordedDisplayedChartKey(combined, structure, tunnel.getInternalId());
         if (recorded != null && candidates.contains(recorded)) {
-            logExportSelection(kind, tunnel, recorded, candidates,
+            logChartVariantSelection(kind, purpose, tunnel, recorded, candidates,
                     "LEVEL 1 (recorded displayed variant)", false);
             return recorded;
         }
 
         if (candidates.size() == 1) {
-            logExportSelection(kind, tunnel, candidates.get(0), candidates,
+            logChartVariantSelection(kind, purpose, tunnel, candidates.get(0), candidates,
                     "LEVEL 1 (only one cached variant)", false);
             return candidates.get(0);
         }
@@ -43842,7 +43908,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         if (!sequencesTie) {
-            logExportSelection(kind, tunnel, best, candidates,
+            logChartVariantSelection(kind, purpose, tunnel, best, candidates,
                     "LEVEL 2 (most recently cached; no displayed variant was recorded"
                     + " for this tunnel)", true);
             return best;
@@ -43852,10 +43918,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // which means the cache was populated by a path that bypassed putSNMVDataset
         // or putCNMVDataset.
         TunnelChartResult first = candidates.get(0);
-        logExportSelection(kind, tunnel, first, candidates,
+        logChartVariantSelection(kind, purpose, tunnel, first, candidates,
                 "LEVEL 3 (ARBITRARY map iteration order: no displayed variant recorded and"
-                + " no write sequence on any candidate). The saved chart may not be the one"
-                + " that was on screen", true);
+                + " no write sequence on any candidate)", true);
         return first;
     }
 
@@ -43870,17 +43935,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * <p>
      * Levels 2 and 3 additionally WARN, because there the choice is a fallback.
      */
-    private void logExportSelection(String kind, Tunnel tunnel, TunnelChartResult chosen,
-            List<TunnelChartResult> candidates, String level, boolean warn) {
+    private void logChartVariantSelection(String kind, String purpose, Tunnel tunnel,
+            TunnelChartResult chosen, List<TunnelChartResult> candidates, String level, boolean warn) {
         StringBuilder sb = new StringBuilder();
-        sb.append(kind).append(" export selection for tunnel ").append(tunnel.getName())
+        sb.append(kind).append(' ').append(purpose).append(" selection for tunnel ")
+                .append(tunnel.getName())
                 .append(" (CAVER id ").append(tunnel.getId()).append("): ")
-                .append(candidates.size()).append(" cached variant(s), one file written — ")
+                .append(candidates.size()).append(" cached variant(s) — ")
                 .append(level).append('.')
-                .append("\n  WRITING: ").append(describeChartVariant(chosen));
+                .append("\n  CHOSEN:     ").append(describeChartVariant(chosen));
         for (TunnelChartResult candidate : candidates) {
             if (!candidate.equals(chosen)) {
-                sb.append("\n  NOT WRITTEN: ").append(describeChartVariant(candidate));
+                sb.append("\n  NOT CHOSEN: ").append(describeChartVariant(candidate));
             }
         }
         if (warn) {
