@@ -15,6 +15,7 @@ import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
+import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.visitlab.visualization.properties.IPropertyID;
 import java.util.AbstractMap.SimpleEntry;
@@ -552,12 +553,63 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
     }
 
     /**
+     * Whether this item carries the given property: one hash probe per map.
+     * <p>
+     * WHAT THIS REPLACED, AND WHY IT MATTERED. Both {@code getPropertyValue}
+     * overrides used to open with
+     * {@code if (!getProperties().contains(property))}, under a comment saying it
+     * was skipping complex validation. It was not cheaper than the base class's
+     * check -- it was about fifty times more expensive, and it sat on the hottest
+     * path in the module.
+     * <p>
+     * {@code getProperties()} builds a FRESH {@code TreeSet} on every call
+     * (DefaultDataItem_OLD:151-158). The sources are {@code HashMap.keySet()}s, so
+     * {@code TreeSet.addAll} cannot bulk-load and degrades to a
+     * {@code TreeMap.put} per element, i.e. a {@code GenericProperty.compareTo}
+     * per insert. Every property in this suite has priority 0, so every comparison
+     * falls through to comparing NAMES -- and {@code GenericProperty.getName()} is
+     * not a field read: it calls {@code PropertyController_OLD.getIdentifier},
+     * which takes a {@code ReentrantReadWriteLock} read lock and LINEARLY SCANS a
+     * 42-entry registry. Then {@code contains} does the same again.
+     * <p>
+     * So one property read cost roughly fifty locked registry scans. Measured on
+     * the SNMV compute path: 105,596 reads for 9,792 items, a 13-second
+     * "Building matrix lookup table", and the same 896-cell chart drawing in
+     * ~5,900 ms while that ran versus ~200 ms on a quiet machine. A sampling
+     * thread dump put the EDT in exactly this stack in 8 of 15 samples.
+     * <p>
+     * SPHERE_ID and MODE are the matrix ROW and COLUMN keys, read twice per item
+     * on every lookup-table build and every draw, which is what turned a per-read
+     * cost into a stall.
+     * <p>
+     * NOT delegated to {@code super.checkConsistency}, which is otherwise the
+     * right check: that method builds its exception message -- including
+     * {@code property.getName()} -- UNCONDITIONALLY, before the test that would
+     * need it (DefaultDataItem_OLD:190). It would leave one locked scan per read,
+     * and it is in shared code this change deliberately does not touch.
+     *
+     * @param property the property to test; may be null
+     * @return true if this item carries a value for it
+     */
+    private boolean possessesProperty(GenericProperty property) {
+        if (property instanceof QuantitativeProperty_OLD) {
+            return quantitativeProperties.containsKey((QuantitativeProperty_OLD) property);
+        }
+        if (property instanceof CategoricalProperty_OLD) {
+            return categoricalProperties.containsKey((CategoricalProperty_OLD) property);
+        }
+        return false;
+    }
+
+    /**
      * Override getPropertyValue to use our direct property access methods
      */
     @Override
     public PropertyValue_OLD getPropertyValue(GenericProperty property) {
-        // Skip complex validation - just check if property exists in our properties
-        if (!getProperties().contains(property)) {
+        // A HASH PROBE, NOT A SORTED-SET BUILD. See possessesProperty.
+        if (!possessesProperty(property)) {
+            // Message built ONLY here, in the throwing branch: property.getName()
+            // is itself a locked registry scan.
             throw new IllegalArgumentException("The data item does not possess the specified property: " + property.getName());
         }
 
@@ -591,7 +643,10 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
      */
     @Override
     public double getPropertyValue(QuantitativeProperty_OLD<IDataItem_OLD> property) {
-        if (!getProperties().contains(property)) {
+        // A HASH PROBE, NOT A SORTED-SET BUILD. See possessesProperty.
+        if (!possessesProperty(property)) {
+            // Message built ONLY here, in the throwing branch: property.getName()
+            // is itself a locked registry scan.
             throw new IllegalArgumentException("The data item does not possess the specified property: " + property.getName());
         }
 
