@@ -130,7 +130,8 @@ public class SingleNMAChartExport {
      * Loads binary data with enhanced validation to ensure data integrity.
      */
     private static boolean loadBinaryDataWithValidationDebug(File mainFile, File sphereFile, double amplitude,
-            Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd) throws IOException {
+            Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd,
+            int tunnelInternalId) throws IOException {
 
         // Calculate buffer size for optimal performance
         int bufferSize = calculateOptimalBufferSize(mainFile.length());
@@ -199,8 +200,7 @@ public class SingleNMAChartExport {
                         sphereFile,
                         amplitude,
                         modeMap,
-                        dataItemsToAdd
-                );
+                        dataItemsToAdd, tunnelInternalId);
             }
 
             // Read counts
@@ -235,7 +235,7 @@ public class SingleNMAChartExport {
             }
 
             // Process data items with sphere debugging
-            boolean result = readDataItemsWithDebug(dis, ois, modeCount, sphereCount, amplitude, modeMap, dataItemsToAdd, debugWriter);
+            boolean result = readDataItemsWithDebug(dis, ois, modeCount, sphereCount, amplitude, tunnelInternalId, modeMap, dataItemsToAdd, debugWriter);
 
             // Close debug writer
             if (debugWriter != null) {
@@ -257,7 +257,8 @@ public class SingleNMAChartExport {
      * Reads data items with additional debugging of sphere objects.
      */
     private static boolean readDataItemsWithDebug(DataInputStream dis, ObjectInputStream ois,
-            int modeCount, int sphereCount, double amplitude, Map<Double, NMA> modeMap,
+            int modeCount, int sphereCount, double amplitude, int tunnelInternalId,
+            Map<Double, NMA> modeMap,
             List<NMADataItem> dataItemsToAdd, PrintWriter debugWriter) throws IOException {
 
         int itemsRead = 0;
@@ -330,7 +331,7 @@ public class SingleNMAChartExport {
                         // === CRITICAL FIX: Cache sphere index from file position ===
                         // Items are stored in mode-major order: all spheres for mode 0, then mode 1, etc.
                         int sphereIndex = i % sphereCount;
-                        item.setSphereId(sphereIndex);
+                        item.setComputedSphereIdentity(sphereIndex, tunnelInternalId);
 
                         // Store values explicitly
                         if (overlap != 0) {
@@ -419,7 +420,7 @@ public class SingleNMAChartExport {
      * @throws IOException If an I/O error occurs.
      */
     public static NMADataset loadSingleNMAChart(String fileName, Structure structure,
-            double amplitude, NMAController nmaController) throws IOException {
+            double amplitude, int tunnelInternalId, NMAController nmaController) throws IOException {
         LOG_NMA.info("Loading SingleNMAChart from file: " + fileName);
         NMADataset dataset = new NMADataset();
 
@@ -470,7 +471,7 @@ public class SingleNMAChartExport {
 
         // Call the enhanced loading method with proper validation
         try {
-            boolean loadSuccess = loadBinaryDataWithValidationDebug(mainFile, sphereFile, amplitude, modeMap, dataItemsToAdd);
+            boolean loadSuccess = loadBinaryDataWithValidationDebug(mainFile, sphereFile, amplitude, modeMap, dataItemsToAdd, tunnelInternalId);
 
             if (!loadSuccess || dataItemsToAdd.isEmpty()) {
                 LOG_NMA.warn("Loading data failed or no data items loaded");
@@ -509,7 +510,8 @@ public class SingleNMAChartExport {
      * Loads binary data with enhanced validation to ensure data integrity.
      */
     private static boolean loadBinaryDataWithValidation(File mainFile, File sphereFile, double amplitude,
-            Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd) throws IOException {
+            Map<Double, NMA> modeMap, List<NMADataItem> dataItemsToAdd,
+            int tunnelInternalId) throws IOException {
 
         // Calculate buffer size for optimal performance
         int bufferSize = calculateOptimalBufferSize(mainFile.length());
@@ -536,8 +538,7 @@ public class SingleNMAChartExport {
                         sphereFile,
                         amplitude,
                         modeMap,
-                        dataItemsToAdd
-                );
+                        dataItemsToAdd, tunnelInternalId);
             }
 
             // Read counts
@@ -554,7 +555,7 @@ public class SingleNMAChartExport {
             verifySphereFileObjectCount(sphereFile, modeCount * sphereCount);
 
             // Process data items
-            return readDataItems(dis, ois, modeCount, sphereCount, amplitude, modeMap, dataItemsToAdd);
+            return readDataItems(dis, ois, modeCount, sphereCount, amplitude, tunnelInternalId, modeMap, dataItemsToAdd);
         }
     }
 
@@ -566,7 +567,8 @@ public class SingleNMAChartExport {
      */
     private static boolean loadBinaryDataWithoutHeaders(DataInputStream dis, ObjectInputStream ois,
             File mainFile, File sphereFile, double amplitude, Map<Double, NMA> modeMap,
-            List<NMADataItem> dataItemsToAdd) throws IOException {
+            List<NMADataItem> dataItemsToAdd,
+            int tunnelInternalId) throws IOException {
 
         try {
             // Try to guess counts by reading a small sample
@@ -590,7 +592,7 @@ public class SingleNMAChartExport {
             LOG_NMA.info("Using estimated mode count: " + estimatedModeCount);
             int estimatedSphereCount = 50; // Common default
 
-            return readDataItems(newDis, newOis, estimatedModeCount, estimatedSphereCount, amplitude, modeMap, dataItemsToAdd);
+            return readDataItems(newDis, newOis, estimatedModeCount, estimatedSphereCount, amplitude, tunnelInternalId, modeMap, dataItemsToAdd);
         } catch (Exception e) {
             LOG_NMA.error("Error reading older format file: " + e.getMessage());
             return false;
@@ -601,7 +603,8 @@ public class SingleNMAChartExport {
      * Reads data items from the streams.
      */
     private static boolean readDataItems(DataInputStream dis, ObjectInputStream ois,
-            int modeCount, int sphereCount, double amplitude, Map<Double, NMA> modeMap,
+            int modeCount, int sphereCount, double amplitude, int tunnelInternalId,
+            Map<Double, NMA> modeMap,
             List<NMADataItem> dataItemsToAdd) throws IOException {
 
         int itemsRead = 0;
@@ -654,7 +657,7 @@ public class SingleNMAChartExport {
                         // === CRITICAL FIX: Cache sphere index from file position ===
                         // Items are stored in mode-major order, so sphere index = i % sphereCount
                         int sphereIndex = i % sphereCount;
-                        item.setSphereId(sphereIndex);
+                        item.setComputedSphereIdentity(sphereIndex, tunnelInternalId);
 
                         if (validItemsAdded < 5) {
                             LOG_NMA.info("DIAGNOSTIC: Set sphereId=" + sphereIndex + " for item " + validItemsAdded

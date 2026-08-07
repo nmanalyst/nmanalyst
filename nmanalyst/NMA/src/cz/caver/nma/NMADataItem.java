@@ -296,12 +296,201 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
 
     private int sphereId = -1;
 
-    public void setSphereId(int sphereId) {
+    /**
+     * The internal id of the tunnel this item's {@link #sphereId} is an index into,
+     * or -1 when unknown.
+     * <p>
+     * WHY THE ITEM RECORDS THIS. SPHERE_ID is the matrix ROW KEY, read twice per
+     * item when a lookup table is built and twice per item on every draw. Resolving
+     * it dynamically costs four controller lookups plus a linear scan of the
+     * tunnel's spheres: measured at 23 seconds for 11,840 items, and it is why
+     * 896-cell draws took 6-7 seconds while an 11,840-cell draw took 930 ms once
+     * the values were cached.
+     * <p>
+     * Caching the index alone is NOT safe, and this field is what makes it safe.
+     * Without it the reader has only {@code sphereId >= 0} and must consult current
+     * state to guess whether that index still means anything — reconstruction, and
+     * the reason the answer could be wrong in four ways: a tunnel mismatch, a
+     * duplicate sphere resolving to the first occurrence, the dynamic-structure
+     * fallback assigning indices by call order, and snapshot drift between compute
+     * and read. Recording the tunnel at the moment the index is known replaces the
+     * guess with a check.
+     * <p>
+     * This is the same correction already made for the conformer provenance line,
+     * the achieved conformer sweep and the displayed chart key: record the fact
+     * when it is known, do not rebuild it afterwards.
+     */
+    private int computedForTunnelInternalId = -1;
+
+    /**
+     * Records the sphere index AND the tunnel it indexes into, together.
+     * <p>
+     * There is deliberately no single-argument setter. One would have to fill the
+     * tunnel id by consulting current state, which is precisely the inference this
+     * field exists to remove — it would reappear at a different call site. Every
+     * caller knows its tunnel: the compute loop has it from the ModeExploration,
+     * {@code recalculateSphereIds} recalculated against one, and the two chart
+     * loaders are loading a chart for one.
+     *
+     * @param sphereId the index of this item's sphere within the tunnel's snapshot
+     * @param tunnelInternalId the internal id of that tunnel
+     */
+    public void setComputedSphereIdentity(int sphereId, int tunnelInternalId) {
         this.sphereId = sphereId;
+        this.computedForTunnelInternalId = tunnelInternalId;
     }
 
     public int getSphereId() {
         return sphereId;
+    }
+
+    /** @return the tunnel this item's sphere index belongs to, or -1 if unknown. */
+    public int getComputedForTunnelInternalId() {
+        return computedForTunnelInternalId;
+    }
+
+    /**
+     * Whether a cached sphere index may be trusted, or resolution must run.
+     * <p>
+     * Static and pure so the whole fast-path decision is testable without a
+     * controller, a property registry or the platform. Asserting this predicate is
+     * therefore equivalent to asserting the slow path was not taken.
+     *
+     * @param sphereId the recorded index, or -1 if none
+     * @param computedForTunnelId the tunnel that index belongs to, or -1 if unknown
+     * @param currentTunnelId the tunnel being displayed now, or -1 if unknown
+     * @return true when the cached index is provably about the current tunnel
+     */
+    public static boolean canUseCachedSphereId(int sphereId, int computedForTunnelId,
+            int currentTunnelId) {
+        return sphereId >= 0
+                && computedForTunnelId >= 0
+                && currentTunnelId >= 0
+                && computedForTunnelId == currentTunnelId;
+    }
+
+    /**
+     * Why a sphere-id resolution ended as it did.
+     * <p>
+     * Splits what {@code -1} used to conflate. A caller seeing -1 could not tell a
+     * tunnel mismatch from a sphere that was simply not found, from a missing
+     * context, and the numeric return still cannot — so -1 remains the value for
+     * every failure and this reports the reason alongside it.
+     */
+    /**
+     * The internal id of the tunnel currently active for a structure, or -1 when
+     * there is none. Cheap: one controller map lookup, no sphere scanning.
+     */
+    private int currentActiveTunnelInternalId(Structure structure) {
+        if (structure == null || nmaController == null) {
+            return -1;
+        }
+        Tunnel activeTunnel = nmaController.getActiveTunnelByStruct(structure);
+        return (activeTunnel == null) ? -1 : activeTunnel.getInternalId();
+    }
+
+    /**
+     * The last tunnel-mismatch pair reported, so the WARN fires ONCE PER BATCH
+     * rather than once per item.
+     * <p>
+     * A dataset is per tunnel, so when this condition holds it holds for EVERY item
+     * in it. At 11,840 items a per-item line would emit 11,840 warnings and bury
+     * the one thing worth reading. Keying the suppression on the (computed-for,
+     * current) pair means a genuinely different mismatch still reports, while a
+     * batch of identical ones reports once. Static because the flood is across
+     * items, not within one.
+     */
+    private static volatile String lastReportedTunnelMismatch = null;
+
+    /**
+     * Reports a cached index that belongs to a different tunnel, at WARN, once per
+     * distinct mismatch. Names both tunnels, since that pair is the diagnosis.
+     */
+    private static void reportTunnelMismatchOnce(int computedForTunnelId, int currentTunnelId) {
+        String pair = computedForTunnelId + "->" + currentTunnelId;
+        if (pair.equals(lastReportedTunnelMismatch)) {
+            return;
+        }
+        lastReportedTunnelMismatch = pair;
+        LOG.warn("SPHERE_ID cache refused: these items were computed for tunnel internalId "
+                + computedForTunnelId + " but tunnel internalId " + currentTunnelId
+                + " is active now, so the cached sphere indices are about a different"
+                + " sphere list and are not used. Resolution runs instead, and where it"
+                + " fails the cells resolve to -1. A dataset is per tunnel, so this"
+                + " applies to every item in it: expect the chart to collapse rather"
+                + " than to show stale-but-plausible cells. Logged once per distinct"
+                + " tunnel pair, not per item.");
+    }
+
+    // =====================================================================
+    // DIAGNOSTIC ONLY -- STRIPPABLE.
+    //
+    // Counts how the SPHERE_ID branch resolved across a whole lookup-table build,
+    // so one log line says which path was taken and why. It exists because a
+    // refusal of the cached index is currently SILENT: the mismatch WARN needs all
+    // three values non-negative, so a -1 anywhere produces a fallthrough with no
+    // trace, and two independent causes look identical from outside.
+    //
+    // Static because the question is about a batch, not an item. Remove this block,
+    // countOutcome, recordDiagnosticTriple and logAndResetSphereIdOutcomes together
+    // once the question is answered.
+    // =====================================================================
+    private static final java.util.Map<SphereIdOutcome, java.util.concurrent.atomic.AtomicInteger>
+            SPHERE_ID_OUTCOMES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static volatile String firstDiagnosticTriple = null;
+
+    private static void countOutcome(SphereIdOutcome outcome) {
+        SPHERE_ID_OUTCOMES.computeIfAbsent(outcome,
+                k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+    }
+
+    private static void recordDiagnosticTriple(int sphereId, int computedForTunnelId, int currentTunnelId) {
+        if (firstDiagnosticTriple == null) {
+            firstDiagnosticTriple = "sphereId=" + sphereId
+                    + " computedForTunnelInternalId=" + computedForTunnelId
+                    + " currentTunnelInternalId=" + currentTunnelId;
+        }
+    }
+
+    /**
+     * Logs the outcome distribution for the batch just finished and resets it.
+     * RESOLVED_ACTIVE_SNAPSHOT here means "resolution succeeded", without
+     * distinguishing which snapshot matched -- enough to answer which BRANCH ran.
+     *
+     * @param context where the batch came from, for the log line
+     */
+    public static void logAndResetSphereIdOutcomes(String context) {
+        int total = 0;
+        StringBuilder counts = new StringBuilder();
+        for (SphereIdOutcome outcome : SphereIdOutcome.values()) {
+            java.util.concurrent.atomic.AtomicInteger n = SPHERE_ID_OUTCOMES.get(outcome);
+            int value = (n == null) ? 0 : n.get();
+            total += value;
+            counts.append(' ').append(outcome).append('=').append(value);
+        }
+        if (total == 0) {
+            return;
+        }
+        LOG.info("[SPHERE_ID_OUTCOMES] " + context + ", " + total + " reads:" + counts
+                + " | first read: " + (firstDiagnosticTriple == null ? "none" : firstDiagnosticTriple));
+        SPHERE_ID_OUTCOMES.clear();
+        firstDiagnosticTriple = null;
+    }
+
+    public enum SphereIdOutcome {
+        /** Served from the cache; the tunnel was proven to match. */
+        CACHED,
+        /** Matched within the active tunnel's snapshot. */
+        RESOLVED_ACTIVE_SNAPSHOT,
+        /** Matched within the mode trajectory's snapshot. */
+        RESOLVED_TRAJECTORY_SNAPSHOT,
+        /** No structure, no active tunnel, or no mode exploration to resolve against. */
+        NO_CONTEXT,
+        /** The item belongs to a different tunnel than the one now active. */
+        TUNNEL_MISMATCH,
+        /** Context was fine; the sphere matched nothing in any snapshot. */
+        NOT_FOUND
     }
 
     /**
@@ -624,13 +813,40 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
         } else if (propertyID == NMAPropertyID.SPHERE_FLUCTUATION) {
             return new PropertyValue_OLD(getSphereFluctuation());
         } else if (propertyID == NMAPropertyID.SPHERE_ID) {
-            // ============ FIX: Return cached sphereId if set, otherwise calculate dynamically ============
-            if (sphereId >= 0) {
+            Structure structure = (mode != null) ? mode.getStructure() : null;
+
+            // FAST PATH: the cached index, used only when this item's recorded tunnel
+            // matches the one being displayed. The old test was `sphereId >= 0`
+            // alone, which returned a stale index whenever the tunnel had changed --
+            // plausible, wrong, and silent. See computedForTunnelInternalId.
+            int currentTunnelId = currentActiveTunnelInternalId(structure);
+            recordDiagnosticTriple(sphereId, computedForTunnelInternalId, currentTunnelId);
+
+            if (canUseCachedSphereId(sphereId, computedForTunnelInternalId, currentTunnelId)) {
+                countOutcome(SphereIdOutcome.CACHED);
                 return new PropertyValue_OLD(sphereId);
             }
-            // Fallback to dynamic calculation (for backwards compatibility)
-            Structure structure = (mode != null) ? mode.getStructure() : null;
-            return new PropertyValue_OLD(getSphereId(structure));
+
+            // A cached index that is about ANOTHER tunnel is the case worth saying out
+            // loud: it means this dataset is being displayed against a tunnel it was
+            // not computed for. Rate-limited to once per resolution batch; see
+            // reportTunnelMismatchOnce.
+            if (sphereId >= 0 && computedForTunnelInternalId >= 0
+                    && currentTunnelId >= 0
+                    && computedForTunnelInternalId != currentTunnelId) {
+                countOutcome(SphereIdOutcome.TUNNEL_MISMATCH);
+                reportTunnelMismatchOnce(computedForTunnelInternalId, currentTunnelId);
+            } else if (structure == null || currentTunnelId < 0) {
+                countOutcome(SphereIdOutcome.NO_CONTEXT);
+            }
+
+            double resolved = getSphereId(structure);
+            if (resolved >= 0) {
+                countOutcome(SphereIdOutcome.RESOLVED_ACTIVE_SNAPSHOT);
+            } else {
+                countOutcome(SphereIdOutcome.NOT_FOUND);
+            }
+            return new PropertyValue_OLD(resolved);
         }
 
         // For other properties, call super

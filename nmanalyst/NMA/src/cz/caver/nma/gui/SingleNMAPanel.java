@@ -587,6 +587,14 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
     public void notifyRenderingStarted() {
         sphereHeaderIndex.clear();
         modeHeaderIndex.clear();
+
+        // Stand the display watchdog down: once painting has BEGUN the completion
+        // signal is guaranteed to follow, so the timer has no further job and slow
+        // rendering cannot trip it however long it takes. The indicator itself stays
+        // up until notifyRenderingComplete.
+        if (nmaController != null) {
+            nmaController.notifyChartDrawStarted();
+        }
     }
 
     public void notifyRenderingComplete(Rectangle2D plotArea) {

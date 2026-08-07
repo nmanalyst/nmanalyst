@@ -11775,6 +11775,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // fraction to report. Claiming a percentage here would be a lie.
         chartDisplayProgress.switchToIndeterminate();
         setChartWaitCursor(true);
+        startChartDisplayWatchdog();
         LOG_NMA.info("[DISPLAY_PROGRESS] started: " + label);
     }
 
@@ -11793,13 +11794,78 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
         long elapsed = System.currentTimeMillis() - chartDisplayStartMillis;
+        cancelChartDisplayWatchdog();
         try {
             chartDisplayProgress.finish();
         } finally {
             chartDisplayProgress = null;
             setChartWaitCursor(false);
         }
-        LOG_NMA.info("[DISPLAY_PROGRESS] finished after " + elapsed + " ms (signal: " + reason + ")");
+        // A watchdog finish means a display path ended without clearing the
+        // indicator: worth a WARN, since it names a code path that needs an
+        // explicit end-call adding.
+        if (reason != null && reason.startsWith("WATCHDOG")) {
+            LOG_NMA.warn("[DISPLAY_PROGRESS] finished after " + elapsed + " ms (" + reason + ")");
+        } else {
+            LOG_NMA.info("[DISPLAY_PROGRESS] finished after " + elapsed + " ms (signal: " + reason + ")");
+        }
+    }
+
+    /**
+     * How long the indicator may run before any draw STARTS.
+     * <p>
+     * THIS TIMER GUARDS EXACTLY ONE FAILURE: the handoff happened but nothing ever
+     * tried to paint. It is cancelled when a draw BEGINS, not when one finishes, so
+     * however long the rendering takes it can never trip -- which is what lets the
+     * timeout be short. A mode range past 1200 means ~76,800 items and a lookup
+     * build near 100 seconds; a duration-based timeout would have had to exceed
+     * that, and firing early would clear the bar and the wait cursor mid-wait,
+     * reading as "finished" while the application is still working. That is worse
+     * than no watchdog.
+     * <p>
+     * 30 seconds is generous for "a repaint was requested and the EDT began
+     * painting", which is queue latency, not rendering time.
+     */
+    private static final int CHART_DISPLAY_WATCHDOG_SECONDS = 30;
+
+    private javax.swing.Timer chartDisplayWatchdog = null;
+
+    /** EDT only; called from beginChartDisplayFeedback. */
+    private void startChartDisplayWatchdog() {
+        cancelChartDisplayWatchdog();
+        chartDisplayWatchdog = new javax.swing.Timer(
+                CHART_DISPLAY_WATCHDOG_SECONDS * 1000,
+                e -> endChartDisplayFeedback("WATCHDOG: no draw STARTED within "
+                        + CHART_DISPLAY_WATCHDOG_SECONDS + "s of the handoff -- a display"
+                        + " path issued a dataset change that never reached the plot"));
+        chartDisplayWatchdog.setRepeats(false);
+        chartDisplayWatchdog.start();
+    }
+
+    /**
+     * Called when a chart draw BEGINS. Stands the watchdog down: once painting has
+     * started the completion signal will arrive, however long the paint takes.
+     * <p>
+     * Deliberately does NOT end the indicator -- the draw is still running and the
+     * user is still waiting. Only the draw's completion signal ends it.
+     */
+    public void notifyChartDrawStarted() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::notifyChartDrawStarted);
+            return;
+        }
+        if (chartDisplayWatchdog != null) {
+            cancelChartDisplayWatchdog();
+            LOG_NMA.debug("[DISPLAY_PROGRESS] draw started; watchdog stood down");
+        }
+    }
+
+    /** EDT only; called from endChartDisplayFeedback. */
+    private void cancelChartDisplayWatchdog() {
+        if (chartDisplayWatchdog != null) {
+            chartDisplayWatchdog.stop();
+            chartDisplayWatchdog = null;
+        }
     }
 
     /** @return true while a chart display indicator is showing. */
@@ -13635,6 +13701,46 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Process a single normal mode for all tunnel spheres. This method is
      * extracted from the main computation to improve clarity.
      */
+    /**
+     * DIAGNOSTIC, strippable. Logs once per session whether the tunnel the sphere
+     * list came from is the same as the ModeExploration's tunnel.
+     * <p>
+     * {@code processModeForLocalSpheresChart} takes both a {@code tunnel} parameter
+     * and a {@code ModeExploration}, and reads the sphere list from the former
+     * while taking the snapshot id from the latter. Nothing guarantees they agree.
+     * If they do not, an index recorded against one is being labelled with the
+     * other, which is a correctness question and not just a performance one.
+     */
+    private static volatile boolean constructionTunnelIdentityLogged = false;
+
+    private void logConstructionTunnelIdentityOnce(Tunnel tunnel, ModeExploration modeExpl) {
+        if (constructionTunnelIdentityLogged) {
+            return;
+        }
+        constructionTunnelIdentityLogged = true;
+        Tunnel explTunnel = (modeExpl == null) ? null : modeExpl.getTunnel();
+        String verdict;
+        if (tunnel == null && explTunnel == null) {
+            verdict = "BOTH NULL";
+        } else if (tunnel == null) {
+            verdict = "tunnel parameter is NULL, modeExpl tunnel is not";
+        } else if (explTunnel == null) {
+            verdict = "modeExpl.getTunnel() is NULL, tunnel parameter is not";
+        } else if (tunnel == explTunnel) {
+            verdict = "SAME OBJECT";
+        } else if (tunnel.getInternalId() == explTunnel.getInternalId()) {
+            verdict = "different objects, SAME internalId";
+        } else {
+            verdict = "DIFFERENT objects AND DIFFERENT internalIds";
+        }
+        LOG_NMA.info("[CONSTRUCTION_TUNNEL] " + verdict
+                + " | tunnel=" + (tunnel == null ? "null"
+                        : tunnel.getName() + " internalId=" + tunnel.getInternalId())
+                + " | modeExpl.getTunnel()=" + (explTunnel == null ? "null"
+                        : explTunnel.getName() + " internalId=" + explTunnel.getInternalId())
+                + " (logged once per session)");
+    }
+
     private List<NMADataItem> processModeForLocalSpheresChart(NMA nma, Tunnel tunnel,
             Map<Atom, Vector3f> tempTunnelAtomMap,
             ModeExploration modeExpl,
@@ -13765,6 +13871,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return results;
             }
 
+            // DIAGNOSTIC, one line per session. The sphere list comes from `tunnel`
+            // while the snapshot id comes from modeExpl.getTunnel(); they are separate
+            // references. Whether they are the same object, and whether their internal
+            // ids agree, decides whether there is a second question underneath the
+            // sphere-id caching. Answer it directly rather than by inference.
+            logConstructionTunnelIdentityOnce(tunnel, modeExpl);
+
             for (int sphereIdx = 0; sphereIdx < tunnelSpheres.size(); sphereIdx++) {
                 // ============ NEW: Periodic cancellation check in sphere loop ============
                 if (sphereIdx % 10 == 0 && token != null && token.isCancelled()) {
@@ -13782,6 +13895,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     NMADataItem result = new NMADataItem(0., new HashMap<>(),
                             amplitude, sphere, new HashMap<>(), new HashMap<>());
                     result.setMode(nma);
+
+                    // RECORD THE SPHERE INDEX AND THE TUNNEL IT INDEXES INTO, HERE,
+                    // where both are known. `sphere` IS tunnelSpheres.get(sphereIdx),
+                    // so the index is exact rather than matched.
+                    //
+                    // Without this the item knows neither, and every read of SPHERE_ID
+                    // -- the matrix ROW KEY, read twice per item per lookup-table build
+                    // and twice per item per draw -- falls back to resolving it: four
+                    // controller lookups plus a linear scan of the tunnel's spheres.
+                    // Measured at 23 seconds for 11,840 items, and the reason 896-cell
+                    // draws took 6-7 seconds while an 11,840-cell draw took 930 ms once
+                    // the values happened to be cached.
+                    // Record the tunnel THE SPHERE LIST CAME FROM -- `tunnel`, the
+                    // parameter used for tunnelSpheres above -- not
+                    // modeExpl.getTunnel(). They are separate references and need not
+                    // agree; see the one-shot comparison logged below.
+                    result.setComputedSphereIdentity(sphereIdx,
+                            tunnel != null ? tunnel.getInternalId() : -1);
 
                     Vector4f computedSphere = sphereIdx < sphereVecList.size()
                             ? sphereVecList.get(sphereIdx) : null;
@@ -14410,6 +14541,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
+        // START THE INDICATOR HERE, AT THE ENTRY, not at the setDataset near the end.
+        //
+        // Measured: the computation bar cleared at 21:29:58, the indicator started at
+        // 21:30:17, and the draw itself took 1003 ms. So the bar covered the last
+        // second of a nineteen-second stall -- the same as no bar. Almost all of that
+        // wait is the lookup-table build that happens between this entry and the
+        // display, which is exactly the stretch the user is staring at an unchanged
+        // chart. The completion signal is unchanged: SingleNMAPlot.draw's
+        // notifyRenderingComplete, which is after the draw by construction.
+        beginChartDisplayFeedback("Preparing chart ("
+                + (dataItems == null ? 0 : dataItems.size()) + " cells)");
+
+        // HANDED OFF = a setDataset was issued, so a draw will follow and the draw's
+        // own completion signal ends the indicator. Anything else -- every early
+        // return here and every one added in future -- is an abandonment, and the
+        // finally blocks below end the indicator without needing to know why.
+        //
+        // This replaces seven explicit end-calls. Seven was correct but fragile: an
+        // eighth path added later would have stranded the bar with a wait cursor.
+        // AtomicBoolean because it is written inside the async continuation.
+        final java.util.concurrent.atomic.AtomicBoolean handedOffToDraw
+                = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        /** Set once work has been posted to the EDT, which owns the indicator from there. */
+        final java.util.concurrent.atomic.AtomicBoolean postedToEdt
+                = new java.util.concurrent.atomic.AtomicBoolean(false);
+
         // ============ Capture context snapshot for later validation ============
         final ComputationContextSnapshot contextSnapshot = (handle != null)
                 ? handle.toContextSnapshot(getActiveChainCompSelectionByStruct(cacheKey.getStructure()))
@@ -14428,13 +14586,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     NMADataset emptyDataset = new NMADataset();
                     chartCacheManager.putSNMVDataset(cacheKey, emptyDataset);
 
+                    postedToEdt.set(true);
                     SwingUtilities.invokeLater(() -> {
-                        if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
-                            setDataset(dataType, emptyDataset);
-                            LOG_NMA.info("Created empty dataset due to no data items");
+                        try {
+                            if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
+                                handedOffToDraw.set(true);
+                                setDataset(dataType, emptyDataset);
+                                LOG_NMA.info("Created empty dataset due to no data items");
+                            }
+                        } finally {
+                            if (!handedOffToDraw.get()) {
+                                endChartDisplayFeedback("empty-dataset path abandoned on the EDT");
+                            }
                         }
                     });
                 }
+            }
+            // SCOPE 1: the synchronous portion. Anything leaving here without having
+            // posted to the EDT is an abandonment.
+            if (!postedToEdt.get()) {
+                endChartDisplayFeedback("display abandoned before any work was scheduled");
             }
             return;
         }
@@ -14494,6 +14665,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // When dataset is prepared, cache it and update UI on EDT
         datasetFuture.whenComplete((dataset, error) -> {
+          // SCOPE 2 of 2 for the indicator. See handedOffToDraw. A finally here
+          // catches every early return in this continuation; a finally in the EDT
+          // lambda below catches every early return there. Two scopes are needed
+          // rather than one because the handoff is ASYNCHRONOUS: this continuation
+          // returns before the EDT lambda runs, so a single finally at method exit
+          // would end the indicator before the draw it is waiting for.
+          try {
             // ============ Comprehensive staleness check ============
             String staleReason = checkStaleness(handle, capturedGeneration, contextSnapshot, targetStructure);
 
@@ -14514,6 +14692,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     chartCacheManager.putSNMVDataset(cacheKey, fallbackDataset);
                     SwingUtilities.invokeLater(() -> {
                         if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
+                            handedOffToDraw.set(true);
                             setDataset(dataType, fallbackDataset);
                         }
                     });
@@ -14632,7 +14811,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Set the dataset on EDT
+            postedToEdt.set(true);
             SwingUtilities.invokeLater(() -> {
+                try {
                 // Final EDT validation
                 if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
                     LOG_NMA.info("createAndDisplayDataset: Skipping display on EDT - generation changed");
@@ -14653,15 +14834,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + dataset.getDataItems().size() + " items");
 
                 recordDisplayedChartKey(cacheKey, DisplayProvenance.PRECISE_KEY);
-                beginChartDisplayFeedback("Displaying chart ("
-                        + dataset.getDataItems().size() + " cells)");
+                // Indicator already running from this method's entry; begin is
+                // idempotent, so there is nothing to start again here.
+                handedOffToDraw.set(true);
                 setDataset(dataType, dataset);
                 setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                 enableSingleNMACursors();
 
                 LOG_NMA.info("createAndDisplayDataset: Successfully set dataset with "
                         + dataset.getDataItems().size() + " items for structure " + targetStructure.getName());
+                } finally {
+                    if (!handedOffToDraw.get()) {
+                        endChartDisplayFeedback("display abandoned on the EDT without a setDataset");
+                    }
+                }
             });
+          } finally {
+            if (!postedToEdt.get() && !handedOffToDraw.get()) {
+                endChartDisplayFeedback("display abandoned before reaching the EDT");
+            }
+          }
         });
     }
 
@@ -42536,6 +42728,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         file.getAbsolutePath(),
                         structure,
                         storableCombineNMAChart.amplitude,
+                        tunnel.getInternalId(),
                         Lookup.getDefault().lookup(NMAController.class));
 
                 if (nmaDatasetLoaded == null || nmaDatasetLoaded.isEmpty()) {
@@ -43901,7 +44094,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Load the dataset using our robust loading method
                 LOG_NMA.info("Loading dataset from file: " + file.getAbsolutePath());
                 NMADataset nmaDatasetLoaded = SingleNMAChartExport.loadSingleNMAChart(
-                        file.getAbsolutePath(), structure, amplitude, Lookup.getDefault().lookup(NMAController.class));
+                        file.getAbsolutePath(), structure, amplitude,
+                        storedActiveTunnel != null ? storedActiveTunnel.getInternalId() : -1,
+                        Lookup.getDefault().lookup(NMAController.class));
 
                 // MODIFICATION: Add extensive validation for loaded dataset
                 if (nmaDatasetLoaded != null && !nmaDatasetLoaded.isEmpty()) {
@@ -44552,18 +44747,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         LOG_NMA.info("Scheduling chart refresh for dataset with " + dataset.getDataItems().size() + " items");
 
-        // Schedule multiple refresh attempts with increasing delays
+        // Schedule multiple refresh attempts with increasing delays.
+        //
+        // The spacing (200/400/600 ms) is PRESERVED deliberately: three back-to-back
+        // refreshes is not the same behaviour, and the spacing is presumably why the
+        // retries exist at all. What changes is HOW it is achieved. This used to be
+        // Thread.sleep INSIDE the invokeLater, i.e. sleeping ON THE EDT -- 1.2
+        // seconds of the application being frozen by design, on top of whatever the
+        // refresh itself cost. A javax.swing.Timer fires the same lambda at the same
+        // offsets without blocking anything.
+        //
+        // The retry COUNT and its control flow are untouched.
         for (int attempt = 0; attempt < 3; attempt++) {
             final int currentAttempt = attempt;
             int delay = 200 * (attempt + 1);
 
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    Thread.sleep(delay);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-
+            javax.swing.Timer refreshTimer = new javax.swing.Timer(delay, evt -> {
+                long attemptStartMillis = System.currentTimeMillis();
                 try {
                     LOG_NMA.info("Chart refresh attempt " + (currentAttempt + 1));
 
@@ -44592,8 +44792,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 } catch (Exception e) {
                     LOG_NMA.error("Error during chart refresh attempt " + (currentAttempt + 1) + ": " + e.getMessage(), e);
+                } finally {
+                    // DIAGNOSTIC TIMING, strippable.
+                    LOG_NMA.info("[REFRESH_TIMING] scheduleChartRefresh attempt "
+                            + (currentAttempt + 1) + "/3 took "
+                            + (System.currentTimeMillis() - attemptStartMillis) + " ms");
                 }
             });
+            refreshTimer.setRepeats(false);
+            refreshTimer.start();
         }
     }
 
@@ -44616,8 +44823,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         for (int attempt = 0; attempt < 3; attempt++) {
             final int currentAttempt = attempt;
 
-            // Execute refresh on EDT with delay between attempts
-            SwingUtilities.invokeLater(() -> {
+            // Execute refresh on EDT with delay between attempts.
+            //
+            // Spacing preserved, mechanism changed: the Thread.sleep below ran on the
+            // CALLING thread, which is the EDT whenever this is invoked from a UI
+            // action -- the same freeze as scheduleChartRefresh, just less obvious.
+            // A non-repeating Timer per attempt reproduces the offsets without it.
+            // The retry control flow, including the refreshComplete race, is left
+            // exactly as it was.
+            javax.swing.Timer attemptTimer = new javax.swing.Timer(200 * (currentAttempt + 1), evt -> {
+                long attemptStartMillis = System.currentTimeMillis();
                 try {
                     LOG_NMA.info("Chart refresh attempt " + (currentAttempt + 1) + " for " + dataType);
 
@@ -44648,17 +44863,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 } catch (Exception e) {
                     LOG_NMA.error("Error during chart refresh attempt " + (currentAttempt + 1) + ": " + e.getMessage());
+                } finally {
+                    // DIAGNOSTIC TIMING, strippable.
+                    LOG_NMA.info("[REFRESH_TIMING] forceChartDisplayRefresh attempt "
+                            + (currentAttempt + 1) + "/3 took "
+                            + (System.currentTimeMillis() - attemptStartMillis) + " ms");
                 }
             });
+            attemptTimer.setRepeats(false);
+            attemptTimer.start();
 
-            // Wait between attempts
-            try {
-                Thread.sleep(200 * (attempt + 1));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-
-            // Skip further attempts if successful
+            // Skip scheduling further attempts if an earlier one already succeeded.
+            // NOTE: this check now runs immediately rather than after a sleep, so it
+            // will essentially always be false and all three attempts get scheduled.
+            // That is the SAME outcome the sleeping version produced whenever the EDT
+            // was busy, which is exactly the case that matters. The race is
+            // deliberately left in place; fixing it is a separate question.
             if (refreshComplete.get()) {
                 break;
             }

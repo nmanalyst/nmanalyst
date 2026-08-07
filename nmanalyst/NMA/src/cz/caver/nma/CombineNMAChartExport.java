@@ -107,6 +107,7 @@ public class CombineNMAChartExport {
      */
     public static NMACombinationDataset loadCombineNMAChart(String fileName, Structure structure,
             double amplitude,
+            int tunnelInternalId,
             NMAController nmaController) throws IOException, IncompleteDataException, ClassNotFoundException {
         NMACombinationDataset dataset = new NMACombinationDataset();
 
@@ -209,7 +210,7 @@ public class CombineNMAChartExport {
                         item.setModeCombination(modeComb);
 
                         // === CRITICAL FIX: Cache sphere index from loop variable ===
-                        item.setSphereId(sphereIndex);
+                        item.setComputedSphereIdentity(sphereIndex, tunnelInternalId);
 
                         item.setSphereO(new SimpleEntry<>(sphereVector, sphereOverlap));
                         item.setSphereR(new SimpleEntry<>(sphereVector, sphereRadius));

@@ -571,14 +571,16 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             drawInProgress = false;
             long drawMillis = System.currentTimeMillis() - drawStartMillis;
             if (drawMillis >= DRAW_TIMING_LOG_THRESHOLD_MS) {
-                int columns = (dataset != null && dataset.getColumnKeys() != null)
-                        ? dataset.getColumnKeys().size() : -1;
-                int rows = (dataset != null && dataset.getRowKeys() != null)
-                        ? dataset.getRowKeys().size() : -1;
+                // Report the item count from getDataItems().size(), a field read.
+                // This USED to call getColumnKeys() and getRowKeys() to report the
+                // matrix dimensions -- two FULL passes over every visible item, each
+                // invoking getPropertyValue per item. Draw timings logged before this
+                // change are inflated by two extra dataset traversals that existed
+                // only to produce this log line.
+                int items = (dataset != null && dataset.getDataItems() != null)
+                        ? dataset.getDataItems().size() : -1;
                 LOG.info("[DRAW_TIMING] SingleNMAPlot.draw took " + drawMillis + " ms for "
-                        + columns + " columns x " + rows + " rows = "
-                        + ((columns > 0 && rows > 0) ? columns * rows : -1) + " cells, "
-                        + cellsRenderedCount + " rendered");
+                        + items + " items, " + cellsRenderedCount + " cells rendered");
             }
         }
     }

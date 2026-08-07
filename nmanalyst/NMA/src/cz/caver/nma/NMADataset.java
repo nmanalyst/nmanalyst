@@ -200,7 +200,7 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
                 int sphereId = (int) sphereIdDouble;
 
                 // Update the cached sphereId field on the item
-                item.setSphereId(sphereId);
+                item.setComputedSphereIdentity(sphereId, targetTunnel.getInternalId());
 
                 if (sphereId >= 0) {
                     recalculatedCount++;
@@ -548,6 +548,17 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     public NMADataset(@NonNull Collection<NMADataItem> data) throws IllegalArgumentException {
         super(data);
 //        nmaController.registerListener(this);
+        // DIAGNOSTIC, strippable with the counters in NMADataItem. The superclass
+        // constructor runs addDataItems, which is what triggers the matrix lookup
+        // table build -- the 13-second stretch. One line here says how every
+        // SPHERE_ID read in that build resolved.
+        NMADataItem.logAndResetSphereIdOutcomes("lookup table build (constructor)");
+    }
+
+    @Override
+    public void addDataItems(Collection<? extends NMADataItem> items) {
+        super.addDataItems(items);
+        NMADataItem.logAndResetSphereIdOutcomes("lookup table build (addDataItems)");
     }
 
     public NMADataItem getDataItem(List<NMA> mode, Vector4f sphere) {
@@ -773,7 +784,29 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         return new PropertyValue_OLD(modeNumber);
     }
 
+    /**
+     * Opt-in flag for the manual second pass inside {@link #validatePropertyRange}.
+     * <p>
+     * {@code -J-Dnma.validate.ranges.manual=true} re-enables it. Default OFF.
+     * <p>
+     * WHY IT IS GATED RATHER THAN DELETED. The second walk exists only to recompute
+     * a range that pass 1 already computed, so it can be compared and a warning
+     * logged if they disagree. That warning has apparently never fired -- but if it
+     * ever did it would be a genuine signal about the range machinery, so the code
+     * stays. What it must not do is run unconditionally in production: it doubled
+     * the cost of every validateRanges call, and validateRanges runs four times per
+     * chart refresh attempt, three attempts per refresh.
+     */
+    private static final String VALIDATE_RANGES_MANUAL_PROPERTY = "nma.validate.ranges.manual";
+
     public void validateRanges() {
+        // DIAGNOSTIC TIMING, strippable. validateRanges walks the whole dataset once
+        // per property via getPropertyValuesRange, and the memo is typically cleared
+        // just before it is called, so those passes are real work rather than cache
+        // hits. This says how much.
+        long startMillis = System.currentTimeMillis();
+        int itemCount = getDataItems().size();
+
         LOG_NMA.info("Validating dataset range calculations...");
 
         // Check key properties
@@ -781,6 +814,10 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         validatePropertyRange(NMAPropertyID.SPHERE_RADIUS);
         validatePropertyRange(NMAPropertyID.SPHERE_RADIUS_CHANGE);
         validatePropertyRange(NMAPropertyID.SPHERE_FLUCTUATION);
+
+        LOG_NMA.info("[VALIDATE_RANGES_TIMING] " + (System.currentTimeMillis() - startMillis)
+                + " ms for 4 properties x " + itemCount + " items (manual second pass "
+                + (Boolean.getBoolean(VALIDATE_RANGES_MANUAL_PROPERTY) ? "ON" : "OFF") + ")");
     }
 
     /**
@@ -868,7 +905,13 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
             return;
         }
 
-        // Manually calculate range as sanity check
+        // Manually calculate range as sanity check. GATED: see
+        // VALIDATE_RANGES_MANUAL_PROPERTY. This is a second full walk of the dataset
+        // whose only product is the log line and warning below.
+        if (!Boolean.getBoolean(VALIDATE_RANGES_MANUAL_PROPERTY)) {
+            return;
+        }
+
         double min = Double.POSITIVE_INFINITY;
         double max = Double.NEGATIVE_INFINITY;
         int nonZeroCount = 0;
