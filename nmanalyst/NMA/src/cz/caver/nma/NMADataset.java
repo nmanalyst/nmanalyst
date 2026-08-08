@@ -548,17 +548,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     public NMADataset(@NonNull Collection<NMADataItem> data) throws IllegalArgumentException {
         super(data);
 //        nmaController.registerListener(this);
-        // DIAGNOSTIC, strippable with the counters in NMADataItem. The superclass
-        // constructor runs addDataItems, which is what triggers the matrix lookup
-        // table build -- the 13-second stretch. One line here says how every
-        // SPHERE_ID read in that build resolved.
-        NMADataItem.logAndResetSphereIdOutcomes("lookup table build (constructor)");
-    }
-
-    @Override
-    public void addDataItems(Collection<? extends NMADataItem> items) {
-        super.addDataItems(items);
-        NMADataItem.logAndResetSphereIdOutcomes("lookup table build (addDataItems)");
     }
 
     public NMADataItem getDataItem(List<NMA> mode, Vector4f sphere) {
@@ -800,13 +789,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
     private static final String VALIDATE_RANGES_MANUAL_PROPERTY = "nma.validate.ranges.manual";
 
     public void validateRanges() {
-        // DIAGNOSTIC TIMING, strippable. validateRanges walks the whole dataset once
-        // per property via getPropertyValuesRange, and the memo is typically cleared
-        // just before it is called, so those passes are real work rather than cache
-        // hits. This says how much.
-        long startMillis = System.currentTimeMillis();
-        int itemCount = getDataItems().size();
-
         LOG_NMA.info("Validating dataset range calculations...");
 
         // Check key properties
@@ -814,10 +796,6 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
         validatePropertyRange(NMAPropertyID.SPHERE_RADIUS);
         validatePropertyRange(NMAPropertyID.SPHERE_RADIUS_CHANGE);
         validatePropertyRange(NMAPropertyID.SPHERE_FLUCTUATION);
-
-        LOG_NMA.info("[VALIDATE_RANGES_TIMING] " + (System.currentTimeMillis() - startMillis)
-                + " ms for 4 properties x " + itemCount + " items (manual second pass "
-                + (Boolean.getBoolean(VALIDATE_RANGES_MANUAL_PROPERTY) ? "ON" : "OFF") + ")");
     }
 
     /**

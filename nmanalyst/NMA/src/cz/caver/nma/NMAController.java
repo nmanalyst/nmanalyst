@@ -13909,14 +13909,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * functionality. Only provides warnings about potential memory issues.
      */
     /**
-     * Diagnostic override forcing the "large computation" path on.
+     * Override forcing the "large computation" path on.
      * <p>
      * {@code -J-Dnma.force.large.computation=true} makes
-     * {@link #isComputationFeasible} report infeasible regardless of the estimate,
-     * which turns on {@code updateProgressiveResults} — the partial-display
-     * mechanism that is present but effectively never reached, because the heap
-     * estimate does not trip on an ordinary machine. DEFAULT IS UNCHANGED: absent
-     * the property, behaviour is exactly as before.
+     * {@link #isComputationFeasible} report infeasible regardless of the estimate.
+     * KEPT because it is the only way to exercise the large path on a structure
+     * small enough to iterate on: the heap estimate does not trip on an ordinary
+     * machine, so without it that path is unreachable in testing. DEFAULT IS
+     * UNCHANGED: absent the property, behaviour is exactly as before.
+     * <p>
+     * <b>WARNING: UNSET IT BEFORE MEASURING ANYTHING.</b> Leaving it set silently
+     * puts every computation on the large path, so timings taken with it on are not
+     * comparable with timings taken without it, and the difference is large enough
+     * to read as a regression or an improvement that is not there. It cost several
+     * confusing runs during the compute-stall investigation. If a measurement looks
+     * inexplicable, check for this property first.
      */
     private static final String FORCE_LARGE_COMPUTATION_PROPERTY = "nma.force.large.computation";
 
@@ -13986,46 +13993,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Process a single normal mode for all tunnel spheres. This method is
      * extracted from the main computation to improve clarity.
      */
-    /**
-     * DIAGNOSTIC, strippable. Logs once per session whether the tunnel the sphere
-     * list came from is the same as the ModeExploration's tunnel.
-     * <p>
-     * {@code processModeForLocalSpheresChart} takes both a {@code tunnel} parameter
-     * and a {@code ModeExploration}, and reads the sphere list from the former
-     * while taking the snapshot id from the latter. Nothing guarantees they agree.
-     * If they do not, an index recorded against one is being labelled with the
-     * other, which is a correctness question and not just a performance one.
-     */
-    private static volatile boolean constructionTunnelIdentityLogged = false;
-
-    private void logConstructionTunnelIdentityOnce(Tunnel tunnel, ModeExploration modeExpl) {
-        if (constructionTunnelIdentityLogged) {
-            return;
-        }
-        constructionTunnelIdentityLogged = true;
-        Tunnel explTunnel = (modeExpl == null) ? null : modeExpl.getTunnel();
-        String verdict;
-        if (tunnel == null && explTunnel == null) {
-            verdict = "BOTH NULL";
-        } else if (tunnel == null) {
-            verdict = "tunnel parameter is NULL, modeExpl tunnel is not";
-        } else if (explTunnel == null) {
-            verdict = "modeExpl.getTunnel() is NULL, tunnel parameter is not";
-        } else if (tunnel == explTunnel) {
-            verdict = "SAME OBJECT";
-        } else if (tunnel.getInternalId() == explTunnel.getInternalId()) {
-            verdict = "different objects, SAME internalId";
-        } else {
-            verdict = "DIFFERENT objects AND DIFFERENT internalIds";
-        }
-        LOG_NMA.info("[CONSTRUCTION_TUNNEL] " + verdict
-                + " | tunnel=" + (tunnel == null ? "null"
-                        : tunnel.getName() + " internalId=" + tunnel.getInternalId())
-                + " | modeExpl.getTunnel()=" + (explTunnel == null ? "null"
-                        : explTunnel.getName() + " internalId=" + explTunnel.getInternalId())
-                + " (logged once per session)");
-    }
-
     private List<NMADataItem> processModeForLocalSpheresChart(NMA nma, Tunnel tunnel,
             Map<Atom, Vector3f> tempTunnelAtomMap,
             ModeExploration modeExpl,
@@ -14156,13 +14123,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return results;
             }
 
-            // DIAGNOSTIC, one line per session. The sphere list comes from `tunnel`
-            // while the snapshot id comes from modeExpl.getTunnel(); they are separate
-            // references. Whether they are the same object, and whether their internal
-            // ids agree, decides whether there is a second question underneath the
-            // sphere-id caching. Answer it directly rather than by inference.
-            logConstructionTunnelIdentityOnce(tunnel, modeExpl);
-
+            // The sphere list comes from `tunnel` while the snapshot id comes from
+            // modeExpl.getTunnel(). They are separate references, and nothing here
+            // guarantees they agree. Measured once per session with a CONSTRUCTION_TUNNEL
+            // log line, since removed: the verdict was SAME OBJECT, with matching
+            // internal ids. There is no second question underneath the sphere-id
+            // caching.
             for (int sphereIdx = 0; sphereIdx < tunnelSpheres.size(); sphereIdx++) {
                 // ============ NEW: Periodic cancellation check in sphere loop ============
                 if (sphereIdx % 10 == 0 && token != null && token.isCancelled()) {
@@ -45080,7 +45046,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             int delay = 200 * (attempt + 1);
 
             javax.swing.Timer refreshTimer = new javax.swing.Timer(delay, evt -> {
-                long attemptStartMillis = System.currentTimeMillis();
                 try {
                     LOG_NMA.info("Chart refresh attempt " + (currentAttempt + 1));
 
@@ -45109,11 +45074,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 } catch (Exception e) {
                     LOG_NMA.error("Error during chart refresh attempt " + (currentAttempt + 1) + ": " + e.getMessage(), e);
-                } finally {
-                    // DIAGNOSTIC TIMING, strippable.
-                    LOG_NMA.info("[REFRESH_TIMING] scheduleChartRefresh attempt "
-                            + (currentAttempt + 1) + "/3 took "
-                            + (System.currentTimeMillis() - attemptStartMillis) + " ms");
                 }
             });
             refreshTimer.setRepeats(false);
@@ -45149,7 +45109,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // The retry control flow, including the refreshComplete race, is left
             // exactly as it was.
             javax.swing.Timer attemptTimer = new javax.swing.Timer(200 * (currentAttempt + 1), evt -> {
-                long attemptStartMillis = System.currentTimeMillis();
                 try {
                     LOG_NMA.info("Chart refresh attempt " + (currentAttempt + 1) + " for " + dataType);
 
@@ -45180,11 +45139,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 } catch (Exception e) {
                     LOG_NMA.error("Error during chart refresh attempt " + (currentAttempt + 1) + ": " + e.getMessage());
-                } finally {
-                    // DIAGNOSTIC TIMING, strippable.
-                    LOG_NMA.info("[REFRESH_TIMING] forceChartDisplayRefresh attempt "
-                            + (currentAttempt + 1) + "/3 took "
-                            + (System.currentTimeMillis() - attemptStartMillis) + " ms");
                 }
             });
             attemptTimer.setRepeats(false);

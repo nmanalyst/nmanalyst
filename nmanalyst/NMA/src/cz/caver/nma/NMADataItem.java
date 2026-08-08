@@ -422,62 +422,26 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
                 + " tunnel pair, not per item.");
     }
 
-    // =====================================================================
-    // DIAGNOSTIC ONLY -- STRIPPABLE.
-    //
-    // Counts how the SPHERE_ID branch resolved across a whole lookup-table build,
-    // so one log line says which path was taken and why. It exists because a
-    // refusal of the cached index is currently SILENT: the mismatch WARN needs all
-    // three values non-negative, so a -1 anywhere produces a fallthrough with no
-    // trace, and two independent causes look identical from outside.
-    //
-    // Static because the question is about a batch, not an item. Remove this block,
-    // countOutcome, recordDiagnosticTriple and logAndResetSphereIdOutcomes together
-    // once the question is answered.
-    // =====================================================================
-    private static final java.util.Map<SphereIdOutcome, java.util.concurrent.atomic.AtomicInteger>
-            SPHERE_ID_OUTCOMES = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static volatile String firstDiagnosticTriple = null;
-
-    private static void countOutcome(SphereIdOutcome outcome) {
-        SPHERE_ID_OUTCOMES.computeIfAbsent(outcome,
-                k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
-    }
-
-    private static void recordDiagnosticTriple(int sphereId, int computedForTunnelId, int currentTunnelId) {
-        if (firstDiagnosticTriple == null) {
-            firstDiagnosticTriple = "sphereId=" + sphereId
-                    + " computedForTunnelInternalId=" + computedForTunnelId
-                    + " currentTunnelInternalId=" + currentTunnelId;
-        }
-    }
-
     /**
-     * Logs the outcome distribution for the batch just finished and resets it.
-     * RESOLVED_ACTIVE_SNAPSHOT here means "resolution succeeded", without
-     * distinguishing which snapshot matched -- enough to answer which BRANCH ran.
-     *
-     * @param context where the batch came from, for the log line
+     * <b>CURRENTLY UNREFERENCED. Nothing in the module reads or returns this enum.</b>
+     * It is kept ON PURPOSE as documentation, not because it is wired to anything,
+     * and it is named here so nobody has to discover that by grepping.
+     * <p>
+     * It is the named taxonomy of the five ways a SPHERE_ID read can resolve in
+     * {@link #getPropertyValue(GenericProperty)}. It once backed a counter that
+     * logged the distribution per lookup-table build; that counter answered its
+     * question -- 100% CACHED, which is how sphere-id resolution was ruled out as
+     * the cause of the compute stall -- and was removed along with its static
+     * mutable state. The vocabulary survives because a refusal of the cached index
+     * is otherwise SILENT except for TUNNEL_MISMATCH: the mismatch WARN needs all
+     * three ids non-negative, so a -1 anywhere falls through with no trace and two
+     * independent causes look identical from outside. Naming the outcomes is what
+     * makes that discussable.
+     * <p>
+     * If it is ever wired up again, delete this paragraph. If it is still
+     * unreferenced when someone next reads it and the taxonomy has stopped earning
+     * its place, delete the enum.
      */
-    public static void logAndResetSphereIdOutcomes(String context) {
-        int total = 0;
-        StringBuilder counts = new StringBuilder();
-        for (SphereIdOutcome outcome : SphereIdOutcome.values()) {
-            java.util.concurrent.atomic.AtomicInteger n = SPHERE_ID_OUTCOMES.get(outcome);
-            int value = (n == null) ? 0 : n.get();
-            total += value;
-            counts.append(' ').append(outcome).append('=').append(value);
-        }
-        if (total == 0) {
-            return;
-        }
-        LOG.info("[SPHERE_ID_OUTCOMES] " + context + ", " + total + " reads:" + counts
-                + " | first read: " + (firstDiagnosticTriple == null ? "none" : firstDiagnosticTriple));
-        SPHERE_ID_OUTCOMES.clear();
-        firstDiagnosticTriple = null;
-    }
-
     public enum SphereIdOutcome {
         /** Served from the cache; the tunnel was proven to match. */
         CACHED,
@@ -820,10 +784,8 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             // alone, which returned a stale index whenever the tunnel had changed --
             // plausible, wrong, and silent. See computedForTunnelInternalId.
             int currentTunnelId = currentActiveTunnelInternalId(structure);
-            recordDiagnosticTriple(sphereId, computedForTunnelInternalId, currentTunnelId);
 
             if (canUseCachedSphereId(sphereId, computedForTunnelInternalId, currentTunnelId)) {
-                countOutcome(SphereIdOutcome.CACHED);
                 return new PropertyValue_OLD(sphereId);
             }
 
@@ -834,19 +796,10 @@ public class NMADataItem extends DefaultDataItem_OLD implements INMADataItem {
             if (sphereId >= 0 && computedForTunnelInternalId >= 0
                     && currentTunnelId >= 0
                     && computedForTunnelInternalId != currentTunnelId) {
-                countOutcome(SphereIdOutcome.TUNNEL_MISMATCH);
                 reportTunnelMismatchOnce(computedForTunnelInternalId, currentTunnelId);
-            } else if (structure == null || currentTunnelId < 0) {
-                countOutcome(SphereIdOutcome.NO_CONTEXT);
             }
 
-            double resolved = getSphereId(structure);
-            if (resolved >= 0) {
-                countOutcome(SphereIdOutcome.RESOLVED_ACTIVE_SNAPSHOT);
-            } else {
-                countOutcome(SphereIdOutcome.NOT_FOUND);
-            }
-            return new PropertyValue_OLD(resolved);
+            return new PropertyValue_OLD(getSphereId(structure));
         }
 
         // For other properties, call super
