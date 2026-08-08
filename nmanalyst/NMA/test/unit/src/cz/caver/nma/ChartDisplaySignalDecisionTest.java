@@ -1,11 +1,11 @@
 package cz.caver.nma;
 
-import cz.caver.nma.NMAController.DrawFinishedVerdict;
+import cz.caver.nma.ChartDisplaySignal.DrawFinishedVerdict;
 import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 /**
- * Unit test for {@link NMAController#judgeFinishedDraw}, the rule deciding whether
+ * Unit test for {@link ChartDisplaySignal#judgeFinishedDraw}, the rule deciding whether
  * a finished chart draw ends the display progress indicator.
  *
  * <p>WHY THIS RULE EXISTS. The indicator covers the stretch between "the
@@ -36,9 +36,9 @@ public class ChartDisplaySignalDecisionTest {
     @Test
     public void noIndicatorShowingIsANoOp() {
         assertEquals(DrawFinishedVerdict.NO_DISPLAY_IN_FLIGHT,
-                NMAController.judgeFinishedDraw(false, null, OUTGOING_DATASET, OUTGOING_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(false, null, OUTGOING_DATASET, OUTGOING_DATASET));
         assertEquals(DrawFinishedVerdict.NO_DISPLAY_IN_FLIGHT,
-                NMAController.judgeFinishedDraw(false, NEW_DATASET, NEW_DATASET, NEW_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(false, NEW_DATASET, NEW_DATASET, NEW_DATASET));
     }
 
     /**
@@ -48,14 +48,14 @@ public class ChartDisplaySignalDecisionTest {
     @Test
     public void outgoingChartRepaintBeforeTheHandoffDoesNotEndTheIndicator() {
         assertEquals(DrawFinishedVerdict.AWAITING_HANDOFF,
-                NMAController.judgeFinishedDraw(true, null, OUTGOING_DATASET, OUTGOING_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(true, null, OUTGOING_DATASET, OUTGOING_DATASET));
     }
 
     /** The signal the whole mechanism is waiting for. */
     @Test
     public void drawOfTheAwaitedDatasetEndsTheIndicator() {
         assertEquals(DrawFinishedVerdict.AWAITED_DRAW_DONE,
-                NMAController.judgeFinishedDraw(true, NEW_DATASET, NEW_DATASET, NEW_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(true, NEW_DATASET, NEW_DATASET, NEW_DATASET));
     }
 
     /**
@@ -66,7 +66,7 @@ public class ChartDisplaySignalDecisionTest {
     @Test
     public void drawOfTheAwaitedDatasetEndsItEvenIfNothingElseIsInstalledYet() {
         assertEquals(DrawFinishedVerdict.AWAITED_DRAW_DONE,
-                NMAController.judgeFinishedDraw(true, NEW_DATASET, NEW_DATASET, null));
+                ChartDisplaySignal.judgeFinishedDraw(true, NEW_DATASET, NEW_DATASET, null));
     }
 
     /**
@@ -76,14 +76,14 @@ public class ChartDisplaySignalDecisionTest {
     @Test
     public void awaitedDatasetSupersededEndsTheIndicatorWithoutWaitingForTheWatchdog() {
         assertEquals(DrawFinishedVerdict.AWAITED_SUPERSEDED,
-                NMAController.judgeFinishedDraw(true, NEW_DATASET, OUTGOING_DATASET, OUTGOING_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(true, NEW_DATASET, OUTGOING_DATASET, OUTGOING_DATASET));
     }
 
     /** A clear counts as a supersede: nothing will ever draw the awaited dataset. */
     @Test
     public void chartClearedToNullCountsAsSuperseded() {
         assertEquals(DrawFinishedVerdict.AWAITED_SUPERSEDED,
-                NMAController.judgeFinishedDraw(true, NEW_DATASET, null, null));
+                ChartDisplaySignal.judgeFinishedDraw(true, NEW_DATASET, null, null));
     }
 
     /**
@@ -94,8 +94,8 @@ public class ChartDisplaySignalDecisionTest {
     @Test
     public void unrelatedDrawWhileTheAwaitedDatasetIsStillCurrentIsIgnored() {
         assertEquals(DrawFinishedVerdict.UNRELATED_DRAW,
-                NMAController.judgeFinishedDraw(true, NEW_DATASET, OUTGOING_DATASET, NEW_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(true, NEW_DATASET, OUTGOING_DATASET, NEW_DATASET));
         assertEquals(DrawFinishedVerdict.UNRELATED_DRAW,
-                NMAController.judgeFinishedDraw(true, NEW_DATASET, null, NEW_DATASET));
+                ChartDisplaySignal.judgeFinishedDraw(true, NEW_DATASET, null, NEW_DATASET));
     }
 }

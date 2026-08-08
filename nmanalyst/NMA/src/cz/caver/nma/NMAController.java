@@ -12008,55 +12008,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * What a finished draw means for the display indicator. See
-     * {@link #judgeFinishedDraw}.
-     */
-    enum DrawFinishedVerdict {
-        /** No indicator is showing; the signal is a no-op. */
-        NO_DISPLAY_IN_FLIGHT,
-        /**
-         * The indicator is up but nothing has been handed to the plot yet, so this
-         * is a repaint of the OUTGOING chart. THE CASE THE WHOLE MECHANISM EXISTS
-         * FOR: ending here is what killed the bar 1966 ms into a 31 second wait.
-         */
-        AWAITING_HANDOFF,
-        /** The draw the indicator was waiting for. End it. */
-        AWAITED_DRAW_DONE,
-        /** The awaited dataset was replaced before it drew, so its draw is never coming. End it. */
-        AWAITED_SUPERSEDED,
-        /** Some other draw while the awaited one is still current and still pending. Ignore. */
-        UNRELATED_DRAW
-    }
-
-    /**
-     * The completion rule, as a pure function of four references so it can be
-     * exercised without a running application. Deliberately takes {@code Object}:
-     * the rule is about reference identity and nothing else.
-     *
-     * @param displayInFlight whether an indicator is currently showing
-     * @param awaited the dataset whose draw ends the indicator, or null before the handoff
-     * @param drawn the dataset the finished draw rendered, or null
-     * @param current the dataset now installed on the SNMV chart, or null
-     * @return what the caller should do
-     */
-    static DrawFinishedVerdict judgeFinishedDraw(boolean displayInFlight, Object awaited,
-            Object drawn, Object current) {
-        if (!displayInFlight) {
-            return DrawFinishedVerdict.NO_DISPLAY_IN_FLIGHT;
-        }
-        if (awaited == null) {
-            return DrawFinishedVerdict.AWAITING_HANDOFF;
-        }
-        if (drawn == awaited) {
-            return DrawFinishedVerdict.AWAITED_DRAW_DONE;
-        }
-        if (current != awaited) {
-            return DrawFinishedVerdict.AWAITED_SUPERSEDED;
-        }
-        return DrawFinishedVerdict.UNRELATED_DRAW;
-    }
-
-    /**
      * Called when a chart draw ENDS, with the dataset it rendered. THE COMPLETION
      * SIGNAL for the display indicator.
      * <p>
@@ -12064,6 +12015,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * that method exits: normal return, any of its early returns, or an exception
      * escaping its body. That is why the indicator cannot be stranded by a draw
      * that throws after the watchdog has already stood down.
+     * <p>
+     * The decision itself is {@link ChartDisplaySignal#judgeFinishedDraw}, kept in
+     * a dependency-free class so it can be tested without loading this one.
      *
      * @param drawnDataset the dataset that draw rendered; may be null
      */
@@ -12072,8 +12026,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             SwingUtilities.invokeLater(() -> notifyChartDrawFinished(drawnDataset));
             return;
         }
-        DrawFinishedVerdict verdict = judgeFinishedDraw(chartDisplayProgress != null,
-                chartDisplayAwaitedDataset, drawnDataset, getIDataset(NMADataType.NMA));
+        ChartDisplaySignal.DrawFinishedVerdict verdict
+                = ChartDisplaySignal.judgeFinishedDraw(chartDisplayProgress != null,
+                        chartDisplayAwaitedDataset, drawnDataset, getIDataset(NMADataType.NMA));
         switch (verdict) {
             case AWAITED_DRAW_DONE:
                 endChartDisplayFeedback("draw of the awaited dataset completed");
@@ -12536,10 +12491,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             // ==== CHANGED: replaced dataItems with collectedDataItems ====
                                             collectedDataItems.addAll(modeResults);
 
-                                            if (isLargeComputation
-                                                    && processedModeCount.incrementAndGet() % updateFrequency == 0) {
-                                                updateProgressiveResults(collectedDataItems, NMADataType.NMA, computationKey);
-                                            }
+                                            // The updateProgressiveResults call that stood here has
+                                            // been REMOVED. It displayed nothing and cost about 25 of
+                                            // the 29 seconds between the end of the computation and
+                                            // the chart appearing. See updateProgressiveResults for
+                                            // the whole story; do not reinstate this call.
                                         }
                                     } catch (ExecutionException e) {
                                         // ============ MODIFIED: Check if cause is cancellation ============
@@ -12573,11 +12529,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 LOG_NMA.info("Batch " + (batchStart / batchSize + 1) + " completed in "
                                         + batchDuration + "ms with " + modeBatch.size() + " modes");
 
-                                // ==== CHANGED: replaced dataItems with collectedDataItems ====
-                                if (isLargeComputation
-                                        && (batchStart % (Math.max(2, batchSize)) == 0 || batchEnd == modeList.size())) {
-                                    updateProgressiveResults(collectedDataItems, NMADataType.NMA, computationKey);
-                                }
+                                // The second updateProgressiveResults call stood here and has been
+                                // REMOVED for the same reason as the one in the future-collection
+                                // loop above. See updateProgressiveResults.
                             } finally {
                                 // Always shutdown the batch executor
                                 if (executor != null) {
@@ -12787,6 +12741,82 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Updates UI with partial results during long-running computations with
      * validation.
+     * <p>
+     * <b>UNCALLED SINCE 2026-08-08, DELIBERATELY. DO NOT REINSTATE THE CALLS.</b>
+     * It is kept, rather than deleted, so the analysis below is not rediscovered
+     * from scratch by someone who notices the gap in {@code createSNMVComputationTask}
+     * and thinks it looks like a missing feature.
+     *
+     * <h3>What it was for, and the three days it worked</h3>
+     *
+     * The idea was batches of the chart appearing as they completed during a long
+     * SNMV computation, instead of nothing until the end. It was introduced by
+     * <b>c78c0d869 (10 Apr 2025)</b> and it WORKED: partial charts really were
+     * displayed. <b>66bbb3bd3 (13 Apr 2025)</b> added the
+     * {@code hasRequiredProperties} gate below, and from that day it displayed
+     * nothing at all. Sixteen months of every large computation logging "Skipping
+     * progressive update - dataset missing required properties" about 35 times.
+     * <p>
+     * Note for anyone re-reading that history: 66bbb3bd3 changed this method
+     * WITHOUT touching a line containing its name, so {@code git log -S} on the
+     * method name does not show it.
+     *
+     * <h3>Why the gate can never pass</h3>
+     *
+     * Not a data problem. {@code hasRequiredProperties} asks
+     * {@code containsDataItemsWithProperty}, which reads
+     * {@code DefaultDataset.datasetProperties} -- a map filled ONLY by
+     * {@code updateDatasetProperties()} or {@code updateDatasetPropertiesInBatches()}.
+     * The fill loop below calls {@code addDataItem(item, false)}, and
+     * {@code updateAndNotify == false} is precisely the branch that SKIPS
+     * {@code updateDatasetProperties()}. No deferred batch update follows, so the
+     * map stays empty and all four checks fail. {@code createAndDisplaySNMVDataset}
+     * does the deferred update, which is why the real display path works; this one
+     * never had it.
+     *
+     * <h3>Why reviving it AS WRITTEN would make things worse</h3>
+     *
+     * The cost is the fill, not the draw. {@code DefaultDataset.data} is a
+     * {@code CopyOnWriteArrayList}, so each {@code addDataItem} is an O(n) array
+     * copy and a round of n items costs O(n^2); each round rebuilds a fresh dataset
+     * from every item collected so far, ~35 times, which is ~360,000
+     * {@code addDataItem} calls at 20,544 items. Each of those also runs
+     * {@code NMADataset.ensureRequiredProperties}, one fresh five-element TreeSet
+     * build plus five contains, every compareTo bottoming out in the locked 42-entry
+     * property-registry scan. Measured: about 25 of the 29 seconds between the end
+     * of the computation and the chart appearing.
+     * <p>
+     * And the problem it was invented for is gone. A full 20,544-cell redraw now
+     * costs about 700 ms, so the DISPLAY is no longer slow; what remains is the
+     * dataset BUILD, which progressive updates add to rather than hide.
+     *
+     * <h3>What a correct revival would need</h3>
+     *
+     * <ul>
+     * <li>The {@code addDataItems} batch form, which pre-sizes and runs one
+     * {@code buildLookupTable}, instead of per-item {@code addDataItem}.</li>
+     * <li>ONE reused dataset, updated per round, rather than a rebuild per round.</li>
+     * <li>The awaited-dataset rule left exactly as it is: a partial chart must NOT
+     * call {@code expectChartDisplayDraw}, or its draw ends the display indicator
+     * and the bar dies mid-computation. See the note at the handoff below.</li>
+     * <li>An answer to the partial-state risk: a workspace load starting mid-fill
+     * aborts the remaining rounds and leaves a permanently half-drawn chart, and
+     * nothing here reconciles that.</li>
+     * <li>An {@code endChartDisplayFeedback} on the cancellation path, since
+     * {@code createAndDisplaySNMVDataset} is never reached when a computation is
+     * cancelled and nothing else would clear the bar this method starts.</li>
+     * </ul>
+     *
+     * <h3>What removing the calls retires with it</h3>
+     *
+     * This was the only caller of {@code NMADataset.addDataItem} (the override, with
+     * its {@code ensureRequiredProperties} and {@code lookupSphere} maintenance) and
+     * of {@code synchronizeCacheData}; the real construction path uses the
+     * {@code addDataItems} batch form. It was also NMA's only exerciser of the
+     * {@code DefaultDataset.addDataItem} listener leak -- {@code item.registerListener(this)}
+     * with no matching removal, so every discarded temp dataset stayed reachable from
+     * the live items. That leak is in visualization-api and stays there untouched;
+     * NMA simply no longer reaches it.
      */
     private void updateProgressiveResults(List<NMADataItem> currentItems,
             NMADataType dataType, TunnelChartResult tunnelChartResult) {
