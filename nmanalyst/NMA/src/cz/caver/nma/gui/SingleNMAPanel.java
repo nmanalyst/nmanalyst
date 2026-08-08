@@ -584,34 +584,22 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
         modeHeaderIndex.addHeader(bounds, item);
     }
 
+    // Both of these used to drive the chart display indicator as well as the
+    // header indices. They no longer do. The indicator needs to know WHICH dataset
+    // a draw started and finished on -- ending on the first draw to complete was
+    // ending it on a repaint of the OUTGOING chart -- and neither method is given
+    // that. Both signals now come straight from SingleNMAPlot.draw, which has the
+    // dataset in hand: notifyChartDrawStarted after the dataset read, and
+    // notifyChartDrawFinished in the draw's finally block.
+
     public void notifyRenderingStarted() {
         sphereHeaderIndex.clear();
         modeHeaderIndex.clear();
-
-        // Stand the display watchdog down: once painting has BEGUN the completion
-        // signal is guaranteed to follow, so the timer has no further job and slow
-        // rendering cannot trip it however long it takes. The indicator itself stays
-        // up until notifyRenderingComplete.
-        if (nmaController != null) {
-            nmaController.notifyChartDrawStarted();
-        }
     }
 
     public void notifyRenderingComplete(Rectangle2D plotArea) {
         sphereHeaderIndex.finalizeIndex(plotArea);
         modeHeaderIndex.finalizeIndex(plotArea);
-
-        // THE COMPLETION SIGNAL FOR THE DISPLAY INDICATOR.
-        //
-        // This runs as the last statement of SingleNMAPlot.draw, so by construction
-        // the draw has finished when we get here -- unlike a runnable posted after
-        // the dataset change, which the RepaintManager's coalescing lets overtake
-        // the paint entirely. endChartDisplayFeedback is idempotent and a no-op when
-        // no display is in flight, which matters because this callback also fires on
-        // every ordinary repaint (hover, resize, selection).
-        if (nmaController != null) {
-            nmaController.endChartDisplayFeedback("SingleNMAPlot.draw completed");
-        }
     }
 
     @Override

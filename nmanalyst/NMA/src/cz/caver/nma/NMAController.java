@@ -11717,7 +11717,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + dataset.getDataItems().size() + " cells)");
 
             // Set the dataset
+            expectChartDisplayDraw(dataType, dataset);
             setDataset(dataType, dataset);
+            confirmChartDisplayHandoff(dataType, dataset);
 
             // Force chart refresh
             dataset.repaintJFreeChart();
@@ -11750,6 +11752,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private long chartDisplayStartMillis = 0L;
 
     /**
+     * The dataset whose draw ends the indicator, or {@code null} while the display
+     * path has started the indicator but has not yet handed a dataset to the plot.
+     * EDT-confined.
+     * <p>
+     * WHY THIS EXISTS. Without it the indicator ended on the FIRST draw that
+     * completed after it started -- and on the compute path that draw is a repaint
+     * of the OUTGOING chart, because the indicator starts at the entry to
+     * {@link #createAndDisplaySNMVDataset} and the new dataset is not built until
+     * many seconds later. Measured at mode range 327, 20,544 items: the bar was up
+     * for 1966 ms of a 31 second wait, then died while the user carried on waiting
+     * for 24 more seconds of dataset building. Comparing against this reference
+     * makes the indicator wait for the draw of the dataset the user is actually
+     * waiting to see.
+     * <p>
+     * IDENTITY: the {@code NMADataset} reference itself, compared with {@code ==}.
+     * Chosen over a generated token because the reference is ALREADY threaded from
+     * the handoff to the plot by {@code setDataset}, so it cannot drift out of step
+     * with what was rendered; a token would have to be carried alongside it and
+     * kept in sync by hand. Identity is the right relation rather than equals:
+     * neither {@code NMADataset} nor anything above it overrides equals, and what
+     * is being asked is "is this the very object I handed over", not "is it equal
+     * to it".
+     */
+    private NMADataset chartDisplayAwaitedDataset = null;
+
+    /**
      * Starts the display indicator. EDT only.
      *
      * @param label what is being displayed, shown in the progress bar
@@ -11769,14 +11797,111 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
         chartDisplayStartMillis = System.currentTimeMillis();
+        // No dataset has been handed to the plot yet, so no draw can end this
+        // indicator until expectChartDisplayDraw says which one to wait for.
+        chartDisplayAwaitedDataset = null;
         chartDisplayProgress = ProgressHandleFactory.createHandle(label);
         chartDisplayProgress.start();
         // Indeterminate: the draw is one uninterruptible call, so there is no
         // fraction to report. Claiming a percentage here would be a lie.
         chartDisplayProgress.switchToIndeterminate();
         setChartWaitCursor(true);
-        startChartDisplayWatchdog();
+        // The watchdog is NOT armed here. Its window opens at the handoff; see
+        // CHART_DISPLAY_WATCHDOG_SECONDS for why the stretch before the handoff
+        // cannot be given a timeout at all.
         LOG_NMA.info("[DISPLAY_PROGRESS] started: " + label);
+    }
+
+    /**
+     * Records the dataset whose draw ends the indicator, and opens the watchdog
+     * window.
+     * <p>
+     * Call IMMEDIATELY BEFORE the {@code setDataset} that hands the dataset to the
+     * plot, and pair it with {@link #confirmChartDisplayHandoff} immediately after.
+     * Before rather than after because two of the six handoffs run off the EDT:
+     * there, {@code setDataset}'s repaint is posted to the event queue during the
+     * call, so a registration marshalled afterwards would land BEHIND the draw it
+     * is meant to describe.
+     * <p>
+     * A later handoff overwrites an earlier one and re-arms the watchdog, which is
+     * correct: if a second display replaces the dataset before the first one ever
+     * painted, the first one's draw is never coming.
+     * <p>
+     * ONLY THE FINAL DISPLAY MAY CALL THIS. A partial or intermediate chart is not
+     * what the user is waiting for, so its draw must not end the indicator; see the
+     * note in {@code updateProgressiveResults}.
+     *
+     * @param dataType the chart the dataset is about to be handed to
+     * @param dataset the dataset about to be handed to the plot
+     */
+    private void expectChartDisplayDraw(NMADataType dataType, NMADataset dataset) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> expectChartDisplayDraw(dataType, dataset));
+            return;
+        }
+        if (chartDisplayProgress == null) {
+            return;
+        }
+        if (dataset != null && getIDataset(dataType) == dataset) {
+            // THE REDUNDANT-UPDATE CASE, caught before it can strand the bar.
+            //
+            // setDataset skips when "currentDataset != null && currentDataset
+            // .equals(dataset)". Nothing in NMADataset, NMACombinationDataset,
+            // DefaultMatrixDataset, DefaultDataset or NotificationBroadcasterAdapter
+            // overrides equals, so that test IS reference identity and this one
+            // reproduces it exactly. The skip returns without firing a change, so no
+            // repaint is requested and no draw follows -- and confirmChartDisplayHandoff
+            // cannot see it either, because the reference it checks for is already
+            // installed. Left alone the bar would sit for the full watchdog timeout
+            // over a chart that is already correct.
+            //
+            // IF ANYONE GIVES A DATASET A VALUE-BASED equals, this stops being exact:
+            // setDataset would then also skip for a DIFFERENT but equal object, which
+            // this identity test would miss and the watchdog would have to clear.
+            endChartDisplayFeedback("the chart already holds this dataset, so no draw follows");
+            return;
+        }
+        chartDisplayAwaitedDataset = dataset;
+        startChartDisplayWatchdog();
+        LOG_NMA.info("[DISPLAY_PROGRESS] handed off after "
+                + (System.currentTimeMillis() - chartDisplayStartMillis)
+                + " ms; awaiting the draw of "
+                + (dataset == null ? 0 : dataset.getDataItems().size()) + " cells");
+    }
+
+    /**
+     * Ends the indicator when {@code setDataset} REFUSED the handoff.
+     * <p>
+     * {@code setDataset} has seven paths that return without installing anything: a
+     * structure that is no longer valid in the workspace generation, a structure
+     * gone from the StructureController, a structure mismatch against the selection,
+     * a redundant update, a clear suppressed during a UI-initiated tunnel change, a
+     * reentrant update, and a generation change. On any of them no draw follows, so
+     * the indicator would sit until the watchdog. Checking the installed reference
+     * turns those 30 seconds into nothing, without needing an edit inside
+     * {@code setDataset} for each case.
+     * <p>
+     * Six of the seven are caught here. The remaining one, the redundant update, is
+     * invisible to this check by construction -- it is skipped precisely BECAUSE the
+     * reference is already installed, so the test below passes. It is caught one
+     * step earlier instead, by {@link #expectChartDisplayDraw}. (The
+     * UI-initiated-clear path is unreachable from a handoff in any case: it only
+     * fires for a null dataset, and every handoff passes a real one.)
+     *
+     * @param dataType the chart the dataset was handed to
+     * @param dataset the dataset that was handed over
+     */
+    private void confirmChartDisplayHandoff(NMADataType dataType, NMADataset dataset) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> confirmChartDisplayHandoff(dataType, dataset));
+            return;
+        }
+        if (chartDisplayProgress == null || chartDisplayAwaitedDataset != dataset) {
+            return;
+        }
+        if (getIDataset(dataType) != dataset) {
+            endChartDisplayFeedback("setDataset refused the handoff, so no draw will follow");
+        }
     }
 
     /**
@@ -11799,6 +11924,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             chartDisplayProgress.finish();
         } finally {
             chartDisplayProgress = null;
+            chartDisplayAwaitedDataset = null;
             setChartWaitCursor(false);
         }
         // A watchdog finish means a display path ended without clearing the
@@ -11812,16 +11938,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * How long the indicator may run before any draw STARTS.
+     * How long the AWAITED dataset may sit at the plot before a draw of it STARTS.
      * <p>
      * THIS TIMER GUARDS EXACTLY ONE FAILURE: the handoff happened but nothing ever
-     * tried to paint. It is cancelled when a draw BEGINS, not when one finishes, so
-     * however long the rendering takes it can never trip -- which is what lets the
-     * timeout be short. A mode range past 1200 means ~76,800 items and a lookup
-     * build near 100 seconds; a duration-based timeout would have had to exceed
-     * that, and firing early would clear the bar and the wait cursor mid-wait,
-     * reading as "finished" while the application is still working. That is worse
-     * than no watchdog.
+     * tried to paint the dataset that was handed over. Its window opens at the
+     * handoff, not when the indicator starts, and it is cancelled when the awaited
+     * draw BEGINS rather than when one finishes, so however long the rendering
+     * takes it can never trip -- which is what lets the timeout be short.
+     * <p>
+     * The stretch BEFORE the handoff deliberately has no timeout at all. It is the
+     * dataset build, and it is unbounded in principle: a mode range past 1200 means
+     * ~76,800 items and a lookup build near 100 seconds. A duration-based timeout
+     * would have had to exceed that, and firing early would clear the bar and the
+     * wait cursor mid-wait, reading as "finished" while the application is still
+     * working -- worse than no watchdog. That stretch is covered by an exact
+     * mechanism instead: the handedOffToDraw / postedToEdt guards in
+     * {@link #createAndDisplaySNMVDataset} and the equivalent guard in
+     * {@code applyDatasetForTunnelContext}, which end the indicator on every exit
+     * that did not hand a dataset over, including exceptional ones.
      * <p>
      * 30 seconds is generous for "a repaint was requested and the EDT began
      * painting", which is queue latency, not rendering time.
@@ -11830,33 +11964,131 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private javax.swing.Timer chartDisplayWatchdog = null;
 
-    /** EDT only; called from beginChartDisplayFeedback. */
+    /** EDT only; called from expectChartDisplayDraw, at the handoff. */
     private void startChartDisplayWatchdog() {
         cancelChartDisplayWatchdog();
         chartDisplayWatchdog = new javax.swing.Timer(
                 CHART_DISPLAY_WATCHDOG_SECONDS * 1000,
-                e -> endChartDisplayFeedback("WATCHDOG: no draw STARTED within "
-                        + CHART_DISPLAY_WATCHDOG_SECONDS + "s of the handoff -- a display"
-                        + " path issued a dataset change that never reached the plot"));
+                e -> endChartDisplayFeedback("WATCHDOG: the dataset was handed to the plot but"
+                        + " no draw of IT started within " + CHART_DISPLAY_WATCHDOG_SECONDS
+                        + "s -- the dataset change never reached the plot"));
         chartDisplayWatchdog.setRepeats(false);
         chartDisplayWatchdog.start();
     }
 
     /**
-     * Called when a chart draw BEGINS. Stands the watchdog down: once painting has
-     * started the completion signal will arrive, however long the paint takes.
+     * Called when a chart draw BEGINS, with the dataset that draw is about to
+     * render. Stands the watchdog down when that is the dataset the indicator is
+     * waiting for: once painting has started the completion signal will arrive,
+     * however long the paint takes.
+     * <p>
+     * A draw of anything else does NOT stand it down. That is the whole point: on
+     * the compute path the outgoing chart repaints while the new dataset is still
+     * being built, and treating that as "the display has begun" is what let the
+     * indicator die 1966 ms into a 31 second wait.
      * <p>
      * Deliberately does NOT end the indicator -- the draw is still running and the
-     * user is still waiting. Only the draw's completion signal ends it.
+     * user is still waiting. Only {@link #notifyChartDrawFinished} ends it.
+     *
+     * @param datasetBeingDrawn the dataset this draw will render; may be null
      */
-    public void notifyChartDrawStarted() {
+    public void notifyChartDrawStarted(NMADataset datasetBeingDrawn) {
         if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(this::notifyChartDrawStarted);
+            SwingUtilities.invokeLater(() -> notifyChartDrawStarted(datasetBeingDrawn));
             return;
         }
-        if (chartDisplayWatchdog != null) {
-            cancelChartDisplayWatchdog();
-            LOG_NMA.debug("[DISPLAY_PROGRESS] draw started; watchdog stood down");
+        if (chartDisplayWatchdog == null) {
+            return;
+        }
+        if (datasetBeingDrawn != chartDisplayAwaitedDataset) {
+            return;
+        }
+        cancelChartDisplayWatchdog();
+        LOG_NMA.debug("[DISPLAY_PROGRESS] awaited draw started; watchdog stood down");
+    }
+
+    /**
+     * What a finished draw means for the display indicator. See
+     * {@link #judgeFinishedDraw}.
+     */
+    enum DrawFinishedVerdict {
+        /** No indicator is showing; the signal is a no-op. */
+        NO_DISPLAY_IN_FLIGHT,
+        /**
+         * The indicator is up but nothing has been handed to the plot yet, so this
+         * is a repaint of the OUTGOING chart. THE CASE THE WHOLE MECHANISM EXISTS
+         * FOR: ending here is what killed the bar 1966 ms into a 31 second wait.
+         */
+        AWAITING_HANDOFF,
+        /** The draw the indicator was waiting for. End it. */
+        AWAITED_DRAW_DONE,
+        /** The awaited dataset was replaced before it drew, so its draw is never coming. End it. */
+        AWAITED_SUPERSEDED,
+        /** Some other draw while the awaited one is still current and still pending. Ignore. */
+        UNRELATED_DRAW
+    }
+
+    /**
+     * The completion rule, as a pure function of four references so it can be
+     * exercised without a running application. Deliberately takes {@code Object}:
+     * the rule is about reference identity and nothing else.
+     *
+     * @param displayInFlight whether an indicator is currently showing
+     * @param awaited the dataset whose draw ends the indicator, or null before the handoff
+     * @param drawn the dataset the finished draw rendered, or null
+     * @param current the dataset now installed on the SNMV chart, or null
+     * @return what the caller should do
+     */
+    static DrawFinishedVerdict judgeFinishedDraw(boolean displayInFlight, Object awaited,
+            Object drawn, Object current) {
+        if (!displayInFlight) {
+            return DrawFinishedVerdict.NO_DISPLAY_IN_FLIGHT;
+        }
+        if (awaited == null) {
+            return DrawFinishedVerdict.AWAITING_HANDOFF;
+        }
+        if (drawn == awaited) {
+            return DrawFinishedVerdict.AWAITED_DRAW_DONE;
+        }
+        if (current != awaited) {
+            return DrawFinishedVerdict.AWAITED_SUPERSEDED;
+        }
+        return DrawFinishedVerdict.UNRELATED_DRAW;
+    }
+
+    /**
+     * Called when a chart draw ENDS, with the dataset it rendered. THE COMPLETION
+     * SIGNAL for the display indicator.
+     * <p>
+     * Called from {@code SingleNMAPlot.draw}'s finally block, so it fires however
+     * that method exits: normal return, any of its early returns, or an exception
+     * escaping its body. That is why the indicator cannot be stranded by a draw
+     * that throws after the watchdog has already stood down.
+     *
+     * @param drawnDataset the dataset that draw rendered; may be null
+     */
+    public void notifyChartDrawFinished(NMADataset drawnDataset) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> notifyChartDrawFinished(drawnDataset));
+            return;
+        }
+        DrawFinishedVerdict verdict = judgeFinishedDraw(chartDisplayProgress != null,
+                chartDisplayAwaitedDataset, drawnDataset, getIDataset(NMADataType.NMA));
+        switch (verdict) {
+            case AWAITED_DRAW_DONE:
+                endChartDisplayFeedback("draw of the awaited dataset completed");
+                break;
+            case AWAITED_SUPERSEDED:
+                // Something replaced the dataset we were waiting for before it was
+                // ever drawn. Ending here rather than leaving it to the watchdog
+                // keeps a bar that has nothing left to report off the screen thirty
+                // seconds earlier.
+                endChartDisplayFeedback("the awaited dataset was superseded before it drew");
+                break;
+            default:
+                // NO_DISPLAY_IN_FLIGHT, AWAITING_HANDOFF, UNRELATED_DRAW: the user is
+                // still waiting, or there is nothing to clear.
+                break;
         }
     }
 
@@ -12617,6 +12849,29 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                     beginChartDisplayFeedback("Displaying partial chart ("
                             + tempDataset.getDataItems().size() + " cells)");
+
+                    // NO expectChartDisplayDraw HERE, DELIBERATELY, AND DO NOT ADD ONE.
+                    //
+                    // This method is dead today: hasRequiredProperties(tempDataset) is
+                    // never satisfied, so it returns null above and this block never
+                    // runs. The note is for whoever revives it.
+                    //
+                    // A partial chart is NOT what the user is waiting for. Registering
+                    // it as the awaited dataset would make its draw end the display
+                    // indicator, which is precisely the defect this mechanism was built
+                    // to fix -- the bar dying on a draw of something that is not the
+                    // finished chart. Only the FINAL handoff in
+                    // createAndDisplaySNMVDataset may set the awaited dataset. Leaving
+                    // it unset here means every progressive draw is ignored (the
+                    // AWAITING_HANDOFF verdict) and the bar stays up until the real
+                    // chart lands.
+                    //
+                    // One thing a revival must add: if the computation is CANCELLED
+                    // after a progressive update, createAndDisplaySNMVDataset is never
+                    // called, so nothing would ever end the bar this line started. The
+                    // watchdog cannot help, because its window only opens at a handoff
+                    // that never comes. Give the cancellation path an explicit
+                    // endChartDisplayFeedback.
                     setDataset(dataType, tempDataset);
 
                     LOG_NMA.info("Updated progressive results with " + tempDataset.getDataItems().size() + " items");
@@ -14591,7 +14846,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         try {
                             if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
                                 handedOffToDraw.set(true);
+                                expectChartDisplayDraw(dataType, emptyDataset);
                                 setDataset(dataType, emptyDataset);
+                                confirmChartDisplayHandoff(dataType, emptyDataset);
                                 LOG_NMA.info("Created empty dataset due to no data items");
                             }
                         } finally {
@@ -14693,7 +14950,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     SwingUtilities.invokeLater(() -> {
                         if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
                             handedOffToDraw.set(true);
+                            expectChartDisplayDraw(dataType, fallbackDataset);
                             setDataset(dataType, fallbackDataset);
+                            confirmChartDisplayHandoff(dataType, fallbackDataset);
                         }
                     });
                 }
@@ -14835,9 +15094,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 recordDisplayedChartKey(cacheKey, DisplayProvenance.PRECISE_KEY);
                 // Indicator already running from this method's entry; begin is
-                // idempotent, so there is nothing to start again here.
+                // idempotent, so there is nothing to start again here. THIS is the
+                // point the indicator has been waiting for: the dataset the user is
+                // waiting to see finally reaches the plot, so register it as the one
+                // whose draw ends the bar. Everything before this line -- the whole
+                // dataset build -- is the stretch during which the outgoing chart
+                // may repaint, and those repaints must not be mistaken for it.
                 handedOffToDraw.set(true);
+                expectChartDisplayDraw(dataType, dataset);
                 setDataset(dataType, dataset);
+                confirmChartDisplayHandoff(dataType, dataset);
                 setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                 enableSingleNMACursors();
 
@@ -28190,34 +28456,53 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (foundSingleModeDataset && singleModeDataset != null) {
             beginChartDisplayFeedback("Displaying chart ("
                     + singleModeDataset.getDataItems().size() + " cells)");
-            LOG_NMA.info("Applying single mode dataset for tunnel: " + tunnel.getName()
-                    + " (ID:" + tunnel.getInternalId() + ") with " + singleModeDataset.getDataItems().size() + " items");
 
-            // Ensure lookup tables are rebuilt for loaded datasets
-            if (forceRefresh || isDatasetFromWorkspace(singleModeDataset)) {
-                LOG_NMA.info("Rebuilding lookup tables for dataset from tunnel: " + tunnel.getName());
-                singleModeDataset.rebuildLookupTables();
-                singleModeDataset.validateRanges();
+            // Mirrors handedOffToDraw in createAndDisplaySNMVDataset. The indicator
+            // starts before the lookup rebuild below because that rebuild is part of
+            // the wait, which leaves a stretch in which this block can exit without
+            // ever handing a dataset to the plot -- the structure test below can fail,
+            // or rebuildLookupTables can throw. Either way no draw follows, so the
+            // finally ends the indicator rather than leaving a bar with nothing to
+            // report. The watchdog does not cover this stretch: its window only opens
+            // at the handoff.
+            boolean handedOffToDraw = false;
+            try {
+                LOG_NMA.info("Applying single mode dataset for tunnel: " + tunnel.getName()
+                        + " (ID:" + tunnel.getInternalId() + ") with " + singleModeDataset.getDataItems().size() + " items");
+
+                // Ensure lookup tables are rebuilt for loaded datasets
+                if (forceRefresh || isDatasetFromWorkspace(singleModeDataset)) {
+                    LOG_NMA.info("Rebuilding lookup tables for dataset from tunnel: " + tunnel.getName());
+                    singleModeDataset.rebuildLookupTables();
+                    singleModeDataset.validateRanges();
+                }
+
+                // Operands ordered so a missing binding takes the branch instead of
+                // throwing NPE. Taking it is correct: the cache-key search above only
+                // matched on this tunnel's internalId, so binding it is the repair.
+                if (!tunnel.equals(getActiveTunnelByStruct(structure))) {
+                    setActiveTunnel(tunnel, false);
+                }
+
+                if (getSelectedStructure().equals(structure)) {
+                    handedOffToDraw = true;
+                    expectChartDisplayDraw(NMADataType.NMA, singleModeDataset);
+                    setDataset(NMADataType.NMA, singleModeDataset);
+                    confirmChartDisplayHandoff(NMADataType.NMA, singleModeDataset);
+                }
+
+                // Request chart repaint with EDT safety
+                final NMADataset datasetToRepaint = singleModeDataset;
+                SwingUtilities.invokeLater(() -> {
+                    datasetToRepaint.repaintJFreeChart();
+                    LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()
+                            + " and tunnel: " + tunnel.getName());
+                });
+            } finally {
+                if (!handedOffToDraw) {
+                    endChartDisplayFeedback("tunnel-context rebind ended without handing a dataset to the plot");
+                }
             }
-
-            // Operands ordered so a missing binding takes the branch instead of
-            // throwing NPE. Taking it is correct: the cache-key search above only
-            // matched on this tunnel's internalId, so binding it is the repair.
-            if (!tunnel.equals(getActiveTunnelByStruct(structure))) {
-                setActiveTunnel(tunnel, false);
-            }
-
-            if (getSelectedStructure().equals(structure)) {
-                setDataset(NMADataType.NMA, singleModeDataset);
-            }
-
-            // Request chart repaint with EDT safety
-            final NMADataset datasetToRepaint = singleModeDataset;
-            SwingUtilities.invokeLater(() -> {
-                datasetToRepaint.repaintJFreeChart();
-                LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()
-                        + " and tunnel: " + tunnel.getName());
-            });
         } else {
             LOG_NMA.debug("No valid dataset found for tunnel: " + tunnel.getName()
                     + " (ID:" + tunnel.getInternalId() + "), isCombined: false");
@@ -42325,7 +42610,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (selectedStruct != null && selectedStruct.equals(structure)) {
                             beginChartDisplayFeedback("Displaying chart ("
                                     + loadedDataset.getDataItems().size() + " cells)");
+                            expectChartDisplayDraw(NMADataType.NMA, loadedDataset);
                             setDataset(NMADataType.NMA, loadedDataset);
+                            confirmChartDisplayHandoff(NMADataType.NMA, loadedDataset);
                             setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                             enableSingleNMACursors();
                         }

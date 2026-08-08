@@ -355,6 +355,14 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
         // somewhere upstream.
         final long drawStartMillis = System.currentTimeMillis();
 
+        // Declared out here so the finally can report WHICH dataset this draw
+        // rendered. That reference is the display indicator's completion signal:
+        // the controller ends the indicator only for a draw of the dataset it is
+        // waiting for, and a repaint of the outgoing chart must not be mistaken
+        // for it. Null until the read below, which is the correct report for an
+        // exit that happened before the dataset was even looked up.
+        NMADataset datasetNMA = null;
+
         // === Reset render-state contract for the cursor overlay ===
         plotHasValidData = false;
         cellsRenderedThisFrame = false;
@@ -377,7 +385,14 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
                 LOG.debug("Parent panel is null at start of draw() - spatial indexing disabled");
             }
 
-            NMADataset datasetNMA = nmaController.getDataset(NMADataType.NMA);
+            datasetNMA = nmaController.getDataset(NMADataType.NMA);
+
+            // Tell the controller WHICH dataset this draw will render, so the
+            // display indicator's watchdog stands down only for the draw it is
+            // waiting for. Reported from here rather than from the panel so it
+            // still happens when the parent-panel link is missing.
+            nmaController.notifyChartDrawStarted(datasetNMA);
+
             if (datasetNMA == null || datasetNMA.getDataItems().isEmpty()) {
                 drawEmptyDatasetMessage(g2d, area);
                 if (parentPanel != null) {
@@ -569,6 +584,17 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
         } finally {
             drawInProgress = false;
+
+            // THE COMPLETION SIGNAL for the display indicator. Here rather than in
+            // notifyRenderingComplete because a finally fires however this method
+            // exits: normal return, any of the four early returns above, or an
+            // exception escaping the body. The last of those is the case that would
+            // otherwise strand the indicator, since the draw-started signal has
+            // already stood the watchdog down by then. The controller ignores this
+            // for any dataset other than the one it is waiting for, so ordinary
+            // hover and resize repaints cost one reference comparison.
+            nmaController.notifyChartDrawFinished(datasetNMA);
+
             long drawMillis = System.currentTimeMillis() - drawStartMillis;
             if (drawMillis >= DRAW_TIMING_LOG_THRESHOLD_MS) {
                 // Report the item count from getDataItems().size(), a field read.
