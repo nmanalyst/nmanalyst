@@ -184,6 +184,20 @@ public class MustangWrapper {
         return output;
     }
 
+    /**
+     * Wraps a headline plus an optional {@link MustangLaunchDiagnostics} detail (plain text,
+     * {@code \n}-separated) into the HTML these dialogs expect. A {@code null} detail yields the
+     * headline alone, so an unrecognised cause is never described speculatively.
+     */
+    private static String htmlMessage(String headline, String detail) {
+        StringBuilder sb = new StringBuilder("<html><body>");
+        sb.append(headline);
+        if (detail != null) {
+            sb.append("<br><br>").append(detail.replace("\n", "<br>"));
+        }
+        return sb.append("</body></html>").toString();
+    }
+
     public Map<Structure, List<String>> runAlignmentReloaded() throws IOException {
         List<String> output = new ArrayList<>();
 
@@ -212,8 +226,14 @@ public class MustangWrapper {
         try {
             process = processBuilder.start();
         } catch (IOException e) {
-            LOG_NMA.error("Failed to start Mustang process", e);
-            Dialogs.showMessageDialog("<html><body>Failed to start Mustang process.</body></html>",
+            // os.arch is the JVM's, which is what decides whether the child can run at all.
+            String osArch = System.getProperty("os.arch");
+            String detail = MustangLaunchDiagnostics.describeStartFailure(
+                    osName, osArch, mustangExecutablePath, e.getMessage());
+            LOG_NMA.error("Failed to start Mustang process (os.name=" + osName
+                    + ", os.arch=" + osArch + ", binary=" + mustangExecutablePath + ")"
+                    + (detail == null ? "" : " -- " + detail), e);
+            Dialogs.showMessageDialog(htmlMessage("Failed to start Mustang process.", detail),
                     "NMA Computation",
                     NotifyDescriptor.ERROR_MESSAGE);
             return null;
@@ -260,7 +280,16 @@ public class MustangWrapper {
                         "NMA Mustang Computation",
                         NotifyDescriptor.ERROR_MESSAGE);
             } else {
-                Dialogs.showMessageDialog("<html><body>Mustang alignment failed.</body></html>",
+                // Nothing on stderr AND nothing on stdout: on macOS that is the measured
+                // Gatekeeper-kill signature (exit 137), which is otherwise indistinguishable
+                // from a generic failure because the kill is entirely silent.
+                String detail = MustangLaunchDiagnostics.describeExitFailure(
+                        osName, exitCode, output.isEmpty());
+                if (detail != null) {
+                    LOG_NMA.error(detail);
+                }
+                Dialogs.showMessageDialog(
+                        htmlMessage("Mustang alignment failed (exit code " + exitCode + ").", detail),
                         "NMA Mustang Computation",
                         NotifyDescriptor.ERROR_MESSAGE);
             }
