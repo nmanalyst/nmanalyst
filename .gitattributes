@@ -1,0 +1,6 @@
+# Shell scripts must keep LF in the working tree on every platform. Windows
+# checkouts default to core.autocrlf=true, which rewrites them to CRLF; that
+# works today only because Git Bash tolerates a CRLF shebang, and git status
+# still reads clean, so the conversion is invisible. All tracked .sh blobs are
+# already LF, so this pins checkout behaviour without renormalising anything.
+*.sh text eol=lf
