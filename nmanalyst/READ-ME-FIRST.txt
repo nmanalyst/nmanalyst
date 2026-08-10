@@ -110,30 +110,24 @@ If macOS still reports the app as "damaged", run:
 
 
 ====================================================================
-STEP 3 - macOS Apple Silicon: comparative alignment and Rosetta
+STEP 3 - macOS Apple Silicon: nothing to do
 ====================================================================
 
-Only relevant if you RECOMPUTE a comparative alignment. Loading a saved
-alignment from a workspace never needs any of this.
+The bundled MUSTANG alignment binary is a UNIVERSAL binary (x86_64 + arm64).
+It runs natively on both Intel and Apple Silicon. ROSETTA IS NOT REQUIRED,
+for comparative alignment or for anything else.
 
-The bundled MUSTANG alignment binary is currently Intel (x86_64) only. On an
-Apple Silicon Mac there are two distinct situations, and they behave differently:
+Earlier copies of this sheet told Apple Silicon users to install Rosetta with
+"softwareupdate --install-rosetta". That is obsolete. If you already installed
+it, no harm done; you simply did not need to.
 
-  (a) You installed an INTEL Java 8 (e.g. Temurin 8), and Rosetta is not
-      installed. The whole app is Intel, so macOS notices at launch and OFFERS
-      TO INSTALL ROSETTA with a button. Accept it. This case fixes itself.
+Note the distinction from STEP 1: your JAVA choice can still be Intel. Temurin 8
+for macOS is Intel-only, so the app itself runs translated if you picked it.
+That works, and it is separate from the alignment binary, which is native
+either way. If you want the whole thing native, use Zulu or Liberica 8 aarch64.
 
-  (b) You installed a NATIVE aarch64 Java 8 (Zulu / Liberica), and Rosetta is
-      not installed. The app runs fine natively, but MUSTANG is started as a
-      separate process, and in that case macOS shows NO prompt at all. The
-      alignment simply fails.
-
-For case (b), install Rosetta once, manually:
-
-      softwareupdate --install-rosetta --agree-to-license
-
-To check whether Rosetta is already present:  pgrep oahd
-(any number printed = installed)
+To see which one you are running, check the "Architecture" line described in
+STEP 1: aarch64 means native, x86_64 means translated. Both are supported.
 
 
 ====================================================================
@@ -161,7 +155,7 @@ The key thing to validate is loading a workspace saved on a DIFFERENT machine:
     Check the Fluctuations panel both when it is already OPEN during the import
     and when it is CLOSED during import and opened afterwards.
   * Optional (comparative alignment): recomputing a NEW comparative alignment
-    from several structures should also work. On Apple Silicon see STEP 3.
+    from several structures should also work, on Intel and Apple Silicon alike.
 
 If the import fails ("Cannot construct type ... no-args constructor"), or the app
 won't launch or shows empty/broken windows, Java 8 was not the runtime that got
