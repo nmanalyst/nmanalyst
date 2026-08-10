@@ -1,0 +1,186 @@
+NMAnalyst - READ ME FIRST
+=========================
+
+This is a frozen, distributable build of NMAnalyst (ZIP distribution).
+No Java runtime is bundled, so please do STEP 1 before launching.
+
+On macOS there is a SECOND required step (STEP 2, Gatekeeper). Skipping it
+produces a failure that looks like a broken build but is not.
+
+Read the section for your platform. Steps marked REQUIRED are not optional.
+
+
+====================================================================
+STEP 1 - REQUIRED (all platforms): make Java 8 the RESOLVED runtime
+====================================================================
+
+NMAnalyst runs ONLY on Java 8 (JDK/JRE 1.8). Java 9 or newer will fail.
+
+The failure can be subtle: the app may look like it starts normally and even
+open the 3D view, but then fail to LOAD A WORKSPACE - typically an error
+"Cannot construct type ... no-args constructor" while importing a .cws. It can
+also show empty / broken windows, or fill the log with SEVERE /
+IllegalAccessException errors. Any of these means Java 8 was not the version
+actually used.
+
+Having Java 8 installed is NOT enough - it must be the version that actually
+gets picked up. A newer JDK on the PATH or a global JAVA_HOME can win.
+
+--- Which Java 8 to install -----------------------------------------
+
+  * Windows                -> Eclipse Temurin 8 (x64)      https://adoptium.net
+  * macOS, Intel           -> Eclipse Temurin 8 (x64)      https://adoptium.net
+  * macOS, Apple Silicon   -> Azul Zulu 8 (aarch64)        https://azul.com
+                              or BellSoft Liberica 8 (aarch64)
+
+  IMPORTANT for Apple Silicon (M1/M2/M3/M4): Temurin 8 for macOS is Intel-only.
+  It will run, but only through Apple's Rosetta translation layer. A native
+  aarch64 Java 8 (Zulu or Liberica) is the better choice - see STEP 3.
+
+--- Pin it explicitly -----------------------------------------------
+
+  * Open the shipped config file in a text editor:
+      Windows:  etc\caver_analyst.conf              (inside the unzipped folder)
+      macOS:    NMAnalyst.app/Contents/Resources/caver_analyst/etc/caver_analyst.conf
+  * Find the line:      #jdkhome="/path/to/jdk"
+  * Remove the leading '#' and set it to THIS machine's Java 8, e.g.:
+      Windows:  jdkhome="C:\Program Files\Eclipse Adoptium\jdk-8.0.xxx-hotspot"
+      macOS:    jdkhome="/Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home"
+  * Save.
+
+--- CONFIRM IT WORKED (the make-or-break check) ---------------------
+
+After launching, open the application's own log:
+
+      <your home>/nmanalyst/log/log_<date-time>.txt
+      (Windows e.g. C:\Users\<you>\nmanalyst\log\ ; macOS e.g. ~/nmanalyst/log/)
+
+Read the header at the top. Two lines matter:
+
+      Java version:   1.8.x          <- MUST say 1.8, not 9 / 11 / 17 / 21
+      Architecture:   x86_64 or aarch64
+
+If "Java version" shows anything but 1.8, jdkhome did not take (the '#' is still
+there, wrong path, wrong file edited, or the app was not fully restarted). Fix it
+and relaunch. This header is the ONLY reliable proof of which Java was actually
+used - do not trust "Java 8 is installed" or a JAVA_HOME setting.
+
+On Apple Silicon, "Architecture" also tells you whether you are running natively
+(aarch64) or under Rosetta translation (x86_64). Both work; see STEP 3.
+
+
+====================================================================
+STEP 2 - REQUIRED on macOS ONLY: clear the Gatekeeper quarantine
+====================================================================
+
+The app is not signed by an Apple Developer ID. Any copy DOWNLOADED (from Drive,
+email, a browser) is flagged with a quarantine attribute, and macOS will refuse
+to launch it.
+
+WHAT YOU WILL SEE if you skip this - a panel reading:
+
+      "Apple could not verify "caver_analyst" is free of malware that may harm
+       your Mac or compromise your privacy."
+
+offering only "Move to Trash" and "Done". There is NO Open button, and the app
+does not launch.
+
+DO NOT bother with right-click -> Open. That bypass was removed in macOS 15 and
+is still gone in macOS 26. It gives the exact same panel and clears nothing.
+(Measured on macOS 26.3.1.)
+
+THE FIX - run this once, before the first launch:
+
+      xattr -dr com.apple.quarantine /path/to/NMAnalyst.app
+
+The "-r" matters. It is the ONLY remedy that reaches the files INSIDE the app.
+
+  Why that matters: System Settings -> Privacy & Security -> "Open Anyway"
+  (which appears after a blocked launch) approves the app BUNDLE only.
+  Quarantine is a per-file attribute, and the bundled alignment binary
+  lib/mustang/mustang-3.2.4 carries its own. It survives a bundle approval.
+  The result is an app that launches and works normally, but where computing a
+  NEW comparative alignment silently does nothing - the binary is killed on
+  sight, produces no error text at all, and only puts up another of the panels
+  above. Use xattr -dr and this cannot happen.
+
+If macOS still reports the app as "damaged", run:
+
+      codesign --force --deep -s - /path/to/NMAnalyst.app
+
+
+====================================================================
+STEP 3 - macOS Apple Silicon: comparative alignment and Rosetta
+====================================================================
+
+Only relevant if you RECOMPUTE a comparative alignment. Loading a saved
+alignment from a workspace never needs any of this.
+
+The bundled MUSTANG alignment binary is currently Intel (x86_64) only. On an
+Apple Silicon Mac there are two distinct situations, and they behave differently:
+
+  (a) You installed an INTEL Java 8 (e.g. Temurin 8), and Rosetta is not
+      installed. The whole app is Intel, so macOS notices at launch and OFFERS
+      TO INSTALL ROSETTA with a button. Accept it. This case fixes itself.
+
+  (b) You installed a NATIVE aarch64 Java 8 (Zulu / Liberica), and Rosetta is
+      not installed. The app runs fine natively, but MUSTANG is started as a
+      separate process, and in that case macOS shows NO prompt at all. The
+      alignment simply fails.
+
+For case (b), install Rosetta once, manually:
+
+      softwareupdate --install-rosetta --agree-to-license
+
+To check whether Rosetta is already present:  pgrep oahd
+(any number printed = installed)
+
+
+====================================================================
+STEP 4 - Launch
+====================================================================
+
+  * Unzip anywhere (e.g. the Desktop).
+  * Windows:  run  bin\caver_analyst64.exe   (64-bit - the normal choice)
+              or   bin\caver_analyst.exe     (only on a 32-bit JVM)
+              The .exe is unsigned, so SmartScreen may warn:
+              click "More info" -> "Run anyway".
+  * macOS:    double-click NMAnalyst.app, AFTER doing STEP 2.
+
+
+====================================================================
+STEP 5 - Acceptance test: cross-machine workspace import
+====================================================================
+
+The key thing to validate is loading a workspace saved on a DIFFERENT machine:
+
+  * Take a .cws workspace file created on another computer.
+  * In NMAnalyst, open / import it.
+  * Confirm everything loads correctly: structures, normal modes, fluctuations
+    (chart + 3D colouring), correlations, and mode trajectories.
+    Check the Fluctuations panel both when it is already OPEN during the import
+    and when it is CLOSED during import and opened afterwards.
+  * Optional (comparative alignment): recomputing a NEW comparative alignment
+    from several structures should also work. On Apple Silicon see STEP 3.
+
+If the import fails ("Cannot construct type ... no-args constructor"), or the app
+won't launch or shows empty/broken windows, Java 8 was not the runtime that got
+used - re-check STEP 1 and the log-header confirmation. Report any other problem
+(with the log) back to the developer.
+
+
+====================================================================
+Notes
+====================================================================
+
+  * The application log is  <your home>/nmanalyst/log/log_<date-time>.txt
+    (one file per session). This is the log to send with a bug report.
+  * Per-user settings live at:
+      Windows:  %APPDATA%\.caver_analyst\<version>
+      macOS:    ~/Library/Application Support/caver_analyst/<version>
+    A fresh install starts with clean settings - this is expected.
+  * Heap is set to 4 GB (-Xmx4096m).
+  * Diagnostics: to capture full NMA logging (e.g. for a bug report), add
+      -J-Dlog.cz.caver.nma=ALL
+    to the default_options line in the .conf file located in STEP 1, relaunch,
+    and send the log.
