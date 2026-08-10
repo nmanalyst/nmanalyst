@@ -73,6 +73,52 @@ public class MustangWrapper {
     }
 
     /**
+     * Cluster-relative anchor of the Mustang binary for the given platform, or {@code null} when
+     * no binary is bundled for it.
+     * <p>
+     * {@code null} is the "unsupported platform" contract, and it is consulted BEFORE either
+     * resolution branch in {@link #constructMustangPath(String)} — the dev fallback selects any
+     * file whose name contains {@code mustang}, so a platform gate applied only to the
+     * {@code InstalledFileLocator} branch would leak the macOS binary to a Linux developer.
+     * <p>
+     * Adding a Linux build later is a one-line change here plus the matching
+     * {@code NMA/release/lib/mustang/linux/} directory.
+     *
+     * @param osName {@code os.name}, in any case; {@code null} is tolerated
+     * @return the anchor path, or {@code null} if this platform ships no Mustang
+     */
+    static String mustangAnchor(String osName) {
+        if (osName == null) {
+            return null;
+        }
+        String os = osName.toLowerCase();
+        // Mac BEFORE Windows: "darwin" contains the substring "win", so the naive order
+        // classifies darwin as Windows. os.name is "Mac OS X" in practice, but the collision is
+        // real and silent, and the wrong branch would also suppress the +x restore below.
+        if (os.contains("mac") || os.contains("darwin")) {
+            return "lib/mustang/" + MUSTANG_BINARY;
+        }
+        if (os.contains("win")) {
+            return "lib/mustang/windows/" + MUSTANG_BINARY;
+        }
+        return null; // e.g. Linux — no native ELF binary is shipped.
+    }
+
+    /**
+     * Whether the {@code +x} bit has to be restored before the binary can be executed.
+     * <p>
+     * Split out from the filesystem call so the DECISION is unit-testable on any platform: a test
+     * that actually chmod-ed a file could only be meaningful on the OS it ran on.
+     *
+     * @param isWindows   whether the host is Windows, where the bit does not apply
+     * @param canExecute  {@link java.io.File#canExecute()} for the resolved binary
+     * @return {@code true} when {@code setExecutable(true)} must be attempted
+     */
+    static boolean needsExecutableBitRestore(boolean isWindows, boolean canExecute) {
+        return !isWindows && !canExecute;
+    }
+
+    /**
      * Resolves the absolute path to the Mustang executable for the given OS.
      * <p>
      * Prefers the copy bundled in the application cluster ({@code NMA/release/lib/mustang} -&gt; cluster)
@@ -90,12 +136,23 @@ public class MustangWrapper {
      * @return absolute path to the Mustang executable, or {@code null} if it cannot be located
      */
     private String constructMustangPath(String osName) {
-        boolean isWindows = osName.contains("win");
+        // Platform gate FIRST, ahead of BOTH resolution branches. The dev fallback below picks any
+        // file whose name contains "mustang", so without this gate a Linux developer is handed the
+        // macOS Mach-O and only fails at exec time — by which point constructCommand() has already
+        // rewritten the user's PDB files in place. Failing here leaves the inputs untouched.
+        String anchor = mustangAnchor(osName);
+        if (anchor == null) {
+            LOG_NMA.error("No Mustang binary is bundled for this platform (os.name=" + osName
+                    + "); a NEW comparative alignment cannot be computed here."
+                    + " Loading a saved alignment is unaffected.");
+            return null;
+        }
+        // Derived from the anchor, not re-tested against os.name, so the layout choice and the
+        // +x decision can never disagree (a second osName.contains("win") would call darwin
+        // Windows and silently skip the executable-bit restore).
+        boolean isWindows = anchor.contains("/windows/");
 
         // 1) Frozen/distributed build: locate the bundled binary in the app cluster (working-dir independent).
-        String anchor = isWindows
-                ? "lib/mustang/windows/" + MUSTANG_BINARY
-                : "lib/mustang/" + MUSTANG_BINARY;
         File located = InstalledFileLocator.getDefault().locate(anchor, "cz.caver.nma", false);
 
         File mustangBinary;
@@ -104,6 +161,9 @@ public class MustangWrapper {
             mustangBinary = located;
         } else {
             // 2) Source/dev fallback: working-directory-relative suite-root path, then pick the binary.
+            //    NOTE: this resolves against the JVM's WORKING DIRECTORY, so the result depends on
+            //    where the app was launched from. That is the usual cause of a dev-only resolution
+            //    failure, and it is worth checking first when this branch misbehaves.
             File currentDirectory = new File("");
             String myPath = currentDirectory.getAbsolutePath();
             List<String> myPathList = new LinkedList<>(Arrays.asList(myPath.split(Pattern.quote(File.separator))));
@@ -135,7 +195,9 @@ public class MustangWrapper {
         }
 
         // Restore the executable bit on macOS/Linux (release/ + zip packaging can strip it); no-op on Windows.
-        if (!isWindows && !mustangBinary.canExecute()) {
+        // MEASURED: the copy inside the frozen .app is -rw-r--r--, so this is load-bearing rather
+        // than a nicety — without it the shipped build cannot execute Mustang at all.
+        if (needsExecutableBitRestore(isWindows, mustangBinary.canExecute())) {
             boolean madeExecutable = mustangBinary.setExecutable(true);
             if (!madeExecutable || !mustangBinary.canExecute()) {
                 LOG_NMA.error("Mustang binary is not executable and the +x bit could not be set: "
