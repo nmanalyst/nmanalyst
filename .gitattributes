@@ -4,3 +4,13 @@
 # still reads clean, so the conversion is invisible. All tracked .sh blobs are
 # already LF, so this pins checkout behaviour without renormalising anything.
 *.sh text eol=lf
+
+# Same reasoning for the tracked Python tooling under NMA/test/validation/.
+# Two of those scripts are mode 100755, so Git Bash on Windows runs them through
+# their shebang; a CRLF checkout turns "#!/usr/bin/env python3" into
+# "python3\r" and the run dies with
+#   /usr/bin/env: 'python3\r': No such file or directory
+# The Python interpreter itself tolerates CRLF, so this only bites the
+# executable-by-shebang path -- which is exactly the path a colleague on Windows
+# would take. All tracked .py blobs are already LF, so this renormalises nothing.
+*.py text eol=lf
