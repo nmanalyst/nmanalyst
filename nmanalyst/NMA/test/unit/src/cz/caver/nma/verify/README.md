@@ -210,8 +210,8 @@ dumps one file's identity and CRCs (`<file.dat>`).
 
 ### Local shorthand
 
-`build-nma.sh` at the suite root is an **untracked** developer wrapper — it is not
-part of a clone. Where it is present it forwards these environment variables to
+`build-nma.sh` at the suite root is the developer wrapper, **tracked** since
+`80c75659b`, so a clone gets it. It forwards these environment variables to
 the properties above, and its `list-charts` target is a thin wrapper around the
 `--list` main:
 
@@ -317,9 +317,21 @@ non-numeric value are all hard failures naming the file and the key.
 
 A `-Dnma.golden.dat` that does not resolve to a readable file is a hard failure
 too, for the same reason: a typo in the path would otherwise turn the entire
-regression into a silent no-op. Only two `Assume`-based skips remain, both by
-design: no override given **and** no committed golden present, and no
-`-Dnma.candidate.dat`.
+regression into a silent no-op.
+
+**A missing golden fixture is a hard failure as well**, and by the same argument
+one step further: the golden is *committed*, so its absence means it was deleted,
+renamed or never checked out — a repository defect, not the environmental
+condition an `Assume` expresses. Skipping there would be silent in both channels a
+reader has, because JUnit4 counts an assumption-skipped test inside its
+`OK (N tests)` line: the executed count would not move and nothing would be
+printed. It also runs *before* the candidate is resolved, so a skip would step
+over `-Dnma.candidate.required=true` — the release gate whose entire purpose is to
+make an absent comparison fatal — and report green from the one run meant to
+guarantee otherwise. The failure prints a banner and names the path it looked for.
+
+Exactly **one** `Assume`-based skip now remains, by design: no
+`-Dnma.candidate.dat`, which is announced by the banner above.
 
 ### Regenerating the golden
 

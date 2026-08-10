@@ -1,18 +1,24 @@
 package cz.caver.nma.verify;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import cz.caver.nma.verify.NMAChartDatComparator.ComparisonResult;
 import cz.caver.nma.verify.NMAChartDatComparator.ParsedChart;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Properties;
 import org.junit.Assume;
+import org.junit.AssumptionViolatedException;
 import org.junit.Test;
 
 /**
@@ -42,7 +48,8 @@ import org.junit.Test;
  * that property the suite stays green: it self-checks the golden and passes. The
  * golden path can be overridden with {@code -Dnma.golden.dat}, in which case the
  * manifest is looked for beside that golden, and an override that does not resolve
- * fails rather than skipping.</p>
+ * fails rather than skipping. A missing committed golden fails too: it is a tracked
+ * fixture, so its absence is a repository defect, not an environmental one.</p>
  *
  * @author pierreb
  */
@@ -151,6 +158,67 @@ public class NMAChartGoldenRegressionTest {
             // fall through to null
         }
         return null;
+    }
+
+    /**
+     * The single decision point for "there is no golden to compare against". Takes
+     * the already-resolved file so the decision can be exercised by a test without
+     * the committed fixture having to be moved out of the way; see
+     * {@link #missingGoldenFailsRatherThanSkipping}.
+     *
+     * <p>FAILS, never skips. The golden is a COMMITTED fixture, so an absence means
+     * it was deleted, renamed or never checked out — a repository defect, not the
+     * environmental condition an {@code Assume} is for. Skipping would be silent in
+     * both channels a reader has: JUnit4 counts an assumption-skipped test inside
+     * {@code OK (N tests)}, so the executed count does not move, and nothing is
+     * printed unless someone asks for it. The suite would report green having
+     * verified nothing.</p>
+     *
+     * <p>This is the same rule {@link #resolveGolden} already applies to a
+     * {@code -Dnma.golden.dat} that does not resolve, and for the same reason: a
+     * golden that is not there must not quietly turn the regression into a no-op.
+     * A deleted tracked fixture is that defect with a worse cause, so it is not
+     * treated more leniently than a typo in a path.</p>
+     *
+     * <p>It matters most in {@link #candidateMatchesGolden}, which calls this
+     * BEFORE resolving the candidate: skipping there would step over
+     * {@link #CANDIDATE_REQUIRED_PROPERTY} — the release gate that exists to make
+     * an absent comparison fatal — and report green from the one run that was meant
+     * to guarantee otherwise.</p>
+     */
+    private static File requireGolden(File resolved) {
+        if (resolved != null) {
+            return resolved;
+        }
+        String banner
+                = "\n"
+                + "################################################################################\n"
+                + "#  NMA GOLDEN FIXTURE IS MISSING - THIS IS A REPOSITORY DEFECT                 #\n"
+                + "#                                                                              #\n"
+                + "#  The committed golden .dat was not found, so the chart regression has        #\n"
+                + "#  nothing to compare against and nothing to self-check.                       #\n"
+                + "#                                                                              #\n"
+                + "#  This FAILS rather than skipping. The fixture is tracked, so its absence     #\n"
+                + "#  means it was deleted, renamed or never checked out - not an environmental   #\n"
+                + "#  condition. A skip would leave the suite reporting OK (N tests) having       #\n"
+                + "#  verified nothing, with the executed count unchanged.                        #\n"
+                + "#                                                                              #\n"
+                + "#  Restore the fixture, or name another one:                                   #\n"
+                + "#    GOLDEN=/abs/path/other_golden.dat MODULE=NMA bash build-nma.sh test       #\n"
+                + "################################################################################\n"
+                + "  expected, relative to the suite root: " + GOLDEN_RELATIVE_PATH + "\n"
+                + "  suite root (user.dir):                " + System.getProperty("user.dir") + "\n";
+        System.err.println(banner);
+
+        throw new AssertionError("golden fixture missing: no -D" + GOLDEN_PROPERTY + " was given"
+                + " and no committed golden was found at " + GOLDEN_RELATIVE_PATH
+                + "\n  searched: '" + System.getProperty("user.dir") + "' (user.dir), then up to"
+                + " eight directories above this class's code source."
+                + "\nThe golden is a committed fixture, so this is a repository defect rather than"
+                + " an environmental one, and it fails rather than skipping: a skip counts inside"
+                + " JUnit's OK (N tests) line, so the suite would report green having compared and"
+                + " self-checked nothing. Restore the fixture, or name another with -D"
+                + GOLDEN_PROPERTY + "=/abs/path/other_golden.dat.");
     }
 
     private static File resolveCandidate() {
@@ -400,16 +468,106 @@ public class NMAChartGoldenRegressionTest {
     }
 
     /**
+     * HARNESS SELF-CHECK. An unresolvable golden must FAIL, never skip.
+     *
+     * <p>The golden is a COMMITTED fixture, so its absence is a repository defect —
+     * deleted, renamed, or never checked out — and not the environmental condition
+     * an {@code Assume} exists to express. A skip here would be invisible twice
+     * over: JUnit4 counts an assumption-skipped test inside its {@code OK (N
+     * tests)} line, so the executed count does not move, and nothing is printed for
+     * a reader who is not already looking. The suite would report green having
+     * verified nothing — which has happened in this suite before.</p>
+     *
+     * <p>The same helper guards {@link #candidateMatchesGolden}, where the stakes
+     * are higher still: it runs BEFORE the candidate is resolved, so a skip there
+     * would defeat {@link #CANDIDATE_REQUIRED_PROPERTY} — the release gate whose
+     * whole purpose is to make an absent comparison fatal — without ever reaching
+     * the check that enforces it.</p>
+     *
+     * <p>The throwable is captured rather than caught around a {@code fail()}: a
+     * {@code catch (AssertionError)} wrapped round the call would swallow the very
+     * {@code fail()} that reports the helper threw nothing at all.</p>
+     *
+     * <p>{@code System.err} is redirected for the duration, for two reasons. It
+     * keeps this test's deliberate absence from printing the REPOSITORY DEFECT
+     * banner on every healthy run — a false alarm in a green run is how a reader is
+     * taught to skip past the real one. And it turns the announcement into
+     * something asserted rather than merely hoped for.</p>
+     */
+    @Test
+    public void missingGoldenFailsRatherThanSkipping() throws Exception {
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream savedErr = System.err;
+        Throwable thrown = null;
+        System.setErr(new PrintStream(captured, true, "UTF-8"));
+        try {
+            requireGolden(null);
+        } catch (Throwable t) {
+            thrown = t;
+        } finally {
+            System.setErr(savedErr);
+        }
+
+        String announced = captured.toString("UTF-8");
+        assertTrue("the absence must be ANNOUNCED on stderr, not only thrown: the banner is what"
+                + " survives a runner that reports a failure count and little else (stderr was: '"
+                + announced + "')",
+                announced.contains("NMA GOLDEN FIXTURE IS MISSING"));
+        assertTrue("the banner must name the path it looked for", announced.contains(GOLDEN_RELATIVE_PATH));
+
+        assertNotNull("an absent golden must not be accepted silently", thrown);
+        assertFalse("an absent golden must FAIL, not skip: the fixture is committed, so its"
+                + " absence is a repository defect, and an assumption-skip leaves the suite"
+                + " green having compared nothing (was: " + thrown + ")",
+                thrown instanceof AssumptionViolatedException);
+        assertTrue("expected an AssertionError, got " + thrown, thrown instanceof AssertionError);
+        assertTrue("the failure must name the fixture it could not find, so the defect can be"
+                + " repaired without reading this test's source (was: "
+                + String.valueOf(thrown.getMessage()) + ")",
+                String.valueOf(thrown.getMessage()).contains(GOLDEN_RELATIVE_PATH));
+    }
+
+    /**
+     * The other half of the contract: a golden that DID resolve is handed back
+     * untouched. Without this, a {@code requireGolden} that threw unconditionally
+     * would satisfy the test above while disabling the entire regression.
+     */
+    @Test
+    public void presentGoldenIsReturnedUnchanged() {
+        File resolved = new File("golden-stand-in.dat");
+        assertSame("a resolved golden must be passed through unchanged",
+                resolved, requireGolden(resolved));
+    }
+
+    /**
+     * The committed fixture is actually there. This is the check that goes red the
+     * moment the golden is deleted or renamed, or {@link #GOLDEN_RELATIVE_PATH}
+     * stops describing where it lives. The two tests below would then fail too, but
+     * on manifest arithmetic; this one names the cause in a line.
+     *
+     * <p>With {@code -Dnma.golden.dat} the override is checked instead, which is
+     * the point of the override — and one that does not resolve has already failed
+     * inside {@link #resolveGolden} before reaching here.</p>
+     */
+    @Test
+    public void theGoldenFixtureResolvesToAReadableFile() {
+        File golden = resolveGolden();
+        assertNotNull("the committed golden must be resolvable from a plain checkout: "
+                + GOLDEN_RELATIVE_PATH, golden);
+        assertTrue("the resolved golden must be a readable file: " + golden.getAbsolutePath(),
+                golden.isFile() && golden.canRead());
+    }
+
+    /**
      * Self-integrity of the committed golden against its manifest: the manifest is
      * internally consistent, the golden parses, and its record count, byte sizes and
-     * both CRC32s match what the manifest records. Skips cleanly until the golden is
-     * committed; does not skip for anything to do with the manifest.
+     * both CRC32s match what the manifest records. Never skips: an absent fixture
+     * fails through {@link #requireGolden}, and so does anything to do with the
+     * manifest.
      */
     @Test
     public void goldenSelfIntegrity() throws Exception {
-        File golden = resolveGolden();
-        Assume.assumeTrue("no -D" + GOLDEN_PROPERTY + " given and no committed golden at "
-                + GOLDEN_RELATIVE_PATH, golden != null);
+        File golden = requireGolden(resolveGolden());
 
         Properties manifest = loadManifest(golden);
         int expectedRecordCount = requireInt(manifest, golden, KEY_RECORD_COUNT);
@@ -460,14 +618,14 @@ public class NMAChartGoldenRegressionTest {
      * for a CNMV {@code .dat} points at the per-record phase floats.</li>
      * </ol>
      *
-     * <p>Skips cleanly when the golden is absent. An absent CANDIDATE is announced
-     * loudly first; see {@link #warnComparisonDidNotRun}.</p>
+     * <p>An absent GOLDEN fails here rather than skipping, and fails before the
+     * candidate is resolved, so it cannot step over {@link #CANDIDATE_REQUIRED_PROPERTY};
+     * see {@link #requireGolden}. An absent CANDIDATE is announced loudly and skips
+     * unless that property is set; see {@link #warnComparisonDidNotRun}.</p>
      */
     @Test
     public void candidateMatchesGolden() throws Exception {
-        File golden = resolveGolden();
-        Assume.assumeTrue("no -D" + GOLDEN_PROPERTY + " given and no committed golden at "
-                + GOLDEN_RELATIVE_PATH, golden != null);
+        File golden = requireGolden(resolveGolden());
 
         // The provenance quoted in the failure advice comes from the manifest too, so
         // it cannot go stale against the fixture it describes.
