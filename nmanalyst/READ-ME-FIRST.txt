@@ -182,3 +182,57 @@ Notes
       -J-Dlog.cz.caver.nma=ALL
     to the default_options line in the .conf file located in STEP 1, relaunch,
     and send the log.
+
+
+====================================================================
+Bundled third-party software: MUSTANG
+====================================================================
+
+Comparative alignment is computed by MUSTANG v3.2.4, which is bundled with
+this distribution at  lib/mustang/  and redistributed under the BSD 3-clause
+licence reproduced below.
+
+If you use a comparative alignment in published work, please cite:
+
+  Konagurthu A.S., Whisstock J.C., Stuckey P.J., Lesk A.M. (2006)
+  MUSTANG: A multiple structural alignment algorithm.
+  Proteins: Structure, Function, and Bioinformatics 64(3):559-574.
+
+Homepage: https://lcb.infotech.monash.edu/mustang/
+
+--- Licence, reproduced in full as the licence requires ---
+
+Copyright: 2005-2009 Arun S Konagurthu <arun@bx.psu.edu>
+                     The University of Melbourne.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the University of Melbourne nor the names of its
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
+NOTE ON THE macOS BINARY: the bundled macOS build is a universal (x86_64 +
+arm64) binary compiled from the unmodified MUSTANG 3.2.4 sources for this
+distribution; it is not an upstream release artefact. Build provenance is
+recorded in RELEASING.md. The Windows binary is an upstream-derived build
+shipped with its cygwin runtime DLLs, which carry their own licences.
