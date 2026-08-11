@@ -21,6 +21,7 @@ import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -208,15 +209,75 @@ public class MustangWrapper {
         return mustangBinary.getPath();
     }
 
-    private List<String> constructCommand(String mustangExecutablePath) {
+    /**
+     * Copies the caller's input PDBs into a per-run staging area and returns the staged paths in
+     * the caller's order. The caller normalises the COPIES; this method only copies, so that the
+     * guarantee below is testable without a running platform.
+     * <p>
+     * Before this existed, {@link #addToPdbFileEndIfNeeded(String)} and
+     * {@link #fixPdbFileSpacing(String)} rewrote the user's own structure files IN PLACE on every
+     * recompute — appending {@code END}, reformatting columns, and (because
+     * {@code Files.write(..., TRUNCATE_EXISTING)} emits {@code System.lineSeparator()}) rewriting
+     * every line ending to the platform default even when nothing else changed. For a tool whose
+     * outputs may be deposited or cited, an input file that is not the same file after you clicked
+     * recompute is a provenance defect, and it applied on every platform.
+     * <p>
+     * Two constraints shape the layout, both measured rather than assumed:
+     * <ul>
+     *   <li><b>Per-input sub-directories.</b> Two structures loaded from different directories can
+     *       share a basename, and a flat staging area would let the second silently overwrite the
+     *       first — turning an alignment of A and B into an alignment of B with itself.</li>
+     *   <li><b>Basenames preserved exactly.</b> Mustang writes only the BASENAME into
+     *       {@code .afasta} and {@code .rms_rot} (verified on macOS), and
+     *       {@link #readAlignmentFromFile(String)} matches structures back by it. Preserving the
+     *       basename is what makes the rewriting of any produced artifact unnecessary.</li>
+     * </ul>
+     * Order is preserved by indexing the caller's array directly: {@code -i} is variadic and
+     * position 1 is the alignment's REFERENCE structure, so a staging step that rebuilt the list
+     * from a directory listing or a map iteration could silently change which structure that is.
+     *
+     * @param stagingRoot the per-session directory the outputs already live in
+     * @param originals   absolute paths of the user's structures, in caller order
+     * @return absolute paths of the staged copies, in the same order
+     * @throws IOException if the staging area cannot be created or a copy fails; the caller must
+     *                     abandon the run, and the user's files are still untouched
+     */
+    static List<String> stageInputs(File stagingRoot, String[] originals) throws IOException {
+        if (stagingRoot == null) {
+            throw new IOException("no staging directory available for Mustang inputs");
+        }
+        List<String> staged = new ArrayList<>(originals.length);
+        for (int i = 0; i < originals.length; i++) {
+            File original = new File(originals[i]);
+            File dir = new File(new File(stagingRoot, "inputs"), Integer.toString(i));
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new IOException("cannot create Mustang staging directory: " + dir.getAbsolutePath());
+            }
+            // getName() is correct here because these paths come from Structure.getSources() on
+            // the running platform, so their separators are always platform-native.
+            File copy = new File(dir, original.getName());
+            Files.copy(original.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            staged.add(copy.getAbsolutePath());
+        }
+        if (staged.size() != originals.length) {
+            throw new IOException("staged " + staged.size() + " inputs but was given " + originals.length);
+        }
+        return staged;
+    }
+
+    private List<String> constructCommand(String mustangExecutablePath) throws IOException {
         List<String> command = new ArrayList<>();
 
         command.add(mustangExecutablePath);
         command.add("-i");
-        for (String inputFile : absolutPathPdbs) {
-            addToPdbFileEndIfNeeded(inputFile);
-            fixPdbFileSpacing(inputFile);
-            command.add(inputFile);
+        // Mustang is fed STAGED COPIES; the user's own files are never touched. Normalisation is
+        // applied HERE rather than inside stageInputs() so that the staging seam stays free of
+        // logging: these two methods call LOG_NMA, which needs a running platform, and that would
+        // make the staging guarantees untestable outside the IDE.
+        for (String stagedInput : stageInputs(outputFile.getParentFile(), absolutPathPdbs)) {
+            addToPdbFileEndIfNeeded(stagedInput);
+            fixPdbFileSpacing(stagedInput);
+            command.add(stagedInput);
         }
         // RMSD
         command.add("-r");
@@ -276,8 +337,20 @@ public class MustangWrapper {
         }
 
         // Find Mustang executable
-        // Construct the Mustang command-line
-        List<String> command = constructCommand(mustangExecutablePath);
+        // Construct the Mustang command-line. This stages copies of the inputs; if staging fails
+        // the run is abandoned, and the user's own structure files are still untouched.
+        List<String> command;
+        try {
+            command = constructCommand(mustangExecutablePath);
+        } catch (IOException e) {
+            LOG_NMA.error("Failed to stage Mustang input copies", e);
+            Dialogs.showMessageDialog(htmlMessage("Could not prepare the Mustang input files.",
+                    "The alignment was not started, and your structure files were not modified.\n\n"
+                    + e.getMessage()),
+                    "NMA Mustang Computation",
+                    NotifyDescriptor.ERROR_MESSAGE);
+            return null;
+        }
 
         // Create a ProcessBuilder object to run Mustang as a subprocess
         ProcessBuilder processBuilder = new ProcessBuilder(command);
