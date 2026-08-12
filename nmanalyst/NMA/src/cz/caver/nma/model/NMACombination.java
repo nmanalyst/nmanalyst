@@ -337,6 +337,26 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                 } else {
                     // Handle deselection
+                    //
+                    // Drop this combination from the selected list. Without it
+                    // the list keeps naming a combination that is no longer
+                    // selected, and the next time the SAME column is selected
+                    // the loop in the branch above runs over that stale entry
+                    // and calls setSelected(false, true) on the combination
+                    // that was just selected. That write is not silent: only
+                    // onSelectionChanged is suppressed by the flag, while
+                    // fireDataItemSelectionChangedEvent still fires (see
+                    // DefaultDataItem_OLD.setSelected), so the column paints
+                    // selected and then immediately deselected within the one
+                    // gesture.
+                    //
+                    // Pruned here rather than skipped in the reader: the list
+                    // is meant to name what is currently selected, and leaving
+                    // it stale while working around it at the point of use
+                    // leaves the same trap for the next reader. equals() is by
+                    // internalId, so remove() matches this instance.
+                    selectedObj.remove(currentNmaComb);
+
                     for (NMADataItem d : nmaDataset.getDataItems()) {
                         if (d.getModeCombination() != null
                                 && d.getModeCombination() == currentNmaComb) {
