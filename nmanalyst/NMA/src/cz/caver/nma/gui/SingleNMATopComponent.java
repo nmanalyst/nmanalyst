@@ -266,6 +266,39 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         super.componentClosed();
     }
 
+    /**
+     * Re-evaluates the panel's state on open.
+     * <p>
+     * {@link #activeStructuresAdded(java.util.List)} returns early when this
+     * component is closed, so a structure activated while the SNMV was shut
+     * never ran {@code setMaxModeValueToSliderAndLabel}, {@code refresh()} or
+     * {@code refreshComboBoxes(...)} for it. Nothing re-ran them on open, so
+     * the mode slider stayed disabled and stuck at the form default maximum of
+     * 99 until the structure was deactivated and reactivated — which fires the
+     * callback again, this time with the component open. That workaround was
+     * the only way to get the slider back.
+     * <p>
+     * The existing {@code NMAController.refreshSnmvEnablementAfterLoad} hook
+     * does NOT cover this: it fires on workspace-load completion rather than on
+     * open, and it calls only {@code refreshComboBoxes(false)}, so it would
+     * leave the slider maximum unraised. Rather than add a parallel mechanism,
+     * this runs exactly the same three calls the missed callback would have.
+     */
+    @Override
+    protected void componentOpened() {
+        super.componentOpened();
+        Structure structure = nmaController == null
+                ? null : nmaController.getSelectedStructure();
+        if (structure != null) {
+            setMaxModeValueToSliderAndLabel(structure);
+        }
+        refresh();
+        refreshComboBoxes(true);
+        LOG_NMA.debug("SNMV componentOpened: enablement and mode-slider maximum"
+                + " re-evaluated for "
+                + (structure == null ? "<no structure>" : structure.getName()));
+    }
+
     @Override
     protected void componentActivated() {
         super.componentActivated();
