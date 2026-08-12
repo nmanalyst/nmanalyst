@@ -974,6 +974,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 + negativeColor.toString());
     }
 
+    /**
+     * Reports a mode-range spinner clamp in the status bar and the log.
+     *
+     * @param requested the value the user asked for
+     * @param applied the value actually applied
+     * @param which {@code "lower"} or {@code "upper"}
+     */
+    private void announceModeRangeClamp(int requested, int applied, String which) {
+        String msg = String.format(
+                "Mode range %s bound %d is outside the allowed range; using %d instead.",
+                which, requested, applied);
+        StatusDisplayer.getDefault().setStatusText(msg);
+        log.log(SeverityLevel.INFO, "Mode range clamp: " + msg);
+    }
+
     private void initializeSpinners() {
         int minValue = modeRangeSlider.getMinimum();
         int maxValue = modeRangeSlider.getMaximum();
@@ -4000,8 +4015,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             int spinnerValue = (Integer) modeRangeLowerSpinner.getValue();
             int upperValue = (Integer) modeRangeUpperSpinner.getValue();
 
-            // Enforce bounds
+            // Enforce bounds. Announce it: the spinner silently rewriting a
+            // typed number looks like the keystroke was lost, and the user has
+            // no way to tell a clamp from a dropped edit.
             if (spinnerValue > upperValue) {
+                announceModeRangeClamp(spinnerValue, upperValue, "lower");
                 spinnerValue = upperValue;
                 modeRangeLowerSpinner.setValue(spinnerValue);
             }
@@ -4032,8 +4050,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             int spinnerValue = (Integer) modeRangeUpperSpinner.getValue();
             int lowerValue = (Integer) modeRangeLowerSpinner.getValue();
 
-            // Enforce bounds
+            // Enforce bounds -- announced, see the lower spinner's handler.
             if (spinnerValue < lowerValue) {
+                announceModeRangeClamp(spinnerValue, lowerValue, "upper");
                 spinnerValue = lowerValue;
                 modeRangeUpperSpinner.setValue(spinnerValue);
             }

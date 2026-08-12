@@ -97,7 +97,7 @@
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="tunnelModeLabel" min="-2" max="-2" attributes="0"/>
                           <EmptySpace max="-2" attributes="0"/>
-                          <Component id="modeLabel" min="-2" max="-2" attributes="0"/>
+                          <Component id="modeRangeSpinner" min="-2" pref="64" max="-2" attributes="0"/>
                       </Group>
                       <Component id="nmaSlider2" min="60" pref="180" max="-2" attributes="0"/>
                       <Group type="102" alignment="0" attributes="0">
@@ -120,30 +120,24 @@
               <Group type="102" alignment="0" attributes="0">
                   <EmptySpace min="-2" pref="6" max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="1" attributes="0">
-                      <Group type="103" groupAlignment="0" attributes="0">
-                          <Group type="102" alignment="0" attributes="0">
-                              <Group type="103" groupAlignment="3" attributes="0">
-                                  <Component id="tunnelAmplitudeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
-                                  <Component id="amplitudeLabel2" alignment="3" min="-2" max="-2" attributes="0"/>
-                              </Group>
-                              <EmptySpace min="-2" pref="2" max="-2" attributes="0"/>
-                              <Component id="jLabel1" min="-2" max="-2" attributes="0"/>
-                              <EmptySpace min="-2" pref="1" max="-2" attributes="0"/>
-                              <Component id="amplitudeSlider2" min="-2" max="-2" attributes="0"/>
+                      <Group type="102" alignment="0" attributes="0">
+                          <Group type="103" groupAlignment="3" attributes="0">
+                              <Component id="tunnelAmplitudeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
+                              <Component id="amplitudeLabel2" alignment="3" min="-2" max="-2" attributes="0"/>
+                              <Component id="tunnelModeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
+                              <Component id="modeRangeSpinner" alignment="3" min="-2" max="-2" attributes="0"/>
                           </Group>
-                          <Group type="102" alignment="0" attributes="0">
-                              <Group type="103" groupAlignment="3" attributes="0">
-                                  <Component id="tunnelModeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
-                                  <Component id="modeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
-                              </Group>
-                              <EmptySpace min="-2" pref="2" max="-2" attributes="0"/>
-                              <Group type="103" groupAlignment="3" attributes="0">
-                                  <Component id="jLabel3" alignment="3" min="-2" max="-2" attributes="0"/>
-                                  <Component id="maxModeSlider1" alignment="3" min="-2" max="-2" attributes="0"/>
-                                  <Component id="jLabel2" alignment="3" min="-2" max="-2" attributes="0"/>
-                              </Group>
-                              <EmptySpace min="-2" pref="1" max="-2" attributes="0"/>
-                              <Component id="nmaSlider2" min="-2" max="-2" attributes="0"/>
+                          <EmptySpace min="-2" pref="2" max="-2" attributes="0"/>
+                          <Group type="103" groupAlignment="3" attributes="0">
+                              <Component id="jLabel1" alignment="3" min="-2" max="-2" attributes="0"/>
+                              <Component id="jLabel2" alignment="3" min="-2" max="-2" attributes="0"/>
+                              <Component id="jLabel3" alignment="3" min="-2" max="-2" attributes="0"/>
+                              <Component id="maxModeSlider1" alignment="3" min="-2" max="-2" attributes="0"/>
+                          </Group>
+                          <EmptySpace min="-2" pref="1" max="-2" attributes="0"/>
+                          <Group type="103" groupAlignment="0" attributes="0">
+                              <Component id="amplitudeSlider2" alignment="0" min="-2" max="-2" attributes="0"/>
+                              <Component id="nmaSlider2" alignment="0" min="-2" max="-2" attributes="0"/>
                           </Group>
                       </Group>
                       <Group type="102" alignment="0" attributes="0">
@@ -201,15 +195,18 @@
             <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="nmaSlider2StateChanged"/>
           </Events>
         </Component>
-        <Component class="javax.swing.JLabel" name="modeLabel">
+        <Component class="javax.swing.JSpinner" name="modeRangeSpinner">
           <Properties>
             <Property name="font" type="java.awt.Font" editor="org.netbeans.beaninfo.editors.FontEditor">
               <Font name="Tahoma" size="11" style="1"/>
             </Property>
-            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
-              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.modeLabel.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="SingleNMATopComponent.modeRangeSpinner.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
           </Properties>
+          <Events>
+            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="modeRangeSpinnerStateChanged"/>
+          </Events>
         </Component>
         <Component class="javax.swing.JButton" name="spheresButton">
           <Properties>

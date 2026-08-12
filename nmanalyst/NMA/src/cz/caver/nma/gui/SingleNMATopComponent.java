@@ -146,6 +146,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         setName(Bundle.CTL_SingleNMATopComponent());
         setToolTipText(Bundle.HINT_SingleNMATopComponent());
 
+        syncModeSpinnerModel();
+
         init();
         refresh();
     }
@@ -239,7 +241,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Tunnel-analysis controls + readouts.
         tunnelAmplitudeLabel.setToolTipText(tip("tunnelAmplitudeLabel"));
         tunnelModeLabel.setToolTipText(tip("tunnelModeLabel"));
-        modeLabel.setToolTipText(tip("modeLabel"));
         computedForLabel.setToolTipText(tip("computedForLabel"));
         // Mode-analysis suggestions.
         computeSuggestButton.setToolTipText(tip("computeSuggestButton"));
@@ -447,7 +448,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         suppressModeSliderEvents = true;
         try {
             nmaSlider2.setValue(clamped - 1);
-            modeLabel.setText(String.format("%d", clamped));
+            setModeSpinnerDisplay(clamped);
         } finally {
             suppressModeSliderEvents = false;
         }
@@ -560,7 +561,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         amplitudeSlider2 = new javax.swing.JSlider();
         amplitudeLabel2 = new javax.swing.JLabel();
         nmaSlider2 = new javax.swing.JSlider();
-        modeLabel = new javax.swing.JLabel();
+        modeRangeSpinner = new javax.swing.JSpinner();
         spheresButton = new javax.swing.JButton();
         tunnelAmplitudeLabel = new javax.swing.JLabel();
         tunnelModeLabel = new javax.swing.JLabel();
@@ -624,8 +625,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         });
 
-        modeLabel.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
-        org.openide.awt.Mnemonics.setLocalizedText(modeLabel, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.modeLabel.text")); // NOI18N
+        modeRangeSpinner.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
+        modeRangeSpinner.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.modeRangeSpinner.toolTipText")); // NOI18N
+        modeRangeSpinner.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent evt) {
+                modeRangeSpinnerStateChanged(evt);
+            }
+        });
 
         spheresButton.setFont(new java.awt.Font("Tahoma", 1, 11)); // NOI18N
         org.openide.awt.Mnemonics.setLocalizedText(spheresButton, org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.spheresButton.text")); // NOI18N
@@ -687,7 +693,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(tunnelModeLabel)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(modeLabel))
+                        .addComponent(modeRangeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 64, javax.swing.GroupLayout.PREFERRED_SIZE))
                     .addComponent(nmaSlider2, 60, 180, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(jLabel3, javax.swing.GroupLayout.PREFERRED_SIZE, 90, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -704,25 +710,21 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                 .addGap(6, 6, 6)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                            .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(tunnelAmplitudeLabel)
-                                .addComponent(amplitudeLabel2))
-                            .addGap(2, 2, 2)
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(tunnelAmplitudeLabel)
+                            .addComponent(amplitudeLabel2)
+                            .addComponent(tunnelModeLabel)
+                            .addComponent(modeRangeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGap(2, 2, 2)
+                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                             .addComponent(jLabel1)
-                            .addGap(1, 1, 1)
-                            .addComponent(amplitudeSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
-                            .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(tunnelModeLabel)
-                                .addComponent(modeLabel))
-                            .addGap(2, 2, 2)
-                            .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                .addComponent(jLabel3)
-                                .addComponent(maxModeSlider1)
-                                .addComponent(jLabel2))
-                            .addGap(1, 1, 1)
+                            .addComponent(jLabel2)
+                            .addComponent(jLabel3)
+                            .addComponent(maxModeSlider1))
+                        .addGap(1, 1, 1)
+                        .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(amplitudeSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addComponent(nmaSlider2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
                     .addGroup(javax.swing.GroupLayout.Alignment.LEADING, nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(spheresButton)
@@ -1423,13 +1425,139 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     private void nmaSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSlider2StateChanged
         // Programmatic writes (workspace restore) must not bounce straight back
-        // into the controller. setModeSliderValue updates the label itself.
+        // into the controller. setModeSliderValue updates the spinner itself.
         if (suppressModeSliderEvents) {
             return;
         }
-        this.modeLabel.setText(String.format("%d", this.getModeSliderValue()));
+        setModeSpinnerDisplay(this.getModeSliderValue());
         nmaController.setModeSliderValue(this.getModeSliderValue());
     }//GEN-LAST:event_nmaSlider2StateChanged
+
+    /**
+     * Mode range typed or stepped in the spinner: mirror it onto the slider.
+     * <p>
+     * The mirror of {@link #nmaSlider2StateChanged}, and the second half of the
+     * two-way link. Both directions are guarded by their own suppression flag,
+     * checked on entry and cleared in a {@code finally}, so neither can drive
+     * the other back into itself. This follows
+     * {@code NMATopComponent.modeRangeLowerSpinnerStateChanged}; it needs only
+     * ONE spinner because the SNMV mode range is a single value, where
+     * NMATopComponent's is a two-ended bounded range.
+     * <p>
+     * DISPLAYED VALUE. Both the spinner and the label it replaced show
+     * {@link #getModeSliderValue()}, i.e. the backing {@code nmaSlider2} value
+     * PLUS ONE, because mode numbers are 1-based in the UI. The chart cache key
+     * carries the same displayed number this method hands to
+     * {@code setModeSliderValue}, so nothing about the key changes; the raw
+     * slider position (displayed - 1) is never shown anywhere.
+     */
+    private void modeRangeSpinnerStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSpinnerStateChanged
+        if (suppressModeSpinnerEvents) {
+            return;
+        }
+        Object raw = modeRangeSpinner.getValue();
+        if (!(raw instanceof Integer)) {
+            return;
+        }
+        int requested = (Integer) raw;
+
+        // Bounds come from the slider's own model, never from constants, so the
+        // two cannot drift. Announce a clamp: a spinner silently rewriting a
+        // typed number is indistinguishable from a dropped keystroke.
+        int min = nmaSlider2.getMinimum() + 1;
+        int max = nmaSlider2.getMaximum() + 1;
+        int clamped = Math.max(min, Math.min(max, requested));
+        if (clamped != requested) {
+            announceModeRangeClamp(requested, clamped, min, max);
+        }
+
+        suppressModeSpinnerEvents = true;
+        try {
+            if (clamped != requested) {
+                modeRangeSpinner.setValue(clamped);
+            }
+            suppressModeSliderEvents = true;
+            try {
+                nmaSlider2.setValue(clamped - 1);
+            } finally {
+                suppressModeSliderEvents = false;
+            }
+        } finally {
+            suppressModeSpinnerEvents = false;
+        }
+
+        nmaController.setModeSliderValue(clamped);
+    }//GEN-LAST:event_modeRangeSpinnerStateChanged
+
+    /**
+     * Suppresses {@link #modeRangeSpinnerStateChanged} while the spinner is
+     * written programmatically — from the slider, from a workspace restore, or
+     * from this handler's own clamp.
+     */
+    private boolean suppressModeSpinnerEvents = false;
+
+    /**
+     * Writes the displayed mode range into the spinner without re-entering its
+     * handler. Replaces the {@code modeLabel.setText} calls this control grew
+     * out of, so every existing display site keeps working unchanged.
+     *
+     * @param displayedValue the mode range as the UI shows it (slider + 1)
+     */
+    private void setModeSpinnerDisplay(int displayedValue) {
+        if (modeRangeSpinner == null) {
+            return;
+        }
+        suppressModeSpinnerEvents = true;
+        try {
+            modeRangeSpinner.setValue(displayedValue);
+        } catch (IllegalArgumentException ex) {
+            // The model has not caught up with the slider's maximum yet; the
+            // model rebuild below will bring it into range.
+            LOG_NMA.debug("Mode spinner rejected " + displayedValue
+                    + " (model not yet widened): " + ex.getMessage());
+        } finally {
+            suppressModeSpinnerEvents = false;
+        }
+    }
+
+    /**
+     * Rebuilds the spinner's model from the slider's CURRENT bounds.
+     * <p>
+     * Called after {@code initComponents} and again whenever
+     * {@code setMaxModeValueToSliderAndLabel} raises the per-structure maximum
+     * off the form default. Deriving the bounds rather than hardcoding them is
+     * what keeps a typed value and a dragged value clamped identically.
+     */
+    private void syncModeSpinnerModel() {
+        if (modeRangeSpinner == null || nmaSlider2 == null) {
+            return;
+        }
+        int min = nmaSlider2.getMinimum() + 1;
+        int max = nmaSlider2.getMaximum() + 1;
+        int current = Math.max(min, Math.min(max, getModeSliderValue()));
+        suppressModeSpinnerEvents = true;
+        try {
+            modeRangeSpinner.setModel(
+                    new javax.swing.SpinnerNumberModel(current, min, max, 1));
+            // Group separators would make the value unparseable on re-entry.
+            modeRangeSpinner.setEditor(
+                    new javax.swing.JSpinner.NumberEditor(modeRangeSpinner, "0"));
+        } finally {
+            suppressModeSpinnerEvents = false;
+        }
+    }
+
+    /**
+     * Reports a mode-range clamp in the status bar and the log, mirroring
+     * {@code NMATopComponent.announceModeRangeClamp}.
+     */
+    private void announceModeRangeClamp(int requested, int applied, int min, int max) {
+        String msg = String.format(
+                "Mode range %d is outside the available range [%d, %d]; using %d instead.",
+                requested, min, max, applied);
+        StatusDisplayer.getDefault().setStatusText(msg);
+        LOG_NMA.warn("SNMV mode range clamp: " + msg);
+    }
 
     private void amplitudeSlider2StateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_amplitudeSlider2StateChanged
         // Programmatic writes (workspace restore) must not bounce straight back
@@ -1476,7 +1604,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JLabel maxModeSlider1;
-    private javax.swing.JLabel modeLabel;
+    private javax.swing.JSpinner modeRangeSpinner;
     private javax.swing.JPanel nmaSingleChartPanel;
     private javax.swing.JSlider nmaSlider2;
     private javax.swing.JPanel nmaTunnelPanel;
@@ -1522,7 +1650,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             spheresButton.setEnabled(false);
             amplitudeSlider2.setEnabled(false);
             nmaSlider2.setEnabled(false);
-            modeLabel.setEnabled(false);
+            modeRangeSpinner.setEnabled(false);
             amplitudeSlider2.setEnabled(false);
             selectTunnelResJButton.setEnabled(false);
             return;
@@ -1550,7 +1678,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         nmaSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
-        modeLabel.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
+        modeRangeSpinner.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
         amplitudeSlider2.setEnabled(nmaController.getActiveTunnelByStruct(structure) != null && nmaResult.isPresent());
 
         selectTunnelResJButton.setEnabled(nmaResult.isPresent() && nmaController.getActiveTunnelByStruct(structure) != null);
@@ -1809,6 +1937,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             nmaSlider2.setMaximum(maxModeValueByStruct.get(structure));
             applyPendingModeRangeRestore(structure);
         }
+        // The spinner's bounds come from the slider's model, so they must be
+        // rebuilt whenever that model's maximum is raised.
+        syncModeSpinnerModel();
     }
 
     public DefaultComboBoxModel<GenericProperty> getChartComboBoxModel() {
