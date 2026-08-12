@@ -826,7 +826,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         importButton.setToolTipText(tip("importButton"));
         modeWizardButton.setToolTipText(tip("modeWizardButton"));
         advancedSettingsCheckBox.setToolTipText(tip("advancedSettingsCheckBox"));
-        testListSel.setToolTipText(tip("testListSel"));
+        // Parameterised: the tooltip names the selection gesture, which is
+        // Option+click on macOS and Ctrl+click elsewhere.
+        testListSel.setToolTipText(org.openide.util.NbBundle.getMessage(
+                NMATopComponent.class, "NMATopComponent.testListSel.toolTipText",
+                SelectionGesture.gesture()));
         // Information panel.
         comparativeFeedbackLabel.setToolTipText(tip("comparativeFeedbackLabel"));
         // Visualization + correlations.

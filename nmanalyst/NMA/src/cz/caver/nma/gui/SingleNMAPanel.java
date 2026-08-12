@@ -960,9 +960,13 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                     // used to fail in total silence. At a ~4.7 px row pitch that is a
                     // hard target, and the row labels being on the RIGHT of the matrix
                     // is not discoverable. Say so.
+                    // The modifier name is platform-derived: it is Option on
+                    // macOS, and naming Ctrl there sends the user to a gesture
+                    // the OS turns into a popup trigger.
                     StatusDisplayer.getDefault().setStatusText(
                             "No sphere row at this position. The sphere labels are to the"
-                            + " right of the chart; Ctrl+click one of those to select a row.");
+                            + " right of the chart; " + SelectionGesture.gesture()
+                            + " one of those to select a row.");
                 }
             }
         }

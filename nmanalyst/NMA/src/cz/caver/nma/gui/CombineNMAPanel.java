@@ -23,6 +23,7 @@ import org.jfree.chart.ChartMouseListener;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.entity.ChartEntity;
 import org.jfree.chart.plot.Plot;
+import org.openide.awt.StatusDisplayer;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
@@ -223,11 +224,86 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
             DefaultStringDataItem sphereHeader
                     = hitTestSphereHeaders(plot, event.getX(), event.getY());
             if (sphereHeader != null) {
+                LOG_CNMV.debug("CNMV selection click: sphere row header "
+                        + sphereHeader.getName() + " at ("
+                        + event.getX() + ", " + event.getY() + ")");
                 if (cursorOverlay != null) {
                     cursorOverlay.hideCursor();
                 }
                 setSphereSelectionFromCombinePanel(sphereHeader);
                 return;
+            }
+
+            // Column headers. Handled here rather than left to
+            // AbstractVisPanel's shape-streaming filter so the outcome is
+            // recorded either way. Toggling the item is what the streaming
+            // filter did, so behaviour is unchanged for a hit -- but we must
+            // NOT also fall through to super afterwards, or the item would be
+            // toggled twice and the selection would never take.
+            NMACombination columnHeader
+                    = hitTestColumnHeaders(plot, event.getX(), event.getY());
+            if (columnHeader != null) {
+                LOG_CNMV.debug("CNMV selection click: column header "
+                        + columnHeader + " at (" + event.getX() + ", "
+                        + event.getY() + ") -- toggling selection, which starts"
+                        + " the chart-based trajectory when it selects");
+                if (cursorOverlay != null) {
+                    cursorOverlay.hideCursor();
+                }
+                columnHeader.toggleSelect();
+                return;
+            }
+            // WHAT THIS return SKIPS, and why each is safe for a header hit.
+            // super.mouseClicked reaches AbstractVisPanel (the shape-streaming
+            // toggle we are replacing) and then ChartPanel, which does exactly
+            // three things:
+            //   1. sets this.anchor -- crosshair state. AbstractVisPlot.draw
+            //      receives the anchor and never reads it, and nothing here
+            //      calls getAnchor(). No loss.
+            //   2. chart.setNotify(true) -- forces a repaint BEFORE the toggle,
+            //      i.e. of the pre-toggle state. The post-toggle repaint comes
+            //      from fireDataItemSelectionChangedEvent regardless, so
+            //      skipping it removes a stale paint rather than a needed one.
+            //   3. notifies ChartMouseListeners. The only one registered here
+            //      is this panel's own, whose chartMouseClicked is empty; hover
+            //      runs through chartMouseMoved, which is untouched.
+            // THE ONE WAY THIS COULD BITE: register a ChartMouseListener that
+            // acts on clicks and it will silently never fire for a sphere-row
+            // or column-header hit, because both branches return above. Move
+            // the notification out of super, or drop the early return and
+            // suppress only the duplicate toggle, if that ever changes.
+            // Cell and empty-space clicks are unaffected -- they fall through.
+        }
+
+        // A selection click that hit neither axis used to be completely silent
+        // in this panel: no log line, no status text, nothing. That silence is
+        // what made a missing [CONFORMER_PROVENANCE] record unattributable --
+        // "not attempted" and "attempted and missed" produced identical logs.
+        if (isSelectionClick) {
+            LOG_CNMV.debug("CNMV selection click hit no header at ("
+                    + event.getX() + ", " + event.getY() + "); modifiers held: "
+                    + SelectionGesture.describeModifiers(event.getModifiers()));
+            StatusDisplayer.getDefault().setStatusText(
+                    "No chart header at this position. " + SelectionGesture.gesture()
+                    + " a column header along the top to build a trajectory, or a"
+                    + " sphere label to the right of the chart to select a row.");
+        } else {
+            // The mask was not satisfied at all. On macOS the selection
+            // modifier is Option, NOT Ctrl -- Ctrl+click is turned into a popup
+            // trigger by the OS and can never select. Say so rather than
+            // ignoring the click, because the user has no other feedback.
+            CombineNMAPlot plot = getChart() != null
+                    && getChart().getPlot() instanceof CombineNMAPlot
+                            ? (CombineNMAPlot) getChart().getPlot() : null;
+            if (plot != null && hitTestColumnHeaders(plot, event.getX(), event.getY()) != null) {
+                LOG_CNMV.debug("CNMV click on a column header WITHOUT the selection"
+                        + " modifier (held: "
+                        + SelectionGesture.describeModifiers(event.getModifiers())
+                        + ", required: " + SelectionGesture.modifierName()
+                        + ") -- ignored");
+                StatusDisplayer.getDefault().setStatusText(
+                        "Use " + SelectionGesture.gesture() + " on a column header to"
+                        + " select it and compute its trajectory.");
             }
         }
 
@@ -250,12 +326,36 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
      */
     static DefaultStringDataItem hitTestSphereBounds(
             Map<DefaultStringDataItem, Rectangle2D> bounds, double x, double y) {
+        return hitTestBounds(bounds, x, y);
+    }
+
+    /**
+     * Returns the column-header combination whose bounds contain the given
+     * point, or {@code null} if the point is not over any column header.
+     * <p>
+     * Column headers were previously selected only by
+     * {@code AbstractVisPanel.mouseClicked}'s shape-streaming filter, which
+     * reports neither a hit nor a miss. Hit-testing them here, the same way the
+     * sphere row headers already are, is what makes the gesture observable.
+     */
+    private NMACombination hitTestColumnHeaders(CombineNMAPlot plot, double x, double y) {
+        return hitTestBounds(plot.getColumnHeaderBounds(), x, y);
+    }
+
+    /**
+     * Pure linear-scan hit-test over a header bounds map: returns the first
+     * item (in iteration order) whose rectangle contains {@code (x, y)}, or
+     * {@code null} if none do. Static and generic so both header axes share one
+     * implementation and the geometry can be unit-tested without a chart or
+     * NetBeans runtime.
+     */
+    static <T> T hitTestBounds(Map<T, Rectangle2D> bounds, double x, double y) {
         if (bounds == null || bounds.isEmpty()) {
             return null;
         }
         // Synchronized iteration — the live map is a synchronizedMap wrapper.
         synchronized (bounds) {
-            for (Map.Entry<DefaultStringDataItem, Rectangle2D> e : bounds.entrySet()) {
+            for (Map.Entry<T, Rectangle2D> e : bounds.entrySet()) {
                 if (e.getValue() != null && e.getValue().contains(x, y)) {
                     return e.getKey();
                 }
