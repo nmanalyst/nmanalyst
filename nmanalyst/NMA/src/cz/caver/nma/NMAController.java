@@ -4223,15 +4223,61 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             float caverR = idx < refSnapshot.getSpheres().size()
                     ? refSnapshot.getSpheres().get(idx).w
                     : Float.NaN;
-            LOG_NMA.info("TRAJ_FRAME gate for " + tunnel.getName()
-                    + ": refIdx=" + idx + " of " + zeroSpheres.size()
+            // On TRAJ_FRAME_LOG rather than LOG_NMA, and so ungated: this block
+            // is the provenance for refR, and a log-level regression already cost
+            // this project a round of missing markers once.
+            TRAJ_FRAME_LOG.info("TRAJ_GATE tunnel=" + tunnel.getName()
+                    + " tunnelId=" + tunnel.getInternalId()
+                    + " tunnelCaverId=" + tunnel.getId()
+                    + " refSnapshotId=" + referenceSnapshotId
+                    + " spheres=" + zeroSpheres.size()
+                    + " refIdx=" + idx
                     + String.format(" refBaseR=%.4f caverRefR=%.4f", best, caverR)
                     + " (estimator at zero displacement; caverRefR is a different"
                     + " measurement convention and is never subtracted)");
+            logTrajGateSpheres(tunnel, zeroSpheres, refSnapshot.getSpheres(), idx);
             return new TrajFrameGate(idx, best, caverR);
         } catch (RuntimeException ex) {
             LOG_NMA.warn("TRAJ_FRAME gate could not be established: " + ex);
             return null;
+        }
+    }
+
+    /**
+     * Benchmark instrumentation: the whole zero-displacement profile, one line
+     * per sphere, ONCE PER SWEEP.
+     *
+     * <p>WHY ALL OF THEM. {@code buildTrajFrameGate} already computes a radius
+     * for every sphere and then throws away all but the argmin. Printing the
+     * rest costs one extra line each and turns the offline transcription in
+     * {@code NMA/test/validation/refit_zero.py} from a claim into a checkable
+     * one: {@code refit_zero.py --compare-log} diffs its own 56 values against
+     * these 56 rather than against the single gate radius.</p>
+     *
+     * <p>This is NOT a per-frame dump. It is emitted once, before frame 0, from
+     * a computation that has already happened; a 17-frame sweep produces one
+     * block, not seventeen.</p>
+     *
+     * <p>Default ON, so a routine run is self-validating. Set
+     * {@code -Dnma.trajgate.spheres=false} to suppress it.</p>
+     */
+    private static void logTrajGateSpheres(Tunnel tunnel, List<Vector4f> zeroSpheres,
+            List<Vector4f> caverSpheres, int refIdx) {
+        if ("false".equalsIgnoreCase(System.getProperty("nma.trajgate.spheres", "true"))) {
+            return;
+        }
+        for (int i = 0; i < zeroSpheres.size(); i++) {
+            float estR = zeroSpheres.get(i).w;
+            // The two lists are one-out-per-in by construction. Report rather
+            // than index blindly if that ever stops being true.
+            boolean haveCaver = caverSpheres != null && i < caverSpheres.size();
+            float caverR = haveCaver ? caverSpheres.get(i).w : Float.NaN;
+            TRAJ_FRAME_LOG.info(String.format(
+                    "TRAJ_GATE_SPHERE tunnel=%s sphere=%d estR=%.6f caverR=%s diff=%s isRefIdx=%d",
+                    tunnel.getName(), i, estR,
+                    haveCaver ? String.format("%.6f", caverR) : "-",
+                    haveCaver ? String.format("%+.6f", estR - caverR) : "-",
+                    i == refIdx ? 1 : 0));
         }
     }
 
@@ -4253,6 +4299,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * {@code refBaseR} keeps both sides of the subtraction estimator-side and
      * makes {@code refDeltaR} exactly 0 on every mid line, which is also the
      * cheapest available check that the gate was built correctly.</p>
+     *
+     * <p><b>{@code refR} IS THE ONLY LIKE-FOR-LIKE DENOMINATOR ON THIS LINE.</b>
+     * {@code bottleneckR} is a minimum over {@code frameSpheres}, and on a mid
+     * frame {@code frameSpheres} IS the stored CAVER snapshot, so the mid line's
+     * {@code bottleneckR} is a CAVER radius while every other line's is an
+     * estimator radius. Dividing a deformed {@code bottleneckR} by the mid
+     * frame's {@code bottleneckR} therefore silently crosses the two conventions
+     * and inflates the ratio by roughly the CAVER offset — about 0.02 A on 4TPO,
+     * which on a 0.58 A gate is several per cent of the answer. Form every ratio
+     * and every difference from {@code refR}, whose mid-frame value comes from
+     * the estimator by construction. {@code caverRefR} is printed for
+     * cross-reference to CAVER's own numbers and must never enter either.</p>
      */
     private static String trajFrameGatePart(TrajFrameGate gate, List<Vector4f> frameSpheres,
             boolean zeroCoeffFrame) {
