@@ -446,9 +446,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Benchmark instrumentation: residue pairs measured on every trajectory
-     * frame, by PDB sequence number. DhaA active site, 1CQW.
+     * frame, by PDB sequence number.
+     *
+     * <p>DhaA active site, 1CQW. Kept as the alternative set, NOT the default:
+     * 106, 130 and 272 all resolve in 4TPO and all carry a CB, so they printed
+     * plausible distances in every TxtE log while describing residues that are
+     * nowhere in the lining of tun_cl_025_1.</p>
      */
-    private static final int[][] TRAJ_FRAME_RESIDUE_PAIRS = {{106, 272}, {130, 272}};
+    private static final int[][] TRAJ_FRAME_PAIRS_DHAA = {{106, 272}, {130, 272}};
+
+    /**
+     * Benchmark instrumentation: the TxtE mouth aperture, 4TPO.
+     *
+     * <p>A PANEL spanning the two walls rather than one pair, so the data can
+     * show which distance tracks the gate radius instead of that being assumed.
+     * F/G side Tyr175, Val184, His176; B'/BC side Trp82, Met88, Tyr89.</p>
+     *
+     * <p>His176 leads because the zero-displacement calibration puts it on the
+     * wall itself: it is the nearest atom to spheres 46 ({@code HIS176:CG}) and
+     * 49 ({@code HIS176:CD2}), the two spheres flanking the gate at index 50.
+     * That is a measurement from this tunnel, not an inference from the
+     * literature.</p>
+     */
+    private static final int[][] TRAJ_FRAME_PAIRS_TXTE
+            = {{176, 88}, {176, 89}, {184, 88}, {175, 82}};
+
+    /**
+     * The pair set actually measured. Swap to {@link #TRAJ_FRAME_PAIRS_DHAA} for
+     * a 1CQW run. Field names on the line are generated from the numbers, so a
+     * log always says which residues it measured.
+     */
+    private static final int[][] TRAJ_FRAME_RESIDUE_PAIRS = TRAJ_FRAME_PAIRS_TXTE;
+
+    /** Benchmark instrumentation: residue span for the {@code rmsdLoop} figure. */
+    private static final int TRAJ_FRAME_LOOP_FIRST_RESIDUE = 175;
+
+    /** Benchmark instrumentation: residue span for the {@code rmsdLoop} figure. */
+    private static final int TRAJ_FRAME_LOOP_LAST_RESIDUE = 184;
 
     private static RequestProcessor rp = new RequestProcessor("CA-GUI-Tasks", 1, true);
     private static RequestProcessor.Task task = null;
@@ -3670,6 +3704,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * geometry's snapshot ID.
      */
     public TunnelSnapshot updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel, int structFrameIndex, Boolean isTunnelLoaded) {
+        return updateTunnelTrajectory(modeTraj, currentTunnel, structFrameIndex, isTunnelLoaded, null);
+    }
+
+    /**
+     * As {@link #updateTunnelTrajectory(ModeTrajectory, Tunnel, int, Boolean)},
+     * carrying the sweep's fixed gate through to the benchmark tap.
+     *
+     * <p>The gate is a property of the whole sweep, established once before frame
+     * 0, so it is threaded down rather than recomputed per frame. A {@code null}
+     * gate is legal and makes the tap print {@code -} for the gate fields; that
+     * is what the four-argument entry point above passes.</p>
+     */
+    private TunnelSnapshot updateTunnelTrajectory(ModeTrajectory modeTraj, Tunnel currentTunnel,
+            int structFrameIndex, Boolean isTunnelLoaded, TrajFrameGate gate) {
         OptionalInt optDesignatedMidTunnelId = getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel);
         if (!optDesignatedMidTunnelId.isPresent()) {
             LOG_NMA.error("updateTunnelTrajectory: No designated mid/reference tunnel snapshot ID for tunnel " + currentTunnel.getName() + ". Cannot proceed.");
@@ -3738,7 +3786,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (midSnapshot != null) {
                 logTrajFrame(modeTraj, currentTunnel, structFrameIndex, -1,
                         midSnapshot.getSpheres(), midSnapshot.getSpheres(),
-                        modeTraj.getCurrSnapMapBySnapId().get(structFrameIndex + 1), true);
+                        modeTraj.getCurrSnapMapBySnapId().get(structFrameIndex + 1), true, gate);
             }
 
             return midSnapshotRef.get();
@@ -3838,7 +3886,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             logTrajFrame(modeTraj, currentTunnel, structFrameIndex, -1,
                     computedTunnelSpheres,
                     refForFallback != null ? refForFallback.getSpheres() : null,
-                    allDeformedStructureAtomPositionsCurrentFrame, false);
+                    allDeformedStructureAtomPositionsCurrentFrame, false, gate);
 
             // Create a new TunnelSnapshot for this frame.
             // Use currentTunnel.getId() for the tunnel object ID, and structFrameIndex for the snapshot's own ID within the trajectory.
@@ -3901,10 +3949,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param refSpheres the reference snapshot's spheres, for fallback detection
      * @param deformedPositions this frame's displaced atom coordinates
      * @param zeroCoeffFrame true when this frame sits at coefficient 0
+     * @param gate the sweep's fixed gate reference, or {@code null} when the
+     * caller could not establish one; the gate fields then print {@code -}
      */
     private void logTrajFrame(ModeTrajectory modeTraj, Tunnel tunnel, int frameIndex,
             int srcForwardIndex, List<Vector4f> frameSpheres, List<Vector4f> refSpheres,
-            Map<Atom, Vector3f> deformedPositions, boolean zeroCoeffFrame) {
+            Map<Atom, Vector3f> deformedPositions, boolean zeroCoeffFrame,
+            TrajFrameGate gate) {
         announceBenchmarkTaps();
         if (!BENCHMARK_TAPS_ENABLED) {
             return;
@@ -3944,6 +3995,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             double coeff = half > 0
                     ? -amplitude + coeffIndex * (amplitude / (double) half)
                     : 0.0;
+
+            // appliedCoeff: the SAME reconstruction, driven by the amplitude the
+            // sweep actually ran at. coeff above reads getAmplitude(), the
+            // SCREENING amplitude, and is therefore wrong by the ratio of the two
+            // whenever the CNMV conformer control has been set. The two agree only
+            // when both controls sit at the same value, which is why the defect
+            // stayed invisible: at 5.0 and 5.0 nothing looks wrong, and at a
+            // trajectory amplitude of 25 the line printed the ladder for 5.
+            //
+            // BOTH ARE PRINTED, deliberately. Dropping coeff would make every log
+            // written before this change unreadable against every log written
+            // after it, and the pair is self-diagnosing: appliedCoeff/coeff is the
+            // ratio of the two amplitude controls.
+            //
+            // STILL A RECONSTRUCTION. Neither field is the applied value read back
+            // from the sweep. [CONFORMER_PROVENANCE_DONE] prints successfulCoeffs
+            // directly and remains the only citable record; see the note above.
+            float appliedAmplitude = modeTraj.effectiveSweepAmplitude();
+            double appliedCoeff = half > 0
+                    ? -appliedAmplitude + coeffIndex * (appliedAmplitude / (double) half)
+                    : 0.0;
+
             int expectedFrames = modeTraj.getTrajRangeNegPos() + 1;
             int actualFrames = modeTraj.getCurrSnapMapBySnapId() != null
                     ? modeTraj.getCurrSnapMapBySnapId().size()
@@ -4016,12 +4089,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             StringBuilder line = new StringBuilder(String.format(
-                    "TRAJ_FRAME frame=%d coeff=%.4f coeffExact=%d tunnel=%s tunnelId=%d"
+                    "TRAJ_FRAME frame=%d coeff=%.4f appliedCoeff=%.4f coeffExact=%d"
+                    + " tunnel=%s tunnelId=%d tunnelCaverId=%d"
                     + " spheres=%d fallback=%d bottleneckR=%.4f bottleneckIdx=%d bottleneckFallback=%d",
-                    frameIndex, coeff, coeffExact,
+                    frameIndex, coeff, appliedCoeff, coeffExact,
                     tunnel != null ? tunnel.getName() : "null",
+                    // tunnelId stays getInternalId() so old and new logs still
+                    // join on it. tunnelCaverId is getId(), which is what
+                    // [CONFORMER_PROVENANCE] prints, so the two markers now join
+                    // without a lookup: they were never the same number.
                     tunnel != null ? tunnel.getInternalId() : -1,
+                    tunnel != null ? tunnel.getId() : -1,
                     frameSpheres.size(), fallback, bottleneckR, bottleneckIdx, bottleneckFallback));
+            line.append(trajFrameGatePart(gate, frameSpheres, zeroCoeffFrame));
+            line.append(trajFrameRmsdPart(modeTraj, deformedPositions));
             line.append(caPart).append(cbPart);
             line.append(" cbSubstCA=").append(subst.length() > 0 ? subst.toString() : "-");
             if (zeroCoeffFrame) {
@@ -4036,6 +4117,228 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Instrumentation must never break the trajectory it observes.
             TRAJ_FRAME_LOG.log(Level.WARNING, "TRAJ_FRAME failed for frame " + frameIndex, ex);
         }
+    }
+
+    /**
+     * Benchmark instrumentation: one sweep's FIXED gate, established once before
+     * frame 0 and reused for every frame including the mirrored ones.
+     *
+     * <p>WHY THIS EXISTS. {@code bottleneckR} is a minimum over all spheres, so
+     * the moment the gate stops being the narrowest point the field starts
+     * describing a different sphere and says nothing about the gate. On a real
+     * sweep the index walked 50, 50, 49, 48, 46, which leaves two interpretable
+     * frames out of nine. {@code refR} pins one index and follows it.</p>
+     *
+     * <p>{@code refBaseR} is produced by {@code compSphereVecLocal} itself at
+     * zero displacement, NOT taken from the stored CAVER radius, so that
+     * {@code refDeltaR} is estimator minus estimator and any difference of
+     * convention cancels identically instead of being carried into the
+     * subtraction and corrected afterwards.</p>
+     *
+     * <p>{@code refIdx} likewise comes from the estimator's own zero-displacement
+     * output rather than from the reference snapshot's radii. The mid frame does
+     * NOT pass through the estimator — {@code updateTunnelTrajectory} re-uses the
+     * stored CAVER snapshot verbatim for it — so the reference snapshot's argmin
+     * is a CAVER number, not an estimator one, and the two are not interchangeable
+     * even when they happen to agree.</p>
+     */
+    private static final class TrajFrameGate {
+
+        /** Argmin of the estimator's zero-displacement output. */
+        private final int refIdx;
+
+        /** Estimator radius at {@link #refIdx}, zero displacement. The baseline. */
+        private final float refBaseR;
+
+        /**
+         * CAVER's reported radius at {@link #refIdx}. Different measurement
+         * convention from {@code refR}. Not comparable to {@code refR} and never
+         * used in a subtraction.
+         */
+        private final float caverRefR;
+
+        private TrajFrameGate(int refIdx, float refBaseR, float caverRefR) {
+            this.refIdx = refIdx;
+            this.refBaseR = refBaseR;
+            this.caverRefR = caverRefR;
+        }
+    }
+
+    /**
+     * Benchmark instrumentation: runs the estimator once at ZERO displacement to
+     * fix the sweep's gate.
+     *
+     * <p>Called once per sweep before frame 0. Zero displacement is expressed by
+     * handing the same map as both the reference and the deformed positions, so
+     * every per-atom displacement is exactly the zero vector and the re-fitted
+     * centre is the reference centre.</p>
+     *
+     * <p>UNGATED, because {@code refR} is the field that describes the gate and
+     * has to be present in a production log. It is nonetheless inert: the
+     * {@code recordSphereMaps=false} overload leaves {@code sphereDispMap},
+     * {@code sphereAtomMap} and {@code sphereResidueMapByStruct} untouched, so
+     * this call publishes nothing, races nothing, and needs no ordering argument
+     * against the per-frame calls that follow it.</p>
+     *
+     * @return the gate, or {@code null} when it cannot be established, in which
+     * case the gate fields print {@code -} rather than a fabricated index
+     */
+    private TrajFrameGate buildTrajFrameGate(Tunnel tunnel, int referenceSnapshotId) {
+        try {
+            if (tunnel == null) {
+                return null;
+            }
+            TunnelSnapshot refSnapshot = tunnel.getTunnelSnapshotById(referenceSnapshotId);
+            if (refSnapshot == null || refSnapshot.getSpheres() == null
+                    || refSnapshot.getSpheres().isEmpty()) {
+                LOG_NMA.warn("TRAJ_FRAME gate: no reference spheres at snapshot "
+                        + referenceSnapshotId + " for tunnel " + tunnel.getName()
+                        + "; refIdx/refR/refDeltaR will be absent.");
+                return null;
+            }
+            Map<Atom, Vector3f> posTunnel = tunnelInitialSelection(referenceSnapshotId, tunnel);
+            if (posTunnel == null || posTunnel.isEmpty()) {
+                LOG_NMA.warn("TRAJ_FRAME gate: empty tunnel atom selection for "
+                        + tunnel.getName() + "; refIdx/refR/refDeltaR will be absent.");
+                return null;
+            }
+            List<Vector4f> zeroSpheres
+                    = compSphereVecLocal(tunnel, posTunnel, posTunnel, true, false);
+            if (zeroSpheres == null || zeroSpheres.isEmpty()) {
+                LOG_NMA.warn("TRAJ_FRAME gate: zero-displacement re-fit produced no spheres for "
+                        + tunnel.getName() + "; refIdx/refR/refDeltaR will be absent.");
+                return null;
+            }
+            int idx = 0;
+            float best = zeroSpheres.get(0).w;
+            for (int i = 1; i < zeroSpheres.size(); i++) {
+                if (zeroSpheres.get(i).w < best) {
+                    best = zeroSpheres.get(i).w;
+                    idx = i;
+                }
+            }
+            // The reference snapshot can be a different length from the re-fit only
+            // if compSphereVecLocal changed its one-out-per-in contract. Report
+            // rather than index blindly.
+            float caverR = idx < refSnapshot.getSpheres().size()
+                    ? refSnapshot.getSpheres().get(idx).w
+                    : Float.NaN;
+            LOG_NMA.info("TRAJ_FRAME gate for " + tunnel.getName()
+                    + ": refIdx=" + idx + " of " + zeroSpheres.size()
+                    + String.format(" refBaseR=%.4f caverRefR=%.4f", best, caverR)
+                    + " (estimator at zero displacement; caverRefR is a different"
+                    + " measurement convention and is never subtracted)");
+            return new TrajFrameGate(idx, best, caverR);
+        } catch (RuntimeException ex) {
+            LOG_NMA.warn("TRAJ_FRAME gate could not be established: " + ex);
+            return null;
+        }
+    }
+
+    /**
+     * Benchmark instrumentation: the gate fields for one TRAJ_FRAME line.
+     *
+     * <p>{@code refDeltaR} is this frame's estimator radius at the fixed index
+     * minus the zero-displacement estimator radius at the same index. Both terms
+     * come from {@code compSphereVecLocal}, so the CAVER convention never enters
+     * the subtraction.</p>
+     *
+     * <p>THE MID FRAME IS TAKEN FROM THE GATE, NOT FROM ITS SPHERES. A
+     * zero-coefficient frame does not pass through the estimator at all —
+     * {@code updateTunnelTrajectory} re-uses the stored CAVER snapshot verbatim
+     * and hands those spheres to the tap — so reading {@code frameSpheres} there
+     * would put a CAVER radius on the {@code refR} field and make
+     * {@code refDeltaR} print the difference between the two conventions
+     * (about +0.02 A on 4TPO) instead of the zero it must be. Using
+     * {@code refBaseR} keeps both sides of the subtraction estimator-side and
+     * makes {@code refDeltaR} exactly 0 on every mid line, which is also the
+     * cheapest available check that the gate was built correctly.</p>
+     */
+    private static String trajFrameGatePart(TrajFrameGate gate, List<Vector4f> frameSpheres,
+            boolean zeroCoeffFrame) {
+        if (gate == null) {
+            return " refIdx=- refR=- refDeltaR=- caverRefR=-";
+        }
+        if (zeroCoeffFrame) {
+            return String.format(" refIdx=%d refR=%.4f refDeltaR=%+.4f caverRefR=%.4f",
+                    gate.refIdx, gate.refBaseR, 0.0f, gate.caverRefR);
+        }
+        if (gate.refIdx >= frameSpheres.size()) {
+            // A frame with fewer spheres than the zero-displacement pass produced
+            // cannot be indexed by refIdx. Say so instead of reporting a radius
+            // from whatever sphere happens to sit at that position.
+            return String.format(" refIdx=%d refR=- refDeltaR=- caverRefR=%.4f"
+                    + " gateNote=frameHasFewerSpheres", gate.refIdx, gate.caverRefR);
+        }
+        float refR = frameSpheres.get(gate.refIdx).w;
+        return String.format(" refIdx=%d refR=%.4f refDeltaR=%+.4f caverRefR=%.4f",
+                gate.refIdx, refR, refR - gate.refBaseR, gate.caverRefR);
+    }
+
+    /**
+     * Benchmark instrumentation: this frame's Calpha RMSD against the MID frame.
+     *
+     * <p>DISPLACEMENT RMSD, no superposition. Every frame is built by displacing
+     * one common reference, so the frames already share a coordinate frame and a
+     * Kabsch fit here would remove part of the motion being measured.</p>
+     *
+     * <p>{@code rmsdCA} is over every Calpha the two frames share;
+     * {@code rmsdLoop} restricts to residues
+     * {@value #TRAJ_FRAME_LOOP_FIRST_RESIDUE} to
+     * {@value #TRAJ_FRAME_LOOP_LAST_RESIDUE}. Both report the atom count so a
+     * figure computed over a handful of atoms cannot be mistaken for a global
+     * one. The mid frame is keyed 1-based in {@code currSnapMapBySnapId}, matching
+     * the {@code i + 1} convention its writers use.</p>
+     */
+    private static String trajFrameRmsdPart(ModeTrajectory modeTraj,
+            Map<Atom, Vector3f> deformedPositions) {
+        if (modeTraj == null || deformedPositions == null
+                || modeTraj.getCurrSnapMapBySnapId() == null) {
+            return " rmsdCA=- rmsdCAn=0 rmsdLoop=- rmsdLoopn=0";
+        }
+        int midFrameIndex = modeTraj.getTrajRangeNegPos() / 2;
+        Map<Atom, Vector3f> mid = modeTraj.getCurrSnapMapBySnapId().get(midFrameIndex + 1);
+        if (mid == null || mid.isEmpty()) {
+            return " rmsdCA=- rmsdCAn=0 rmsdLoop=- rmsdLoopn=0";
+        }
+        double sumAll = 0.0;
+        double sumLoop = 0.0;
+        int nAll = 0;
+        int nLoop = 0;
+        for (Map.Entry<Atom, Vector3f> e : deformedPositions.entrySet()) {
+            Atom atom = e.getKey();
+            if (atom == null || !atom.isAlphaCarbon()) {
+                continue;
+            }
+            Vector3f here = e.getValue();
+            Vector3f there = mid.get(atom);
+            if (here == null || there == null) {
+                continue;
+            }
+            double dx = here.x - there.x;
+            double dy = here.y - there.y;
+            double dz = here.z - there.z;
+            double sq = dx * dx + dy * dy + dz * dz;
+            sumAll += sq;
+            nAll++;
+            Residue res = atom.getResidue();
+            if (res != null
+                    && res.getSequenceNumber() >= TRAJ_FRAME_LOOP_FIRST_RESIDUE
+                    && res.getSequenceNumber() <= TRAJ_FRAME_LOOP_LAST_RESIDUE) {
+                sumLoop += sq;
+                nLoop++;
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        out.append(nAll > 0
+                ? String.format(" rmsdCA=%.4f", Math.sqrt(sumAll / nAll))
+                : " rmsdCA=-");
+        out.append(" rmsdCAn=").append(nAll);
+        out.append(nLoop > 0
+                ? String.format(" rmsdLoop=%.4f", Math.sqrt(sumLoop / nLoop))
+                : " rmsdLoop=-");
+        out.append(" rmsdLoopn=").append(nLoop);
+        return out.toString();
     }
 
     /**
@@ -4317,13 +4620,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("addTunnelSnapshsotFromTrajectory (Refactored): Computing forward part of tunnel trajectory. Iterating "
                 + (stepsToPeakAmplitude + 1) + " structure frames (0 to " + stepsToPeakAmplitude + "). Mid structure frame: " + structureMidPointFrameIndex);
 
+        // Benchmark instrumentation: fix the sweep's gate BEFORE frame 0, so
+        // every frame including the mirrored ones reports the same sphere index.
+        // Established here rather than inside the tap because it is one property
+        // of the whole sweep, and because frame 0 must already be able to cite it.
+        //
+        // Degenerate sweep, trajRangeNegPos = 0: the loop below runs exactly one
+        // frame and it IS the mid frame. The gate is still well defined — it comes
+        // from the zero-displacement re-fit, not from any frame — so refIdx and
+        // refR print normally and refDeltaR is 0 by construction on that one line.
+        final TrajFrameGate trajFrameGate
+                = buildTrajFrameGate(currentTunnel, designatedMidTunnelSnapshotId.get());
+
         for (int structFrameIndex = 0; structFrameIndex <= stepsToPeakAmplitude; structFrameIndex++) {
             if (Thread.currentThread().isInterrupted()) {
                 LOG_NMA.warn("addTunnelSnapshsotFromTrajectory (Refactored): Tunnel computation interrupted during forward trajectory for " + currentTunnel.getName());
                 break;
             }
 
-            TunnelSnapshot createdOrUpdatedTs = updateTunnelTrajectory(modeTraj, currentTunnel, structFrameIndex, isTunnelLoaded);
+            TunnelSnapshot createdOrUpdatedTs = updateTunnelTrajectory(modeTraj, currentTunnel, structFrameIndex, isTunnelLoaded, trajFrameGate);
 
             if (createdOrUpdatedTs == null) {
                 LOG_NMA.warn("addTunnelSnapshsotFromTrajectory (Refactored): updateTunnelTrajectory returned null for struct frame "
@@ -4449,7 +4764,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 logTrajFrame(modeTraj, currentTunnel, newSnapshotId, i,
                         mirroredSnapshot.getSpheres(), mirrorReferenceSpheres,
                         modeTraj.getCurrSnapMapBySnapId().get(i + 1),
-                        i == structureMidPointFrameIndex);
+                        i == structureMidPointFrameIndex, trajFrameGate);
 
                 LOG_NMA.debug("addTunnelSnapshsotFromTrajectory (Refactored): Added mirrored snapshot from forward index "
                         + i + " (original ID " + snapshotToMirror.getSnapshotId() + ") as new frame " + newSnapshotId
@@ -18765,6 +19080,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * and the maximal inscribed radius at that centre
      */
     public ArrayList<Vector4f> compSphereVecLocal(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap, Boolean isTraj) {
+        return compSphereVecLocal(tunnel, posTunnel, snapTempMap, isTraj, true);
+    }
+
+    /**
+     * As {@link #compSphereVecLocal(Tunnel, Map, Map, Boolean)}, with the option
+     * to compute the spheres WITHOUT publishing the by-product maps.
+     *
+     * <p>WHY THE FLAG EXISTS. {@code sphereDispMap}, {@code sphereAtomMap} and
+     * {@code sphereResidueMapByStruct} are plain, unguarded controller fields
+     * that this method mutates in place. They are written and never read back
+     * inside this method: every reader is a later call from somewhere else
+     * ({@code getSphereAtomMap()} at the overlap and fluctuation sites). So a
+     * caller that only wants the returned sphere list can skip the writes
+     * entirely and touch no shared state at all.</p>
+     *
+     * <p>The zero-displacement pass behind {@code refR} is exactly such a
+     * caller. Passing {@code false} is what lets that pass run in a production
+     * log without an ordering argument, without a save/restore read-modify-write
+     * on shared state, and without joining the pre-existing SNMV write race on
+     * those same maps.</p>
+     *
+     * @param recordSphereMaps {@code true} for the historical behaviour, which
+     * every existing caller keeps; {@code false} to leave the three maps alone
+     */
+    public ArrayList<Vector4f> compSphereVecLocal(Tunnel tunnel, Map<Atom, Vector3f> posTunnel,
+            Map<Atom, Vector3f> snapTempMap, Boolean isTraj, boolean recordSphereMaps) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
 
@@ -18869,8 +19210,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (Math.abs(dist - sphere.getW()) <= epsilon) {
                         atomList.add(atom);
                         resSet.add(atom.getResidue());
-                        Vector3f centerDispl = new Vector3f(displMap.get(atom));
-                        sphereDispMap.put(atom, centerDispl);
+                        if (recordSphereMaps) {
+                            Vector3f centerDispl = new Vector3f(displMap.get(atom));
+                            sphereDispMap.put(atom, centerDispl);
+                        }
                     }
                 }
                 sphereResidueMapByStructTemp.put(sphere, resSet);
@@ -18974,7 +19317,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
                 // sorting the radiusLisst by value to select the smallest fitting
                 Collections.sort(radiusList);
-                sphereAtomMap.put(sphere, atomSel);
+                if (recordSphereMaps) {
+                    sphereAtomMap.put(sphere, atomSel);
+                }
 
                 // ============ FIX: Guard against empty radiusList after filtering ============
                 if (radiusList.isEmpty()) {
@@ -19009,12 +19354,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // In async CNMV computation, getSelectedStructure() may have changed since
         // the computation started. The tunnel's structure is the correct key.
         Structure tunnelStructure = tunnel.getStructure();
-        if (tunnelStructure != null) {
-            sphereResidueMapByStruct.put(tunnelStructure, sphereResidueMapByStructTemp);
-        } else {
-            LOG_NMA.warn("compSphereVecLocal: tunnel.getStructure() is null — "
-                    + "falling back to getSelectedStructure()");
-            sphereResidueMapByStruct.put(getSelectedStructure(), sphereResidueMapByStructTemp);
+        if (recordSphereMaps) {
+            if (tunnelStructure != null) {
+                sphereResidueMapByStruct.put(tunnelStructure, sphereResidueMapByStructTemp);
+            } else {
+                LOG_NMA.warn("compSphereVecLocal: tunnel.getStructure() is null — "
+                        + "falling back to getSelectedStructure()");
+                sphereResidueMapByStruct.put(getSelectedStructure(), sphereResidueMapByStructTemp);
+            }
         }
 
         return newSphereList;
