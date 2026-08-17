@@ -4186,27 +4186,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private TrajFrameGate buildTrajFrameGate(Tunnel tunnel, int referenceSnapshotId) {
         try {
             if (tunnel == null) {
+                trajGateFailed(null, referenceSnapshotId, "tunnel is null");
                 return null;
             }
             TunnelSnapshot refSnapshot = tunnel.getTunnelSnapshotById(referenceSnapshotId);
             if (refSnapshot == null || refSnapshot.getSpheres() == null
                     || refSnapshot.getSpheres().isEmpty()) {
-                LOG_NMA.warn("TRAJ_FRAME gate: no reference spheres at snapshot "
-                        + referenceSnapshotId + " for tunnel " + tunnel.getName()
-                        + "; refIdx/refR/refDeltaR will be absent.");
+                trajGateFailed(tunnel, referenceSnapshotId,
+                        "no reference spheres at that snapshot id");
                 return null;
             }
             Map<Atom, Vector3f> posTunnel = tunnelInitialSelection(referenceSnapshotId, tunnel);
             if (posTunnel == null || posTunnel.isEmpty()) {
-                LOG_NMA.warn("TRAJ_FRAME gate: empty tunnel atom selection for "
-                        + tunnel.getName() + "; refIdx/refR/refDeltaR will be absent.");
+                trajGateFailed(tunnel, referenceSnapshotId, "empty tunnel atom selection");
                 return null;
             }
             List<Vector4f> zeroSpheres
                     = compSphereVecLocal(tunnel, posTunnel, posTunnel, true, false);
             if (zeroSpheres == null || zeroSpheres.isEmpty()) {
-                LOG_NMA.warn("TRAJ_FRAME gate: zero-displacement re-fit produced no spheres for "
-                        + tunnel.getName() + "; refIdx/refR/refDeltaR will be absent.");
+                trajGateFailed(tunnel, referenceSnapshotId,
+                        "zero-displacement re-fit produced no spheres");
                 return null;
             }
             int idx = 0;
@@ -4238,9 +4237,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             logTrajGateSpheres(tunnel, zeroSpheres, refSnapshot.getSpheres(), idx);
             return new TrajFrameGate(idx, best, caverR);
         } catch (RuntimeException ex) {
-            LOG_NMA.warn("TRAJ_FRAME gate could not be established: " + ex);
+            trajGateFailed(tunnel, referenceSnapshotId, "threw " + ex);
             return null;
         }
+    }
+
+    /**
+     * Benchmark instrumentation: report a gate that could not be built, on BOTH
+     * loggers.
+     *
+     * <p>The WARNING stays on {@code LOG_NMA} where warnings belong, and the same
+     * text is echoed to {@code TRAJ_FRAME_LOG} so the reason sits beside the
+     * {@code refIdx=- refR=-} fields it explains. The two live on different
+     * loggers with different gating, and a reader looking at the empty fields
+     * should not have to know that to find out why: on the run of 2026-08-16 the
+     * cause was logged correctly and still went unread for exactly that reason.</p>
+     */
+    private static void trajGateFailed(Tunnel tunnel, int referenceSnapshotId, String reason) {
+        String message = "TRAJ_GATE_FAILED tunnel=" + (tunnel == null ? "null" : tunnel.getName())
+                + " refSnapshotId=" + referenceSnapshotId
+                + " reason=\"" + reason + "\""
+                + " -> refIdx/refR/refDeltaR/caverRefR will print '-' on every"
+                + " TRAJ_FRAME line of this sweep";
+        LOG_NMA.warn(message);
+        TRAJ_FRAME_LOG.warning(message);
     }
 
     /**
@@ -4687,8 +4707,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // frame and it IS the mid frame. The gate is still well defined — it comes
         // from the zero-displacement re-fit, not from any frame — so refIdx and
         // refR print normally and refDeltaR is 0 by construction on that one line.
+        //
+        // RESOLVED FRESH, NOT FROM THE LOCAL. designatedMidTunnelSnapshotId is a
+        // local AtomicReference that Phase 2 does NOT write back to when it
+        // relocates the reference: putActiveInitialTunnelSnapshotId updates
+        // activeInitialTunnelSnapshotIdMapByTunnel and the local keeps the old
+        // value. Reading the local here asked for snapshot 0 on a tunnel whose
+        // only snapshot had just been relocated to 4, and the gate returned null
+        // for the whole sweep. updateTunnelTrajectory never had the bug because it
+        // re-reads the map on every frame; this now reads it from the same place.
         final TrajFrameGate trajFrameGate
-                = buildTrajFrameGate(currentTunnel, designatedMidTunnelSnapshotId.get());
+                = buildTrajFrameGate(currentTunnel,
+                        getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel)
+                                .orElse(designatedMidTunnelSnapshotId.get()));
 
         for (int structFrameIndex = 0; structFrameIndex <= stepsToPeakAmplitude; structFrameIndex++) {
             if (Thread.currentThread().isInterrupted()) {
