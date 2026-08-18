@@ -125,7 +125,7 @@ public class LiningResidues {
         List<SearchResult> oneSphereResults = new ArrayList<>();
         for (int index = 0; index < ts.getSphereCount() - 1; index++) {
             // find elements for one sphere
-            oneSphereResults.addAll(search(structure, index, ts.getSphere(index), ts.getSpheres()));
+            oneSphereResults.addAll(search(structure, index, ts.getSphere(index), ts.getSpheres(), keyframe));
         }
 
         // add found residues
@@ -144,7 +144,35 @@ public class LiningResidues {
         return new ArrayList<>(result.values());
     }
 
-    protected List<SearchResult> search(Structure structure, int sphereIndex, Vector4f sphere, List<Vector4f> others) {
+    /**
+     * Finds the atoms visible from one tunnel sphere, at ONE stated conformation.
+     *
+     * <p>{@code keyframe} names the snapshot every coordinate in this search is
+     * read at: the tunnel spheres in the caller, the atom positions here, and the
+     * level-set surface used by the constraint below. Before it was threaded
+     * through, the caller selected spheres by keyframe and then dropped it, so the
+     * atom coordinates came from {@code Atom.getPosition()} — the structure's
+     * current DISPLAY frame — and the surface came from a hardcoded snapshot 0. A
+     * single call mixed three conformations, and with animation interpolation
+     * enabled the atom read returned a Hermite blend of four keyframes, i.e. a
+     * conformation that was never generated. The lining that came back was not the
+     * lining of anything.</p>
+     *
+     * <p>Observed on 4TPO {@code tun_cl_025_1}: the same tunnel at the same
+     * reference snapshot returned 33/274, 36/303, 38/313, 38/324 and 52/423
+     * residues/atoms across one afternoon, tracking nothing in the arguments. One
+     * of those selections omitted His176, which supplies five of the twelve atoms
+     * in the gate sphere's contact shell.</p>
+     *
+     * <p>Note that {@code Atom.getPosition(int)} routes to
+     * {@code Structure.getAtomPosition(Atom, int)}, which is a direct indexed
+     * lookup with no interpolation branch. Passing the keyframe therefore forces a
+     * single-frame read regardless of the animation state; no separate
+     * interpolation guard is needed.</p>
+     *
+     * @param keyframe the snapshot every coordinate in this search is read at
+     */
+    protected List<SearchResult> search(Structure structure, int sphereIndex, Vector4f sphere, List<Vector4f> others, int keyframe) {
         // create list of spheres) {
         List<SearchResult> result = new ArrayList<>();
         HealpixMapFloat searchDepths;
@@ -183,7 +211,7 @@ public class LiningResidues {
         Vector3f toAtom = new Vector3f();
         for (Atom atom : structure.getAtoms()) {
             if (!atom.getResidue().isSolvent()) {
-                Vector3f pos = atom.getPosition();
+                Vector3f pos = atom.getPosition(keyframe);
                 toAtom.set(pos.x - sphere.x, pos.y - sphere.y, pos.z - sphere.z);
 
                 // code from HEALPix Pointing constructor
@@ -304,24 +332,24 @@ public class LiningResidues {
             if (mask == null) {
                 // filter atoms using surface constraint
                 MacroGridController controller = Lookup.getDefault().lookup(MacroGridController.class);
-                LevelSetSurface surface = controller.getSurface(structure, 0);
+                LevelSetSurface surface = controller.getSurface(structure, keyframe);
                 if (surface == null) {
                     // compute surface with probe size equals to last sphere + 0.5f or minimum 1.4
                     float gate = Math.max(others.get(0).w, others.get(others.size() - 1).w); // if it is pore
-                    surface = controller.computeSurface(structure, 0, Math.max(1.4f, gate + 0.5f));
+                    surface = controller.computeSurface(structure, keyframe, Math.max(1.4f, gate + 0.5f));
                 }
 
                 Point3i min = new Point3i(
-                        (int) Math.floor((Math.min(atom.getPosition().x, sphere.x) - surface.getMinXYZ().x) / surface.getCellSize()),
-                        (int) Math.floor((Math.min(atom.getPosition().y, sphere.y) - surface.getMinXYZ().y) / surface.getCellSize()),
-                        (int) Math.floor((Math.min(atom.getPosition().z, sphere.z) - surface.getMinXYZ().z) / surface.getCellSize()));
+                        (int) Math.floor((Math.min(atom.getPosition(keyframe).x, sphere.x) - surface.getMinXYZ().x) / surface.getCellSize()),
+                        (int) Math.floor((Math.min(atom.getPosition(keyframe).y, sphere.y) - surface.getMinXYZ().y) / surface.getCellSize()),
+                        (int) Math.floor((Math.min(atom.getPosition(keyframe).z, sphere.z) - surface.getMinXYZ().z) / surface.getCellSize()));
 
                 Point3i max = new Point3i(
-                        (int) Math.ceil((Math.max(atom.getPosition().x, sphere.x) - surface.getMinXYZ().x) / surface.getCellSize()),
-                        (int) Math.ceil((Math.max(atom.getPosition().y, sphere.y) - surface.getMinXYZ().y) / surface.getCellSize()),
-                        (int) Math.ceil((Math.max(atom.getPosition().z, sphere.z) - surface.getMinXYZ().z) / surface.getCellSize()));
+                        (int) Math.ceil((Math.max(atom.getPosition(keyframe).x, sphere.x) - surface.getMinXYZ().x) / surface.getCellSize()),
+                        (int) Math.ceil((Math.max(atom.getPosition(keyframe).y, sphere.y) - surface.getMinXYZ().y) / surface.getCellSize()),
+                        (int) Math.ceil((Math.max(atom.getPosition(keyframe).z, sphere.z) - surface.getMinXYZ().z) / surface.getCellSize()));
 
-                Segment3f line = new Segment3f(Tools.toPoint3f(sphere), Tools.toPoint3f(atom.getPosition()));
+                Segment3f line = new Segment3f(Tools.toPoint3f(sphere), Tools.toPoint3f(atom.getPosition(keyframe)));
 
 
                 cellsize = surface.getCellSize();

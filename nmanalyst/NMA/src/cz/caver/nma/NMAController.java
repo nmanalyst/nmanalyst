@@ -13637,8 +13637,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 for (int index = 0; index <= maxSphereIndex; index++) {
                     try {
                         // Process each sphere safely
+                        // keyframe added for the base-class signature change that
+                        // makes the lining read at the requested snapshot instead of
+                        // the display frame. Behaviour-neutral here: this override
+                        // already had the keyframe and simply passes it on.
                         List<SearchResult> sphereResults = search(structure, index,
-                                ts.getSphere(index), ts.getSpheres());
+                                ts.getSphere(index), ts.getSpheres(), keyframe);
                         if (sphereResults != null) {
                             oneSphereResults.addAll(sphereResults);
                         }

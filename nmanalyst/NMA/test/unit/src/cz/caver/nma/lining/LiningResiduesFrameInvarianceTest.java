@@ -334,16 +334,15 @@ public class LiningResiduesFrameInvarianceTest {
                 + " here is meaningless.", controller);
 
         showFrame(0, false);
-        Set<String> narrow = residueKeys(QUERY_KEYFRAME);
-        showFrame(SNAPSHOTS - 1, false);
-        Set<String> wide = residueKeys(QUERY_KEYFRAME);
-        assertTrue("The surface constraint admitted every residue on every frame, so"
-                + " it is not rejecting anything and the frame-dependence tests"
-                + " cannot exercise it. Widen the fixture until at least one residue"
-                + " is admitted on one display frame and rejected on another."
-                + " Frame 0 -> " + narrow.size() + " residues, frame "
-                + (SNAPSHOTS - 1) + " -> " + wide.size() + ".",
-                narrow.size() != wide.size() || !narrow.equals(wide));
+        Set<String> atQuery = residueKeys(QUERY_KEYFRAME);
+        Set<String> atOther = residueKeys(OTHER_KEYFRAME);
+        assertTrue("The surface constraint admitted EVERY residue at BOTH keyframes,"
+                + " so it is not rejecting anything and no test in this class is"
+                + " exercising it. Widen the fixture until the occluded ring is"
+                + " actually hidden at one of the keyframes. Keyframe "
+                + QUERY_KEYFRAME + " -> " + atQuery.size() + " residues, keyframe "
+                + OTHER_KEYFRAME + " -> " + atOther.size() + ", of " + RESIDUES + ".",
+                atQuery.size() < RESIDUES || atOther.size() < RESIDUES);
     }
 
     @Test
