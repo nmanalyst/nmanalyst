@@ -7545,11 +7545,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Structure struct = tunnel == null ? null : tunnel.getStructure();
             String frame = "unknown";
             if (struct != null) {
+                // displayKeyframe, NOT keyframe. It is getCurrentKeyframe() -- where
+                // the viewport is parked -- and it is printed inside the displayFrame
+                // group with interpolated/dynamic/lastFrame. It is NOT the index handed
+                // to the lining read; that is readSnapshot below. The old name invited
+                // exactly the opposite reading and cost several rounds of diagnosis.
                 frame = String.format("%.3f", struct.getCurrentFrame())
-                        + " keyframe=" + struct.getCurrentKeyframe()
+                        + " displayKeyframe=" + struct.getCurrentKeyframe()
                         + " interpolated=" + struct.isInterpolationEnabled()
                         + " dynamic=" + struct.isDynamic()
-                        + " lastFrame=" + struct.getLastFrame();
+                        + " lastFrame=" + struct.getLastFrame()
+                        // Authoritative store size. readSnapshot >= structureSnapshots
+                        // means LiningResidues.snapshotInRange clamped the read.
+                        + " structureSnapshots=" + struct.getSnapshotCount();
             }
 
             // Atom counts per residue, so the residue list alone identifies the
@@ -7579,7 +7587,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.info("[" + tag + "_SELECTION] producer=" + producer
                     + " tunnel=" + (tunnel == null ? "null" : tunnel.getName())
-                    + " requestedSnapshot=" + requestedSnapshot
+                    + " readSnapshot=" + requestedSnapshot
                     + " displayFrame=" + frame
                     + " residues=" + residues.size()
                     + " atoms=" + atoms.size()

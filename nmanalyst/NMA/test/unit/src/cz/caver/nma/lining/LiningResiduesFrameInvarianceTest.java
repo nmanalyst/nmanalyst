@@ -422,4 +422,37 @@ public class LiningResiduesFrameInvarianceTest {
                 + " the two must agree.",
                 lining, residueKeys(0));
     }
+
+    /**
+     * A static structure asked for a reference snapshot it does not have.
+     *
+     * <p>Not hypothetical: a {@code JUMP_DIAG9_SELECTION} line on 2026-08-18 carried
+     * {@code lastFrame=0} — a one-frame structure — alongside a request for snapshot
+     * 4. While the lining read followed the display frame that was harmless. Reading
+     * by index makes it a crash, because the position store is
+     * {@code positions.get(snapshotId).get(atomId)} over plain lists. The clamp in
+     * {@code LiningResidues.snapshotInRange} turns it back into a correct answer: on
+     * a static structure every index denotes the one conformation there is.</p>
+     */
+    @Test
+    public void aStaticStructureSurvivesAnOutOfRangeReferenceSnapshot() {
+        buildStructure(1);
+        tunnel = new Tunnel(1);
+        // Identical spheres at both ids, so the ONLY difference between the two
+        // queries below is the snapshot index: 0 is in range, QUERY_KEYFRAME is not.
+        tunnel.addTunnelSnapshot(sphereRun(0, 0.0f));
+        tunnel.addTunnelSnapshot(sphereRun(QUERY_KEYFRAME, 0.0f));
+        showFrame(0, false);
+
+        Set<String> outOfRange = residueKeys(QUERY_KEYFRAME);
+        assertFalse("A one-frame structure asked for snapshot " + QUERY_KEYFRAME
+                + " came back with an EMPTY lining. It must neither throw nor return"
+                + " nothing: the clamp should read the only frame the structure has.",
+                outOfRange.isEmpty());
+        assertEquals("The out-of-range request did not resolve to the structure's only"
+                + " frame. With identical spheres at both tunnel snapshot ids, asking for"
+                + " an index the structure lacks must give the same lining as asking for"
+                + " snapshot 0.",
+                residueKeys(0), outOfRange);
+    }
 }

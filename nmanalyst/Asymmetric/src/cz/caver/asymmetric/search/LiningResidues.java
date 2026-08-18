@@ -101,6 +101,40 @@ public class LiningResidues {
         this.mask = mask;
     }
 
+    /**
+     * Clamps a requested snapshot index into the range the structure actually
+     * stores.
+     *
+     * <p>The position store is index-addressed —
+     * {@code FastAtomPositions.getPosition} is
+     * {@code positions.get(snapshotId).get(atomId)} — so an out-of-range index
+     * throws rather than degrading. While the lining read took no snapshot
+     * argument it followed the display frame and could not go out of range; now
+     * that it reads by index it can, and a STATIC structure carrying a tunnel
+     * whose reference snapshot id is greater than zero would crash the selection.
+     * That combination has already appeared in the logs.</p>
+     *
+     * <p>For a static structure the clamp is exact rather than a compromise: there
+     * is one conformation and every index denotes it. For a dynamic structure an
+     * out-of-range index means the tunnel and the structure disagree about how
+     * many frames exist, which is a real inconsistency.</p>
+     *
+     * <p>It clamps SILENTLY, deliberately. This module has no logger, and adding
+     * {@code java.util.logging} here throws inside the suite's own
+     * {@code com.caversoft.log} handler under the standalone test runner. The
+     * condition is instead made visible where a working logger already exists: the
+     * {@code _SELECTION} provenance line prints {@code readSnapshot} alongside
+     * {@code structureSnapshots}, so a clamped read shows as a read index at or
+     * beyond the snapshot count.</p>
+     */
+    private static int snapshotInRange(Structure structure, int keyframe) {
+        int count = structure == null ? 0 : structure.getSnapshotCount();
+        if (count <= 0) {
+            return 0;
+        }
+        return Math.max(0, Math.min(keyframe, count - 1));
+    }
+
     public Set<Residue> getResidues(Structure structure, Tunnel tunnel, int keyframe) {
         Set<Residue> residues = new HashSet<>();
         for (SearchResult sr : getAtomSearchResults(structure, tunnel, keyframe)) {
@@ -173,6 +207,9 @@ public class LiningResidues {
      * @param keyframe the snapshot every coordinate in this search is read at
      */
     protected List<SearchResult> search(Structure structure, int sphereIndex, Vector4f sphere, List<Vector4f> others, int keyframe) {
+        // Never let an out-of-range snapshot id reach the index-addressed position
+        // store: it throws rather than degrading. See snapshotInRange.
+        keyframe = snapshotInRange(structure, keyframe);
         // create list of spheres) {
         List<SearchResult> result = new ArrayList<>();
         HealpixMapFloat searchDepths;
