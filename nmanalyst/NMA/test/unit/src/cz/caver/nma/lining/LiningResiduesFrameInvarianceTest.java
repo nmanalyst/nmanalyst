@@ -107,6 +107,19 @@ public class LiningResiduesFrameInvarianceTest {
      * class reaches.</p>
      */
     private void buildStructure(int snapshots) {
+        buildStructure(snapshots, -1);
+    }
+
+    /**
+     * As {@link #buildStructure(int)}, but with {@code frozenAt >= 0} every snapshot
+     * carries the geometry of that one frame.
+     *
+     * <p>This is what lets a test anchor on GEOMETRY instead of on an index: a
+     * one-snapshot structure frozen at frame K holds exactly frame K's coordinates
+     * and nothing else, so a lining computed from it is the lining of frame K's
+     * conformation by construction, with no frame selection involved to get wrong.</p>
+     */
+    private void buildStructure(int snapshots, int frozenAt) {
         structure = new Structure();
         Chain chain = new Chain();
         chain.setIdentifier("A");
@@ -159,7 +172,8 @@ public class LiningResiduesFrameInvarianceTest {
             for (int r = 0; r < RESIDUES; r++) {
                 boolean inner = r < rings;
                 double baseTheta = 2 * Math.PI * (r % rings) / rings;
-                double theta = inner ? baseTheta + 0.25 * snap : baseTheta;
+                int geom = frozenAt >= 0 ? frozenAt : snap;
+                double theta = inner ? baseTheta + 0.25 * geom : baseTheta;
                 float radial = inner ? 3.3f : 5.5f;
                 for (int a = 0; a < ATOMS_PER_RESIDUE; a++) {
                     // Index by the GENERATED id: AtomPositions is keyed on it, and
@@ -454,5 +468,48 @@ public class LiningResiduesFrameInvarianceTest {
                 + " an index the structure lacks must give the same lining as asking for"
                 + " snapshot 0.",
                 residueKeys(0), outOfRange);
+    }
+
+    /**
+     * The property that actually confirmed the fix in the running program, and the
+     * one whose absence let the defect hide behind a green suite.
+     *
+     * <p>The other invariance tests assert that the lining does not CHANGE as the
+     * viewport moves. That is necessary but not sufficient: a read wired to a
+     * constant frame would satisfy it while being constantly wrong. This test
+     * anchors on geometry instead. It computes the lining on the trajectory at
+     * {@code QUERY_KEYFRAME} with the viewport parked elsewhere, then computes it
+     * again on a STATIC structure holding nothing but {@code QUERY_KEYFRAME}'s
+     * coordinates, where no frame can be selected wrongly because there is only
+     * one. The two must agree.</p>
+     *
+     * <p>It fails if the read follows the viewport, if it is pinned to a constant
+     * frame, or if it blends frames — without needing to know which.</p>
+     */
+    @Test
+    public void theLiningIsTheReferenceFramesGeometryNotTheViewports() {
+        // Viewport deliberately AWAY from the frame being requested. Frame 0's
+        // inner ring is 0.5 rad from frame 2's, so the two occlusion patterns
+        // genuinely differ; see differentKeyframesAreAllowedToGiveDifferentLinings.
+        showFrame(0, false);
+        Set<String> fromTrajectory = residueKeys(QUERY_KEYFRAME);
+        assertFalse("The trajectory lining came back empty, so this test is comparing"
+                + " nothing against nothing.", fromTrajectory.isEmpty());
+
+        // Same spheres (xOffset 0.0f, as at QUERY_KEYFRAME), same geometry, but the
+        // structure has a single frame -- so this lining is frame QUERY_KEYFRAME's
+        // conformation by construction.
+        buildStructure(1, QUERY_KEYFRAME);
+        tunnel = new Tunnel(1);
+        tunnel.addTunnelSnapshot(sphereRun(0, 0.0f));
+        showFrame(0, false);
+        Set<String> fromReferenceGeometry = residueKeys(0);
+
+        assertEquals("The lining computed on the trajectory at keyframe " + QUERY_KEYFRAME
+                + " does not match the lining of that frame's ACTUAL COORDINATES, taken"
+                + " from a static structure that holds only them. The read is not seeing"
+                + " keyframe " + QUERY_KEYFRAME + "'s geometry -- most likely it followed"
+                + " the viewport, which this test parked at frame 0.",
+                fromReferenceGeometry, fromTrajectory);
     }
 }

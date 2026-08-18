@@ -249,6 +249,18 @@ public class LiningResidues {
         for (Atom atom : structure.getAtoms()) {
             if (!atom.getResidue().isSolvent()) {
                 Vector3f pos = atom.getPosition(keyframe);
+                if (pos == null) {
+                    // The two position stores disagree on a missing entry:
+                    // FastAtomPositions throws IndexOutOfBounds, while
+                    // BufferedAtomPositions RETURNS NULL (its own line reads
+                    // "TODO throw invalid argument exception") for an atom id past
+                    // the snapshot with no extraPositions. snapshotInRange covers
+                    // the range case; this covers the null one. Skipping is right:
+                    // an atom with no coordinate at this snapshot cannot occlude
+                    // anything, and it never enters searchEntries, so the surface
+                    // constraint below never sees it either.
+                    continue;
+                }
                 toAtom.set(pos.x - sphere.x, pos.y - sphere.y, pos.z - sphere.z);
 
                 // code from HEALPix Pointing constructor

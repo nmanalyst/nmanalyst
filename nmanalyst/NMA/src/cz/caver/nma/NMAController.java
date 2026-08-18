@@ -7535,12 +7535,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param tag the caller's existing diagnostic tag, for grep continuity
      * @param producer which of the two selection producers ran
      * @param tunnel the tunnel being selected for
-     * @param requestedSnapshot the keyframe the caller asked for
+     * @param readSnapshot the snapshot index handed to the lining read -- NOT the
+     * viewport, which prints separately as displayKeyframe
      * @param residues the lining residues the search returned
      * @param atoms the atoms that survived the per-atom filter
      */
     private static void logSelectionProvenance(String tag, String producer, Tunnel tunnel,
-            int requestedSnapshot, Collection<Residue> residues, Collection<Atom> atoms) {
+            int readSnapshot, Collection<Residue> residues, Collection<Atom> atoms) {
         try {
             Structure struct = tunnel == null ? null : tunnel.getStructure();
             String frame = "unknown";
@@ -7587,7 +7588,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.info("[" + tag + "_SELECTION] producer=" + producer
                     + " tunnel=" + (tunnel == null ? "null" : tunnel.getName())
-                    + " readSnapshot=" + requestedSnapshot
+                    + " readSnapshot=" + readSnapshot
                     + " displayFrame=" + frame
                     + " residues=" + residues.size()
                     + " atoms=" + atoms.size()
