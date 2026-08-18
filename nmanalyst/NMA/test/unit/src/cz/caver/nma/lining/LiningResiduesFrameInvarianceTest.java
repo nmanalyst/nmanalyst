@@ -91,6 +91,22 @@ public class LiningResiduesFrameInvarianceTest {
 
     @Before
     public void buildFixture() {
+        buildStructure(SNAPSHOTS);
+
+        tunnel = new Tunnel(1);
+        tunnel.addTunnelSnapshot(sphereRun(QUERY_KEYFRAME, 0.0f));
+        tunnel.addTunnelSnapshot(sphereRun(OTHER_KEYFRAME, 3.0f));
+    }
+
+    /**
+     * Builds the two-ring structure with {@code snapshots} frames.
+     *
+     * <p>Parameterised only so the degenerate single-frame case can reuse it. With
+     * one snapshot {@code Structure.isDynamic()} is false — it tests
+     * {@code getSnapshotCount() > 1} — and that is a branch no other test in this
+     * class reaches.</p>
+     */
+    private void buildStructure(int snapshots) {
         structure = new Structure();
         Chain chain = new Chain();
         chain.setIdentifier("A");
@@ -137,7 +153,7 @@ public class LiningResiduesFrameInvarianceTest {
         FastAtomPositions positions = new FastAtomPositions();
         int atomCount = ordered.size();
         int rings = RESIDUES / 2;
-        for (int snap = 0; snap < SNAPSHOTS; snap++) {
+        for (int snap = 0; snap < snapshots; snap++) {
             Vector3f[] frame = new Vector3f[atomCount];
             int i = 0;
             for (int r = 0; r < RESIDUES; r++) {
@@ -158,12 +174,8 @@ public class LiningResiduesFrameInvarianceTest {
             positions.addSnapshot(new ArrayList<>(java.util.Arrays.asList(frame)));
         }
         structure.setAtomPositions(positions);
-        structure.setLastFrame(SNAPSHOTS - 1);
+        structure.setLastFrame(snapshots - 1);
         structure.setAnimationStep(1);
-
-        tunnel = new Tunnel(1);
-        tunnel.addTunnelSnapshot(sphereRun(QUERY_KEYFRAME, 0.0f));
-        tunnel.addTunnelSnapshot(sphereRun(OTHER_KEYFRAME, 3.0f));
     }
 
     /** A short axial run of spheres, offset in x so two keyframes differ. */
@@ -374,5 +386,40 @@ public class LiningResiduesFrameInvarianceTest {
                 + " cell, so their loss is exactly the non-conservative failure this"
                 + " test exists to catch. Lining was " + lining + ".",
                 lining.contains("A:1"));
+    }
+
+    /**
+     * The degenerate one-frame case, which must be green on BOTH sides of the fix.
+     *
+     * <p>Every other test here runs the five-snapshot fixture, where the display
+     * frame and the requested keyframe can disagree. With a single snapshot they
+     * cannot: frame 0 is the only frame there is, so the old display-frame read and
+     * the keyframe read return identical coordinates. This case therefore proves
+     * nothing about the defect — that is the point. It pins the branch where
+     * {@code isDynamic()} is false, which the fix must not have broken, and it is
+     * the shape a fixture must NOT have if it is meant to expose the defect.</p>
+     */
+    @Test
+    public void aSingleSnapshotStructureIsUnaffectedByTheKeyframeRead() {
+        buildStructure(1);
+        tunnel = new Tunnel(1);
+        tunnel.addTunnelSnapshot(sphereRun(0, 0.0f));
+
+        assertFalse("The single-snapshot fixture still reports isDynamic(), so this"
+                + " test is not exercising the static branch it exists for.",
+                structure.isDynamic());
+
+        showFrame(0, false);
+        Set<String> lining = residueKeys(0);
+        assertFalse("A static, single-snapshot structure produced an EMPTY lining."
+                + " getPosition(0) must resolve on a structure whose only frame is 0;"
+                + " if this fires, the keyframe read has broken static structures.",
+                lining.isEmpty());
+
+        showFrame(0, true);
+        assertEquals("Enabling animation interpolation changed the lining of a"
+                + " structure that has only one frame. There is nothing to blend, so"
+                + " the two must agree.",
+                lining, residueKeys(0));
     }
 }
