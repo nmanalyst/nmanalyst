@@ -7500,6 +7500,102 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         assert (suggestModeMap.size() == n * 2) : String.format("suggestModeMap %d size is wrong", suggestModeMap.size());
     }
 
+    /**
+     * Records WHICH lining a selection actually produced, and the display frame
+     * it was produced at.
+     *
+     * <p>WHY THIS IS UNCONDITIONAL. The tunnel atom selection is the pool the
+     * sphere re-fit draws its shell from, so it determines the re-fitted centre
+     * and therefore every deformed radius the application reports. It is
+     * provenance for a published measurement, not benchmark instrumentation, and
+     * gating it would remove it from exactly the production runs whose numbers
+     * need defending.</p>
+     *
+     * <p>WHY IDENTITIES AND NOT COUNTS. The existing JUMP_DIAG lines print sizes
+     * only. On one tunnel across one afternoon the selection took five values —
+     * 33/274, 36/303, 38/313, 38/324, 52/423 residues/atoms — and a stable count
+     * of 38 appeared with three different atom counts. A count cannot say whether
+     * two selections are the same set, and one of the observed selections omitted
+     * His176 entirely, which supplies five of the twelve atoms in the gate
+     * sphere's contact shell. Only the identities distinguish those cases.</p>
+     *
+     * <p>WHY THE DISPLAY FRAME. {@code LiningResidues} takes the tunnel spheres
+     * from the requested keyframe but reads atom coordinates through the
+     * no-argument {@code Atom.getPosition()}, which resolves against the
+     * structure's current display frame; with animation interpolation enabled
+     * that is a Hermite blend of four keyframes rather than any stored
+     * conformation. The display frame is therefore an undeclared input to the
+     * selection, and logging it beside the result is what turns a difference
+     * between two runs from an observation into an explanation.</p>
+     *
+     * <p>Emitted as COMPANION lines carrying their own tags so existing
+     * {@code JUMP_DIAG9} / {@code JUMP_DIAG10} greps keep matching what they
+     * always matched.</p>
+     *
+     * @param tag the caller's existing diagnostic tag, for grep continuity
+     * @param producer which of the two selection producers ran
+     * @param tunnel the tunnel being selected for
+     * @param requestedSnapshot the keyframe the caller asked for
+     * @param residues the lining residues the search returned
+     * @param atoms the atoms that survived the per-atom filter
+     */
+    private static void logSelectionProvenance(String tag, String producer, Tunnel tunnel,
+            int requestedSnapshot, Collection<Residue> residues, Collection<Atom> atoms) {
+        try {
+            Structure struct = tunnel == null ? null : tunnel.getStructure();
+            String frame = "unknown";
+            if (struct != null) {
+                frame = String.format("%.3f", struct.getCurrentFrame())
+                        + " keyframe=" + struct.getCurrentKeyframe()
+                        + " interpolated=" + struct.isInterpolationEnabled()
+                        + " dynamic=" + struct.isDynamic()
+                        + " lastFrame=" + struct.getLastFrame();
+            }
+
+            // Atom counts per residue, so the residue list alone identifies the
+            // atom set: this is what separates 38/313 from 38/318 from 38/324.
+            Map<String, Integer> perResidue = new TreeMap<>();
+            for (Atom at : atoms) {
+                Residue r = at == null ? null : at.getResidue();
+                if (r != null) {
+                    perResidue.merge(residueKeyForProvenance(r), 1, Integer::sum);
+                }
+            }
+
+            List<String> keys = new ArrayList<>();
+            for (Residue r : residues) {
+                if (r != null) {
+                    keys.add(residueKeyForProvenance(r));
+                }
+            }
+            Collections.sort(keys);
+            StringBuilder resList = new StringBuilder();
+            for (String key : keys) {
+                if (resList.length() > 0) {
+                    resList.append(' ');
+                }
+                resList.append(key).append('(').append(perResidue.getOrDefault(key, 0)).append(')');
+            }
+
+            LOG_NMA.info("[" + tag + "_SELECTION] producer=" + producer
+                    + " tunnel=" + (tunnel == null ? "null" : tunnel.getName())
+                    + " requestedSnapshot=" + requestedSnapshot
+                    + " displayFrame=" + frame
+                    + " residues=" + residues.size()
+                    + " atoms=" + atoms.size()
+                    + " lining=[" + resList + "]");
+        } catch (RuntimeException ex) {
+            LOG_NMA.warn("[" + tag + "_SELECTION] not recorded: " + ex);
+        }
+    }
+
+    /** {@code chain:resnum:resname}, the stable identity used by the provenance line. */
+    private static String residueKeyForProvenance(Residue residue) {
+        String chain = residue.getChain() == null ? "?" : residue.getChain().getIdentifier();
+        String name = residue.getType() == null ? "UNK" : residue.getType().getName();
+        return chain + ":" + residue.getSequenceNumber() + ":" + name;
+    }
+
     public Map<Atom, Vector3f> tunnelInitialSelection(int referenceSnapshotCount, Tunnel tunnel) {
 
         if (tunnel != null && tunnel.getTunnelSnapshots().stream().anyMatch(s -> s.getSnapshotId() == referenceSnapshotCount)) {
@@ -7579,6 +7675,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 }
                 LOG_NMA.info("[JUMP_DIAG9] tunnelInitialSelection: final tempTunnelAtomMap.size=" + tempTunnelAtomMap.size());
+                logSelectionProvenance("JUMP_DIAG9", "tunnelInitialSelection",
+                        tunnel, referenceSnapshotCount, residues, tempTunnelAtomMap.keySet());
 
                 // ===== NEW: warn once (per tunnel) if the LINING residues span chains the NMA did not cover.
                 // Uses the original lining set (not the margin-expanded one) so the message is about the wall itself.
@@ -11635,6 +11733,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
         posInitTunnelMapByTunnel.put(tunnel, tempTunnelAtomMap);
+        logSelectionProvenance("JUMP_DIAG10", "populateTunnelDataMaps",
+                tunnel, tunnelSnapId, residues, tempTunnelAtomMap.keySet());
         return tempTunnelAtomMap;
     }
 
@@ -13702,6 +13802,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             LOG_NMA.info("Successfully populated tunnel data map for " + tunnel.getName()
                     + " with " + tempTunnelAtomMap.size() + " atoms");
+            logSelectionProvenance("JUMP_DIAG10", "populateTunnelDataMapsSafely",
+                    tunnel, tunnelSnapId, residues, tempTunnelAtomMap.keySet());
 
             return tempTunnelAtomMap;
         } catch (Exception e) {
