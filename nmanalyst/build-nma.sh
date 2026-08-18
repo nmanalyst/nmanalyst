@@ -152,6 +152,24 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   done
   CP="${CP}${CPSEP}$(topath "$JUNIT")${CPSEP}$(topath "$HAMCREST")"
 
+  #    nbjunit, for MockServices. Tests that touch Lookup.getDefault() otherwise
+  #    boot the whole NetBeans module system, which pops a modal "could not
+  #    install some modules" dialog (JavaFX, Windows/Linux masterfs, HTML UI,
+  #    Welcome Screen -- none of them relevant here) and blocks the run until
+  #    someone clicks it. That makes the suite unusable unattended. MockServices
+  #    installs a Lookup WITHOUT starting the module system, which is its real
+  #    value here; the stubbing is incidental. Lives under the harness, not the
+  #    platform, so it is not picked up by the cluster wildcards above.
+  NBJUNIT="$HARNESS/modules/org-netbeans-modules-nbjunit.jar"
+  if [ -f "$NBJUNIT" ]; then
+    CP="${CP}${CPSEP}$(topath "$NBJUNIT")"
+  else
+    echo "WARNING: nbjunit not found at $NBJUNIT" >&2
+    echo "         Tests using MockServices will not compile, and any test that" >&2
+    echo "         reaches Lookup.getDefault() will boot the module system and" >&2
+    echo "         block on a modal dialog." >&2
+  fi
+
   # 3) Compile the test sources.
   #    Sources go through an @argfile rather than the command line, for the same
   #    length reason as the classpath. javac argfiles SPLIT ON WHITESPACE and
@@ -197,6 +215,12 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   #    Paths handed to the test JVM are converted too: the test code opens them
   #    with java.io.File, which cannot resolve a /c/... POSIX path on Windows.
   TEST_JVM_ARGS=()
+  # Keep the NetBeans module system out of the UI. With the platform cluster on
+  # the classpath, org.netbeans.core.startup provides Lookup and boots modules on
+  # the first Lookup.getDefault(); it then raises a modal "could not install some
+  # modules" dialog and waits for a click, which makes the suite unusable
+  # unattended. This is the platform's own unit-test flag for exactly that.
+  TEST_JVM_ARGS+=("-Dnetbeans.full.hack=true")
   if [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.workspace=$(topath "$CANDIDATE_WORKSPACE")")
   fi

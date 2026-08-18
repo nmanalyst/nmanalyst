@@ -21,7 +21,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
+import org.junit.BeforeClass;
 import org.junit.Test;
+import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
@@ -65,6 +67,27 @@ public class LiningResiduesFrameInvarianceTest {
 
     private Structure structure;
     private Tunnel tunnel;
+
+    /**
+     * Install the MacroGridController through MockServices rather than letting
+     * {@code Lookup.getDefault()} find it.
+     *
+     * <p>{@code LiningResidues} looks the controller up itself, so the test cannot
+     * avoid the lookup. Left to the ambient Lookup, that boots the entire NetBeans
+     * module system, which raises a modal "could not install some modules" dialog
+     * for a list of modules none of this needs — JavaFX, the Windows and Linux
+     * filesystems, HTML UI, the Welcome Screen — and blocks until someone clicks
+     * it. A suite that stops for a dialog cannot gate anything.</p>
+     *
+     * <p>MockServices installs a Lookup WITHOUT starting the module system. The
+     * controller it registers is a REAL one, not a stub: {@code MacroGridController}
+     * is final, and a pass-through could not reject anything, which would make
+     * {@code surfaceConstraintIsALiveRejector} vacuous.</p>
+     */
+    @BeforeClass
+    public static void installControllerWithoutBootingTheModuleSystem() {
+        MockServices.setServices(MacroGridController.class);
+    }
 
     @Before
     public void buildFixture() {
