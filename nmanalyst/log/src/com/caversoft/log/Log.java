@@ -170,6 +170,25 @@ public class Log {
             // log level is disabled per log
             return;
         }
+        if (logController == null) {
+            // No LogController in the default Lookup. This is NOT reachable in the
+            // running application, where the service is always present; it happens
+            // outside the platform, e.g. in the standalone JUnit runner, where
+            // LogController's constructor throws for want of a platform context and
+            // MetaInfServicesLookup drops the service (see build-nma.sh, which
+            // documents that trace as expected noise).
+            //
+            // Before this guard the field was resolved once, statically, and then
+            // dereferenced unconditionally, so the first log call anywhere threw an
+            // NPE from inside the logger. That made every class which logs on
+            // construction or in its methods untestable, which is why NMAController
+            // had no unit coverage of its sphere maths. Dropping the message is the
+            // correct behaviour when there is nowhere to send it.
+            //
+            // The lookup is not retried: the field is static and the service cannot
+            // appear later in the lifetime that matters here.
+            return;
+        }
         logController.log(logText, level, msg);
     }
 

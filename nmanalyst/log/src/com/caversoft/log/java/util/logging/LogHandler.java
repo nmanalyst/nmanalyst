@@ -50,13 +50,22 @@ public class LogHandler extends Handler {
     
     @Override
     public void publish(LogRecord record) {
+        if (lc == null) {
+            // No LogController in the default Lookup, so there is nowhere to
+            // forward this record. Same situation as the guard in Log.log: not
+            // reachable in the running application, only outside the platform
+            // (the standalone JUnit runner), where LogController cannot be
+            // constructed. Dropping the record beats throwing out of a Handler,
+            // which surfaces as an NPE inside whatever happened to log.
+            return;
+        }
         String className = record.getSourceClassName();
         if (className != null &&
                 (className.startsWith("org.openide") || className.startsWith("org.netbeans"))) {
             // exclude NetBeans RCP messages
             return;
         }
-        
+
         String loggerName = record.getLoggerName() != null
                 ? record.getLoggerName() : "Unknown";
         
