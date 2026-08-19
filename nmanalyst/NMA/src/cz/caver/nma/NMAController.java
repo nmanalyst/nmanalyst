@@ -19659,6 +19659,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return dist - (vdwScaleFactor * Chemistry.getElementVDWRadius(entryMap.getKey()));
     }
 
+    /**
+     * DORMANT BY DESIGN — radius helper for the Voronoi family. Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b> Called only from the dormant Voronoi variants.</p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received, and it carries
+     * the SECOND, geometric form of the fold rather than the {@code Math.abs} one: it
+     * builds the point on the atom's van der Waals surface facing the centre and
+     * returns the LENGTH of the vector back to the centre, which evaluates to
+     * {@code |dist - vdw|} and so discards the sign without an {@code abs} appearing
+     * anywhere. A clash therefore comes back as a positive radius. Apply the
+     * correction before reviving this.</p>
+     */
     public float calculateAtomRadius(Entry<Atom, Float> entryMap, HashMap<Atom, Vector3f> snapTempMap, Vector3f newCenter) {
         Vector3f atomVec = snapTempMap.get(entryMap.getKey());
         // Atom VdW taken into account
@@ -19672,6 +19689,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return radius;
     }
 
+    /**
+     * DORMANT BY DESIGN — Voronoi reconstruction, variant 5. Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b> Reached only from the retired {@code addTunnelForSnapWithCompSphereLocal}.</p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius via
+     * {@code Math.abs(dist - vdw)} and ranks on that folded key, so the deepest clash
+     * can be dropped from the selection. Apply that correction before reviving this.</p>
+     */
     public ArrayList<Vector4f> compSphereVecVoronoiSolution5(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
             Structure struct) {
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
@@ -21512,6 +21543,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return neighNewVecMap.get(topDist2.entrySet().iterator().next().getKey());
     }
 
+    /**
+     * DORMANT BY DESIGN — Voronoi reconstruction, variant 6 (projected). Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b></p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius via
+     * {@code Math.abs(dist - vdw)} and ranks on that folded key, so the deepest clash
+     * can be dropped from the selection. Apply that correction before reviving this.</p>
+     */
     public ArrayList<Vector4f> compSphereVecVoronoiSolution6Proj(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
             Structure struct) throws IOException, CalculationException {
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
@@ -21841,6 +21886,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return sphereList;
     }
 
+    /**
+     * DORMANT BY DESIGN — Voronoi reconstruction, variant 4. Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b></p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius via
+     * {@code Math.abs(dist - vdw)} and ranks on that folded key, so the deepest clash
+     * can be dropped from the selection. Apply that correction before reviving this.</p>
+     */
     public ArrayList<Vector4f> compSphereVecVoronoiSolution4(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
             Structure struct) {
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
@@ -21959,6 +22018,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return sphereList;
     }
 
+    /**
+     * DORMANT BY DESIGN — Voronoi reconstruction, variant 3. Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b></p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius via
+     * {@code Math.abs(dist - vdw)} and ranks on that folded key, so the deepest clash
+     * can be dropped from the selection. Apply that correction before reviving this.</p>
+     */
     public ArrayList<Vector4f> compSphereVecVoronoiSolution3(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
             Structure struct) {
         // Get 3 closest atomsto the initial sphere
@@ -22107,6 +22180,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 //        return sphereList;
     }
 
+    /**
+     * DORMANT BY DESIGN — Voronoi reconstruction, variant 2. Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b></p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius via
+     * {@code Math.abs(dist - vdw)} and ranks on that folded key, so the deepest clash
+     * can be dropped from the selection. Apply that correction before reviving this.</p>
+     */
     public ArrayList<Vector4f> compSphereVecVoronoiSolution2(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
             Structure struct) {
         HashMap<Vector4f, HashSet<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
@@ -22211,6 +22298,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return sphereList;
     }
 
+    /**
+     * DORMANT BY DESIGN — radius helper for the Voronoi family. Retained deliberately, NOT dead code:
+     * see {@link #compSphereVecVoronoi} for the full note.
+     *
+     * <p>An ad-hoc Voronoi-diagram reconstruction of the tunnel, superseded by
+     * {@code compSphereVecLocal}, which uses the AVERAGE NORMAL-MODE DISPLACEMENT and
+     * is the live path. Kept for possible future use — <b>do not delete in a
+     * cleanup.</b> Called only from {@code compSphereVecVoronoiSolution3}.</p>
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius via
+     * {@code Math.abs(dist - vdw)} and ranks on that folded key, so the deepest clash
+     * can be dropped from the selection. Apply that correction before reviving this.</p>
+     */
     public Float calculateRadiusFromCenter(Vector3f newCenter, HashMap<Atom, Vector3f> snapTempMap) {
         // Get closest structureAllAtoms to this newCenter
         HashMap<Atom, Float> atomDistMap = new HashMap<>();
@@ -22234,6 +22335,37 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return radius;
     }
 
+    /**
+     * DORMANT BY DESIGN — the alternative tunnel reconstruction. Retained
+     * deliberately. This is the family's reference note; the variants point here.
+     *
+     * <p><b>1. What it is.</b> An ad-hoc Voronoi-diagram approach to reconstructing
+     * the tunnel live: sphere centres are derived from a Voronoi/Delaunay
+     * decomposition of the surrounding atoms rather than from the deformation field.
+     * {@code compSphereVecVoronoiSolution2} through {@code Solution6Proj} are
+     * successive variants of the same idea; {@code calculateRadiusFromCenter} and
+     * {@code calculateAtomRadius} are its radius helpers.</p>
+     *
+     * <p><b>2. It is NOT the live path, and that is a decision rather than an
+     * oversight.</b> The shipped reconstruction is {@code compSphereVecLocal}, which
+     * moves each reference sphere by the AVERAGE NORMAL-MODE DISPLACEMENT of its wall
+     * atoms. This family is superseded by that method and is kept for possible future
+     * use. <b>Do not delete it in a cleanup.</b> Its zero call count is intentional
+     * dormancy, not dead code awaiting removal.</p>
+     *
+     * <p><b>3. IT DOES NOT CARRY THE SIGN FIX the live estimator received.</b>
+     * {@code compSphereVecLocal} was corrected so that a wall atom which has closed
+     * over the sphere centre yields a NEGATIVE signed clearance, reported as a zero
+     * radius, instead of {@code Math.abs} reflecting the clash into a plausible small
+     * positive one — and so that the deepest clash sorts first instead of being ranked
+     * out of the five-atom selection entirely. This family still folds the sign, in
+     * BOTH places the live estimator did: the {@code Math.abs(dist - vdw)} ranking key,
+     * and the radius recomputed as a vector length, which evaluates to the same
+     * magnitude and so hides the sign a second time. <b>If this approach is ever
+     * revived, apply that correction here first</b>, or it will report closed tunnels
+     * as narrow open ones. See {@code compSphereVecLocal} and
+     * {@code SphereRadiusClearanceTest} for the corrected form and its proof.</p>
+     */
     public ArrayList<Vector4f> compSphereVecVoronoi(Tunnel tunnel, HashMap<Atom, Vector3f> posTunnel, HashMap<Atom, Vector3f> snapTempMap,
             Structure struct) {
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
@@ -22741,6 +22873,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return neighbourListByActualNodeMap;
     }
 
+    /**
+     * DORMANT. <b>Not part of the Voronoi family</b> — this is the older direct
+     * reconstruction that {@code compSphereVecLocal} replaced, kept only for reference.
+     * Zero call sites.
+     *
+     * <p><b>Does NOT carry the sign fix</b> the live estimator received: it still folds
+     * a steric clash into a plausible small positive radius. Listed here so the set of
+     * unfixed radius computations is complete and none is discovered by surprise later;
+     * see {@link #compSphereVecVoronoi} for the full explanation of the fold and its
+     * correction.</p>
+     */
     @Deprecated
     private ArrayList<Vector4f> compSphereVec(Tunnel tunnel, Map<Atom, Vector3f> posTunnel, Map<Atom, Vector3f> snapTempMap) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
