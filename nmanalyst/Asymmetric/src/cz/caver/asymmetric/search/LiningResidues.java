@@ -157,7 +157,24 @@ public class LiningResidues {
 
         Map<Atom, SearchResult> result = new HashMap<>();
         List<SearchResult> oneSphereResults = new ArrayList<>();
-        for (int index = 0; index < ts.getSphereCount() - 1; index++) {
+        // EVERY sphere, the last one included. This used to read
+        // "index < ts.getSphereCount() - 1", which silently skipped the final
+        // sphere: the array above is allocated at getSphereCount() and was filled
+        // one short, leaving a hole that writeHelpixesPoints still null-guards.
+        //
+        // It was an off-by-one, not a boundary rule. It searched sphere 0's
+        // outward cap but never the last sphere's, so the tunnel's two ends were
+        // treated differently, and no comment anywhere justified the asymmetry.
+        // On the 4TPO tunnel it dropped GLN71, whose OE1 lies 3.342 A from the
+        // last sphere's centre — inside that sphere's 4.194 A candidate shell, so
+        // a genuine wall atom the radius estimator then never saw. The subclass
+        // NMAController.RobustLiningResidues always covered all of them, so this
+        // also means one tunnel gave two different linings depending on whether
+        // the CNMV chart asked (this loop) or the SNMV asked (the subclass).
+        //
+        // LiningCoverageParityTest pins both halves: that every sphere is
+        // searched, and that the two implementations agree.
+        for (int index = 0; index < ts.getSphereCount(); index++) {
             // find elements for one sphere
             oneSphereResults.addAll(search(structure, index, ts.getSphere(index), ts.getSpheres(), keyframe));
         }

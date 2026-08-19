@@ -13609,7 +13609,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Enhanced version of LiningResidues with more robust HealpixMapFloat
      * handling.
      */
-    private class RobustLiningResidues extends LiningResidues {
+    /**
+     * Package-private and static so {@code LiningCoverageParityTest} can hold it
+     * beside the base and assert the two agree. It captures no instance state —
+     * the only {@code NMAController} member it touches is {@code LOG_NMA}, which
+     * is {@code static final} — so making it static removes an implicit outer
+     * reference and costs nothing.
+     */
+    static class RobustLiningResidues extends LiningResidues {
 
         private static final int MAX_ALLOWED_SPHERE_COUNT = 10000; // Reasonable limit
 
