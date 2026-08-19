@@ -1063,6 +1063,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private HashMap<Atom, Vector3f> sphereDispMap = new HashMap<>();
     private Map<Vector4f, List<Atom>> sphereAtomMap = new HashMap<>();
 
+    /**
+     * DIAGNOSTIC ONLY: reference sphere -&gt; the SIGNED minimum clearance the
+     * re-fit found for it, in Angstroms. Positive is free space; NEGATIVE means
+     * the re-fitted centre lies inside a wall atom's van der Waals sphere, a
+     * steric clash, and the magnitude is the interpenetration depth.
+     *
+     * <p>WHY IT EXISTS SEPARATELY. The reported radius CLAMPS a clash to zero,
+     * because a clashing sphere has no physical aperture and a negative radius
+     * is not a radius. That clamp is lossy: on its own it cannot tell a tunnel
+     * that has just closed from one closed by 0.35 A. This map keeps exactly
+     * the depth the clamp discards.</p>
+     *
+     * <p>IT IS NEVER READ BACK BY ANY RADIUS OR BOTTLENECK COMPUTATION. The
+     * estimator writes it; nothing in the sphere, chart or trajectory maths
+     * consults it. It exists for logging, inspection and tests. Keep it that
+     * way: the moment a clearance re-enters a radius, the zero-clamp decision
+     * has been silently reversed.</p>
+     *
+     * <p>Concurrent by construction. The two sibling maps above are plain
+     * HashMaps written from parallel SNMV threads, a pre-existing race; this
+     * one does not join it.</p>
+     */
+    private final Map<Vector4f, Float> sphereSignedClearanceMap = new ConcurrentHashMap<>();
+
     private LinkedHashMap<SimpleEntry<Integer, Integer>, AbstractDataItemShape> shapeLinkedMap = new LinkedHashMap<>();
 
     private ArrayList<AbstractDataItemShape> shapeList = new ArrayList<>();
@@ -10334,6 +10358,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // parallel threads — clearing inside would cause race conditions.
                             sphereAtomMap.clear();
                             sphereDispMap.clear();
+                            sphereSignedClearanceMap.clear();
 
                             ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, testSnapMap, false);
 
@@ -19454,8 +19479,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         realCenter.y + aveDispl.y,
                         realCenter.z + aveDispl.z);
 
-                // Radius Computation
-                float minDist = Float.MAX_VALUE;
+                // Radius computation. The ranking key is the SIGNED clearance between
+                // the re-fitted centre and the atom's van der Waals surface: positive
+                // is free space, NEGATIVE means the centre lies INSIDE the atom, i.e.
+                // the wall has closed over the tunnel axis and there is no aperture.
+                //
+                // This used to be Math.abs of that, and the absolute value did two
+                // distinct kinds of damage. It reported a clash as a plausible small
+                // POSITIVE radius; and because the selection below sorts ascending on
+                // this key and keeps only five atoms, it also sorted a DEEP clash late
+                // and dropped it altogether, letting a milder atom set the radius. The
+                // second is the worse one: the reported bottleneck was then at the
+                // wrong sphere, not merely the wrong value.
+                //
+                // Ranking signed fixes both at once. The worst offender now sorts
+                // first, so it is necessarily the minimum and limit(5) can no longer
+                // discard the constraining atom.
+                //
+                // The outer Math.abs on dist went with it: VecmathUtils.distance is a
+                // square root and was never negative, so it was always a no-op.
                 HashMap<Atom, Float> atomDistMap = new HashMap<>();
                 for (Atom atom : atomList) {
                     // FIX: Guard against missing deformed position
@@ -19464,12 +19506,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         LOG_NMA.debug("compSphereVecLocal: Atom " + atom + " missing from snapTempMap during radius computation. Skipping.");
                         continue;
                     }
-                    float dist = Math.abs(VecmathUtils.distance(newCenter, deformedPos));
-                    float rad = Math.abs(dist - atom.getType().getVDWRadius());
-                    atomDistMap.put(atom, rad);
-                    if (rad < minDist) {
-                        minDist = rad;
-                    }
+                    float dist = VecmathUtils.distance(newCenter, deformedPos);
+                    atomDistMap.put(atom, dist - atom.getType().getVDWRadius());
                 }
 
                 // FIX: If no valid distances could be computed, preserve original sphere
@@ -19516,7 +19554,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             atomVec.z + (radVec.z * distRad));
                     atomPos.add(radVecDist);
                     atomSel.add(entryMap.getKey());
+                    // This length is the SECOND fold. It evaluates to |dist - vdw|
+                    // geometrically, so dropping the Math.abs above would not on its
+                    // own have changed a single returned value.
+                    //
+                    // The magnitude arithmetic is left EXACTLY as it was — same vector
+                    // construction, same length() — and only the sign is restored, from
+                    // the key the atom was ranked by. That is deliberate and it is the
+                    // reason for the odd shape: where nothing clashes, every value is
+                    // bit-for-bit what it has always been, so any golden delta is a
+                    // clash and cannot be a rounding artefact of the rewrite.
                     radius = new Vector3f(radVecDist.x - newCenter.x, radVecDist.y - newCenter.y, radVecDist.z - newCenter.z).length();
+                    if (entryMap.getValue() < 0f) {
+                        radius = -radius;
+                    }
                     radiusList.add(radius);
                 }
                 // sorting the radiusLisst by value to select the smallest fitting
@@ -19541,7 +19592,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // radius and a radius change are on one convention throughout.
                 // The chart previously fitted a sphere through the wall points
                 // instead; see optimalSphereFitting for why that was wrong.
-                newSphere = new Vector4f(newCenter.x, newCenter.y, newCenter.z, radiusList.get(0));
+                //
+                // Entry 0 is now SIGNED, and a negative entry 0 means a wall atom has
+                // closed over the centre. A clashing sphere has no physical aperture,
+                // so the REPORTED RADIUS IS ZERO: the frame reads as closed, which is
+                // what it is. A negative number is an interpenetration depth, not a
+                // radius, and letting one loose would push the problem onto every
+                // downstream consumer — the chart, the bottleneck, the tunnel mesh.
+                //
+                // The clamp is lossy, so the depth is kept out of band in
+                // sphereSignedClearanceMap, which by contract no radius or bottleneck
+                // computation reads.
+                float minClearance = radiusList.get(0);
+                if (recordSphereMaps) {
+                    sphereSignedClearanceMap.put(sphere, minClearance);
+                }
+                if (minClearance < 0f) {
+                    LOG_NMA.debug(String.format(
+                            "compSphereVecLocal: sphere at (%.3f,%.3f,%.3f) is CLOSED — "
+                            + "signed clearance %.4f A (wall atom inside the centre); "
+                            + "reporting radius 0.", newCenter.x, newCenter.y, newCenter.z,
+                            minClearance));
+                }
+                newSphere = new Vector4f(newCenter.x, newCenter.y, newCenter.z,
+                        Math.max(0f, minClearance));
                 newSphereList.add(newSphere);
             }
         }
@@ -28747,6 +28821,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void clearSphereComputationMaps() {
         sphereAtomMap.clear();
         sphereDispMap.clear();
+        sphereSignedClearanceMap.clear();
+    }
+
+    /**
+     * DIAGNOSTIC accessor for {@link #sphereSignedClearanceMap}: reference
+     * sphere -&gt; signed clearance, negative for a steric clash. Inspection and
+     * tests only — see the field's contract before wiring it into anything.
+     *
+     * @return the live map, never null
+     */
+    public Map<Vector4f, Float> getSphereSignedClearanceMap() {
+        return sphereSignedClearanceMap;
     }
 
     public Map<Vector4f, Set<Residue>> getSphereResidueMap(Structure struct) {
