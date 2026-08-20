@@ -19505,8 +19505,37 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 //
                 // The outer Math.abs on dist went with it: VecmathUtils.distance is a
                 // square root and was never negative, so it was always a no-op.
+                // THE POOL IS EVERY ATOM WITH A VALID DISPLACEMENT, NOT THE SHELL.
+                //
+                // This loop used to run over atomList — the candidate shell, chosen
+                // above on the REFERENCE geometry within 2.8 A of the reference sphere
+                // and never re-derived at the deformed frame. An atom that started
+                // outside that window was therefore never reconsidered however far it
+                // later moved inward, so the minimum was taken over a SUBSET of the
+                // wall. A minimum over a subset is >= the minimum over the whole set,
+                // which made the error one-signed: the radius could only ever be too
+                // LARGE, and a tunnel that had closed reported as narrow-but-open.
+                //
+                // Measured on 4TPO at trajectory amplitude 25 before this change: 30 of
+                // 56 spheres over-estimated, worst by 2.70 A, and the gate sphere itself
+                // on 11 of 17 frames — twice reported at +0.5031 A when the true nearest
+                // wall was at -0.0859 A. It fired on both sweep branches.
+                //
+                // WHY THE SHELL IS STILL USED ABOVE, and only widened here. atomList
+                // also supplies the mean displacement that moves the sphere CENTRE. Left
+                // as it is, newCenter stays bit-for-bit what it was and there is no
+                // circularity to resolve — re-deriving the shell at the deformed frame
+                // would need the centre that the shell itself determines. Only the
+                // RADIUS minimum widens, which is what a maximal inscribed radius means:
+                // the minimum over all wall atoms, not over a set chosen on different
+                // coordinates. The shell keeps its other job, the sphere-to-residue
+                // record, unchanged.
+                //
+                // Composes with the clash clamp below rather than duplicating it: this
+                // finds the constraining atom, and when that atom lies inside the centre
+                // the clearance is negative and the clamp reports zero.
                 HashMap<Atom, Float> atomDistMap = new HashMap<>();
-                for (Atom atom : atomList) {
+                for (Atom atom : displMap.keySet()) {
                     // FIX: Guard against missing deformed position
                     Vector3f deformedPos = snapTempMap.get(atom);
                     if (deformedPos == null) {
