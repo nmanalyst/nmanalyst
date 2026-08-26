@@ -4267,6 +4267,46 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Read-only exposure of the gate for the sign-scan batch's gate-scan table.
+     *
+     * <p><b>ITS ROLE CHANGED.</b> This started as a cross-check: an offline table
+     * named a gate sphere and the application had to agree before the numbers
+     * were admitted. That import path is gone -- the table is now computed
+     * in-app -- so nothing is being checked against anything. This is now the
+     * application's own gate DETECTION: the batch calls it once before the
+     * per-combination loop, and what it returns IS the gate the table is
+     * measured at, by the same zero-displacement argmin the offline instrument
+     * validated against CAVER's profile and the Phe68 chemistry.</p>
+     *
+     * <p>{@link #buildTrajFrameGate} itself is UNCHANGED.</p>
+     *
+     * <p>SAFE TO CALL FROM OUTSIDE A SWEEP. It runs the estimator through the
+     * {@code recordSphereMaps=false} overload, so none of
+     * {@code sphereDispMap}, {@code sphereAtomMap},
+     * {@code sphereSignedClearanceMap} or {@code sphereResidueMapByStruct} is
+     * written -- every write to those four is behind that flag. One thing it
+     * does touch: {@code tunnelInitialSelection} memoises into
+     * {@code posInitTunnelMapByTunnel} on first call for a tunnel. That cache is
+     * geometry-only (tunnel, reference snapshot, coordinates -- not modes), it
+     * is populated by the chart and trajectory paths anyway, and it is what
+     * those paths would compute themselves; but it is a write, so it is named
+     * here rather than left for someone to discover.</p>
+     *
+     * <p>Not cheap: one estimator pass over every sphere against the lining
+     * pool. Fine once per import; do not call it per draw.</p>
+     *
+     * @param tunnel the tunnel whose gate is wanted
+     * @param referenceSnapshotId the reference tunnel snapshot; read fresh from
+     * {@link #getActiveInitialTunnelSnapshotIdByTunnel} at the point of call,
+     * never from a stale local -- see the comment at the sweep's own call site
+     * @return the gate sphere index, or empty when the gate cannot be built
+     */
+    public OptionalInt resolveGateSphereIndex(Tunnel tunnel, int referenceSnapshotId) {
+        TrajFrameGate gate = buildTrajFrameGate(tunnel, referenceSnapshotId);
+        return gate == null ? OptionalInt.empty() : OptionalInt.of(gate.refIdx);
+    }
+
+    /**
      * Benchmark instrumentation: report a gate that could not be built, on BOTH
      * loggers.
      *
@@ -9535,6 +9575,68 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("CNMV phase selection cleared — reverting to all-positive phases");
             activeCnmvPhaseSelection = null;
             invalidateComboOverlay();
+        }
+    }
+
+    // ============ Imported gate-scan table, per structure ============
+    /**
+     * The imported gate-scan table per structure. Empty until an import runs;
+     * the single owner of that table for the whole application.
+     *
+     * <p>WHY THIS IS NOT CLEARED ON A MODE CHANGE, unlike
+     * {@link #activeCnmvPhaseSelection} which it otherwise resembles. Both are
+     * CNMV state bound to a particular mode set, so mirroring that field's
+     * lifecycle looks right. It is not, and the reason is a load-order race.
+     * {@code clearActiveCnmvPhaseSelection} is called from
+     * {@code setActiveCombinationByStruct} whenever the event fires, and
+     * workspace load DOES fire it: {@code processStructureModesAndCombinations}
+     * restores the combination with {@code fireEvent=true}. That restore runs on
+     * an {@code invokeLater} block, while the CNMV chart restore that rehydrates
+     * this map runs on the {@code processAdditionalData} promise chain. The two
+     * are independent, so a mode-change clear would sometimes wipe a table that
+     * had just been restored and sometimes not, depending on which finished
+     * first -- and the symptom would be an intermittently missing rank, which is
+     * the worst possible way to find out.
+     *
+     * <p>So the lifecycle followed here is {@code nmaCombinationsMapByStruct}'s
+     * instead: per structure, cleared when the structure goes away. Staleness
+     * against a changed mode set is handled where it can be handled correctly,
+     * at READ time, by comparing the stored provenance's modes against the live
+     * combination. A reader has to do that comparison anyway to decide the
+     * fallback, and it is strictly stronger than a clear because it also catches
+     * a mode set that changed without the event firing.
+     */
+    private final Map<Structure, GateScanTable> gateScanTableByStruct = new ConcurrentHashMap<>();
+
+    /**
+     * @param struct the structure to look up, may be null
+     * @return the imported gate-scan table, or null when none has been imported
+     */
+    public GateScanTable getGateScanTableByStruct(Structure struct) {
+        return struct == null ? null : gateScanTableByStruct.get(struct);
+    }
+
+    /**
+     * Installs an imported or workspace-restored gate-scan table.
+     *
+     * <p>Called from exactly two places: the importer, after BOTH of its guards
+     * have passed, and the workspace load path. Nothing else may write here --
+     * the guards are what make the numbers trustworthy, and a writer that
+     * bypassed them would put unverified external values behind the same
+     * accessor.</p>
+     *
+     * @param struct the structure the table belongs to
+     * @param table the table, or null to drop it
+     */
+    public void setGateScanTableByStruct(Structure struct, GateScanTable table) {
+        if (struct == null) {
+            return;
+        }
+        if (table == null) {
+            gateScanTableByStruct.remove(struct);
+            LOG_NMA.info("Gate-scan table cleared for " + struct.getName());
+        } else {
+            gateScanTableByStruct.put(struct, table);
         }
     }
 
@@ -32354,6 +32456,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
+        // Same lifecycle as nmaCombinationsMapByStruct on the line above: the
+        // imported gate-scan table describes THIS structure's tunnel and mode
+        // set, so it goes when the structure does. See the field's own comment
+        // for why it is deliberately NOT also cleared on a mode change.
+        gateScanTableByStruct.keySet().removeIf(k -> k.equals(struct));
+
         fluctMapRawByMode.keySet().removeIf(k -> {
             if (k != null) {
                 return k.equals(struct);
@@ -35130,6 +35238,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // the CNMV chart only. StorableNMAChart keeps carrying the screening
                 // amplitude alone, which is the one the SNMV owns.
                 storableCombineNMAChart.conformerAmplitude = getConformerAmplitude();
+
+                // ======== Imported gate-scan table, when there is one =========
+                // BOTH OR NEITHER. Rows without their provenance cannot be checked
+                // against the workspace they are read back into, so a half-written
+                // pair would be worse than nothing. Left null when this structure
+                // has no imported table, which is what a chart without one, and
+                // every workspace written before these fields existed, both look
+                // like on the way back in.
+                //
+                // Deliberately NOT part of the save condition below: whether the
+                // chart is worth persisting is decided by its tunnel and datasets,
+                // exactly as before, and an absent table must not suppress it.
+                GateScanTable gateScanTable = getGateScanTableByStruct(structure);
+                if (gateScanTable != null) {
+                    storableCombineNMAChart.gateScanProvenance = gateScanTable.getProvenance();
+                    storableCombineNMAChart.gateScanRows
+                            = new ArrayList<>(gateScanTable.getRows());
+                    LOG_NMA.info("Persisting gate-scan table for " + structure.getName()
+                            + ": " + gateScanTable.size() + " rows, gate sphere "
+                            + gateScanTable.getProvenance().gateSphereIndex);
+                }
 
                 // Stores the cursors. TODO currently support just for one
                 /*cursors.keySet().forEach((cursor) -> {
@@ -43998,6 +44127,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void updateCombineChartSettings(StorableCombineNMAChart storableCombineNMAChart, Structure structure) {
         setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableCombineNMAChart.chartComboBoxString));
 
+        restoreGateScanTable(storableCombineNMAChart, structure);
+
         // Restore the TRAJECTORY amplitude into both the controller and the CNMV
         // spinner. Same treatment as the SNMV screening slider: on the EDT because
         // workspace load runs off it, and via the widget setter so the suppression
@@ -44024,6 +44155,85 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("Restored CNMV trajectory amplitude " + restoredConformerAmplitude
                     + " into the spinner");
         });
+    }
+
+    /**
+     * Rehydrates the imported gate-scan table from a loaded workspace.
+     *
+     * <p>Runs from {@code updateCombineChartSettings}, which is on the CNMV load
+     * path BEFORE the binary chart file is located and well before the first
+     * draw. The loader itself is untouched: nothing here reads or writes the
+     * {@code .dat}.</p>
+     *
+     * <p><b>THE IMPORT GUARDS ARE NOT RE-RUN, AND THAT IS THE POINT.</b> A table
+     * carried by a workspace was written by this application's own importer,
+     * which admitted it only after both guards passed against this same
+     * structure and tunnel. Re-running Guard B here would mean a full estimator
+     * pass over every sphere on the load path, to re-establish something already
+     * established; re-running Guard A would compare against controller state
+     * that is still being restored concurrently and would fail intermittently
+     * for reasons that have nothing to do with the data.</p>
+     *
+     * <p>Bound and trust instead: the shape is sanity-checked and anything odd
+     * is logged, but nothing here blocks a load. A workspace must open.</p>
+     */
+    private void restoreGateScanTable(StorableCombineNMAChart storableCombineNMAChart,
+            Structure structure) {
+        if (storableCombineNMAChart == null || structure == null) {
+            return;
+        }
+        StorableGateScanProvenance prov = storableCombineNMAChart.gateScanProvenance;
+        List<StorableGateScanRow> rows = storableCombineNMAChart.gateScanRows;
+
+        // Null is the ordinary case, not a fault: a chart with no imported table,
+        // or a workspace written before these two fields existed. Say nothing and
+        // leave the controller field empty so later stages fall back.
+        if (prov == null && rows == null) {
+            return;
+        }
+        if (prov == null || rows == null || rows.isEmpty()) {
+            LOG_NMA.warn("Gate-scan table in the workspace for " + structure.getName()
+                    + " is half-written (provenance " + (prov == null ? "absent" : "present")
+                    + ", rows " + (rows == null ? "absent" : String.valueOf(rows.size()))
+                    + "); ignoring it. The chart will fall back to mode-number order.");
+            return;
+        }
+
+        // Bound, do not block. A gate index outside the reference snapshot's
+        // sphere list would make every row unreadable, and a row count other
+        // than the canonical 32 means the fold is not what a reader will assume
+        // -- both worth a line in the log, neither worth refusing to open a
+        // workspace over.
+        if (prov.gateSphereIndex == null || prov.gateSphereIndex < 0) {
+            LOG_NMA.warn("Gate-scan table for " + structure.getName()
+                    + " carries a missing or negative gate sphere index ("
+                    + prov.gateSphereIndex + "); restoring it anyway, readers must check.");
+        } else {
+            Tunnel tunnel = getActiveTunnelByStruct(structure);
+            if (tunnel != null) {
+                TunnelSnapshot refSnap = tunnel.getTunnelSnapshotById(
+                        getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
+                if (refSnap != null && refSnap.getSpheres() != null
+                        && prov.gateSphereIndex >= refSnap.getSpheres().size()) {
+                    LOG_NMA.warn("Gate-scan table for " + structure.getName()
+                            + " names gate sphere " + prov.gateSphereIndex
+                            + " but tunnel " + tunnel.getName() + " has only "
+                            + refSnap.getSpheres().size()
+                            + " spheres at its reference snapshot; restoring it anyway,"
+                            + " readers must check.");
+                }
+            }
+        }
+        if (rows.size() != 32) {
+            LOG_NMA.warn("Gate-scan table for " + structure.getName() + " has "
+                    + rows.size() + " rows, not the canonical 32 for a six-mode fold.");
+        }
+
+        setGateScanTableByStruct(structure, new GateScanTable(prov, rows));
+        LOG_NMA.info("Restored gate-scan table for " + structure.getName()
+                + " from the workspace: " + rows.size() + " rows, gate sphere "
+                + prov.gateSphereIndex + ", modes " + prov.modes
+                + ", rederiveSha=" + prov.rederiveSha256);
     }
 
     private Promise<Void> loadAndProcessSingleNMAFile(File file, Structure structure, Tunnel storedActiveTunnel,

@@ -12,13 +12,14 @@ import cz.caver.visualization.workspace.old.StorableDataset;
 import cz.caver.workspace.annotation.WorkspaceType;
 import java.io.File;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 @WorkspaceType(uuid = "06346663-913d-4e09-87a0-64f64677d22a",
         fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition",
             "computationDirectory", "chartComboBoxString", "amplitude",
-            "conformerAmplitude"})
+            "conformerAmplitude", "gateScanProvenance", "gateScanRows"})
 public class StorableCombineNMAChart {
 
     @XStreamAlias("structure")
@@ -60,6 +61,31 @@ public class StorableCombineNMAChart {
      */
     @XStreamAlias("conformerAmplitude")
     public float conformerAmplitude;
+
+    /**
+     * Provenance of the imported gate-scan table, or {@code null} when this
+     * chart has none.
+     * <p>
+     * NULL IS THE PRE-CHANGE STATE AND IS NOT AN ERROR. A workspace saved before
+     * these two fields existed deserializes them as null, which is exactly the
+     * "no table" signal the chart needs in order to fall back to mode-number
+     * ordering. That is why both are reference types and why neither is given an
+     * initialiser: an empty list would be indistinguishable from a table that
+     * was imported and turned out to hold nothing.
+     */
+    @XStreamAlias("gateScanProvenance")
+    public StorableGateScanProvenance gateScanProvenance;
+
+    /**
+     * The gate-scan rows, one per canonical sign combination, or {@code null}
+     * when this chart has no imported table.
+     * <p>
+     * Written and read only together with {@link #gateScanProvenance}: a row set
+     * without its provenance cannot be verified against the workspace and must
+     * not be used, so the save site writes both or neither.
+     */
+    @XStreamAlias("gateScanRows")
+    public List<StorableGateScanRow> gateScanRows;
 
     public StorableCombineNMAChart() {
         // For deserialization
