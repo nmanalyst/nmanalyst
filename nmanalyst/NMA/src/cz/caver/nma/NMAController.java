@@ -4307,6 +4307,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The gate as the gate-scan batch needs it: index AND baseline radius.
+     *
+     * <p>{@link #resolveGateSphereIndex} returns only the index, which was enough
+     * when the caller was checking someone else's number. The batch computes the
+     * table itself, so it also needs {@code refBaseR} -- the zero-displacement
+     * radius at the gate, which is the denominator of every opening percentage in
+     * the table. Returning them separately would mean building the gate twice.</p>
+     *
+     * <p>Two floats out of a private type; {@link #buildTrajFrameGate} is
+     * UNCHANGED.</p>
+     *
+     * @return {@code {refIdx, refBaseR}} as a two-element array, or null when the
+     * gate cannot be built
+     */
+    public float[] resolveGateIndexAndBaseRadius(Tunnel tunnel, int referenceSnapshotId) {
+        TrajFrameGate gate = buildTrajFrameGate(tunnel, referenceSnapshotId);
+        return gate == null ? null : new float[]{gate.refIdx, gate.refBaseR};
+    }
+
+    /**
      * Benchmark instrumentation: report a gate that could not be built, on BOTH
      * loggers.
      *

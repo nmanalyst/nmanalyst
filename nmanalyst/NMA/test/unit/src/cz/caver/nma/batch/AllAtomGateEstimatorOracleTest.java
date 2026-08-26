@@ -1,0 +1,613 @@
+package cz.caver.nma.batch;
+
+import com.caversoft.configuration.Configuration;
+import com.caversoft.log.LogController;
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.dynamics.DynamicsController;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Chain;
+import com.caversoft.structure.primary.Residue;
+import com.caversoft.tunnel.controller.TunnelController;
+import com.caversoft.tunnel.model.Tunnel;
+import com.caversoft.tunnel.model.TunnelSnapshot;
+import cz.caver.nma.NMAController;
+import cz.caver.workspace.impl.WorkspaceControllerImpl;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.vecmath.Vector3f;
+import javax.vecmath.Vector4f;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import org.junit.Assume;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import org.netbeans.junit.MockServices;
+import org.openide.util.Lookup;
+
+/**
+ * The in-app all-atom estimator against the offline oracle, value for value.
+ *
+ * <p>THIS IS THE ACCEPTANCE GATE for the in-app port. The offline instrument
+ * {@code NMA/test/validation/signscan_allatom.py} produced
+ * {@code gate_scan_table.json} from the 32 exported conformer folders, and the
+ * seven-run re-derivation and the published figures rest on those numbers. This
+ * test runs {@link AllAtomGateEstimator} -- through the real, unmodified
+ * {@code NMAController.compSphereVecLocal} -- on the SAME frames and requires it
+ * to reproduce them.</p>
+ *
+ * <h2>IT READS PDBs, WHILE PRODUCTION READS MEMORY. THAT IS DELIBERATE.</h2>
+ *
+ * The batch estimates from {@code getCurrSnapMapBySnapId()}, which holds the
+ * frames at full float precision. This test instead reads back the exported
+ * {@code .pdb} files, because that is what the oracle read, and
+ * {@code PDBStructureExporter} writes {@code %8.3f} -- three decimals, so
+ * +/-0.0005 A per component. Comparing memory-derived values against
+ * PDB-derived ones would fold that quantisation into every difference and make
+ * the tolerance meaningless.
+ *
+ * <p>So the two input sources are different BY DESIGN and must not be
+ * conflated: this test isolates the ARITHMETIC ROUTE (Java through
+ * compSphereVecLocal versus Python through refit) by holding the coordinates
+ * identical. It does not, and cannot, prove anything about the memory path's
+ * numbers -- those are better by construction, being unrounded.</p>
+ *
+ * <h2>WHY THE TOLERANCE IS NOT ZERO</h2>
+ *
+ * Even on identical coordinates the two cannot agree bit-for-bit.
+ * {@code compSphereVecLocal} reconstructs the winning radius geometrically --
+ * normalise a vector, step out by the van der Waals radius, take the length --
+ * in {@code float}, while the Python subtracts {@code dist - vdw} once in
+ * double. Same quantity, different route. {@code QUANTIZATION_FLOOR} (0.0015 A)
+ * is the project's existing floor for exactly this class of difference and is
+ * what is required here.
+ *
+ * <p>The whole fixture is skipped, not failed, when the 4TPO data is not on this
+ * machine, so a fresh checkout still runs the suite.</p>
+ *
+ * @author pierreb
+ */
+public class AllAtomGateEstimatorOracleTest {
+
+    /** The project's coordinate-quantisation floor, {@code rederive.QUANTIZATION_FLOOR}. */
+    private static final double QUANTIZATION_FLOOR = 0.0015;
+
+    private static final File BATCH_ROOT
+            = new File(System.getProperty("user.home"), "nmanalyst/4tpo_sing-scan_batch");
+    private static final File ORACLE = new File(BATCH_ROOT, "gate_scan_table.json");
+    private static final File REFERENCE_PDB
+            = new File(System.getProperty("user.home"), "nmanalyst/output(1)_4tpo-2-2.pdb");
+    private static final File PROFILES = new File(System.getProperty("user.home"),
+            "nmanalyst/caver3/out_20260815230618_outp/analysis/tunnel_profiles.csv");
+
+    /** The CAVER cluster the tunnel comes from, and the sweep the batch ran at. */
+    private static final int CLUSTER = 25;
+    private static final double AMPLITUDE = 25.0;
+    private static final int TRAJ_RANGE_NEG_POS = 8;      // 9 forward frames
+
+    /**
+     * The tunnel's lining residues, by sequence number, as the application
+     * computed them for this run. From the batch log's
+     * {@code [JUMP_DIAG9_SELECTION] ... lining=[...]} line, 38 residues.
+     *
+     * <p>Used only for the direction-rule test, which needs a strict subset of
+     * the all-atom pool. Hardcoded rather than recomputed because
+     * {@code LiningResidues} is a visibility search over a real structure and
+     * this fixture has no such structure -- and because the point of the test is
+     * the superset RELATION, which any subset demonstrates.</p>
+     */
+    private static final int[] LINING_RESIDUES = {
+        60, 63, 64, 67, 68, 69, 71, 79, 82, 87, 88, 89, 172, 173, 174, 175, 176,
+        177, 181, 184, 189, 241, 242, 244, 245, 248, 250, 293, 295, 297, 349,
+        350, 357, 358, 359, 363, 394, 395};
+
+    private static NMAController controller;
+    private static Structure structure;
+    private static Chain chain;
+    private static Tunnel tunnel;
+    private static int gateIndex;
+    private static double refBaseR;
+
+    /** label ("PHE68:CD1", chainless) to the Atom object built for it. */
+    private static Map<String, Atom> atomsByLabel;
+    private static Map<Atom, Vector3f> referenceAllAtom;
+    private static Set<Residue> liningResidues;
+    private static Map<String, OracleRow> oracle;
+
+    // ------------------------------------------------------------- fixture
+
+    @BeforeClass
+    public static void buildFixture() throws IOException {
+        Assume.assumeTrue("4TPO batch data not present on this machine",
+                ORACLE.isFile() && REFERENCE_PDB.isFile() && PROFILES.isFile());
+
+        // Same reasoning as SphereRadiusClearanceTest: real controllers, no
+        // module system, CAVER_HOME_DIR redirected so no log lands in the real one.
+        MockServices.setServices(
+                Configuration.class,
+                LogController.class,
+                StructureController.class,
+                DynamicsController.class,
+                TunnelController.class,
+                WorkspaceControllerImpl.class);
+        Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
+        assertNotNull("Configuration service did not install", configuration);
+        configuration.setParameter(Configuration.PARAM_CAVER_HOME_DIR,
+                Files.createTempDirectory("nma-gatescan-oracle").toString());
+        controller = new NMAController();
+
+        structure = new Structure();
+        chain = new Chain();
+        chain.setIdentifier("A");
+        chain.setStructure(structure);
+        structure.addChain(chain);
+
+        atomsByLabel = new LinkedHashMap<>();
+        referenceAllAtom = new LinkedHashMap<>();
+        readPdbInto(REFERENCE_PDB, true, referenceAllAtom);
+
+        // 3173 atoms over 407 residues, measured. If this fixture ever drifts the
+        // comparison below is against a different pool and would be meaningless.
+        assertEquals("all-atom reference pool", 3173, referenceAllAtom.size());
+
+        List<Vector4f> spheres = readProfile(PROFILES, CLUSTER);
+        assertEquals("CAVER profile sphere count", 56, spheres.size());
+        TunnelSnapshot ts = new TunnelSnapshot(1, 0);
+        for (Vector4f s : spheres) {
+            ts.addSphere(s);
+        }
+        tunnel = new Tunnel(1);
+        tunnel.setName("tun_cl_025_1");
+        tunnel.addTunnelSnapshot(ts);
+
+        // The gate, the application's own way: argmin of the estimator at zero
+        // displacement. Passing the reference map as BOTH arguments makes every
+        // displacement exactly zero, which is what buildTrajFrameGate does.
+        ArrayList<Vector4f> atRest = controller.compSphereVecLocal(
+                tunnel, referenceAllAtom, referenceAllAtom, true, false);
+        gateIndex = 0;
+        refBaseR = atRest.get(0).getW();
+        for (int i = 1; i < atRest.size(); i++) {
+            if (atRest.get(i).getW() < refBaseR) {
+                refBaseR = atRest.get(i).getW();
+                gateIndex = i;
+            }
+        }
+
+        liningResidues = new HashSet<>();
+        Set<Integer> liningNumbers = new HashSet<>();
+        for (int n : LINING_RESIDUES) {
+            liningNumbers.add(n);
+        }
+        for (Residue r : structure.getResidues()) {
+            if (liningNumbers.contains(r.getSequenceNumber())) {
+                liningResidues.add(r);
+            }
+        }
+
+        oracle = readOracle(ORACLE);
+        assertEquals("oracle rows", 32, oracle.size());
+    }
+
+    // --------------------------------------------------------------- tests
+
+    /** The application must find the same gate sphere the oracle measured at. */
+    @Test
+    public void theGateAgreesWithTheOracle() {
+        OracleRow any = oracle.values().iterator().next();
+        assertEquals("gate sphere index", any.gateSphereIndex, gateIndex);
+        assertEquals("refBaseR", any.refBaseR, refBaseR, QUANTIZATION_FLOOR);
+    }
+
+    /**
+     * The load-bearing one: every combination's peak radius, peak coefficient,
+     * constraining atom and opening, against the oracle.
+     */
+    @Test
+    public void allThirtyTwoCombinationsReproduceTheOracle() {
+        List<String> failures = new ArrayList<>();
+        int checked = 0;
+        int nulls = 0;
+
+        for (Map.Entry<String, OracleRow> e : oracle.entrySet()) {
+            String key = e.getKey();
+            OracleRow want = e.getValue();
+            File folder = new File(BATCH_ROOT, key);
+            if (!folder.isDirectory()) {
+                failures.add(key + ": folder missing");
+                continue;
+            }
+
+            AllAtomGateEstimator.Result got;
+            try {
+                got = estimateFromPdbs(folder, null);
+            } catch (IOException ex) {
+                failures.add(key + ": " + ex);
+                continue;
+            }
+            checked++;
+
+            if (!want.cleanInWindow) {
+                nulls++;
+                if (got.cleanInWindow) {
+                    failures.add(key + ": oracle has no clean in-window peak, estimator found one at "
+                            + got.peakCoeff);
+                    continue;
+                }
+                // All six travel together.
+                if (got.peakCoeff != null || got.gateRadius != null || got.openingPct != null
+                        || got.constraintAtom != null || got.inLining != null
+                        || got.windowEdge != null) {
+                    failures.add(key + ": no-peak row must be null in all six fields");
+                }
+                continue;
+            }
+
+            if (!got.cleanInWindow) {
+                failures.add(key + ": estimator found no clean in-window peak; oracle has "
+                        + want.gateRadius + " at " + want.peakCoeff);
+                continue;
+            }
+            if (Math.abs(got.gateRadius - want.gateRadius) > QUANTIZATION_FLOOR) {
+                failures.add(String.format("%s: gate radius %.6f vs oracle %.4f (delta %.6f > %.4f)",
+                        key, got.gateRadius, want.gateRadius,
+                        Math.abs(got.gateRadius - want.gateRadius), QUANTIZATION_FLOOR));
+            }
+            if (Math.abs(got.peakCoeff - want.peakCoeff) > 1e-6) {
+                failures.add(String.format("%s: peak coefficient %+.4f vs oracle %+.2f",
+                        key, got.peakCoeff, want.peakCoeff));
+            }
+            if (!want.constraintAtom.equals(got.constraintAtom)) {
+                failures.add(key + ": constraining atom '" + got.constraintAtom
+                        + "' vs oracle '" + want.constraintAtom + "'");
+            }
+            // The opening is 100*(r-b)/b, so the radius tolerance implies
+            // 100*tol/refBaseR on the percentage. On 4TPO that is ~0.27%.
+            double openingTol = 100.0 * QUANTIZATION_FLOOR / refBaseR;
+            if (Math.abs(got.openingPct - want.openingPct) > openingTol + 0.05) {
+                failures.add(String.format("%s: opening %+.2f%% vs oracle %+.1f%% (tol %.2f)",
+                        key, got.openingPct, want.openingPct, openingTol));
+            }
+        }
+
+        assertEquals("all 32 combinations measured", 32, checked);
+        assertEquals("the two no-clean-in-window combinations", 2, nulls);
+        assertTrue("oracle disagreements:\n  " + String.join("\n  ", failures),
+                failures.isEmpty());
+    }
+
+    /**
+     * The direction rule, which is a consequence of the superset relation and
+     * therefore holds unconditionally: the radius is a MINIMUM over the pool, so
+     * widening the pool can only lower it.
+     *
+     * <pre>    all-atom &lt;= lining, on every frame, always.</pre>
+     *
+     * A violation means the pool is not actually a superset or the argmin is
+     * wrong. Checked here on one combination's every forward frame across every
+     * sphere, which is 504 comparisons -- enough to catch a systematic error
+     * without running the whole set twice.
+     */
+    @Test
+    public void allAtomNeverExceedsTheLiningPool() throws IOException {
+        File folder = new File(BATCH_ROOT, "comb_p11_m33_m36_m61_p63_p69");   // Run 2, the GLN186 case
+        Assume.assumeTrue("Run 2 folder present", folder.isDirectory());
+
+        Map<Atom, Vector3f> liningReference = new LinkedHashMap<>();
+        for (Map.Entry<Atom, Vector3f> e : referenceAllAtom.entrySet()) {
+            if (liningResidues.contains(e.getKey().getResidue())) {
+                liningReference.put(e.getKey(), e.getValue());
+            }
+        }
+        assertTrue("lining pool is a strict subset",
+                liningReference.size() > 0 && liningReference.size() < referenceAllAtom.size());
+
+        int compared = 0;
+        int strictlyLower = 0;
+        List<String> violations = new ArrayList<>();
+        for (int index = 1; index <= 9; index++) {
+            File pdb = new File(folder, String.format("outp_%04d.pdb", index));
+            if (!pdb.isFile()) {
+                continue;
+            }
+            Map<Atom, Vector3f> frame = new LinkedHashMap<>();
+            readPdbInto(pdb, false, frame);
+
+            ArrayList<Vector4f> all = controller.compSphereVecLocal(
+                    tunnel, referenceAllAtom, frame, true, false);
+            ArrayList<Vector4f> lin = controller.compSphereVecLocal(
+                    tunnel, liningReference, frame, true, false);
+            assertEquals("one sphere out per sphere in", all.size(), lin.size());
+
+            for (int s = 0; s < all.size(); s++) {
+                compared++;
+                double a = all.get(s).getW();
+                double l = lin.get(s).getW();
+                if (a > l + QUANTIZATION_FLOOR) {
+                    violations.add(String.format("frame %d sphere %d: all-atom %.4f > lining %.4f",
+                            index, s, a, l));
+                }
+                if (a < l - QUANTIZATION_FLOOR) {
+                    strictlyLower++;
+                }
+            }
+        }
+        assertTrue("direction rule violated:\n  " + String.join("\n  ", violations),
+                violations.isEmpty());
+        assertTrue("at least one sphere should be strictly lower all-atom, or the pools "
+                + "are not actually different here", strictlyLower > 0);
+        assertTrue("comparisons made", compared >= 56);
+    }
+
+    /** The coefficient grid must be the one the offline COEFF_BY_INDEX used. */
+    @Test
+    public void theCoefficientGridMatchesTheOfflineMap() {
+        Map<Integer, Double> grid
+                = AllAtomGateEstimator.coefficientsByFrameIndex(AMPLITUDE, TRAJ_RANGE_NEG_POS);
+        assertEquals(9, grid.size());
+        double[] expected = {-25.0, -18.75, -12.5, -6.25, 0.0, 6.25, 12.5, 18.75, 25.0};
+        for (int i = 1; i <= 9; i++) {
+            assertEquals("frame " + i, expected[i - 1], grid.get(i), 1e-12);
+        }
+    }
+
+    // ------------------------------------------------------------- helpers
+
+    /** Runs the estimator over one folder's nine forward frames, read from disk. */
+    private static AllAtomGateEstimator.Result estimateFromPdbs(File folder,
+            List<AllAtomGateEstimator.FrameValue> perFrameOut) throws IOException {
+        Map<Integer, Map<Atom, Vector3f>> frames = new LinkedHashMap<>();
+        for (int index = 1; index <= 9; index++) {
+            File pdb = new File(folder, String.format("outp_%04d.pdb", index));
+            if (!pdb.isFile()) {
+                continue;
+            }
+            Map<Atom, Vector3f> frame = new LinkedHashMap<>();
+            readPdbInto(pdb, false, frame);
+            frames.put(index, frame);
+        }
+        return AllAtomGateEstimator.estimate(controller, tunnel, referenceAllAtom, frames,
+                AllAtomGateEstimator.coefficientsByFrameIndex(AMPLITUDE, TRAJ_RANGE_NEG_POS),
+                gateIndex, refBaseR, liningResidues, perFrameOut);
+    }
+
+    /**
+     * Reads one PDB with the offline instrument's filters: ATOM only (HETATM is
+     * not part of the protein wall), no solvent, altloc blank or A, element
+     * resolvable. On the first call the Atom objects are created; afterwards the
+     * SAME objects are reused, so every frame map is keyed by the same atoms as
+     * the reference map and the two align.
+     */
+    private static void readPdbInto(File pdb, boolean creating, Map<Atom, Vector3f> out)
+            throws IOException {
+        for (String line : Files.readAllLines(pdb.toPath(), StandardCharsets.UTF_8)) {
+            if (!line.startsWith("ATOM") || line.length() < 78) {
+                continue;
+            }
+            String resName = line.substring(17, 20).trim().toUpperCase();
+            if (SOLVENT.contains(resName)) {
+                continue;
+            }
+            char altloc = line.charAt(16);
+            if (altloc != ' ' && altloc != 'A') {
+                continue;
+            }
+            String element = line.substring(76, 78).trim().toUpperCase();
+            Byte z = Z_BY_SYMBOL.get(element);
+            if (z == null) {
+                continue;
+            }
+            String atomName = line.substring(12, 16).trim();
+            int resSeq = Integer.parseInt(line.substring(22, 26).trim());
+            String label = resName + resSeq + ":" + atomName;
+
+            Atom atom = atomsByLabel.get(label);
+            if (atom == null) {
+                if (!creating) {
+                    continue;           // not in the reference; the app skips it too
+                }
+                Residue residue = residueFor(resName, resSeq);
+                atom = new Atom();
+                atom.setName(atomName);
+                atom.setElement(z);
+                // isAlphaCarbon() reads a FIELD the real PDB loader sets; it is
+                // not derived from the name. Without this every Calpha reads as
+                // an ordinary atom, rmsdCA has nothing to average and comes back
+                // NaN, and every frame silently falls outside the harmonic
+                // window -- which presents as "no clean in-window peak" on all
+                // thirty rows and looks like an estimator fault rather than a
+                // fixture one. Found exactly that way.
+                // Only ever called with true: setAlphaCarbon throws on a
+                // non-carbon, so passing the boolean straight through blows up on
+                // the first nitrogen.
+                if ("CA".equals(atomName)) {
+                    atom.setAlphaCarbon(true);
+                }
+                residue.addAtom(atom);
+                atomsByLabel.put(label, atom);
+            }
+            out.put(atom, new Vector3f(
+                    Float.parseFloat(line.substring(30, 38).trim()),
+                    Float.parseFloat(line.substring(38, 46).trim()),
+                    Float.parseFloat(line.substring(46, 54).trim())));
+        }
+    }
+
+    private static final Map<Integer, Residue> RESIDUES_BY_SEQ = new HashMap<>();
+
+    private static Residue residueFor(String resName, int resSeq) {
+        Residue r = RESIDUES_BY_SEQ.get(resSeq);
+        if (r == null) {
+            r = new Residue();
+            r.setSequenceNumber(resSeq);
+            r.setIdentifier(resName);
+            r.setChain(chain);
+            chain.addResidue(r);
+            structure.addResidue(r);
+            RESIDUES_BY_SEQ.put(resSeq, r);
+        }
+        return r;
+    }
+
+    private static final Set<String> SOLVENT
+            = new HashSet<>(Arrays.asList("HOH", "WAT", "DOD", "H2O", "SOL"));
+
+    private static final Map<String, Byte> Z_BY_SYMBOL = new HashMap<>();
+
+    static {
+        String[] sym = {"H", "HE", "LI", "BE", "B", "C", "N", "O", "F", "NE", "NA",
+            "MG", "AL", "SI", "P", "S", "CL", "AR", "K", "CA", "SC", "TI", "V",
+            "CR", "MN", "FE", "CO", "NI", "CU", "ZN", "SE", "BR", "I"};
+        byte[] num = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17,
+            18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 53};
+        for (int i = 0; i < sym.length; i++) {
+            Z_BY_SYMBOL.put(sym[i], num[i]);
+        }
+    }
+
+    /** CAVER's tunnel_profiles.csv: the X/Y/Z/R rows for one cluster. */
+    private static List<Vector4f> readProfile(File csv, int cluster) throws IOException {
+        Map<String, double[]> rows = new HashMap<>();
+        for (String line : Files.readAllLines(csv.toPath(), StandardCharsets.UTF_8)) {
+            String[] parts = line.split(",");
+            if (parts.length < 14 || !parts[1].trim().equals(String.valueOf(cluster))) {
+                continue;
+            }
+            String axis = parts[12].trim();
+            if (!axis.equals("X") && !axis.equals("Y") && !axis.equals("Z") && !axis.equals("R")) {
+                continue;
+            }
+            List<Double> vals = new ArrayList<>();
+            for (int i = 13; i < parts.length; i++) {
+                String v = parts[i].trim();
+                if (!v.isEmpty() && !v.equals("-")) {
+                    vals.add(Double.parseDouble(v));
+                }
+            }
+            double[] arr = new double[vals.size()];
+            for (int i = 0; i < arr.length; i++) {
+                arr[i] = vals.get(i);
+            }
+            rows.put(axis, arr);
+        }
+        double[] x = rows.get("X");
+        double[] y = rows.get("Y");
+        double[] z = rows.get("Z");
+        double[] r = rows.get("R");
+        assertNotNull("profile X row", x);
+        List<Vector4f> out = new ArrayList<>(x.length);
+        for (int i = 0; i < x.length; i++) {
+            out.add(new Vector4f((float) x[i], (float) y[i], (float) z[i], (float) r[i]));
+        }
+        return out;
+    }
+
+    // --------------------------------------------------------- the oracle
+
+    /** One row of gate_scan_table.json, plus the provenance values this test checks. */
+    private static final class OracleRow {
+
+        String key;
+        boolean cleanInWindow;
+        double peakCoeff;
+        double gateRadius;
+        double openingPct;
+        String constraintAtom;
+        int gateSphereIndex;
+        double refBaseR;
+    }
+
+    /**
+     * A deliberately small reader for the oracle file.
+     *
+     * <p>Field-scoped regexes rather than a JSON parser: the production JSON
+     * reader was removed with the import path it served, and reinstating one as a
+     * production class to serve a test would put the dead surface back. The file
+     * is machine-written by one script with a stable shape, and everything read
+     * here is asserted against independently, so a mis-parse shows up as a
+     * failure rather than as a silent pass.</p>
+     */
+    private static Map<String, OracleRow> readOracle(File file) throws IOException {
+        String text = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+
+        int gateSphereIndex = (int) numberField(text, "gate_sphere_index");
+        double refBase = numberField(text, "ref_base_r");
+
+        Map<String, OracleRow> out = new LinkedHashMap<>();
+        int rowsAt = text.indexOf("\"combinations\"");
+        assertTrue("combinations array present", rowsAt > 0);
+        Matcher m = Pattern.compile("\\{[^{}]*\"key\"[^{}]*\\}", Pattern.DOTALL)
+                .matcher(text.substring(rowsAt));
+        while (m.find()) {
+            String block = m.group();
+            OracleRow row = new OracleRow();
+            row.key = stringField(block, "key");
+            row.cleanInWindow = "true".equals(rawField(block, "clean_in_window"));
+            row.gateSphereIndex = gateSphereIndex;
+            row.refBaseR = refBase;
+            if (row.cleanInWindow) {
+                row.peakCoeff = numberField(block, "peak_coeff");
+                row.gateRadius = numberField(block, "gate_radius");
+                row.openingPct = numberField(block, "opening_pct");
+                row.constraintAtom = stringField(block, "constraint_atom");
+            }
+            out.put(row.key, row);
+        }
+        return out;
+    }
+
+    private static String rawField(String block, String name) {
+        Matcher m = Pattern.compile("\"" + name + "\"\\s*:\\s*([^,\\n}]+)").matcher(block);
+        return m.find() ? m.group(1).trim() : null;
+    }
+
+    private static double numberField(String block, String name) {
+        String raw = rawField(block, name);
+        assertNotNull("field " + name, raw);
+        return Double.parseDouble(raw);
+    }
+
+    private static String stringField(String block, String name) {
+        Matcher m = Pattern.compile("\"" + name + "\"\\s*:\\s*\"([^\"]*)\"").matcher(block);
+        assertTrue("string field " + name, m.find());
+        return m.group(1);
+    }
+
+    /** Guards the reader itself: a mis-parse must not read as agreement. */
+    @Test
+    public void theOracleReaderReadsTheKnownRows() {
+        OracleRow winner = oracle.get("comb_p11_p33_p36_m61_p63_p69");
+        assertNotNull(winner);
+        assertEquals(-12.5, winner.peakCoeff, 0.0);
+        assertEquals(1.6927, winner.gateRadius, 1e-9);
+        assertEquals("HIS176:CB", winner.constraintAtom);
+        assertEquals(50, winner.gateSphereIndex);
+
+        OracleRow runD = oracle.get("comb_p11_p33_p36_p61_m63_m69");
+        assertEquals(12.5, runD.peakCoeff, 0.0);
+        assertEquals("LYS67:O", runD.constraintAtom);
+
+        int nulls = 0;
+        for (OracleRow r : oracle.values()) {
+            if (!r.cleanInWindow) {
+                nulls++;
+                assertNull(r.constraintAtom);
+            }
+        }
+        assertEquals(2, nulls);
+    }
+}

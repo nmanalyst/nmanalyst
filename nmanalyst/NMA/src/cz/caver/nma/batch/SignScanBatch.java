@@ -4,8 +4,14 @@ import com.caversoft.loader.exception.StructureExportException;
 import com.caversoft.loader.pdb.PDBStructureExporter;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.model.Tunnel;
+import cz.caver.asymmetric.search.LiningResidues;
+import cz.caver.nma.GateScanTable;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.StorableGateScanProvenance;
+import cz.caver.nma.StorableGateScanRow;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.ModeTrajectory;
@@ -15,10 +21,15 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 
@@ -205,6 +216,57 @@ public final class SignScanBatch {
                 + " residual=a defect inside buildSignMap is NOT covered in process;"
                 + " diff SIGNSCAN_REQUESTED against the computed echo offline");
 
+        // ---- the gate, once, before the loop
+        //
+        // THIS IS NOW THE APPLICATION'S OWN GATE DETECTION, not a cross-check
+        // against anything: the argmin of the estimator's zero-displacement
+        // output, which is the identification the offline instrument validated
+        // against CAVER's profile and the Phe68 chemistry. Both numbers are
+        // needed -- the index says which sphere the table measures, refBaseR is
+        // the denominator of every opening percentage in it.
+        //
+        // Read the snapshot id FRESH. It can be relocated after a tunnel is
+        // activated, and a value captured earlier goes stale silently; the
+        // trajectory sweep's own gate call carries the same warning.
+        final int refSnapshotId = controller.getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
+        float[] gate = controller.resolveGateIndexAndBaseRadius(tunnel, refSnapshotId);
+        if (gate == null) {
+            LOG.severe("SIGNSCAN: the gate could not be established for tunnel "
+                    + tunnel.getName() + " at reference snapshot " + refSnapshotId
+                    + " — no gate-scan table will be computed. The sweep continues.");
+        }
+        final int gateIndex = gate == null ? -1 : (int) gate[0];
+        final double refBaseR = gate == null ? Double.NaN : gate[1];
+        if (gate != null) {
+            LOG.info(String.format("GATESCAN_GATE gateIndex=%d refBaseR=%.4f"
+                    + " refSnapshotId=%d tunnel=%s", gateIndex, refBaseR,
+                    refSnapshotId, tunnel.getName()));
+        }
+
+        // The all-atom pool and the lining set, both built once: neither depends
+        // on the sign vector. The pool is every non-solvent amino-acid atom at
+        // the reference; the lining set only decides the in-lining flag.
+        final Map<Atom, Vector3f> referenceAllAtom = (gate == null)
+                ? null
+                : AllAtomGateEstimator.buildAllAtomReference(
+                        structure,
+                        controller.getActiveInitialStructureSnapshotIdByStruct(structure),
+                        controller);
+        Set<Residue> liningResidues = null;
+        if (gate != null) {
+            try {
+                liningResidues = new LiningResidues().getResidues(structure, tunnel, refSnapshotId);
+            } catch (RuntimeException ex) {
+                LOG.warning("SIGNSCAN: lining residues unavailable (" + ex
+                        + "); in-lining flags will be reported false.");
+            }
+            LOG.info("GATESCAN_POOL allAtom=" + referenceAllAtom.size()
+                    + " liningResidues=" + (liningResidues == null ? 0 : liningResidues.size()));
+        }
+        final Set<Residue> lining = liningResidues;
+        final Map<String, AllAtomGateEstimator.Result> gateRows = new LinkedHashMap<>();
+        final Map<String, List<Integer>> gatePhases = new LinkedHashMap<>();
+
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
 
@@ -279,6 +341,39 @@ public final class SignScanBatch {
             // carried between combinations.
             controller.fixTunnelSnapshotOnTrajectory(modeTraj, structure, false);
 
+            // Step 9b: the all-atom gate measurement, FROM MEMORY.
+            //
+            // getCurrSnapMapBySnapId holds this combination's forward frames at
+            // full precision, keyed 1..N in coefficient order (the mirrored leg
+            // is assembled separately from them and is not in this map). Reading
+            // it here rather than re-reading the PDBs about to be written avoids
+            // the exporter's %8.3f quantisation entirely -- the regression
+            // harness deliberately goes the other way and reads the PDBs, so that
+            // it compares like for like against the offline oracle.
+            //
+            // Purely additive: the export below is unchanged and still runs.
+            if (gate != null) {
+                try {
+                    AllAtomGateEstimator.Result r = AllAtomGateEstimator.estimate(
+                            controller, tunnel, referenceAllAtom,
+                            modeTraj.getCurrSnapMapBySnapId(),
+                            AllAtomGateEstimator.coefficientsByFrameIndex(
+                                    AMPLITUDE, modeTraj.getTrajRangeNegPos()),
+                            gateIndex, refBaseR, lining, null);
+                    gateRows.put(label, r);
+                    gatePhases.put(label, signedModeNumbers(display, signs));
+                    LOG.info("GATESCAN_ROW " + label
+                            + (r.cleanInWindow
+                                    ? String.format(" peakCoeff=%+.2f gate=%.4f opening=%+.1f%%"
+                                            + " atom=%s inLining=%b edge=%b",
+                                            r.peakCoeff, r.gateRadius, r.openingPct,
+                                            r.constraintAtom, r.inLining, r.windowEdge)
+                                    : " no clean in-window peak"));
+                } catch (RuntimeException ex) {
+                    LOG.log(Level.WARNING, "GATESCAN_ROW_FAILED " + label, ex);
+                }
+            }
+
             File dir = new File(batchRoot, label);
             int written = exportSnapshots(structure, dir);
             if (written != EXPECTED_FRAMES) {
@@ -293,6 +388,15 @@ public final class SignScanBatch {
                     + " frames=" + written + " folder=" + dir.getAbsolutePath());
         }
 
+        // ---- assemble and stamp the gate-scan table
+        if (gate != null && !gateRows.isEmpty()) {
+            stampGateScanTable(controller, structure, tunnel, display,
+                    gateIndex, refBaseR, gateRows, gatePhases);
+        } else if (gate != null) {
+            LOG.warning("GATESCAN_NOT_STAMPED no rows were measured; the controller"
+                    + " table is left as it was.");
+        }
+
         LOG.info("SIGNSCAN_END passed=" + passed.size() + " failed=" + failed.size());
         for (String p : passed) {
             LOG.info("SIGNSCAN_SUMMARY PASSED " + p);
@@ -300,6 +404,107 @@ public final class SignScanBatch {
         for (String f : failed) {
             LOG.info("SIGNSCAN_SUMMARY FAILED " + f);
         }
+    }
+
+    // ------------------------------------------------- the gate-scan table
+
+    /**
+     * Identity of the estimator that produced the rows, carried in the
+     * provenance block where the offline table carried {@code rederive.py}'s
+     * sha256.
+     *
+     * <p>THE FIELD MEANS SOMETHING DIFFERENT NOW AND THE VALUE SAYS SO. The
+     * offline table's {@code rederive_sha256} identified the Python instrument
+     * that computed the radii. Those radii are now computed in-app, so no Python
+     * ran and no such sha exists for this table; putting the project's pinned
+     * rederive sha here would claim a provenance the numbers do not have. What
+     * goes in instead is this estimator's own identity, so a reader can tell at a
+     * glance which of the two produced a given table -- and an old workspace
+     * carrying a real sha256 stays distinguishable from a new one carrying this.
+     * {@code rederive.py} remains the independent instrument that validated the
+     * method; the regression harness is where the two are compared.</p>
+     */
+    static final String ESTIMATOR_IDENTITY = "in-app:cz.caver.nma.batch.AllAtomGateEstimator";
+
+    /** The signed 1-based mode numbers for one combination, in getNmaSet order. */
+    static List<Integer> signedModeNumbers(int[] display, float[] signs) {
+        List<Integer> out = new ArrayList<>(display.length);
+        for (int i = 0; i < display.length; i++) {
+            out.add(signs[i] < 0f ? -display[i] : display[i]);
+        }
+        return out;
+    }
+
+    /**
+     * Converts the measured results into storable rows plus a provenance block
+     * and installs them on the controller.
+     *
+     * <p>The rows are emitted in DESCENDING gate radius, so the stored order is
+     * the ranking and a logged dump reads like the offline table. Rows with no
+     * clean in-window peak sort last, which is where they belong in a ranking and
+     * matches what the offline table did with them.</p>
+     */
+    private static void stampGateScanTable(NMAController controller, Structure structure,
+            Tunnel tunnel, int[] display, int gateIndex, double refBaseR,
+            Map<String, AllAtomGateEstimator.Result> results,
+            Map<String, List<Integer>> phasesByKey) {
+
+        List<Map.Entry<String, AllAtomGateEstimator.Result>> ordered
+                = new ArrayList<>(results.entrySet());
+        Collections.sort(ordered, new Comparator<Map.Entry<String, AllAtomGateEstimator.Result>>() {
+            @Override
+            public int compare(Map.Entry<String, AllAtomGateEstimator.Result> a,
+                    Map.Entry<String, AllAtomGateEstimator.Result> b) {
+                double ra = a.getValue().gateRadius == null ? -1.0 : a.getValue().gateRadius;
+                double rb = b.getValue().gateRadius == null ? -1.0 : b.getValue().gateRadius;
+                return Double.compare(rb, ra);
+            }
+        });
+
+        List<StorableGateScanRow> rows = new ArrayList<>(ordered.size());
+        int clean = 0;
+        for (Map.Entry<String, AllAtomGateEstimator.Result> e : ordered) {
+            AllAtomGateEstimator.Result r = e.getValue();
+            StorableGateScanRow row = new StorableGateScanRow();
+            row.key = e.getKey();
+            row.phases = phasesByKey.get(e.getKey());
+            row.peakCoeff = r.peakCoeff;
+            row.gateRadius = r.gateRadius;
+            row.openingPct = r.openingPct;
+            row.constraintAtom = r.constraintAtom;
+            row.inLining = r.inLining;
+            row.windowEdge = r.windowEdge;
+            row.cleanInWindow = r.cleanInWindow;
+            row.run = "";
+            rows.add(row);
+            if (r.cleanInWindow) {
+                clean++;
+            }
+        }
+
+        StorableGateScanProvenance prov = new StorableGateScanProvenance();
+        prov.structure = structure.getName();
+        prov.tunnelName = tunnel.getName();
+        prov.tunnelCaverId = tunnel.getId();
+        List<Integer> modes = new ArrayList<>(display.length);
+        for (int d : display) {
+            modes.add(d);
+        }
+        prov.modes = modes;
+        prov.gateSphereIndex = gateIndex;
+        prov.refBaseR = refBaseR;
+        prov.rederiveSha256 = ESTIMATOR_IDENTITY;
+
+        controller.setGateScanTableByStruct(structure, new GateScanTable(prov, rows));
+
+        LOG.info("GATESCAN_COMPUTED rows=" + rows.size()
+                + " cleanInWindow=" + clean
+                + " gateIndex=" + gateIndex
+                + String.format(" refBaseR=%.4f", refBaseR)
+                + " structure=" + structure.getName()
+                + " tunnel=" + tunnel.getName()
+                + " modes=" + modes
+                + " estimator=" + ESTIMATOR_IDENTITY);
     }
 
     // ------------------------------------------------------------- helpers
