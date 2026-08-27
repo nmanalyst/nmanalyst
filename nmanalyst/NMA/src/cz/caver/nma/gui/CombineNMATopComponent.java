@@ -80,6 +80,20 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      */
     public final DefaultComboBoxModel<GenericProperty> combinedChartComboBoxModel = new DefaultComboBoxModel<>();
 
+    /**
+     * Column-order combo. Two entries only: the gate ranking, and the order the
+     * chart has always had.
+     */
+    public final DefaultComboBoxModel<String> columnOrderComboBoxModel = new DefaultComboBoxModel<>();
+
+    private static final String ORDER_MODE_NUMBER = "Mode number";
+    private static final String ORDER_GATE_OPENING = "Gate opening (rank)";
+
+    /** Restored when a selection is vetoed, so the combo never shows a state that did not take. */
+    private String lastValidColumnOrder = null;
+    /** Guards the programmatic restore from re-entering the handler. */
+    private boolean suppressComboHandlers = false;
+
     public CombineNMATopComponent() {
         // The super constructors registers automatically this as a listener.
         //super(NMAController.class, Bundle.CTL_CombineNMATopComponent(), "", false);
@@ -92,10 +106,71 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         setToolTipText(Bundle.HINT_CombineNMATopComponent());
         // Initialize all components.
         initComponents();
+        initColumnOrderCombo();
         init();
 
         refresh();
         refreshComboBoxes(true);
+    }
+
+    /**
+     * Fills the column-order combo and selects the default.
+     *
+     * <p>DEFAULT IS "Mode number" ON PURPOSE. A chart with no gate-scan table —
+     * every chart until a Sign-Scan Batch has run against this exact structure,
+     * tunnel and mode set — must look exactly as it always did. The ranking is
+     * something the user asks for, never something that happens to them.</p>
+     */
+    private void initColumnOrderCombo() {
+        suppressComboHandlers = true;
+        try {
+            columnOrderComboBoxModel.removeAllElements();
+            columnOrderComboBoxModel.addElement(ORDER_GATE_OPENING);
+            columnOrderComboBoxModel.addElement(ORDER_MODE_NUMBER);
+            columnOrderComboBoxModel.setSelectedItem(ORDER_MODE_NUMBER);
+            lastValidColumnOrder = ORDER_MODE_NUMBER;
+        } finally {
+            suppressComboHandlers = false;
+        }
+        nmaController.setCnmvOrderByGateOpening(false);
+    }
+
+    /**
+     * Sets the column order and repaints.
+     *
+     * <p>The flag is all this does. The comparator decides on the next draw
+     * whether a table actually vouches for this chart; if none does, it keeps
+     * the mode-number order and the plot draws no cap or marks. Choosing the
+     * ranking can therefore never put a wrong order on screen — at worst it
+     * changes nothing, which is the follow-up recorded in the state-of-play.</p>
+     */
+    private void columnOrderComboBoxActionPerformed(java.awt.event.ActionEvent evt) {
+        if (suppressComboHandlers) {
+            return;
+        }
+        Object sel = columnOrderComboBoxModel.getSelectedItem();
+        if (sel == null) {
+            return;
+        }
+        if (!ORDER_GATE_OPENING.equals(sel) && !ORDER_MODE_NUMBER.equals(sel)) {
+            // veto: restore the previous valid choice without re-firing logic
+            if (lastValidColumnOrder != null && !lastValidColumnOrder.equals(sel)) {
+                final String restore = lastValidColumnOrder;
+                SwingUtilities.invokeLater(() -> {
+                    suppressComboHandlers = true;
+                    try {
+                        columnOrderComboBoxModel.setSelectedItem(restore);
+                    } finally {
+                        suppressComboHandlers = false;
+                    }
+                });
+            }
+            return;
+        }
+        lastValidColumnOrder = sel.toString();
+        // Mirrors NMAController.setSorting: the dataset does not repaint itself
+        // when an ordering flag changes, so the setter does it.
+        nmaController.setCnmvOrderByGateOpening(ORDER_GATE_OPENING.equals(sel));
     }
 
     private void init() {
@@ -467,6 +542,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         combinedChartComboBox = new javax.swing.JComboBox<>();
         compositionButton = new javax.swing.JButton();
         tunnelPropertyCombinedLabel = new javax.swing.JLabel();
+        columnOrderLabel = new javax.swing.JLabel();
+        columnOrderComboBox = new javax.swing.JComboBox<>();
         detailedHeadersCheckBox = new javax.swing.JCheckBox();
         includeRigidWallMotionCheckBox = new javax.swing.JCheckBox();
         conformerAmplitudeLabel = new javax.swing.JLabel();
@@ -495,6 +572,15 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         });
 
         org.openide.awt.Mnemonics.setLocalizedText(tunnelPropertyCombinedLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.tunnelPropertyCombinedLabel.text")); // NOI18N
+
+        org.openide.awt.Mnemonics.setLocalizedText(columnOrderLabel, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.columnOrderLabel.text")); // NOI18N
+
+        columnOrderComboBox.setModel(columnOrderComboBoxModel);
+        columnOrderComboBox.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                columnOrderComboBoxActionPerformed(evt);
+            }
+        });
 
         org.openide.awt.Mnemonics.setLocalizedText(detailedHeadersCheckBox, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.detailedHeadersCheckBox.text")); // NOI18N
         detailedHeadersCheckBox.addActionListener(new java.awt.event.ActionListener() {
@@ -546,7 +632,11 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(conformerAmplitudeLabel)
                         .addGap(8, 8, 8)
-                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
+                        .addComponent(columnOrderLabel)
+                        .addGap(8, 8, 8)
+                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(combinationReadoutLabel, 60, 180, Short.MAX_VALUE)
@@ -569,6 +659,10 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                     .addComponent(conformerAmplitudeLabel)
                     .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(rmsdReadoutLabel))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(columnOrderLabel)
+                    .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addGap(4, 4, 4))
         );
 
@@ -683,6 +777,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private javax.swing.JLabel rmsdReadoutLabel;
     private cz.caver.nma.gui.CombineNMAPanel combineNMAPanel1;
     private javax.swing.JComboBox<GenericProperty> combinedChartComboBox;
+    private javax.swing.JComboBox<String> columnOrderComboBox;
+    private javax.swing.JLabel columnOrderLabel;
     private javax.swing.JButton compositionButton;
     private javax.swing.JCheckBox detailedHeadersCheckBox;
     private javax.swing.JLabel conformerAmplitudeLabel;

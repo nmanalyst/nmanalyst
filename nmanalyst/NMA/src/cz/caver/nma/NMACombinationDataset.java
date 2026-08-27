@@ -2,6 +2,7 @@ package cz.caver.nma;
 
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -28,6 +29,12 @@ public class NMACombinationDataset extends NMADataset {
     private static final Log LOG = new Log(Functions.class);
     private Map<String, DefaultStringDataItem> rowItems = new HashMap<>();
     private Map<String, NMACombination> combinationCache = new HashMap<>();
+
+    /**
+     * Published by {@link #getColumnKeys()} on every sort, read by the plot.
+     * Volatile because the sort runs on whichever thread triggered the draw.
+     */
+    private volatile GateOrdering gateOrdering = null;
 
     /**
      * Constructs an empty combination dataset.
@@ -552,6 +559,7 @@ public class NMACombinationDataset extends NMADataset {
     public List<PropertyValue_OLD> getColumnKeys() {
         List<PropertyValue_OLD> keys = super.getColumnKeys();
         if (keys == null || keys.size() < 2) {
+            gateOrdering = null;
             return keys;
         }
 
@@ -565,7 +573,215 @@ public class NMACombinationDataset extends NMADataset {
             return Integer.MAX_VALUE;
         }));
 
+        // Gate-opening order, when the user asked for it AND a table vouches for
+        // this exact chart. Both halves resolved ONCE here, never per comparison.
+        applyGateOpeningOrder(keys);
+
         return keys;
+    }
+
+    /**
+     * Reorders {@code keys} by gate opening and publishes the per-column rows the
+     * plot draws from, or leaves both untouched.
+     *
+     * <p>ONE RESOLUTION, TWO CONSUMERS. The order and the rank cap / honesty
+     * marks come from this single pass: the plot reads {@link #getGateOrdering()}
+     * positionally against the list returned by {@link #getColumnKeys()} and
+     * performs no lookup of its own. Colour therefore cannot describe a different
+     * column from the one it sits above.</p>
+     *
+     * <p>THE READ-TIME PROVENANCE CHECK. The controller's table is cleared on the
+     * combinations lifecycle, not on mode change, so a user who changes modes
+     * after a scan still has a stale table in hand. Every read compares the
+     * structure name, tunnel name, tunnel CAVER id and the ORDERED unsigned mode
+     * vector before trusting a row; any mismatch leaves the binary-phase order in
+     * place and draws nothing. That is stronger than clearing, because it also
+     * catches a mode set that changed without an event.</p>
+     */
+    private void applyGateOpeningOrder(List<PropertyValue_OLD> keys) {
+        gateOrdering = null;
+
+        NMAController controller = NMAController.getDefault();
+        if (controller == null || !controller.isCnmvOrderByGateOpening()) {
+            return;
+        }
+        Structure structure = controller.getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+        GateScanTable table = controller.getGateScanTableByStruct(structure);
+        if (table == null) {
+            return;
+        }
+
+        // Any column carries the mode set; they all share one within a chart.
+        NMACombination sample = null;
+        for (PropertyValue_OLD k : keys) {
+            IDataItem_OLD item = getColumnKeyDataItem(k);
+            if (item instanceof NMACombination) {
+                sample = (NMACombination) item;
+                break;
+            }
+        }
+        if (!provenanceMatches(table, structure, controller.getActiveTunnelByStruct(structure), sample)) {
+            return;
+        }
+
+        // One key build and one map get per column.
+        final Map<PropertyValue_OLD, StorableGateScanRow> rowByKey = new IdentityHashMap<>();
+        final Map<PropertyValue_OLD, Boolean> foldedByKey = new IdentityHashMap<>();
+        for (PropertyValue_OLD k : keys) {
+            IDataItem_OLD item = getColumnKeyDataItem(k);
+            if (!(item instanceof NMACombination)) {
+                continue;
+            }
+            NMACombination combo = (NMACombination) item;
+            rowByKey.put(k, table.getRow(GateScanTable.foldedKey(combo)));
+            foldedByKey.put(k, GateScanTable.isFolded(combo));
+        }
+
+        // Rank by gateRadius descending — the same key the batch ranked by when
+        // it stamped the table, so the chart order equals the table's own order.
+        // Columns with no clean in-window row sort last, as unresolved columns
+        // already do under the binary-phase order. binaryPhaseValue breaks ties,
+        // so equal scores keep today's stable order.
+        keys.sort((a, b) -> {
+            int byScore = Double.compare(scoreOf(rowByKey.get(b)), scoreOf(rowByKey.get(a)));
+            if (byScore != 0) {
+                return byScore;
+            }
+            IDataItem_OLD ia = getColumnKeyDataItem(a);
+            IDataItem_OLD ib = getColumnKeyDataItem(b);
+            int va = ia instanceof NMACombination ? binaryPhaseValue((NMACombination) ia) : Integer.MAX_VALUE;
+            int vb = ib instanceof NMACombination ? binaryPhaseValue((NMACombination) ib) : Integer.MAX_VALUE;
+            return Integer.compare(va, vb);
+        });
+
+        List<GateColumn> columns = new ArrayList<>(keys.size());
+        double minOpening = Double.POSITIVE_INFINITY;
+        double maxOpening = Double.NEGATIVE_INFINITY;
+        for (PropertyValue_OLD k : keys) {
+            StorableGateScanRow row = rowByKey.get(k);
+            boolean folded = Boolean.TRUE.equals(foldedByKey.get(k));
+            columns.add(new GateColumn(row, folded));
+            if (row != null && Boolean.TRUE.equals(row.cleanInWindow) && row.openingPct != null) {
+                minOpening = Math.min(minOpening, row.openingPct);
+                maxOpening = Math.max(maxOpening, row.openingPct);
+            }
+        }
+        int gateSphereIndex = table.getProvenance().gateSphereIndex == null
+                ? -1 : table.getProvenance().gateSphereIndex;
+        gateOrdering = new GateOrdering(gateSphereIndex, columns, minOpening, maxOpening);
+    }
+
+    /** Ranking key: the row's gate radius, or -1 for "no clean in-window peak". */
+    private static double scoreOf(StorableGateScanRow row) {
+        if (row == null || !Boolean.TRUE.equals(row.cleanInWindow) || row.gateRadius == null) {
+            return -1.0;
+        }
+        return row.gateRadius;
+    }
+
+    /**
+     * Whether the table describes THIS chart: same structure, same tunnel, same
+     * mode set in the same order. Deliberately does not consult the tunnel's
+     * internalId, which is a per-session counter and is not persisted.
+     */
+    static boolean provenanceMatches(GateScanTable table, Structure structure,
+            Tunnel tunnel, NMACombination sample) {
+        if (table == null || structure == null) {
+            return false;
+        }
+        StorableGateScanProvenance prov = table.getProvenance();
+        if (prov == null || sample == null || sample.getNmaSet() == null) {
+            return false;
+        }
+        if (!Objects.equals(structure.getName(), prov.structure)) {
+            return false;
+        }
+        if (tunnel == null || prov.tunnelName == null || prov.tunnelCaverId == null
+                || !prov.tunnelName.equals(tunnel.getName())
+                || prov.tunnelCaverId != tunnel.getId()) {
+            return false;
+        }
+        if (prov.modes == null || prov.modes.size() != sample.getNmaSet().size()) {
+            return false;
+        }
+        // Ordered, unsigned, 1-based — exactly the display vector the batch stamped.
+        int i = 0;
+        for (NMA mode : sample.getNmaSet()) {
+            Integer expected = prov.modes.get(i++);
+            if (expected == null || expected != mode.getNumber() + 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The per-sort gate resolution, aligned positionally with the list
+     * {@link #getColumnKeys()} last returned. Null when the ranking is off, no
+     * table is held, or the provenance does not match — the three cases in which
+     * the chart must look exactly as it did before Stage 2.
+     */
+    public GateOrdering getGateOrdering() {
+        return gateOrdering;
+    }
+
+    /** One column's gate-scan row and its fold state. */
+    public static final class GateColumn {
+
+        /** The table row, or null when this column has no clean in-window peak. */
+        public final StorableGateScanRow row;
+        /** True when the column is the mirror half; {@code peakCoeff} displays negated. */
+        public final boolean folded;
+
+        GateColumn(StorableGateScanRow row, boolean folded) {
+            this.row = row;
+            this.folded = folded;
+        }
+
+        /** The displayed peak coefficient, sign-flipped for a folded column. */
+        public Double displayPeakCoeff() {
+            if (row == null || row.peakCoeff == null) {
+                return null;
+            }
+            return folded ? -row.peakCoeff : row.peakCoeff;
+        }
+
+        public boolean hasCleanPeak() {
+            return row != null && Boolean.TRUE.equals(row.cleanInWindow);
+        }
+    }
+
+    /** The whole per-sort resolution the plot draws from. */
+    public static final class GateOrdering {
+
+        /** The sphere index the table measured, from provenance; -1 when absent. */
+        public final int gateSphereIndex;
+        /** One entry per column, in the order {@code getColumnKeys()} returned. */
+        public final List<GateColumn> columns;
+        public final double minOpening;
+        public final double maxOpening;
+
+        GateOrdering(int gateSphereIndex, List<GateColumn> columns,
+                double minOpening, double maxOpening) {
+            this.gateSphereIndex = gateSphereIndex;
+            this.columns = Collections.unmodifiableList(columns);
+            this.minOpening = minOpening;
+            this.maxOpening = maxOpening;
+        }
+
+        /** 0 (palest) to 1 (deepest) for the rank cap; 0 when the span is degenerate. */
+        public double normalisedOpening(GateColumn column) {
+            if (column == null || !column.hasCleanPeak() || column.row.openingPct == null) {
+                return Double.NaN;
+            }
+            if (!(maxOpening > minOpening)) {
+                return 1.0;
+            }
+            return (column.row.openingPct - minOpening) / (maxOpening - minOpening);
+        }
     }
 
     /**

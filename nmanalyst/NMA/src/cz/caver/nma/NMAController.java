@@ -9635,6 +9635,29 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, GateScanTable> gateScanTableByStruct = new ConcurrentHashMap<>();
 
     /**
+     * Whether the CNMV orders its columns by gate opening rather than by mode
+     * number. Off by default, so a chart with no gate-scan table — and every
+     * chart before the user asks for the ranking — looks exactly as it always
+     * did.
+     */
+    private volatile boolean cnmvOrderByGateOpening = false;
+
+    public boolean isCnmvOrderByGateOpening() {
+        return cnmvOrderByGateOpening;
+    }
+
+    /**
+     * Sets the CNMV column order and repaints, mirroring {@link #setSorting}:
+     * the dataset does not repaint itself when a sorting flag changes.
+     */
+    public void setCnmvOrderByGateOpening(boolean orderByGateOpening) {
+        cnmvOrderByGateOpening = orderByGateOpening;
+        if (getDataset(NMADataType.COMBINE) != null) {
+            getDataset(NMADataType.COMBINE).repaintJFreeChart();
+        }
+    }
+
+    /**
      * @param struct the structure to look up, may be null
      * @return the imported gate-scan table, or null when none has been imported
      */

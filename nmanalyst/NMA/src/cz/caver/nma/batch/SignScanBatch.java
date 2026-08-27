@@ -636,11 +636,9 @@ public final class SignScanBatch {
      * so a folder maps back to its combination without consulting the log.
      */
     static String folderName(int[] display, float[] signs) {
-        StringBuilder sb = new StringBuilder("comb");
-        for (int i = 0; i < display.length; i++) {
-            sb.append('_').append(signs[i] < 0f ? 'm' : 'p').append(display[i]);
-        }
-        return sb.toString();
+        // Delegated so the write side and the chart's read side cannot drift:
+        // GateScanTable owns the one definition.
+        return GateScanTable.canonicalKey(display, signs);
     }
 
     /**

@@ -22,12 +22,17 @@ import cz.caver.visualization.shapes.AbstractDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.tunnel.aam.gui.GraphCursor;
 import cz.visitlab.visualization.properties.IPropertyID;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Stroke;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
 import java.util.Collection;
 import java.util.Collections;
@@ -587,6 +592,22 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         // height + a small margin for the mode-label strip text above.
         // In full mode, header height = longest label's rendered width
         // (the strings will be rotated 90°, so width becomes height).
+        // ---- The gate ranking, resolved ONCE by the comparator ----
+        // Read here and threaded through: the cap, the marks and the gate box
+        // all use THIS object, positionally against the columnKeys just
+        // fetched, so none of them can describe a different column from the one
+        // it is drawn over. Null means ranking off, no table, or a provenance
+        // mismatch — in all three the chart must look exactly as it did before.
+        NMACombinationDataset.GateOrdering ordering
+                = (dataset instanceof NMACombinationDataset)
+                        ? ((NMACombinationDataset) dataset).getGateOrdering() : null;
+        if (ordering != null && ordering.columns.size() != columnKeys.size()) {
+            // Belt and braces: a size mismatch means the two came from different
+            // sorts. Draw nothing rather than mislabel a column.
+            ordering = null;
+        }
+        final int CAP_STRIP_HEIGHT = ordering == null ? 0 : 12;
+
         TOP_AXIS_SIZE = 0;
         int modeLabelStripWidth = 0;
         if (!detailedHeaders) {
@@ -606,6 +627,10 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
         }
 
+        // The rank strip is reserved at the very top of the header, so the
+        // phase tree keeps its own height and simply sits below it.
+        TOP_AXIS_SIZE += CAP_STRIP_HEIGHT;
+
         int INNER_AXIS_OFFSET = 5;
 
         // In compact mode, reserve modeLabelStripWidth on the left of the
@@ -624,9 +649,9 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         if (!detailedHeaders && modeLabelStripWidth > 0) {
             drawModeLabelStrip(g2d,
                     area.getX(),
-                    area.getY(),
+                    area.getY() + CAP_STRIP_HEIGHT,
                     modeLabelStripWidth,
-                    TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET);
+                    TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET - CAP_STRIP_HEIGHT);
         }
 
         // Column loop
@@ -635,7 +660,8 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             double colX = area.getX() + headerLeftPad + i * BLOCK_WIDTH;
 
             Rectangle2D columnLabelRectangle = new Rectangle2D.Double(
-                    colX, area.getY(), BLOCK_WIDTH - 1, TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET);
+                    colX, area.getY() + CAP_STRIP_HEIGHT, BLOCK_WIDTH - 1,
+                    TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET - CAP_STRIP_HEIGHT);
             SimpleDataItemShape<? extends Shape> columnLabelShape
                     = getColumnLabelItemShape(dataset.getColumnKeyDataItem(columnKey), columnLabelRectangle);
             registerDataItemShape(columnLabelShape);
@@ -695,6 +721,10 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             i++;
         }
 
+        // The gate layer, over the finished matrix.
+        drawGateLayer(g2d, area, ordering, rowKeys, columnKeys.size(),
+                headerLeftPad, CAP_STRIP_HEIGHT, INNER_AXIS_OFFSET);
+
         // Update cursor/interaction bookkeeping (copied from the original
         // draw() method's tail).
         Rectangle2D cursorArea = new Rectangle2D.Double(area.getX() + headerLeftPad,
@@ -710,6 +740,139 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         cursorHorizontalUp.setValue(cursorHorizontalDown.getValue() + BLOCK_HEIGHT);
 
         //drawCursors(g2d);
+    }
+
+    /**
+     * The gate layer: the rank spectrum cap, the two honesty marks, the
+     * no-clean hatch, and the gate-row box.
+     *
+     * <p>ONE SOURCE, BY CONSTRUCTION. Everything here reads {@code ordering},
+     * which the comparator produced in the same pass that ordered
+     * {@code columnKeys}. Column {@code i} of the matrix and entry {@code i} of
+     * {@code ordering.columns} are the same combination because they came out of
+     * one sort — there is no second lookup that could resolve differently, and
+     * no key rebuilt here that could drift from the one the comparator used.</p>
+     *
+     * <p>Draws nothing when {@code ordering} is null, which is the same
+     * condition under which the comparator left the binary-phase order alone. An
+     * unranked chart is byte-for-byte the chart that existed before Stage 2.</p>
+     *
+     * <p>Base-layer work on the plot's own {@code Graphics2D}, so it is not
+     * subject to the clip {@code CombineNMACursorOverlay.paintOverlay} sets on
+     * its private copy; the cap can sit above the matrix without being cut.</p>
+     */
+    private void drawGateLayer(Graphics2D g2d, Rectangle2D area,
+            NMACombinationDataset.GateOrdering ordering, List<PropertyValue_OLD> rowKeys,
+            int columnCount, double headerLeftPad, int capStripHeight, int innerAxisOffset) {
+
+        if (ordering == null || columnCount == 0) {
+            return;
+        }
+
+        Object oldHint = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        Stroke oldStroke = g2d.getStroke();
+        try {
+            double matrixTop = TOP_AXIS_SIZE + 2 * innerAxisOffset + area.getY();
+            double matrixHeight = rowKeys.size() * BLOCK_HEIGHT;
+
+            // The gate row, located by VALUE not by position: row keys are
+            // sphere-id property values and nothing guarantees row j is sphere j.
+            int gateRowIndex = -1;
+            for (int r = 0; r < rowKeys.size(); r++) {
+                PropertyValue_OLD key = rowKeys.get(r);
+                if (key != null && key.doubleValue() != null
+                        && Math.abs(key.doubleValue() - ordering.gateSphereIndex) < 0.5) {
+                    gateRowIndex = r;
+                    break;
+                }
+            }
+
+            for (int i = 0; i < columnCount; i++) {
+                NMACombinationDataset.GateColumn column = ordering.columns.get(i);
+                double colX = area.getX() + headerLeftPad + i * BLOCK_WIDTH;
+
+                // 3a — rank spectrum cap
+                Rectangle2D cap = new Rectangle2D.Double(
+                        colX, area.getY(), Math.max(1.0, BLOCK_WIDTH - 1), capStripHeight - 2);
+                g2d.setColor(capColor(ordering.normalisedOpening(column)));
+                g2d.fill(cap);
+
+                // 3b — window-edge mark: the peak sits at the edge of the
+                // harmonic window, so the value is a floor, not a maximum.
+                if (column.row != null && Boolean.TRUE.equals(column.row.windowEdge)) {
+                    g2d.setColor(Color.BLACK);
+                    g2d.fill(new Rectangle2D.Double(colX, area.getY(),
+                            Math.max(1.0, BLOCK_WIDTH - 1), 3));
+                }
+
+                // 3d — hatch a column with no clean in-window peak, over its
+                // whole height, so it reads as "not measured" rather than "zero".
+                if (!column.hasCleanPeak()) {
+                    hatch(g2d, new Rectangle2D.Double(colX, matrixTop,
+                            Math.max(1.0, BLOCK_WIDTH - 1), matrixHeight));
+                }
+
+                // 3c — out-of-lining dot on the gate-row cell: the constraining
+                // atom is not a tunnel-lining atom, so the number is real but
+                // the chemistry is not the lining story.
+                if (gateRowIndex >= 0 && column.row != null
+                        && Boolean.FALSE.equals(column.row.inLining)) {
+                    double cx = colX + BLOCK_WIDTH / 2.0;
+                    double cy = matrixTop + gateRowIndex * BLOCK_HEIGHT + BLOCK_HEIGHT / 2.0;
+                    double d = Math.max(2.0, Math.min(5.0, BLOCK_HEIGHT * 0.45));
+                    g2d.setColor(Color.BLACK);
+                    g2d.fill(new Ellipse2D.Double(cx - d / 2, cy - d / 2, d, d));
+                }
+            }
+
+            // 3e — the gate row itself, at the sphere index the TABLE measured.
+            if (gateRowIndex >= 0) {
+                g2d.setColor(Color.BLACK);
+                g2d.setStroke(new BasicStroke(2f));
+                g2d.draw(new Rectangle2D.Double(
+                        area.getX() + headerLeftPad,
+                        matrixTop + gateRowIndex * BLOCK_HEIGHT,
+                        BLOCK_WIDTH * columnCount - 1,
+                        Math.max(2.0, BLOCK_HEIGHT - 1)));
+            }
+        } finally {
+            g2d.setStroke(oldStroke);
+            if (oldHint != null) {
+                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldHint);
+            }
+        }
+    }
+
+    /**
+     * The rank spectrum: pale to deep orange with opening, grey for a column
+     * with no clean in-window peak (NaN). Grey rather than white so the cap
+     * stays a continuous strip and a missing measurement is visible as such.
+     */
+    private static Color capColor(double normalised) {
+        if (Double.isNaN(normalised)) {
+            return new Color(205, 205, 205);
+        }
+        double t = Math.max(0.0, Math.min(1.0, normalised));
+        int r = (int) Math.round(255 + t * (217 - 255));
+        int g = (int) Math.round(237 + t * (95 - 237));
+        int b = (int) Math.round(210 + t * (14 - 210));
+        return new Color(r, g, b);
+    }
+
+    /** Diagonal grey hatch, for a column the scan could not measure cleanly. */
+    private static void hatch(Graphics2D g2d, Rectangle2D r) {
+        Shape oldClip = g2d.getClip();
+        Stroke oldStroke = g2d.getStroke();
+        g2d.clip(r);
+        g2d.setColor(new Color(120, 120, 120, 90));
+        g2d.setStroke(new BasicStroke(1f));
+        double step = 5;
+        for (double x = r.getX() - r.getHeight(); x < r.getMaxX(); x += step) {
+            g2d.draw(new Line2D.Double(x, r.getMaxY(), x + r.getHeight(), r.getY()));
+        }
+        g2d.setStroke(oldStroke);
+        g2d.setClip(oldClip);
     }
 
     /**
