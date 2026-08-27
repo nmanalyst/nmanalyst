@@ -1137,6 +1137,54 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
         }
     }
 
+    /**
+     * Decides whether a tunnel's snapshots have to be written into the
+     * workspace.
+     * <p>
+     * Snapshots of a CAVER 3 result are normally NOT saved: only the CAVER 3
+     * output directory is copied, and the geometry is rebuilt from it on load.
+     * That does not hold once an NMA trajectory sweep has replaced the tunnel's
+     * snapshot list - the swept geometry exists nowhere on disk, so it has to
+     * travel with the workspace.
+     *
+     * @param tr the tunnel result owning the tunnel
+     * @param t the tunnel
+     * @return true when the tunnel's snapshots must be persisted
+     */
+    public static boolean shouldPersistSnapshots(TunnelResult tr, Tunnel t) {
+        // Tunnels without a CAVER 3 output directory have nothing to be rebuilt
+        // from, so they have always been saved in full.
+        if (tr == null || tr.getComputationDirectory() == null) {
+            return true;
+        }
+        // CAVER 3 tunnel: persist only when a sweep replaced its geometry.
+        return t != null && t.isSnapshotsFromTrajectorySweep();
+    }
+
+    /**
+     * Restores the stored snapshots of a storable tunnel onto a tunnel,
+     * replacing whatever snapshots it currently holds.
+     *
+     * @param st the storable tunnel holding the snapshots
+     * @param tunnel the tunnel to restore them onto
+     */
+    public static void restoreSnapshots(StorableTunnel st, Tunnel tunnel) {
+        tunnel.getTunnelSnapshots().clear();
+        for (StorableTunnelSnapshot sts : st.tunnelSnapshots) {
+            // restore tunnel snapshot from each storable tunnel snapshot
+            TunnelSnapshot snapshot = new TunnelSnapshot(sts.id, sts.snapshotId);
+            sts.spheres.forEach(snapshot::addSphere);
+            sts.gates.forEach(snapshot::addGate);
+            snapshot.setName(sts.name);
+            snapshot.setFilename(sts.filename);
+            // TODO ask why contactAtoms == null
+            // Ondrej Strnad (8.9.2014): contact atoms are computed on the fly when necessary
+            //   -> there is no need to store them explicitly
+            // add restored snapshot to its tunnel
+            tunnel.addTunnelSnapshot(snapshot);
+        }
+    }
+
     @Override
     public Object save(SaveContext context) throws Exception {
         StorableTunnels storableTunnels = new StorableTunnels();
@@ -1202,8 +1250,7 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                 for (Tunnel t : tr) {
                     // create storable tunnel for each tunnel in tunnel result
                     StorableTunnel st = new StorableTunnel(t);
-                    // save snapshots only for tunnels that were not ZIPed
-                    if (tr.getComputationDirectory() == null) {
+                    if (shouldPersistSnapshots(tr, t)) {
                         for (TunnelSnapshot ts : t) {
                             st.tunnelSnapshots.add(new StorableTunnelSnapshot(ts));
                         }
@@ -1337,26 +1384,7 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                             tunnel.setPriority(st.priority);
                             tunnel.setName(st.name);
 
-                            for (StorableTunnelSnapshot sts : st.tunnelSnapshots) {
-                                // restore tunnel snapshot from each storable tunnel snapshot
-                                TunnelSnapshot snapshot = new TunnelSnapshot(sts.id, sts.snapshotId);
-                                sts.spheres.forEach(snapshot::addSphere);
-                                sts.gates.forEach(snapshot::addGate);
-                                snapshot.setName(sts.name);
-                                snapshot.setFilename(sts.filename);
-                                // TODO ask why contactAtoms == null
-                                // Ondrej Strnad (8.9.2014): contact atoms are computed on the fly when necessary
-                                //   -> there is no need to store them explicitly
-                                //                                if (storableSnapshot.contactAtomSerialNumbers != null) {
-                                //                                    List<Set<Atom>> contactAtoms = new ArrayList<>();
-                                //                                    for (Set<Integer> atomSerialNumbers : storableSnapshot.contactAtomSerialNumbers) {
-                                //                                        contactAtoms.add(structure.getAtoms(atomSerialNumbers));
-                                //                                    }
-                                //                                    snapshot.setContactAtoms(contactAtoms);
-                                //                                }
-                                // add restored snapshot to its tunnel
-                                tunnel.addTunnelSnapshot(snapshot);
-                            }
+                            restoreSnapshots(st, tunnel);
 
                             // add restored tunnel to its tunnel result
                             tr.addTunnel(tunnel);
@@ -1372,6 +1400,19 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                         // add tunnel to local and global load contexts
                         Tunnel tunnel = tunnels.get(st.id);
                         if (tunnel != null) {
+                            // The marker round-trips regardless of the branch above, so a
+                            // reloaded swept tunnel re-saves its geometry on the next save.
+                            tunnel.setSnapshotsFromTrajectorySweep(st.snapshotsFromTrajectorySweep);
+                            if (caver3Reloaded && !st.tunnelSnapshots.isEmpty()) {
+                                // CAVER 3 rebuilt this tunnel from its output directory,
+                                // which knows nothing of an NMA trajectory sweep. The
+                                // stored set is the full swept geometry (the sweep replaces
+                                // the snapshot list wholesale, it is not a delta), so it
+                                // supersedes the rebuilt one.
+                                restoreSnapshots(st, tunnel);
+                                log.info("Restored " + tunnel.getTunnelSnapshotCount()
+                                        + " swept snapshots for CAVER 3 tunnel " + tunnel.getName());
+                            }
                             tunnelsContext.put(st, tunnel);
                             context.addObject(st, tunnel);
                         } else {

@@ -85,6 +85,12 @@ public class Tunnel extends RemovableData implements Iterable<TunnelSnapshot>, C
      * Flag that determines whether tunnel is pore or not.
      */
     private boolean pore = false;
+    /**
+     * True when this tunnel's snapshot list was replaced by an NMA trajectory
+     * sweep, so its geometry is no longer reproducible from a CAVER 3 output
+     * directory and has to be persisted with the workspace.
+     */
+    private boolean snapshotsFromTrajectorySweep = false;
 
     //FIXME remove
     public Tunnel() {
@@ -215,6 +221,14 @@ public class Tunnel extends RemovableData implements Iterable<TunnelSnapshot>, C
 
     public void setPore(boolean pore) {
         this.pore = pore;
+    }
+
+    public boolean isSnapshotsFromTrajectorySweep() {
+        return snapshotsFromTrajectorySweep;
+    }
+
+    public void setSnapshotsFromTrajectorySweep(boolean snapshotsFromTrajectorySweep) {
+        this.snapshotsFromTrajectorySweep = snapshotsFromTrajectorySweep;
     }
 
     /**

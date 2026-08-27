@@ -4989,6 +4989,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 resolveTunnelLoadedFrames(currentTunnel);
                 setActiveInitialTunnelSnapshotId(currentTunnel);
                 setTunnelComputedByModeTraj(currentTunnel, true);
+                // Persisted marker: a CAVER 3 output dir cannot rebuild this swept
+                // geometry, so the workspace has to carry the snapshots themselves.
+                currentTunnel.setSnapshotsFromTrajectorySweep(true);
                 LOG_NMA.info("addTunnelSnapshsotFromTrajectory (Refactored): Tunnel trajectory computation complete for '"
                         + currentTunnel.getName() + "'. Total final snapshots = " + currentTunnel.getTunnelSnapshotCount());
             } finally {
@@ -5477,6 +5480,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 resolveTunnelLoadedFrames(tunnel);
                 putActiveInitialTunnelSnapshotId(tunnel, fwdMid, "placeStaticTunnelOnUndeformedFrames/modifyTunnelOnEDT");
                 setTunnelTrajectoryProvenance(tunnel, TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED); // NOT trajectory-computed — just placed
+                // The snapshot list was still replaced (re-indexed onto trajectory
+                // frames), so the CAVER 3 output dir can no longer rebuild it.
+                tunnel.setSnapshotsFromTrajectorySweep(true);
                 LOG_NMA.info("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
                         + " placed with " + tunnel.getTunnelSnapshotCount()
                         + " snapshot(s) at undeformed frames. Mid ID set to " + fwdMid);
