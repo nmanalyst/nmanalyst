@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -228,7 +229,7 @@ public final class SignScanBatch {
         // Read the snapshot id FRESH. It can be relocated after a tunnel is
         // activated, and a value captured earlier goes stale silently; the
         // trajectory sweep's own gate call carries the same warning.
-        final int refSnapshotId = controller.getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
+        final int refSnapshotId = resolveGateReferenceSnapshotId(controller, tunnel);
         float[] gate = controller.resolveGateIndexAndBaseRadius(tunnel, refSnapshotId);
         if (gate == null) {
             LOG.severe("SIGNSCAN: the gate could not be established for tunnel "
@@ -433,6 +434,57 @@ public final class SignScanBatch {
             out.add(signs[i] < 0f ? -display[i] : display[i]);
         }
         return out;
+    }
+
+    /**
+     * The snapshot the gate must be detected against.
+     *
+     * <p>WHY THIS IS NOT A PLAIN MAP READ. The batch takes its gate ONCE, before
+     * the first sweep, and {@code activeInitialTunnelSnapshotIdMapByTunnel} is
+     * only written when a trajectory is applied or a workspace is loaded. On a
+     * tunnel the user has not swept in this session the map has no entry at all,
+     * and {@code getActiveInitialTunnelSnapshotIdByTunnel} answers a plain
+     * {@code 0} for "absent" — indistinguishable from a genuine reference of 0.
+     * That is what produced {@code refSnapshotId=0} in the batch log.</p>
+     *
+     * <p>WHY IT MATTERED LESS THAN IT LOOKS, AND WHY IT STILL HAD TO CHANGE. On
+     * {@code tun_cl_025_1} the answer was right by luck: before a sweep that
+     * tunnel holds one snapshot and its id happens to be 0, so the default and
+     * the truth coincide. They need not. {@code buildTrajFrameGate} resolves the
+     * reference with {@code Tunnel.getTunnelSnapshotById}, which matches on the
+     * snapshotId FIELD rather than a list index — so a wrong id measures a
+     * different snapshot's geometry, or finds nothing and fails the gate for the
+     * whole table. A tunnel reloaded with swept snapshots has a reference of 4,
+     * not 0, and 17 snapshots to pick the wrong one from.</p>
+     *
+     * <p>THE RULE IS NOT REINVENTED HERE. When the map is empty this asks
+     * {@link NMAController#setActiveInitialTunnelSnapshotId}, which owns the
+     * decision (single-snapshot tunnels take that snapshot's own id, swept ones
+     * the validated midpoint) and writes it, then re-reads. Every branch of that
+     * method writes the map, so the re-read succeeds. This mirrors what the
+     * sweep's own gate call at {@code addTunnelSnapshsotFromTrajectory} already
+     * does: read the map through the Optional accessor so "absent" stays
+     * distinguishable from "zero".</p>
+     */
+    private static int resolveGateReferenceSnapshotId(NMAController controller, Tunnel tunnel) {
+        OptionalInt fromMap = controller.getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
+        if (fromMap.isPresent()) {
+            return fromMap.getAsInt();
+        }
+        controller.setActiveInitialTunnelSnapshotId(tunnel);
+        OptionalInt resolved = controller.getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
+        if (resolved.isPresent()) {
+            LOG.info("GATESCAN_REF reference snapshot " + resolved.getAsInt()
+                    + " resolved for " + tunnel.getName()
+                    + " (the map held no entry before the first sweep)");
+            return resolved.getAsInt();
+        }
+        // Unreachable while setActiveInitialTunnelSnapshotId writes on every
+        // branch. Fail the gate rather than measure snapshot 0 on trust: the
+        // batch logs SEVERE, skips the table, and the sweep still runs.
+        LOG.warning("GATESCAN_REF no reference snapshot could be resolved for "
+                + tunnel.getName() + "; the gate will not be established.");
+        return -1;
     }
 
     /**
