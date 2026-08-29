@@ -251,6 +251,16 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
                     cursorOverlay.hideCursor();
                 }
                 columnHeader.toggleSelect();
+                // The conformer readout and the trajectory button are both driven
+                // by which column is selected, so they have to be refreshed on the
+                // same gesture that changes it.
+                //
+                // AFTER the toggle, and via invokeLater, because
+                // NMACombination.onSelectionChanged resolves the exclusivity — it
+                // clears the previously selected column — inside its OWN
+                // invokeLater. Reading the selection synchronously here would see
+                // the old column still flagged as selected and read out ITS peak.
+                SwingUtilities.invokeLater(this::refreshConformerReadout);
                 return;
             }
             // WHAT THIS return SKIPS, and why each is safe for a header hit.
@@ -308,6 +318,19 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
         }
 
         super.mouseClicked(event);
+    }
+
+    /**
+     * Asks the owning TopComponent to re-read the selected column's conformer
+     * amplitude, the same way hover already asks it to re-read the combination
+     * readout. Silent when the panel is not inside one.
+     */
+    private void refreshConformerReadout() {
+        Container c = SwingUtilities.getAncestorOfClass(
+                CombineNMATopComponent.class, CombineNMAPanel.this);
+        if (c instanceof CombineNMATopComponent) {
+            ((CombineNMATopComponent) c).updateConformerReadout();
+        }
     }
 
     /**

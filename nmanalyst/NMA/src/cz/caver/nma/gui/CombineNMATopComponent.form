@@ -66,6 +66,7 @@
                           <EmptySpace type="unrelated" max="-2" attributes="0"/>
                           <Component id="detailedHeadersCheckBox" min="-2" max="-2" attributes="0"/>
                       </Group>
+                      <Component id="computeConformerTrajectoryButton" min="-2" max="-2" attributes="0"/>
                   </Group>
                   <EmptySpace type="unrelated" max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="0" attributes="0">
@@ -77,7 +78,14 @@
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="conformerAmplitudeLabel" min="-2" max="-2" attributes="0"/>
                           <EmptySpace min="-2" pref="8" max="-2" attributes="0"/>
-                          <Component id="conformerAmplitudeSpinner" min="-2" pref="80" max="-2" attributes="0"/>
+                          <Component id="conformerAmplitudeReadout" min="-2" pref="140" max="-2" attributes="0"/>
+                      </Group>
+                      <Group type="102" alignment="0" attributes="0">
+                          <Component id="chartAmplitudeLabel" min="-2" max="-2" attributes="0"/>
+                          <EmptySpace min="-2" pref="8" max="-2" attributes="0"/>
+                          <Component id="chartAmplitudeSlider" min="80" pref="220" max="-2" attributes="0"/>
+                          <EmptySpace min="-2" pref="8" max="-2" attributes="0"/>
+                          <Component id="chartAmplitudeValueLabel" min="-2" pref="40" max="-2" attributes="0"/>
                       </Group>
                       <Group type="102" alignment="0" attributes="0">
                           <Component id="columnOrderLabel" min="-2" max="-2" attributes="0"/>
@@ -111,8 +119,15 @@
                       <Component id="includeRigidWallMotionCheckBox" alignment="3" min="-2" max="-2" attributes="0"/>
                       <Component id="detailedHeadersCheckBox" alignment="3" min="-2" max="-2" attributes="0"/>
                       <Component id="conformerAmplitudeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
-                      <Component id="conformerAmplitudeSpinner" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="conformerAmplitudeReadout" alignment="3" min="-2" max="-2" attributes="0"/>
                       <Component id="rmsdReadoutLabel" alignment="3" min="-2" max="-2" attributes="0"/>
+                  </Group>
+                  <EmptySpace max="-2" attributes="0"/>
+                  <Group type="103" groupAlignment="3" attributes="0">
+                      <Component id="computeConformerTrajectoryButton" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="chartAmplitudeLabel" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="chartAmplitudeSlider" alignment="3" min="-2" max="-2" attributes="0"/>
+                      <Component id="chartAmplitudeValueLabel" alignment="3" min="-2" max="-2" attributes="0"/>
                   </Group>
                   <EmptySpace max="-2" attributes="0"/>
                   <Group type="103" groupAlignment="3" attributes="0">
@@ -199,17 +214,58 @@
             </Property>
           </Properties>
         </Component>
-        <Component class="javax.swing.JSpinner" name="conformerAmplitudeSpinner">
+        <Component class="javax.swing.JLabel" name="conformerAmplitudeReadout">
           <Properties>
-            <Property name="model" type="javax.swing.SpinnerModel" editor="org.netbeans.modules.form.editors2.SpinnerModelEditor">
-              <SpinnerModel initial="5.0" maximum="30.0" minimum="-30.0" numberType="java.lang.Double" stepSize="0.01" type="number"/>
+            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.conformerAmplitudeReadout.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
             <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
-              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.conformerAmplitudeSpinner.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.conformerAmplitudeReadout.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+          </Properties>
+        </Component>
+        <Component class="javax.swing.JLabel" name="chartAmplitudeLabel">
+          <Properties>
+            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.chartAmplitudeLabel.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+            <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.chartAmplitudeLabel.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+          </Properties>
+        </Component>
+        <Component class="javax.swing.JSlider" name="chartAmplitudeSlider">
+          <Properties>
+            <Property name="maximum" type="int" value="50"/>
+            <Property name="minimum" type="int" value="-50"/>
+            <Property name="value" type="int" value="10"/>
+            <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.chartAmplitudeSlider.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
             </Property>
           </Properties>
           <Events>
-            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="conformerAmplitudeSpinnerStateChanged"/>
+            <EventHandler event="stateChanged" listener="javax.swing.event.ChangeListener" parameters="javax.swing.event.ChangeEvent" handler="chartAmplitudeSliderStateChanged"/>
+          </Events>
+        </Component>
+        <Component class="javax.swing.JLabel" name="chartAmplitudeValueLabel">
+          <Properties>
+            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.chartAmplitudeValueLabel.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+          </Properties>
+        </Component>
+        <Component class="javax.swing.JButton" name="computeConformerTrajectoryButton">
+          <Properties>
+            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.computeConformerTrajectoryButton.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+            <Property name="enabled" type="boolean" value="false"/>
+            <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+              <ResourceString bundle="cz/caver/nma/gui/Bundle.properties" key="CombineNMATopComponent.computeConformerTrajectoryButton.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+            </Property>
+          </Properties>
+          <Events>
+            <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="computeConformerTrajectoryButtonActionPerformed"/>
           </Events>
         </Component>
         <Component class="javax.swing.JCheckBox" name="detailedHeadersCheckBox">

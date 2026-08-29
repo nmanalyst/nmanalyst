@@ -2,21 +2,15 @@ package cz.caver.nma.model;
 
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
-import com.caversoft.structure.controller.StructureController;
-import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.controller.TunnelController;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
-import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
-import cz.visitlab.gui.molecule.structure.StructureTopComponent;
 import java.awt.Color;
 import java.util.*;
-import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
-import org.openide.windows.WindowManager;
 
 /**
  *
@@ -29,7 +23,6 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
     private Color color;
     private final NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
     private final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
-    private final StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private int internalId;
     private static List<NMACombination> selectedObj = new ArrayList<>();
     private Structure structure; // Added Structure attribute
@@ -196,12 +189,13 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 
         // Predicted-RMSD readout, on HOVER.
         //
-        // It cannot live next to the conformer amplitude control as a live readout
-        // for the SELECTED column, because the click that selects a column is the
-        // same click that launches the trajectory asynchronously (see
-        // onSelectionChanged below). There is no "selected but not yet computing"
-        // state to read from, so hover is the only point at which the user can see
-        // a column's number before committing to it.
+        // HOVER IS NO LONGER THE ONLY CHANCE TO READ A COLUMN. This used to say it
+        // was, because selecting a column was the same click that launched the
+        // trajectory, leaving no "selected but not yet computing" state to read
+        // from. onSelectionChanged no longer computes anything, so the CNMV's
+        // conformer readout now covers the selected column and this covers the one
+        // merely under the cursor. Both are still worth having: hovering answers
+        // "what would this column give me" without disturbing the selection.
         //
         // ONE LINE, RMSD ONLY. The combination itself is already shown by the
         // panel's own readout label, which the same hover updates, so repeating it
@@ -219,6 +213,19 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
         float trajAmp = nmaController.getConformerAmplitude();
         return String.format("Hovered combination: predicted Calpha RMSD %.3f A at amplitude %.2f",
                 Math.abs(trajAmp) * k, trajAmp);
+    }
+
+    /**
+     * This column's canonical gate-scan key, for the selection log lines.
+     * <p>
+     * The UNFOLDED key, deliberately: the log records which column the operator
+     * clicked, not which table row it would be looked up under. Never throws —
+     * {@code canonicalKey} returns null for a combination with no modes or
+     * phases, which is rendered rather than propagated.
+     */
+    private String canonicalKeyForLog() {
+        String key = cz.caver.nma.GateScanTable.canonicalKey(this);
+        return key == null ? "unresolved" : key;
     }
 
     @Override
@@ -258,80 +265,30 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                         nmaController.setActiveCnmvPhaseSelection(currentNmaComb);
                     }
 
-                    // Stop animation if playing. Guard against:
-                    //   - no active structure (NPE on .getFirstActiveDataItem())
-                    //   - DynamicsController in a state where .stop() trips on null internals
-                    //     when nothing is currently playing (pre-existing issue in the
-                    //     controller, surfaces when the user Ctrl+clicks a CNMV column
-                    //     before ever starting a trajectory).
-                    try {
-                        Structure active = structureController.getFirstActiveDataItem();
-                        if (active != null && active.isDynamic()) {
-                            DynamicsController.getDefault().stop();
-                        }
-                    } catch (NullPointerException npe) {
-                        // DynamicsController.stop() can throw if it's asked to stop when
-                        // nothing is running. Safe to swallow — the goal of the call was to
-                        // halt any active trajectory, and there isn't one.
-                        LOG_NMA.debug("Skipping trajectory stop — nothing to stop: " + npe.getMessage());
-                    }
-
-                    // Disable UI components during computation
-                    StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
-                            .findTopComponent(StructureTopComponent.UNIQUE_ID);
-                    if (stc != null) {
-                        stc.getStructurePanel(
-                                structureController.getFirstActiveDataItem()).setCloseEnabled(false);
-                    }
-
-                    // Compute trajectory with the new EDT-safe implementation
-                    try {
-                        nmaController.computeCombineTrajFromChart()
-                                .whenComplete((r, t) -> {
-                                    // Re-enable all GUI components after computation on EDT
-                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                        // Re-enable UI components
-                                        ((NMATopComponent) WindowManager.getDefault()
-                                                .findTopComponent(NMATopComponent.UNIQUE_NAME))
-                                                .setGUIEnabled(true, false, false);
-
-                                        // Re-enable structure removal
-                                        StructureTopComponent stc2 = (StructureTopComponent) WindowManager.getDefault()
-                                                .findTopComponent(StructureTopComponent.UNIQUE_ID);
-                                        if (stc2 != null) {
-                                            stc2.getStructurePanel(
-                                                    structureController.getFirstActiveDataItem()).setCloseEnabled(true);
-                                        }
-                                    });
-
-                                    // ============ FIX: Trigger overlay AFTER trajectory is done ============
-                                    // The overlay uses shared sphereAtomMap/sphereDispMap which are
-                                    // also used by the trajectory computation. Setting the phase
-                                    // selection here ensures the overlay only starts when shared
-                                    // maps are no longer in use.
-                                    if (t == null) { // Only if trajectory succeeded
-                                        if (currentNmaComb.getPhases() != null
-                                                && !currentNmaComb.getPhases().isEmpty()) {
-                                            nmaController.setActiveCnmvPhaseSelection(currentNmaComb);
-                                        }
-                                    }
-                                });
-                    } catch (Exception ex) {
-                        Exceptions.printStackTrace(ex);
-
-                        // Re-enable UI on exception
-                        WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            ((NMATopComponent) WindowManager.getDefault()
-                                    .findTopComponent(NMATopComponent.UNIQUE_NAME))
-                                    .setGUIEnabled(true, false, false);
-
-                            // Re-enable structure removal
-                            if (stc != null) {
-                                stc.getStructurePanel(
-                                        structureController.getFirstActiveDataItem()).setCloseEnabled(true);
-                            }
-                        });
-                    }
+                    // SELECTION ONLY. Selecting a column used to launch the conformer
+                    // trajectory from this very block: it stopped any running
+                    // animation, disabled the GUI, called computeCombineTrajFromChart
+                    // and moved the 3D view, all on one Option+click.
+                    //
+                    // WHY THAT HAD TO GO. It made "look at this column" and "commit to
+                    // building it" the same gesture, so there was no state in which a
+                    // column was chosen but not yet computing — which is precisely the
+                    // state the conformer readout and the gate tooltip have to read
+                    // from. It also meant an operator scanning across ranked columns
+                    // paid a full trajectory per glance.
+                    //
+                    // The trajectory now belongs to the explicit "Compute conformer
+                    // trajectory" button on the CNMV, which runs the same chain
+                    // (computeCombineTrajFromChart) against the same state this block
+                    // still establishes: activeCnmvPhaseSelection above, and the
+                    // dataset selection event below.
+                    //
+                    // NOTHING ELSE IS REMOVED. The phase write, the per-item selection
+                    // flags and the event that repaints the header all still happen, so
+                    // the blue box and every downstream reader behave exactly as before.
+                    LOG_NMA.info("CNMV_COLUMN_SELECTED key=" + canonicalKeyForLog()
+                            + " phases=" + getPhases()
+                            + " — selection only, no trajectory computed");
 
                     // Fire dataset event
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
@@ -356,6 +313,8 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     // leaves the same trap for the next reader. equals() is by
                     // internalId, so remove() matches this instance.
                     selectedObj.remove(currentNmaComb);
+
+                    LOG_NMA.info("CNMV_COLUMN_DESELECTED key=" + canonicalKeyForLog());
 
                     for (NMADataItem d : nmaDataset.getDataItems()) {
                         if (d.getModeCombination() != null

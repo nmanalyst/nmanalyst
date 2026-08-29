@@ -2163,6 +2163,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 return;
                             }
                         }
+                    } else {
+                        // Diagnostic only — the flow below is unchanged. Without this
+                        // the null case is indistinguishable from success: the task
+                        // still completes normally, the caller's whenComplete still
+                        // runs, and nothing anywhere records that no trajectory was
+                        // built. The active combination comes from the mode panel,
+                        // not from a CNMV column click, so this is what a chart-based
+                        // compute looks like when no mode set was ever established.
+                        LOG_NMA.warn("computeCombineTrajFromChart: no active combination"
+                                + " for structure " + structure.getName()
+                                + " — trajectory not computed");
                     }
 
                     // Request rendering refresh on EDT
@@ -27562,7 +27573,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ModeExploration.Builder modeExplorationBuilder = new ModeExploration.Builder(structure, activeTunnel)
                 .isCombined(isCombined)
                 .chains(new ArrayList<>(structure.getChains(new HashSet<>(getTempComputedForChainListByStruct(structure)))))
-                .amplitude((float) getAmplitude2SliderValue())
+                .amplitude(screeningAmplitudeFor(isCombined))
                 .modeRange(getSnmvModeRangeSliderValue());
 
         int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel);
@@ -27804,7 +27815,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ModeExploration.Builder modeExplorationBuilder = new ModeExploration.Builder(structure, tunnel)
                 .isCombined(isCombined)
                 .chains(chains)
-                .amplitude((float) getAmplitude2SliderValue())
+                .amplitude(screeningAmplitudeFor(isCombined))
                 .modeRange(getSnmvModeRangeSliderValue());
 
         int currentInitialTunnelSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
@@ -30701,6 +30712,49 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void setAmplitude2SliderValue(float amplitude2SliderValue) {
         this.amplitude2SliderValue = amplitude2SliderValue;
+    }
+
+    /**
+     * The CNMV's own SCREENING amplitude, for the COMBINED chart only.
+     * <p>
+     * WHY A SECOND SCREENING FIELD RATHER THAN SHARING THE SNMV'S. The two
+     * charts answer different questions and are read at different amplitudes: a
+     * combined column is being screened for gate opening at the amplitude the
+     * scan swept, while the single-mode chart is being read for per-mode
+     * behaviour. Sharing one field made the CNMV slider move the SNMV slider,
+     * which silently invalidated the SNMV chart the user had not touched.
+     * <p>
+     * It is still a SCREENING amplitude, not a trajectory one — see
+     * {@link #getConformerAmplitude} for that. It reaches the chart the same way
+     * the SNMV's does, through {@code ModeExploration.amplitude} and therefore
+     * {@code TunnelChartResult}'s cache identity, which is exactly why changing
+     * it must force a fresh computation rather than a repaint.
+     * <p>
+     * Default 5.0 matches the slider's initial position and the SNMV's default,
+     * so a chart computed before the slider is touched is unchanged.
+     */
+    private volatile float cnmvChartAmplitude = 5.0f;
+
+    public float getCnmvChartAmplitude() {
+        return cnmvChartAmplitude;
+    }
+
+    public void setCnmvChartAmplitude(float cnmvChartAmplitude) {
+        this.cnmvChartAmplitude = cnmvChartAmplitude;
+    }
+
+    /**
+     * The screening amplitude for one chart, picked by which chart is asking.
+     * <p>
+     * Both {@code ModeExploration} builders route through here so the two cannot
+     * diverge: a combined exploration always carries the CNMV's amplitude and a
+     * single one always the SNMV's, whichever path built it.
+     *
+     * @param isCombined true for the combined (CNMV) chart
+     * @return the screening amplitude that chart is to be computed at
+     */
+    private float screeningAmplitudeFor(boolean isCombined) {
+        return isCombined ? getCnmvChartAmplitude() : getAmplitude2SliderValue();
     }
 
     /**
@@ -35282,7 +35336,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     storableCombineNMAChart.chartComboBoxString = getSelGenericPropCombinedByStruct(structure).toString();
                 }
 
-                storableCombineNMAChart.amplitude = getAmplitude2SliderValue();
+                // The CNMV's own screening amplitude now, not the SNMV's. The field
+                // already meant "the amplitude THESE cells were computed at" — it is
+                // read back into loadCombineNMAChart, not into the SNMV — so giving
+                // the CNMV its own slider makes the stored value more accurate rather
+                // than changing what the field represents. No schema change.
+                storableCombineNMAChart.amplitude = getCnmvChartAmplitude();
                 // The trajectory amplitude lives on the CNMV, so it is persisted with
                 // the CNMV chart only. StorableNMAChart keeps carrying the screening
                 // amplitude alone, which is the one the SNMV owns.
@@ -44178,11 +44237,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         restoreGateScanTable(storableCombineNMAChart, structure);
 
-        // Restore the TRAJECTORY amplitude into both the controller and the CNMV
-        // spinner. Same treatment as the SNMV screening slider: on the EDT because
-        // workspace load runs off it, and via the widget setter so the suppression
-        // flag, clamping and logging all apply.
+        // Restore both CNMV amplitudes: the TRAJECTORY one into the controller (the
+        // readout is derived from the table, so it has no widget to write), and the
+        // CNMV SCREENING one into the chart-amplitude slider. On the EDT because
+        // workspace load runs off it, and via the widget setter for the slider so
+        // its suppression flag, clamping and logging all apply.
         final float restoredConformerAmplitude = storableCombineNMAChart.conformerAmplitude;
+        final float restoredChartAmplitude = storableCombineNMAChart.amplitude;
         SwingUtilities.invokeLater(() -> {
             WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
             CombineNMATopComponent cnmvTc
@@ -44190,19 +44251,36 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (cnmvTc == null) {
                 return;
             }
+
+            // The chart amplitude. Unlike the trajectory one, a stored 0.0 CAN be
+            // genuine — a chart computed at zero amplitude is a flat but valid
+            // chart — yet it is indistinguishable from the XStream default, so a
+            // pre-change workspace and a deliberate zero look identical here.
+            // Falling back to the 5.0 default is the safer read of the two: it
+            // matches what every workspace written before the CNMV had its own
+            // slider was actually computed at.
+            if (restoredChartAmplitude == 0f) {
+                LOG_NMA.info("Workspace carries no CNMV chart amplitude (stored value 0.0);"
+                        + " leaving the chart-amplitude slider at its 5.0 default.");
+            } else {
+                cnmvTc.setChartAmplitudeValue(restoredChartAmplitude);
+                LOG_NMA.info("Restored CNMV chart amplitude " + restoredChartAmplitude
+                        + " into the chart-amplitude slider");
+            }
+
             if (restoredConformerAmplitude == 0f) {
                 // Zero means the workspace predates this field: XStream leaves the
                 // float at 0.0f. A genuine zero trajectory amplitude is not a
                 // meaningful saved state either, since it generates a null sweep.
                 LOG_NMA.info("Workspace carries no trajectory amplitude (stored value 0.0);"
-                        + " leaving the CNMV conformer spinner at its default. This workspace"
+                        + " leaving the CNMV conformer amplitude at its default. This workspace"
                         + " predates the screening/trajectory amplitude split, so any conformers"
                         + " in it were generated at the screening amplitude.");
                 return;
             }
             cnmvTc.setConformerAmplitudeValue(restoredConformerAmplitude);
             LOG_NMA.info("Restored CNMV trajectory amplitude " + restoredConformerAmplitude
-                    + " into the spinner");
+                    + " into the conformer readout");
         });
     }
 
