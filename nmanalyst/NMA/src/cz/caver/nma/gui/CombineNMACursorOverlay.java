@@ -1,13 +1,21 @@
 package cz.caver.nma.gui;
 
+import cz.caver.nma.GateScanLookup;
+import cz.caver.nma.StorableGateScanRow;
+import cz.caver.nma.model.NMACombination;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.Area;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import javax.swing.event.EventListenerList;
 import org.jfree.chart.ChartPanel;
 import org.jfree.chart.event.OverlayChangeEvent;
@@ -76,6 +84,18 @@ public class CombineNMACursorOverlay implements Overlay {
      */
     private long lastRepaintTime = 0L;
 
+    /**
+     * The unsnapped pointer position, kept alongside {@link #cursorCell}.
+     * <p>
+     * The crosshair wants the grid-snapped cell; a tooltip that followed the
+     * same value would jump a whole cell at a time instead of following the
+     * cursor. Which column the tooltip DESCRIBES is still decided by the
+     * snapped cell, so the box and the crosshair can never disagree about
+     * which column is being read.
+     */
+    private volatile double pointerX = 0d;
+    private volatile double pointerY = 0d;
+
     public CombineNMACursorOverlay(CombineNMAPlot plot) {
         if (plot == null) {
             throw new IllegalArgumentException("plot must not be null");
@@ -131,6 +151,8 @@ public class CombineNMACursorOverlay implements Overlay {
         double cellY = plotArea.getY() + row * cellHeight;
 
         cursorCell.setRect(cellX, cellY, cellWidth, cellHeight);
+        pointerX = x;
+        pointerY = y;
         cursorVisible = true;
 
         // Throttle: don't fire more often than REPAINT_THROTTLE_MS.
@@ -211,6 +233,163 @@ public class CombineNMACursorOverlay implements Overlay {
         } finally {
             g.dispose();
         }
+
+        // Deliberately on the ORIGINAL graphics, not the copy above: that copy
+        // is clipped to cursorsPlotArea, whose height is a bottom coordinate
+        // used as a height and so does not describe the matrix. The tooltip is
+        // clamped to the real matrix rectangle instead, which is a stricter
+        // bound than that clip would have been.
+        drawSelectedColumnTooltip(g2);
+    }
+
+    // ========================================================================
+    // Selected-column gate tooltip
+    // ========================================================================
+    /** Offset from the pointer to the box's top-left, before clamping. */
+    private static final double TOOLTIP_OFFSET = 12d;
+
+    private static final int TOOLTIP_PAD = 7;
+
+    private static final Color TOOLTIP_BACKGROUND = new Color(255, 253, 240);
+    private static final Color TOOLTIP_BORDER = new Color(130, 130, 130);
+
+    /**
+     * The gate-scan readout for a selected column, following the cursor over
+     * that column's cells.
+     *
+     * <p>WHY IT IS DRAWN RATHER THAN SHOWN. The per-cell property tooltip is a
+     * {@code ToolTipManager} popup in its own window, so it floats above
+     * anything this overlay paints; z-order cannot settle which one wins.
+     * Precedence is therefore arranged at the other end —
+     * {@code CombineNMAPanel.getToolTipText} returns null inside a selected
+     * column — and both sides ask {@code ColumnLayout.isInSelectedColumn}, so
+     * there is no boundary pixel at which both or neither appears.</p>
+     *
+     * <p>No flicker mitigation is needed here: the overlay repaints at most
+     * every 30ms and does not regenerate the chart buffer, so the box is
+     * redrawn on the same cadence the crosshair already used.</p>
+     */
+    private void drawSelectedColumnTooltip(Graphics2D g2) {
+        CombineNMAPlot.ColumnLayout layout = plot.getLastColumnLayout();
+        if (layout == null) {
+            return;
+        }
+        // Hit-tested on the SNAPPED cell, so the box describes the same column
+        // the crosshair is outlining even when the pointer sits on a boundary.
+        double hitX = cursorCell.getCenterX();
+        double hitY = cursorCell.getCenterY();
+        if (!layout.isInSelectedColumn(hitX, hitY)) {
+            return;
+        }
+        NMACombination combination = layout.combinationAt(hitX);
+        if (combination == null) {
+            return;
+        }
+
+        List<String> lines = buildTooltipLines(combination);
+        if (lines.isEmpty()) {
+            return;
+        }
+
+        Graphics2D g = (Graphics2D) g2.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            Font base = g.getFont().deriveFont(Font.PLAIN, 11f);
+            Font head = base.deriveFont(Font.BOLD);
+            FontMetrics fmBase = g.getFontMetrics(base);
+            FontMetrics fmHead = g.getFontMetrics(head);
+
+            int lineHeight = Math.max(fmBase.getHeight(), fmHead.getHeight());
+            int textWidth = fmHead.stringWidth(lines.get(0));
+            for (int i = 1; i < lines.size(); i++) {
+                textWidth = Math.max(textWidth, fmBase.stringWidth(lines.get(i)));
+            }
+            double boxW = textWidth + 2 * TOOLTIP_PAD;
+            double boxH = lines.size() * lineHeight + 2 * TOOLTIP_PAD;
+
+            Rectangle2D matrix = layout.getMatrixArea();
+            // Flip to the other side of the pointer rather than sliding along
+            // the edge: sliding would park the box over the very cells being
+            // read, which is worse than moving it.
+            double boxX = pointerX + TOOLTIP_OFFSET;
+            if (boxX + boxW > matrix.getMaxX()) {
+                boxX = pointerX - TOOLTIP_OFFSET - boxW;
+            }
+            double boxY = pointerY + TOOLTIP_OFFSET;
+            if (boxY + boxH > matrix.getMaxY()) {
+                boxY = pointerY - TOOLTIP_OFFSET - boxH;
+            }
+            // A box too large for the matrix has nowhere legal to sit; keep it
+            // on screen rather than letting a flip push it off the top or left.
+            boxX = Math.max(matrix.getX(), boxX);
+            boxY = Math.max(matrix.getY(), boxY);
+
+            Rectangle2D box = new Rectangle2D.Double(boxX, boxY, boxW, boxH);
+            g.setColor(TOOLTIP_BACKGROUND);
+            g.fill(box);
+            g.setColor(TOOLTIP_BORDER);
+            g.setStroke(new BasicStroke(1f));
+            g.draw(box);
+
+            g.setColor(Color.BLACK);
+            float textX = (float) (boxX + TOOLTIP_PAD);
+            float textY = (float) (boxY + TOOLTIP_PAD + fmHead.getAscent());
+            g.setFont(head);
+            g.drawString(lines.get(0), textX, textY);
+            g.setFont(base);
+            for (int i = 1; i < lines.size(); i++) {
+                textY += lineHeight;
+                g.drawString(lines.get(i), textX, textY);
+            }
+        } finally {
+            g.dispose();
+        }
+    }
+
+    /**
+     * The tooltip's text, first line first. Always returns at least the phase
+     * list, so a column with no usable row still identifies itself and says
+     * why there is nothing else — showing an empty box, or none at all, would
+     * read as the tooltip being broken rather than the data being absent.
+     */
+    private List<String> buildTooltipLines(NMACombination combination) {
+        List<String> lines = new ArrayList<>(7);
+        lines.add(plot.formatCombination(combination));
+
+        GateScanLookup.Result result = GateScanLookup.resolve(combination);
+        if (!result.hasRow()) {
+            lines.add(result.unavailableReason);
+            return lines;
+        }
+        StorableGateScanRow row = result.row;
+        if (!Boolean.TRUE.equals(row.cleanInWindow)) {
+            // The same condition that hatches the column in the chart: a peak
+            // exists in the record but not inside the harmonic window, so its
+            // numbers describe a geometry the model does not vouch for.
+            lines.add("No clean in-window peak");
+            return lines;
+        }
+
+        lines.add("Gate opening: " + (row.openingPct == null
+                ? "—" : CombineNMAPlot.formatPercent(row.openingPct)));
+        lines.add("Gate radius: " + (row.gateRadius == null
+                ? "—" : String.format(Locale.US, "%.4f Å", row.gateRadius)));
+        Double peak = result.displayPeakCoeff();
+        lines.add("Peak amplitude: " + (peak == null
+                ? "—" : String.format(Locale.US, "%+.2f", peak)));
+        lines.add("Constraining atom: "
+                + (row.constraintAtom == null ? "—" : row.constraintAtom));
+        if (Boolean.TRUE.equals(row.windowEdge)) {
+            lines.add("Window edge: opening is a lower bound");
+        }
+        if (Boolean.FALSE.equals(row.inLining)) {
+            lines.add("Constraining atom is not tunnel-lining");
+        }
+        return lines;
     }
 
     @Override

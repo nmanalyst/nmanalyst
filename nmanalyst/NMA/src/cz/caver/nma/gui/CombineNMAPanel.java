@@ -540,6 +540,25 @@ public class CombineNMAPanel extends MatrixPanel<NMACombinationDataset, NMAContr
     public String getToolTipText(MouseEvent e) {
         ((ChartPanel) this).setDismissDelay(3000);
         ((ChartPanel) this).setReshowDelay(1000);
+
+        // Inside a SELECTED column the cursor overlay draws its own gate-scan
+        // readout, and the two must not both appear. Precedence has to be
+        // settled here rather than by drawing over the other: this one is a
+        // ToolTipManager popup in its own window, so it floats above anything
+        // the overlay paints no matter what order they are drawn in.
+        //
+        // Every other column is untouched — the early return is the ONLY new
+        // path. Both sides ask ColumnLayout.isInSelectedColumn on the same
+        // layout, so there is no boundary pixel at which both tooltips appear.
+        // The overlay additionally requires a visible cursor, which needs the
+        // same mouse motion this tooltip does, so the two arm together.
+        if (getChart() != null && getChart().getPlot() instanceof CombineNMAPlot) {
+            CombineNMAPlot.ColumnLayout layout
+                    = ((CombineNMAPlot) getChart().getPlot()).getLastColumnLayout();
+            if (layout != null && layout.isInSelectedColumn(e.getX(), e.getY())) {
+                return null;
+            }
+        }
         return super.getToolTipText(e);
     }
 

@@ -34,11 +34,13 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import javax.swing.SwingUtilities;
 import org.jfree.chart.entity.EntityCollection;
@@ -478,6 +480,10 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         // columns and rows are drawn.
         columnHeaderBounds.clear();
         rowHeaderBounds.clear();
+        // Dropped with the bounds caches: every early return below leaves no
+        // matrix on screen, so a layout retained from the last good frame would
+        // let the overlay resolve a column that is no longer drawn.
+        lastColumnLayout = null;
 
         if (nmaController.getSelectedStructure() == null) {
             drawEmptyDatasetMessage(g2d, area);
@@ -579,6 +585,22 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         Rectangle2D legend = new Rectangle2D.Double(
                 area.getWidth() - LEGEND_WIDHT, LEGEND_TOP_PADDING, LEGEND_WIDHT, LEGEND_HEIGHT);
         drawLegendSafely(g2d, org.jfree.ui.RectangleEdge.LEFT, legend);
+
+        // The rank legend's strip: the decoration column ABOVE the colour bar,
+        // flush with the top of the plot area so it sits beside the column
+        // header band rather than trailing off the bottom of the chart.
+        //
+        // The x and the lower bound are taken from the colour bar's own rect
+        // rather than re-derived, so the two stay in one column whatever the
+        // origin turns out to be — the inherited legend geometry ignores
+        // area.getX()/getY(), and a second derivation could disagree with it.
+        //
+        // Captured HERE because the shrink on the next line removes the
+        // decoration column from `area` and the strip would be unrecoverable.
+        Rectangle2D rankLegendArea = new Rectangle2D.Double(
+                legend.getX(), area.getY(), LEGEND_WIDHT,
+                legend.getY() - area.getY() - RANK_LEGEND_GAP);
+
         area.setFrame(area.getX(), area.getY(), area.getWidth() - LEGEND_WIDHT, area.getHeight());
 
         // Row-axis sizing (same as MatrixPlot)
@@ -725,6 +747,28 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         drawGateLayer(g2d, area, ordering, rowKeys, columnKeys.size(),
                 headerLeftPad, CAP_STRIP_HEIGHT, INNER_AXIS_OFFSET);
 
+        // The key to the cap strip's gradient, in the decoration column. Reads
+        // the same `ordering`, so it cannot describe a spectrum the caps did
+        // not draw, and draws nothing on exactly the frames the caps skip.
+        drawRankLegend(g2d, rankLegendArea, ordering);
+
+        // Publish what this frame put on screen, for the cursor overlay. Built
+        // from the same columnKeys list the loop above consumed, so entry i is
+        // the column at x = matrixArea.x + i * BLOCK_WIDTH by construction —
+        // the overlay resolves a column by arithmetic on this, never by calling
+        // getColumnKeys(), which would re-sort 64 columns and reassign the
+        // ordering on every mouse move.
+        List<NMACombination> drawnColumns = new ArrayList<>(columnKeys.size());
+        for (PropertyValue_OLD columnKey : columnKeys) {
+            IDataItem_OLD item = dataset.getColumnKeyDataItem(columnKey);
+            drawnColumns.add(item instanceof NMACombination ? (NMACombination) item : null);
+        }
+        lastColumnLayout = new ColumnLayout(drawnColumns,
+                new Rectangle2D.Double(area.getX() + headerLeftPad,
+                        TOP_AXIS_SIZE + 2 * INNER_AXIS_OFFSET + area.getY(),
+                        BLOCK_WIDTH * columnKeys.size(), BLOCK_HEIGHT * rowKeys.size()),
+                BLOCK_WIDTH);
+
         // Update cursor/interaction bookkeeping (copied from the original
         // draw() method's tail).
         Rectangle2D cursorArea = new Rectangle2D.Double(area.getX() + headerLeftPad,
@@ -858,6 +902,239 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         int g = (int) Math.round(237 + t * (95 - 237));
         int b = (int) Math.round(210 + t * (14 - 210));
         return new Color(r, g, b);
+    }
+
+    /** Clearance between the rank legend and the sphere-radius colour bar below it. */
+    private static final int RANK_LEGEND_GAP = 10;
+
+    /**
+     * Below this the strip cannot hold a title, a bar and two label rows, so
+     * the legend is omitted rather than drawn overlapping itself. The strip
+     * runs from the top of the plot area to the colour bar, i.e.
+     * (chart height / 2 - 110) tall, so this is reached at about 310px.
+     */
+    private static final int RANK_LEGEND_MIN_HEIGHT = 46;
+
+    /**
+     * The key to the rank spectrum: what the orange-to-pale cap gradient means,
+     * in gate-opening percent.
+     *
+     * <p>THE RAMP IS SAMPLED FROM {@link #capColor}, not re-specified as a
+     * {@code GradientPaint} between two endpoint colours. A gradient paint
+     * interpolates in its own space and would drift from the caps it claims to
+     * explain; sampling the same function per pixel cannot. 88 samples per
+     * frame is not worth optimising.</p>
+     *
+     * <p>ORIENTATION follows the chart, not the number line: deepest orange on
+     * the LEFT, because the columns are sorted best-first left to right and a
+     * key that ran the other way would have the reader tracking two directions
+     * at once.</p>
+     *
+     * <p>Draws nothing when {@code ordering} is null — the same condition under
+     * which no cap is drawn — so the legend cannot appear over a chart in
+     * mode-number order, or one whose table failed its provenance check.</p>
+     */
+    private void drawRankLegend(Graphics2D g2d, Rectangle2D strip,
+            NMACombinationDataset.GateOrdering ordering) {
+        if (ordering == null || strip == null
+                || strip.getHeight() < RANK_LEGEND_MIN_HEIGHT || strip.getWidth() < 40) {
+            return;
+        }
+        final double max = ordering.maxOpening;
+        final double min = ordering.minOpening;
+        // Both are seeded to infinity and only moved by a clean in-window row,
+        // so an untouched pair means the scan measured nothing cleanly. The cap
+        // strip is all grey in that case and there is no spectrum to explain.
+        if (Double.isInfinite(max) || Double.isInfinite(min)
+                || Double.isNaN(max) || Double.isNaN(min)) {
+            return;
+        }
+
+        Font oldFont = g2d.getFont();
+        Object oldHint = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        try {
+            g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            g2d.setFont(oldFont.deriveFont(9f));
+            FontMetrics fm = g2d.getFontMetrics();
+
+            final double pad = 6;
+            final double barX = strip.getX() + pad;
+            final double barW = strip.getWidth() - 2 * pad;
+            final double barH = 10;
+            double y = strip.getY() + fm.getAscent();
+
+            g2d.setColor(Color.DARK_GRAY);
+            g2d.drawString("Gate opening", (float) barX, (float) y);
+            y += 3;
+
+            // A degenerate span (one clean column, or all of them equal) has no
+            // ramp to show. Drawing one anyway would invent a spread the data
+            // does not have, so show the single value against a single swatch.
+            if (!(max > min)) {
+                double barY = y + fm.getHeight();
+                g2d.setColor(capColor(1.0));
+                g2d.fill(new Rectangle2D.Double(barX, barY, barW, barH));
+                g2d.setColor(new Color(150, 150, 150));
+                g2d.draw(new Rectangle2D.Double(barX, barY, barW, barH));
+                g2d.setColor(Color.BLACK);
+                String only = formatPercent(max);
+                g2d.drawString(only,
+                        (float) (barX + (barW - fm.stringWidth(only)) / 2),
+                        (float) (barY + barH + fm.getAscent() + 2));
+                return;
+            }
+
+            // The zero crossing, placed on the reversed axis: fraction from the
+            // left is (max - 0) / (max - min) because the left end is `max`.
+            // Only meaningful when zero is actually inside the measured span.
+            final boolean showZero = min < 0.0 && max > 0.0;
+            final double zeroX = barX + barW * (max / (max - min));
+
+            double barY = y + (showZero ? fm.getHeight() : 0);
+            if (showZero) {
+                g2d.setColor(Color.BLACK);
+                String zero = "0%";
+                float zx = (float) Math.max(barX,
+                        Math.min(zeroX - fm.stringWidth(zero) / 2.0,
+                                barX + barW - fm.stringWidth(zero)));
+                g2d.drawString(zero, zx, (float) (barY - 2));
+            }
+
+            // The ramp, sampled from capColor so it matches the caps exactly.
+            for (int px = 0; px < (int) barW; px++) {
+                double t = 1.0 - (px / Math.max(1.0, barW - 1.0));
+                g2d.setColor(capColor(t));
+                g2d.fill(new Rectangle2D.Double(barX + px, barY, 1.0, barH));
+            }
+            g2d.setColor(new Color(150, 150, 150));
+            g2d.draw(new Rectangle2D.Double(barX, barY, barW, barH));
+
+            if (showZero) {
+                g2d.setColor(Color.BLACK);
+                g2d.draw(new Line2D.Double(zeroX, barY - 1, zeroX, barY + barH + 1));
+            }
+
+            // The two extremes, at the ends they describe. Dropped a point when
+            // they would collide, rather than overlapping into an unreadable
+            // smear at a narrow chart width.
+            String hi = formatPercent(max);
+            String lo = formatPercent(min);
+            if (fm.stringWidth(hi) + fm.stringWidth(lo) + 6 > barW) {
+                g2d.setFont(oldFont.deriveFont(8f));
+                fm = g2d.getFontMetrics();
+            }
+            g2d.setColor(Color.BLACK);
+            float labelY = (float) (barY + barH + fm.getAscent() + 2);
+            g2d.drawString(hi, (float) barX, labelY);
+            g2d.drawString(lo, (float) (barX + barW - fm.stringWidth(lo)), labelY);
+        } finally {
+            g2d.setFont(oldFont);
+            if (oldHint != null) {
+                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldHint);
+            }
+        }
+    }
+
+    /**
+     * A gate opening as the chart and the log both write it: signed, one
+     * decimal, US locale so a decimal point does not become a comma on a
+     * European desktop and stop matching the {@code GATESCAN_} log lines.
+     */
+    static String formatPercent(double value) {
+        return String.format(Locale.US, "%+.1f%%", value);
+    }
+
+    // ========================================================================
+    // Per-draw column layout — the overlay's read model
+    // ========================================================================
+    /**
+     * What the last completed draw put on screen, as the cursor overlay and the
+     * tooltip suppression both need to read it.
+     *
+     * <p>WHY A SNAPSHOT RATHER THAN A LIVE QUERY. The obvious way to ask "which
+     * column is at this x" is {@code dataset.getColumnKeys()}, but that method
+     * re-sorts every column and REASSIGNS {@code gateOrdering} on each call. At
+     * mouse-move rate that is 64 columns re-sorted per frame and the base
+     * layer's ordering mutated underneath it. Publishing the result of the sort
+     * that actually drew, once per frame, costs one list build and removes the
+     * hazard entirely.</p>
+     *
+     * <p>Null until the first successful matrix draw, and cleared whenever the
+     * dataset changes, so a stale layout can never resolve a column.</p>
+     */
+    private volatile ColumnLayout lastColumnLayout = null;
+
+    /**
+     * @return the last drawn column layout, or null if the matrix has not been
+     * drawn since the dataset last changed
+     */
+    public ColumnLayout getLastColumnLayout() {
+        return lastColumnLayout;
+    }
+
+    /** Immutable snapshot of one frame's column geometry. */
+    public static final class ColumnLayout {
+
+        private final List<NMACombination> columns;
+        private final Rectangle2D matrixArea;
+        private final double blockWidth;
+
+        ColumnLayout(List<NMACombination> columns, Rectangle2D matrixArea, double blockWidth) {
+            this.columns = Collections.unmodifiableList(columns);
+            this.matrixArea = matrixArea;
+            this.blockWidth = blockWidth;
+        }
+
+        /**
+         * The data cells' rectangle — NOT {@link
+         * CombineNMAPlot#getCursorsPlotArea()}, whose
+         * height is a bottom coordinate and so extends below the matrix.
+         *
+         * @return the matrix bounds in chart-panel coordinates
+         */
+        public Rectangle2D getMatrixArea() {
+            return (Rectangle2D) matrixArea.clone();
+        }
+
+        /**
+         * @param x a chart-panel x coordinate
+         * @return the column index under it, or -1 when outside the matrix
+         */
+        public int indexAt(double x) {
+            if (blockWidth <= 0 || columns.isEmpty()) {
+                return -1;
+            }
+            int index = (int) Math.floor((x - matrixArea.getX()) / blockWidth);
+            return index < 0 || index >= columns.size() ? -1 : index;
+        }
+
+        /**
+         * @param x a chart-panel x coordinate
+         * @return the combination in that column, or null
+         */
+        public NMACombination combinationAt(double x) {
+            int index = indexAt(x);
+            return index < 0 ? null : columns.get(index);
+        }
+
+        /**
+         * The single definition of "this point is inside a selected column",
+         * shared by the overlay that draws the gate tooltip and the panel that
+         * suppresses the per-cell one. Two tests could disagree at a boundary
+         * pixel and show both tooltips, or neither.
+         *
+         * @param x chart-panel x
+         * @param y chart-panel y
+         * @return true when the point is on a data cell of a selected column
+         */
+        public boolean isInSelectedColumn(double x, double y) {
+            if (!matrixArea.contains(x, y)) {
+                return false;
+            }
+            NMACombination combo = combinationAt(x);
+            return combo != null && combo.isSelected();
+        }
     }
 
     /** Diagonal grey hatch, for a column the scan could not measure cleanly. */
@@ -1023,6 +1300,7 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         hoveredCombination = null;
         columnHeaderBounds.clear();
         rowHeaderBounds.clear();
+        lastColumnLayout = null;
         SwingUtilities.invokeLater(this::fireChangeEvent);
     }
 
