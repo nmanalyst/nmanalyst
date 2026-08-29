@@ -268,6 +268,17 @@ public final class SignScanBatch {
         final Map<String, AllAtomGateEstimator.Result> gateRows = new LinkedHashMap<>();
         final Map<String, List<Integer>> gatePhases = new LinkedHashMap<>();
 
+        // Per-combination frame series, kept for the sensitivity re-read after
+        // the loop. The frames are measured either way -- this only stops them
+        // being discarded -- so a table at another window costs no geometry.
+        // Nothing here reaches GateScanTable; the stamped table is unchanged.
+        final Map<String, List<AllAtomGateEstimator.FrameValue>> gateFrames = new LinkedHashMap<>();
+
+        // Mode orthogonality, once. The six eigenvectors do not change across the
+        // 32 combinations -- only the signs applied to them do -- so this is a
+        // property of the mode set, not of any sweep.
+        logModeOverlap(modes, display);
+
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
 
@@ -355,12 +366,14 @@ public final class SignScanBatch {
             // Purely additive: the export below is unchanged and still runs.
             if (gate != null) {
                 try {
+                    List<AllAtomGateEstimator.FrameValue> frames = new ArrayList<>();
                     AllAtomGateEstimator.Result r = AllAtomGateEstimator.estimate(
                             controller, tunnel, referenceAllAtom,
                             modeTraj.getCurrSnapMapBySnapId(),
                             AllAtomGateEstimator.coefficientsByFrameIndex(
                                     AMPLITUDE, modeTraj.getTrajRangeNegPos()),
-                            gateIndex, refBaseR, lining, null);
+                            gateIndex, refBaseR, lining, frames);
+                    gateFrames.put(label, frames);
                     gateRows.put(label, r);
                     gatePhases.put(label, signedModeNumbers(display, signs));
                     LOG.info("GATESCAN_ROW " + label
@@ -396,6 +409,13 @@ public final class SignScanBatch {
         } else if (gate != null) {
             LOG.warning("GATESCAN_NOT_STAMPED no rows were measured; the controller"
                     + " table is left as it was.");
+        }
+
+        // AFTER the stamp, so nothing above moves: GATESCAN_ROW, GATESCAN_GATE,
+        // GATESCAN_POOL and GATESCAN_COMPUTED keep their content and their place
+        // in the log. Pure re-read of frames already measured.
+        if (gate != null && !gateFrames.isEmpty()) {
+            logWindowSensitivity(gateFrames, refBaseR);
         }
 
         LOG.info("SIGNSCAN_END passed=" + passed.size() + " failed=" + failed.size());
@@ -485,6 +505,468 @@ public final class SignScanBatch {
         LOG.warning("GATESCAN_REF no reference snapshot could be resolved for "
                 + tunnel.getName() + "; the gate will not be established.");
         return -1;
+    }
+
+    // =====================================================================
+    // Window sensitivity — log only, nothing persisted
+    // =====================================================================
+    /**
+     * The one widening that actually admits a frame, and therefore the only
+     * window worth comparing the production one against combination by
+     * combination. Named rather than repeated so the array and the comparison
+     * cannot drift apart.
+     */
+    static final double WIDENED_WINDOW = 2.18;
+
+    /**
+     * The cutoffs re-read after the scan. {@link AllAtomGateEstimator#RMSD_WINDOW}
+     * is the production one and the baseline the others are compared against.
+     *
+     * <p>WHY 2.18 IS IN THIS LIST. On a 9-frame sweep at amplitude 25 the Ca-RMSD
+     * lands on a coarse ladder -- 0.72, 1.45, 2.17, 2.90 A on 4TPO -- so a cutoff
+     * only changes the answer when it crosses a rung. 1.5 and 2.0 sit in the SAME
+     * gap between 1.45 and 2.17, which means the 2.00 line can only ever restate
+     * the 1.50 line, and its "rank stable" would be true because nothing was
+     * admitted rather than because the ranking is robust. 2.18 clears the 2.17
+     * rung with margin against float noise while staying well below 2.90, so it
+     * admits exactly one more frame per direction and is the first widening that
+     * can actually move the answer.</p>
+     *
+     * <p>The ladder is structure- and amplitude-dependent; {@code GATESCAN_RMSD_REACH}
+     * and {@code GATESCAN_FRAME_DUMP} report where the rungs actually fell, so a
+     * reader can see whether 2.18 landed between them on THIS run rather than
+     * assuming it did.</p>
+     */
+    private static final double[] SENSITIVITY_WINDOWS
+            = {1.0, AllAtomGateEstimator.RMSD_WINDOW, 2.0, WIDENED_WINDOW};
+
+    /** How deep the ranked comparison goes. */
+    private static final int SENSITIVITY_TOP_N = 6;
+
+    /**
+     * Which combinations change their window-edge status between the production
+     * window and the one widening that admits a frame.
+     *
+     * <p>WHY THE PER-COMBINATION VIEW EARNS ITS OWN LINES. {@code edgeCount} on
+     * the two sensitivity lines is a total, and totals hide substitution: thirteen
+     * before and thirteen after can be the same thirteen or a completely different
+     * thirteen. The edge flag is what marks a published opening as a FLOOR rather
+     * than a maximum, so which rows carry it is the claim, not how many.</p>
+     *
+     * <p>Reads the {@code PeakSelection}s the sensitivity pass already computed
+     * for both windows. Nothing is re-selected and no geometry is touched.</p>
+     *
+     * <p>A combination with no clean peak at a window has {@code windowEdge}
+     * false there, so a row that gains or loses a peak between the two windows
+     * shows up here as a status change — which is the right reading: it was not
+     * flagged, and now it is, or the reverse.</p>
+     */
+    private static void logEdgeStatusChanges(WindowSummary base, WindowSummary widened) {
+        if (base == null || widened == null) {
+            return;
+        }
+        int changed = 0;
+        for (Map.Entry<String, AllAtomGateEstimator.PeakSelection> e : base.byKey.entrySet()) {
+            AllAtomGateEstimator.PeakSelection a = e.getValue();
+            AllAtomGateEstimator.PeakSelection b = widened.byKey.get(e.getKey());
+            if (b == null || a.windowEdge == b.windowEdge) {
+                continue;
+            }
+            changed++;
+            LOG.info(String.format(
+                    "GATESCAN_EDGE_CHANGE key=%s edge_at_%.2f=%b peak_%.2f=%s"
+                    + " edge_at_%.2f=%b peak_%.2f=%s atom_%.2f=%s atom_%.2f=%s",
+                    e.getKey(),
+                    AllAtomGateEstimator.RMSD_WINDOW, a.windowEdge,
+                    AllAtomGateEstimator.RMSD_WINDOW, peakTriple(a),
+                    WIDENED_WINDOW, b.windowEdge,
+                    WIDENED_WINDOW, peakTriple(b),
+                    AllAtomGateEstimator.RMSD_WINDOW, constraintAtomOf(a),
+                    WIDENED_WINDOW, constraintAtomOf(b)));
+        }
+        if (changed == 0) {
+            LOG.info(String.format("GATESCAN_EDGE_CHANGE none (all %d identical"
+                    + " between window=%.2f and window=%.2f)",
+                    base.byKey.size(), AllAtomGateEstimator.RMSD_WINDOW, WIDENED_WINDOW));
+        }
+    }
+
+    /** {@code coeff,gate,opening%} for one selection, or {@code none} when it has no peak. */
+    private static String peakTriple(AllAtomGateEstimator.PeakSelection sel) {
+        if (!sel.cleanInWindow) {
+            return "none";
+        }
+        return String.format("%+.4f,%.4f,%+.1f%%",
+                sel.peak.coeff, sel.peak.gateRadius, sel.openingPct);
+    }
+
+    private static String constraintAtomOf(AllAtomGateEstimator.PeakSelection sel) {
+        if (!sel.cleanInWindow || sel.peak.constraintAtom == null) {
+            return "none";
+        }
+        return sel.peak.constraintAtom;
+    }
+
+    /** One window's answer, so they can all be compared before any is logged. */
+    private static final class WindowSummary {
+
+        String winnerKey = "none";
+        double winnerGate = Double.NaN;
+        double winnerOpening = Double.NaN;
+        String winnerAtom = "none";
+        int cleanCount = 0;
+        int edgeCount = 0;
+        final List<String> top = new ArrayList<>();
+
+        /**
+         * Every combination's selection at this window, clean or not, so two
+         * windows can be compared per combination without re-running selectPeak.
+         */
+        final Map<String, AllAtomGateEstimator.PeakSelection> byKey = new LinkedHashMap<>();
+    }
+
+    /**
+     * Re-derives the ranking at each window in {@link #SENSITIVITY_WINDOWS} and
+     * logs one line per window.
+     *
+     * <p>WHY THIS IS FREE. Every frame was already measured during the scan; the
+     * window only decides which of those measurements is allowed to be the peak.
+     * So this is arithmetic over {@code FrameValue}s already in memory — no
+     * re-sweep, no {@code compSphereVecLocal} call, no geometry of any kind.</p>
+     *
+     * <p>WHAT IT IS FOR. The 1.5 A window is a modelling choice, not a
+     * measurement. A reader is entitled to know whether the winner and the
+     * leading order survive moving it. If the top of the ranking is stable from
+     * 1.0 to 2.0 A the choice is not doing the work; if it is not stable, that
+     * has to be stated rather than discovered later.</p>
+     *
+     * <p>The 1.5 A line is emitted by exactly the same code as the other two, so
+     * it doubles as a self-check: it must reproduce what {@code GATESCAN_ROW} and
+     * {@code GATESCAN_COMPUTED} already reported for this run.</p>
+     */
+    private static void logWindowSensitivity(
+            Map<String, List<AllAtomGateEstimator.FrameValue>> framesByKey, double refBaseR) {
+
+        Map<Double, WindowSummary> byWindow = new LinkedHashMap<>();
+        for (double window : SENSITIVITY_WINDOWS) {
+            byWindow.put(window, summariseWindow(framesByKey, window, refBaseR));
+        }
+        List<String> baseTop = byWindow.get(AllAtomGateEstimator.RMSD_WINDOW).top;
+
+        for (double window : SENSITIVITY_WINDOWS) {
+            WindowSummary s = byWindow.get(window);
+            StringBuilder sb = new StringBuilder();
+            sb.append(String.format("GATESCAN_SENSITIVITY window=%.2f winner=%s", window, s.winnerKey));
+            if (s.cleanCount > 0) {
+                sb.append(String.format(" winnerGate=%.4f winnerOpening=%+.1f%% winnerAtom=%s",
+                        s.winnerGate, s.winnerOpening, s.winnerAtom));
+            } else {
+                sb.append(" winnerGate=none winnerOpening=none winnerAtom=none");
+            }
+            sb.append(" cleanCount=").append(s.cleanCount).append('/').append(framesByKey.size());
+            sb.append(" edgeCount=").append(s.edgeCount);
+            sb.append(" top").append(SENSITIVITY_TOP_N).append('=').append(s.top);
+
+            if (window != AllAtomGateEstimator.RMSD_WINDOW) {
+                int divergence = firstDivergenceRank(s.top, baseTop);
+                sb.append(" rankStableTop").append(SENSITIVITY_TOP_N)
+                        .append("VsBase15=").append(divergence < 0);
+                sb.append(" firstDivergenceRank=")
+                        .append(divergence < 0 ? "none" : String.valueOf(divergence));
+            }
+            LOG.info(sb.toString());
+        }
+
+        logEdgeStatusChanges(byWindow.get(AllAtomGateEstimator.RMSD_WINDOW),
+                byWindow.get(WIDENED_WINDOW));
+        logRmsdReach(framesByKey);
+        logFrameSeriesDump(framesByKey);
+    }
+
+    /**
+     * Every retained frame of ONE combination, unsummarised.
+     *
+     * <p>WHY A DUMP AND NOT A STATISTIC. Every other line here reports a maximum,
+     * a count or a rank — all of which are the same whether the series holds nine
+     * frames or nine hundred, and all of which would look identical if the
+     * capture were silently dropping frames. This prints the series itself so the
+     * grid can be read directly: how many frames were retained, at which
+     * coefficients, and how far each one travelled. It is the line that would
+     * expose a short or misaligned capture, which no aggregate can.</p>
+     *
+     * <p>The FIRST combination in insertion order, i.e. mask 0, so the choice does
+     * not depend on the results and the same combination is dumped every run.
+     * Ordered by coefficient rather than by frame index: the grid runs
+     * {@code -A .. 0 .. +A} and reading it that way makes a gap obvious.</p>
+     *
+     * <p>NOTE the count here is the MEASUREMENT series — the forward frames the
+     * estimator saw. It is NOT the {@code frames=} in {@code SIGNSCAN_PASSED},
+     * which counts PDB files written over the whole structure trajectory,
+     * mirrored leg included, and is roughly twice as large.</p>
+     */
+    private static void logFrameSeriesDump(
+            Map<String, List<AllAtomGateEstimator.FrameValue>> framesByKey) {
+
+        Map.Entry<String, List<AllAtomGateEstimator.FrameValue>> first
+                = framesByKey.entrySet().iterator().next();
+        String key = first.getKey();
+        List<AllAtomGateEstimator.FrameValue> values
+                = new ArrayList<>(first.getValue());
+
+        Collections.sort(values, new Comparator<AllAtomGateEstimator.FrameValue>() {
+            @Override
+            public int compare(AllAtomGateEstimator.FrameValue a, AllAtomGateEstimator.FrameValue b) {
+                return Double.compare(a.coeff, b.coeff);
+            }
+        });
+
+        LOG.info("GATESCAN_FRAME_DUMP key=" + key + " retainedFrames=" + values.size()
+                + " (the measurement series; SIGNSCAN_PASSED frames= counts exported"
+                + " PDBs over the whole trajectory and is a different number)");
+        for (AllAtomGateEstimator.FrameValue v : values) {
+            LOG.info(String.format("GATESCAN_FRAME_DUMP_ROW key=%s frameIndex=%d"
+                    + " coeff=%+.2f rmsdCA=%.4f gateRadius=%.4f",
+                    key, v.frameIndex, v.coeff, v.rmsdCA, v.gateRadius));
+        }
+    }
+
+    /**
+     * How far the sweep actually travelled, over EVERY frame of every
+     * combination — in-window or not.
+     *
+     * <p>WHY THIS SITS BESIDE THE SENSITIVITY LINES. Widening the window from 1.5
+     * to 2.0 A can only change the answer if frames exist out there to be
+     * admitted. If no combination ever reaches beyond 1.5 A then the 2.00 line is
+     * identical to the 1.50 line for a trivial reason — nothing was excluded —
+     * and reporting it as "rank stable" would overstate the evidence. This line
+     * says which of the two it is, and it is the only place the out-of-window
+     * frames are described at all.</p>
+     *
+     * <p>{@code minOfPerComboMax} answers the companion question: is every
+     * combination capped near the same ceiling, or does the reach vary? A tight
+     * spread means the amplitude, not the mode content, sets how far the sweep
+     * goes.</p>
+     *
+     * <p>NaN RMSDs are skipped rather than propagated: a frame that could not be
+     * compared has no reach, and letting it poison the maximum would report the
+     * failure as a distance.</p>
+     */
+    private static void logRmsdReach(
+            Map<String, List<AllAtomGateEstimator.FrameValue>> framesByKey) {
+
+        double globalMax = Double.NaN;
+        double minOfPerComboMax = Double.NaN;
+        int above15 = 0;
+        int above20 = 0;
+
+        for (List<AllAtomGateEstimator.FrameValue> values : framesByKey.values()) {
+            double comboMax = Double.NaN;
+            for (AllAtomGateEstimator.FrameValue v : values) {
+                if (Double.isNaN(v.rmsdCA)) {
+                    continue;
+                }
+                if (Double.isNaN(comboMax) || v.rmsdCA > comboMax) {
+                    comboMax = v.rmsdCA;
+                }
+            }
+            if (Double.isNaN(comboMax)) {
+                continue;
+            }
+            if (Double.isNaN(globalMax) || comboMax > globalMax) {
+                globalMax = comboMax;
+            }
+            if (Double.isNaN(minOfPerComboMax) || comboMax < minOfPerComboMax) {
+                minOfPerComboMax = comboMax;
+            }
+            if (comboMax > 1.5) {
+                above15++;
+            }
+            if (comboMax > 2.0) {
+                above20++;
+            }
+        }
+
+        LOG.info(String.format("GATESCAN_RMSD_REACH globalMaxRmsd=%.4f"
+                + " countMaxAbove1_5=%d/%d countMaxAbove2_0=%d/%d minOfPerComboMax=%.4f",
+                globalMax, above15, framesByKey.size(), above20, framesByKey.size(),
+                minOfPerComboMax));
+    }
+
+    /** One window's winner, counts and ranked head, over every combination. */
+    private static WindowSummary summariseWindow(
+            Map<String, List<AllAtomGateEstimator.FrameValue>> framesByKey,
+            double window, double refBaseR) {
+
+        // Ranked by openingPct, which is monotone in gateRadius at a fixed
+        // refBaseR, so this is the same order the stamped table ranks by.
+        List<Map.Entry<String, Double>> ranked = new ArrayList<>();
+        WindowSummary s = new WindowSummary();
+
+        for (Map.Entry<String, List<AllAtomGateEstimator.FrameValue>> e : framesByKey.entrySet()) {
+            AllAtomGateEstimator.PeakSelection sel
+                    = AllAtomGateEstimator.selectPeak(e.getValue(), window, refBaseR);
+            // Recorded before the clean check: a combination with no peak has an
+            // edge status too (false), and a comparison that silently skipped it
+            // could not tell "unchanged" from "not looked at".
+            s.byKey.put(e.getKey(), sel);
+            if (!sel.cleanInWindow) {
+                continue;
+            }
+            s.cleanCount++;
+            if (sel.windowEdge) {
+                s.edgeCount++;
+            }
+            ranked.add(new java.util.AbstractMap.SimpleEntry<>(e.getKey(), sel.openingPct));
+            if (Double.isNaN(s.winnerOpening) || sel.openingPct > s.winnerOpening) {
+                s.winnerKey = e.getKey();
+                s.winnerOpening = sel.openingPct;
+                s.winnerGate = sel.peak.gateRadius;
+                s.winnerAtom = sel.peak.constraintAtom == null ? "none" : sel.peak.constraintAtom;
+            }
+        }
+
+        Collections.sort(ranked, new Comparator<Map.Entry<String, Double>>() {
+            @Override
+            public int compare(Map.Entry<String, Double> a, Map.Entry<String, Double> b) {
+                return Double.compare(b.getValue(), a.getValue());
+            }
+        });
+        for (int i = 0; i < Math.min(SENSITIVITY_TOP_N, ranked.size()); i++) {
+            s.top.add(ranked.get(i).getKey());
+        }
+        return s;
+    }
+
+    /**
+     * @return the 1-based rank at which two ranked heads first differ, or -1 when
+     * they are identical over their common length AND the same length
+     */
+    private static int firstDivergenceRank(List<String> a, List<String> b) {
+        int n = Math.min(a.size(), b.size());
+        for (int i = 0; i < n; i++) {
+            if (!a.get(i).equals(b.get(i))) {
+                return i + 1;
+            }
+        }
+        return a.size() == b.size() ? -1 : n + 1;
+    }
+
+    // =====================================================================
+    // Mode orthogonality — log only, once per scan
+    // =====================================================================
+    /**
+     * Raw pairwise dot products of the modes' own eigenvectors at the reference.
+     *
+     * <p>NOT NORMALISED, deliberately. The diagonal is each mode's own
+     * sum-of-squares, so a reader can see whether the stored vectors are unit
+     * length rather than being told they are. {@link #logModeOverlap} divides the
+     * off-diagonals by {@code sqrt(d_i * d_j)} to report a bounded cosine, and
+     * prints the raw diagonal beside it.</p>
+     *
+     * <p>The atom set is mode 0's key set. Every mode is initialised from the same
+     * {@code caAtomListFilter} list, so the six maps share their keys by identity;
+     * a key missing from another mode is skipped and would show up as a diagonal
+     * that does not match its neighbours.</p>
+     *
+     * @param modes the modes in {@code getNmaSet()} order
+     * @return an n x n matrix of raw dot products, or null when unavailable
+     */
+    static double[][] modeOverlapMatrix(List<NMA> modes) {
+        if (modes == null || modes.isEmpty()) {
+            return null;
+        }
+        int n = modes.size();
+        List<Map<Atom, Vector3f>> vectors = new ArrayList<>(n);
+        for (NMA mode : modes) {
+            Map<Atom, Vector3f> map = mode == null ? null : mode.getModeAtomMap();
+            if (map == null || map.isEmpty()) {
+                return null;
+            }
+            vectors.add(map);
+        }
+
+        double[][] out = new double[n][n];
+        for (int i = 0; i < n; i++) {
+            for (int j = i; j < n; j++) {
+                double dot = 0.0;
+                for (Map.Entry<Atom, Vector3f> e : vectors.get(i).entrySet()) {
+                    Vector3f other = vectors.get(j).get(e.getKey());
+                    if (other == null) {
+                        continue;
+                    }
+                    Vector3f v = e.getValue();
+                    dot += (double) v.x * other.x + (double) v.y * other.y + (double) v.z * other.z;
+                }
+                out[i][j] = dot;
+                out[j][i] = dot;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Logs the six modes' self-overlap matrix, once, before any sweep.
+     *
+     * <p>WHAT THIS IS AND IS NOT. It is a self-overlap of the reference
+     * eigenvectors against each other: are the six modes being combined actually
+     * independent directions? It is NOT a decay measurement — nothing is compared
+     * against a displaced geometry, and no mode is recomputed anywhere along the
+     * trajectory. A clean diagonal here says the decomposition is orthonormal at
+     * the reference; it says nothing about whether the modes stay meaningful at
+     * amplitude.</p>
+     *
+     * <p>The elastic network is built over Cα only, so these vectors are the whole
+     * eigenvector rather than a slice of a larger decomposition, and the
+     * off-diagonals are expected at numerical-noise level. A non-trivial value
+     * would mean the decomposition itself is not orthogonal — which is why the
+     * numbers are printed rather than asserted.</p>
+     */
+    private static void logModeOverlap(List<NMA> modes, int[] display) {
+        double[][] m = modeOverlapMatrix(modes);
+        if (m == null) {
+            LOG.warning("GATESCAN_MODE_OVERLAP unavailable: a selected mode has no"
+                    + " eigenvector map. The scan continues; only this diagnostic is skipped.");
+            return;
+        }
+        int n = m.length;
+
+        StringBuilder diag = new StringBuilder("[");
+        for (int i = 0; i < n; i++) {
+            diag.append(i == 0 ? "" : ",").append(String.format("%.6f", m[i][i]));
+        }
+        diag.append(']');
+
+        double maxAbs = 0.0;
+        int maxI = -1;
+        int maxJ = -1;
+        double sumAbs = 0.0;
+        int pairs = 0;
+        StringBuilder all = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                double denom = Math.sqrt(m[i][i] * m[j][j]);
+                double cos = denom > 0.0 ? m[i][j] / denom : Double.NaN;
+                sumAbs += Math.abs(cos);
+                pairs++;
+                if (Math.abs(cos) > maxAbs) {
+                    maxAbs = Math.abs(cos);
+                    maxI = i;
+                    maxJ = j;
+                }
+                all.append(pairs == 1 ? "" : " ")
+                        .append(display[i]).append('-').append(display[j])
+                        .append('=').append(String.format("%.3e", cos));
+            }
+        }
+
+        LOG.info("GATESCAN_MODE_OVERLAP modes=" + Arrays.toString(display)
+                + " diag=" + diag
+                + String.format(" maxOffDiag=%.3e", maxAbs)
+                + " maxOffDiagPair=" + (maxI < 0 ? "none" : display[maxI] + "-" + display[maxJ])
+                + String.format(" meanAbsOffDiag=%.3e", pairs == 0 ? 0.0 : sumAbs / pairs)
+                + " (diag is the raw sum of squares, NOT rescaled; off-diagonals are"
+                + " cosines, so they are bounded regardless of the stored scale)");
+        LOG.info("GATESCAN_MODE_OVERLAP_PAIRS " + all);
     }
 
     /**

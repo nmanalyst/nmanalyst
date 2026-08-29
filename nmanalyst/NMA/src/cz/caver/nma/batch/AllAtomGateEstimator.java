@@ -222,12 +222,6 @@ public final class AllAtomGateEstimator {
 
         Map<Atom, Vector3f> mid = midFrame(framesByIndex, coeffByFrameIndex);
 
-        // The window edge is the largest |coeff| that passes the window test, not
-        // a literal. The offline script hardcoded 12.50 because that is 4TPO's
-        // edge at K = 0.116; deriving it makes the flag mean the same thing on a
-        // structure with a different K, and reproduces 12.50 here.
-        double maxInWindowAbsCoeff = 0.0;
-
         List<FrameValue> values = new ArrayList<>();
         for (Map.Entry<Integer, Map<Atom, Vector3f>> e : framesByIndex.entrySet()) {
             int index = e.getKey();
@@ -238,10 +232,7 @@ public final class AllAtomGateEstimator {
             }
 
             double rmsd = rmsdCA(mid, frame);
-            boolean inWindow = coeff != 0.0 && !Double.isNaN(rmsd) && rmsd <= RMSD_WINDOW;
-            if (inWindow) {
-                maxInWindowAbsCoeff = Math.max(maxInWindowAbsCoeff, Math.abs(coeff));
-            }
+            boolean inWindow = isInWindow(coeff, rmsd, RMSD_WINDOW);
 
             // THE PARALLEL CALL. recordSphereMaps = false: no shared-state write.
             ArrayList<Vector4f> spheres = controller.compSphereVecLocal(
@@ -261,12 +252,93 @@ public final class AllAtomGateEstimator {
             perFrameOut.addAll(values);
         }
 
+        PeakSelection selection = selectPeak(values, RMSD_WINDOW, refBaseR);
+        if (selection.peak == null) {
+            return Result.none();
+        }
+
+        FrameValue best = selection.peak;
+        boolean inLining = best.constraintAtomObject != null
+                && liningResidues != null
+                && liningResidues.contains(best.constraintAtomObject.getResidue());
+
+        return Result.peak(best.coeff, best.gateRadius, selection.openingPct,
+                best.constraintAtom, inLining, selection.windowEdge);
+    }
+
+    // ------------------------------------------------------- the window gate
+
+    /**
+     * The window test, in one place so the production path and any re-read at
+     * another cutoff cannot drift apart.
+     *
+     * <p>The zero-coefficient frame is excluded regardless of its RMSD: it is the
+     * reference, not a measurement of displacement.</p>
+     */
+    static boolean isInWindow(double coeff, double rmsdCA, double window) {
+        return coeff != 0.0 && !Double.isNaN(rmsdCA) && rmsdCA <= window;
+    }
+
+    /** What a window cutoff selects out of one combination's frame series. */
+    static final class PeakSelection {
+
+        /** The winning frame, or null when no frame is both gate-clean and in-window. */
+        final FrameValue peak;
+        /** True when the peak sits at the largest in-window |coefficient|. */
+        final boolean windowEdge;
+        /** {@code 100 * (gateRadius - refBaseR) / refBaseR}, or NaN when there is no peak. */
+        final double openingPct;
+        final boolean cleanInWindow;
+
+        private PeakSelection(FrameValue peak, boolean windowEdge, double openingPct) {
+            this.peak = peak;
+            this.windowEdge = windowEdge;
+            this.openingPct = openingPct;
+            this.cleanInWindow = peak != null;
+        }
+    }
+
+    /**
+     * Selects one combination's peak at a given harmonic window.
+     *
+     * <p>EXTRACTED SO THE TWO READERS CANNOT DIVERGE. {@link #estimate} calls this
+     * with {@link #RMSD_WINDOW}, and it is the only peak-selection code there is;
+     * a sensitivity re-read at another cutoff calls the same method with a
+     * different window over the same {@link FrameValue} list. Two implementations
+     * of "which frame is the peak" would be two chances for the published number
+     * and the sensitivity number to disagree for a reason no reader could see.</p>
+     *
+     * <p>RECOMPUTES THE WINDOW TEST rather than reading {@code FrameValue.inWindow},
+     * because that field was fixed at {@code RMSD_WINDOW} when the frame was
+     * measured. At {@code window == RMSD_WINDOW} the recomputation is the same
+     * expression over the same doubles, so it is bit-identical to the stored flag.</p>
+     *
+     * @param values one combination's per-frame measurements; may be empty
+     * @param window the Cα-RMSD cutoff in Angstrom
+     * @param refBaseR the zero-displacement gate radius; the opening denominator
+     */
+    static PeakSelection selectPeak(List<FrameValue> values, double window, double refBaseR) {
+        if (values == null || values.isEmpty()) {
+            return new PeakSelection(null, false, Double.NaN);
+        }
+
+        // The window edge is the largest |coeff| that passes the window test, not
+        // a literal. The offline script hardcoded 12.50 because that is 4TPO's
+        // edge at K = 0.116; deriving it makes the flag mean the same thing on a
+        // structure with a different K, and reproduces 12.50 here.
+        double maxInWindowAbsCoeff = 0.0;
+        for (FrameValue v : values) {
+            if (isInWindow(v.coeff, v.rmsdCA, window)) {
+                maxInWindowAbsCoeff = Math.max(maxInWindowAbsCoeff, Math.abs(v.coeff));
+            }
+        }
+
         // Peak: gate-clean (radius strictly above zero, i.e. an aperture exists)
         // and inside the harmonic window. A closed gate is a real measurement but
         // never a peak.
         FrameValue best = null;
         for (FrameValue v : values) {
-            if (!v.inWindow || v.gateRadius <= 0.0) {
+            if (!isInWindow(v.coeff, v.rmsdCA, window) || v.gateRadius <= 0.0) {
                 continue;
             }
             if (best == null || v.gateRadius > best.gateRadius) {
@@ -274,17 +346,12 @@ public final class AllAtomGateEstimator {
             }
         }
         if (best == null) {
-            return Result.none();
+            return new PeakSelection(null, false, Double.NaN);
         }
 
-        boolean inLining = best.constraintAtomObject != null
-                && liningResidues != null
-                && liningResidues.contains(best.constraintAtomObject.getResidue());
         boolean edge = Math.abs(Math.abs(best.coeff) - maxInWindowAbsCoeff) < 1e-9;
         double opening = 100.0 * (best.gateRadius - refBaseR) / refBaseR;
-
-        return Result.peak(best.coeff, best.gateRadius, opening,
-                best.constraintAtom, inLining, edge);
+        return new PeakSelection(best, edge, opening);
     }
 
     // ---------------------------------------------------------------- pieces
