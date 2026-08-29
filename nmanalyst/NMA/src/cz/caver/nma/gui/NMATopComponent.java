@@ -1070,6 +1070,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         trajSpanSpinner = new javax.swing.JSpinner();
         trajSpanAtomsLabel = new javax.swing.JLabel();
         nmaSlider = new javax.swing.JSlider();
+        cnmvPhaseReadoutLabel = new javax.swing.JLabel();
         jLabel6 = new javax.swing.JLabel();
         modeInfoLabel = new javax.swing.JLabel();
         computeTrajectoryJButton = new javax.swing.JButton();
@@ -1431,12 +1432,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         trajSpanAtomsLabel.setForeground(new java.awt.Color(102, 102, 102));
         org.openide.awt.Mnemonics.setLocalizedText(trajSpanAtomsLabel, "(5 atoms)");
 
-        nmaSlider.setMajorTickSpacing(1);
-        nmaSlider.setMaximum(10);
-        nmaSlider.setMinimum(1);
+        nmaSlider.setMajorTickSpacing(10);
+        nmaSlider.setMaximum(50);
+        nmaSlider.setMinimum(-50);
         nmaSlider.setPaintTicks(true);
         nmaSlider.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.nmaSlider.toolTipText")); // NOI18N
-        nmaSlider.setValue(5);
+        nmaSlider.setValue(10);
         nmaSlider.setMinimumSize(new java.awt.Dimension(120, 25));
         nmaSlider.setName("Amplitude"); // NOI18N
         nmaSlider.setRequestFocusEnabled(false);
@@ -1445,6 +1446,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaSliderStateChanged(evt);
             }
         });
+
+        cnmvPhaseReadoutLabel.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
+        org.openide.awt.Mnemonics.setLocalizedText(cnmvPhaseReadoutLabel, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.cnmvPhaseReadoutLabel.text")); // NOI18N
+        cnmvPhaseReadoutLabel.setToolTipText(org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.cnmvPhaseReadoutLabel.toolTipText")); // NOI18N
+        cnmvPhaseReadoutLabel.setVisible(false);
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel6, org.openide.util.NbBundle.getMessage(NMATopComponent.class, "NMATopComponent.jLabel6.text")); // NOI18N
 
@@ -1487,6 +1493,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, 1, Short.MAX_VALUE)
                         .addGap(6, 6, 6)
                         .addComponent(jLabel6))
+                    .addComponent(cnmvPhaseReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addGroup(jPanel8Layout.createSequentialGroup()
                         .addComponent(jPanel7, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                         .addGap(8, 8, 8)
@@ -1512,6 +1519,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     .addComponent(jLabel5)
                     .addComponent(nmaSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(jLabel6))
+                .addGap(4, 4, 4)
+                .addComponent(cnmvPhaseReadoutLabel)
                 .addGap(8, 8, 8)
                 .addGroup(jPanel8Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -1791,7 +1800,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }//GEN-LAST:event_advancedSettingsCheckBoxActionPerformed
 
     private void nmaSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_nmaSliderStateChanged
-        this.amplitude.setText(String.format("%d", this.getAmplitudeSliderValue()));
+        this.amplitude.setText(String.format(java.util.Locale.US, "%.1f", this.getAmplitudeSliderValue()));
     }//GEN-LAST:event_nmaSliderStateChanged
 
     private void trajToAllTunnelsCheckBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_trajToAllTunnelsCheckBoxActionPerformed
@@ -4385,6 +4394,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private javax.swing.JLabel nmaCorrelationsHeader;
     private javax.swing.JPanel nmaGetPanel;
     private javax.swing.JPanel nmaNMAPanel;
+    private javax.swing.JLabel cnmvPhaseReadoutLabel;
     private javax.swing.JSlider nmaSlider;
     private javax.swing.JPanel nmaTrajectoryPanel;
     private javax.swing.JLabel nmaVisualizationHeader;
@@ -6091,6 +6101,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
         refreshGUI(isTrajectoryExcluded);
 
+        // The phase selection is pushed on change, but a panel that was closed
+        // when the change happened never received it. Re-reading on every
+        // refresh makes the readout correct on open as well as on change.
+        refreshCnmvPhaseReadout();
+
         Structure structure = getSelectedStructure();
         if (structure == null) {
             setGUIEnabled(false, true, false);
@@ -6132,8 +6147,92 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
     }
 
-    public int getAmplitudeSliderValue() {
-        return ((int) this.nmaSlider.getValue());
+    /**
+     * Backing-integer steps per displayed amplitude unit. Identical to the
+     * SNMV's and the CNMV's constant of the same name, deliberately: the three
+     * sliders now express one quantity in one unit, so a value read off any of
+     * them means the same displacement.
+     * <p>
+     * HALF UNITS: backing -50..+50 maps to a displayed -25.0..+25.0.
+     */
+    private static final double AMPLITUDE_UNITS_PER_STEP = 2.0d;
+
+    /**
+     * The trajectory amplitude currently set on this panel, in DISPLAYED units.
+     * <p>
+     * WAS AN {@code int} BOUNDED 1..10. The slider could express neither a
+     * fractional amplitude nor a negative one, so this panel could not reach the
+     * amplitudes the gate scan sweeps (peak coefficients run to +/-25) nor
+     * reverse the sweep direction. Widening it to the shared half-unit
+     * convention makes the number here comparable with the two chart panels'.
+     * <p>
+     * The return type changed with it. Every caller took the value as a float
+     * anyway — the two {@code ModeTrajectory.Builder.amplitude(float)} sites —
+     * except the label formatter, which is updated alongside.
+     *
+     * @return the displayed amplitude, i.e. the slider position over the divisor
+     */
+    public float getAmplitudeSliderValue() {
+        return (float) (this.nmaSlider.getValue() / AMPLITUDE_UNITS_PER_STEP);
+    }
+
+    /**
+     * Shows or hides the CNMV phase readout from the controller's current
+     * {@code activeCnmvPhaseSelection}.
+     *
+     * <p>ABSENT, NOT BLANK, when no column is selected. A dash or an empty
+     * label would claim there is a phase state to report and that it is empty;
+     * the honest rendering of "this panel is computing all-positive, as it
+     * always has" is for the row not to be there at all.</p>
+     *
+     * <p>The readout is the only warning that this panel's trajectory button
+     * will NOT produce the in-phase deformation it produced for the whole life
+     * of the application. It is therefore driven from the same field the
+     * computation reads, not from a copy.</p>
+     */
+    public void refreshCnmvPhaseReadout() {
+        if (cnmvPhaseReadoutLabel == null) {
+            return;
+        }
+        Runnable apply = () -> {
+            NMACombination phases = nmaController.getActiveCnmvPhaseSelection();
+            boolean show = phases != null && phases.getPhases() != null
+                    && !phases.getPhases().isEmpty();
+            if (show) {
+                cnmvPhaseReadoutLabel.setText("Combine Chart phases: " + signedModeList(phases));
+            }
+            cnmvPhaseReadoutLabel.setVisible(show);
+            cnmvPhaseReadoutLabel.getParent().revalidate();
+            cnmvPhaseReadoutLabel.getParent().repaint();
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            apply.run();
+        } else {
+            SwingUtilities.invokeLater(apply);
+        }
+    }
+
+    /**
+     * {@code [11, 33, 36, -61, 63, 69]} — the same signed form the CNMV column
+     * header and the gate tooltip use, so the two panels can be read against
+     * each other without translation.
+     */
+    private static String signedModeList(NMACombination comb) {
+        StringBuilder sb = new StringBuilder("[");
+        java.util.Iterator<NMA> modes = comb.getNmaSet().iterator();
+        java.util.Iterator<Float> phases = comb.getPhases().iterator();
+        boolean first = true;
+        while (modes.hasNext() && phases.hasNext()) {
+            if (!first) {
+                sb.append(", ");
+            }
+            int number = modes.next().getNumber() + 1;
+            Float phase = phases.next();
+            boolean neg = phase != null && !Float.isNaN(phase) && phase < 0f;
+            sb.append(neg ? "-" : "").append(number);
+            first = false;
+        }
+        return sb.append("]").toString();
     }
 
     public int getModeRangeSliderValueLower() {

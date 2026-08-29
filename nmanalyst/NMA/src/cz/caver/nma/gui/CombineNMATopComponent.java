@@ -13,6 +13,8 @@ import com.caversoft.tunnel.controller.TunnelListener;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.GateScanLookup;
+import cz.caver.nma.NMACombinationDataset;
+import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -179,10 +181,65 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             }
             return;
         }
+        // "Gate opening (rank)" with no table that vouches for this chart used to
+        // be accepted in silence: the flag was set, the chart repainted, and
+        // applyGateOpeningOrder returned early leaving mode-number order on
+        // screen. Nothing said why, so the control read as broken.
+        //
+        // Vetoed rather than left selected, because the combo is meant to state
+        // what the chart IS ordered by, and letting it say "Gate opening (rank)"
+        // over a mode-number chart makes it lie.
+        if (ORDER_GATE_OPENING.equals(sel) && !hasUsableGateScanTable()) {
+            LOG.info("CNMV_COLUMN_ORDER_CHANGED order=" + sel
+                    + " REJECTED — no gate-scan table matches this chart");
+            StatusDisplayer.getDefault().setStatusText(
+                    "No ranking data for this chart — run \"Rank by Gate Opening\" first.");
+            restoreColumnOrderSelection(lastValidColumnOrder != null
+                    ? lastValidColumnOrder : ORDER_MODE_NUMBER);
+            return;
+        }
+
+        LOG.info("CNMV_COLUMN_ORDER_CHANGED order=" + sel);
         lastValidColumnOrder = sel.toString();
         // Mirrors NMAController.setSorting: the dataset does not repaint itself
         // when an ordering flag changes, so the setter does it.
         nmaController.setCnmvOrderByGateOpening(ORDER_GATE_OPENING.equals(sel));
+    }
+
+    /**
+     * Whether a gate-scan table is loaded that vouches for the chart on screen.
+     *
+     * <p>Samples one combination from the COMBINE dataset's items rather than
+     * from {@code getColumnKeys()}, which re-sorts every column and reassigns
+     * the gate ordering on each call — not something a combo handler should
+     * cause. Any column carries the mode vector the provenance check compares.</p>
+     */
+    private boolean hasUsableGateScanTable() {
+        IDataset<? extends IDataItem_OLD> ds = nmaController.getDataset(NMADataType.COMBINE);
+        if (!(ds instanceof NMACombinationDataset)) {
+            return false;
+        }
+        for (IDataItem_OLD item : ((NMACombinationDataset) ds).getDataItems()) {
+            if (item instanceof NMADataItem) {
+                NMACombination combo = ((NMADataItem) item).getModeCombination();
+                if (combo != null) {
+                    return GateScanLookup.tableMatchesChart(combo);
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Puts the combo back on {@code order} without re-entering the handler. */
+    private void restoreColumnOrderSelection(String order) {
+        SwingUtilities.invokeLater(() -> {
+            suppressComboHandlers = true;
+            try {
+                columnOrderComboBoxModel.setSelectedItem(order);
+            } finally {
+                suppressComboHandlers = false;
+            }
+        });
     }
 
     /**
@@ -374,43 +431,41 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         if (nmaTunnelPanel == null || combinationReadoutLabel == null || rmsdReadoutLabel == null) {
             return;
         }
+        buildGroupPanels();
+
         int available = nmaTunnelPanel.getWidth();
         if (available <= 0) {
             return;   // not laid out yet; the invokeLater in init() will retry
         }
 
-        // Width the WIDE arrangement needs, measured from the components rather
-        // than assumed, so it tracks the live readout text and the platform font.
-        int colA = Math.max(pref(compositionButton),
-                Math.max(pref(includeRigidWallMotionCheckBox) + 12 + pref(detailedHeadersCheckBox),
-                        pref(computeConformerTrajectoryButton)));
-        // Four rows share this column now. The Stage 2 combo was added to the form
-        // but not here, so `needed` under-measured and the WIDE arrangement was
-        // chosen at widths it does not fit in; the amplitude slider is by far the
-        // widest of the four, so leaving it out would repeat that.
-        int colB = Math.max(pref(tunnelPropertyCombinedLabel) + 8 + 141,
-                Math.max(pref(conformerAmplitudeLabel) + 8 + 140,
-                        Math.max(pref(chartAmplitudeLabel) + 8 + 220 + 8 + 40,
-                                pref(columnOrderLabel) + 8 + 141 + 12 + pref(rankByGateOpeningButton))));
-        int colC = Math.max(pref(combinationReadoutLabel), pref(rmsdReadoutLabel));
+        // ONE MEASUREMENT PER GROUP, not one per control.
+        //
+        // The old calculation summed the widest control of each of three
+        // notional columns, and every control added since Stage 2 had to be
+        // remembered and added to it by hand. Two were not, and the WIDE
+        // arrangement was chosen at widths it did not fit in — twice. A group
+        // panel reports its own preferred width from its own layout, so a
+        // control added inside one is measured whether or not anyone updates
+        // this method.
         java.awt.Insets in = nmaTunnelPanel.getInsets();
-        int needed = in.left + in.right + 24 + colA + 12 + colB + 12 + colC;
+        int needed = in.left + in.right + 24
+                + pref(chartGroupPanel) + 12 + pref(conformerGroupPanel) + 12 + pref(rankingGroupPanel);
 
-        boolean wantBottom;
+        boolean wantStacked;
         if (readoutAtBottom == null) {
-            wantBottom = available < needed;
+            wantStacked = available < needed;
         } else if (readoutAtBottom) {
-            // Only return to the right once there is comfortably enough room.
-            wantBottom = available < needed + READOUT_PLACEMENT_HYSTERESIS;
+            // Only return to the row once there is comfortably enough room.
+            wantStacked = available < needed + READOUT_PLACEMENT_HYSTERESIS;
         } else {
-            wantBottom = available < needed;
+            wantStacked = available < needed;
         }
 
-        if (readoutAtBottom != null && readoutAtBottom == wantBottom) {
+        if (readoutAtBottom != null && readoutAtBottom == wantStacked) {
             return;
         }
-        readoutAtBottom = wantBottom;
-        rebuildTunnelPanelLayout(wantBottom);
+        readoutAtBottom = wantStacked;
+        rebuildTunnelPanelLayout(wantStacked);
         nmaTunnelPanel.revalidate();
         nmaTunnelPanel.repaint();
     }
@@ -419,82 +474,206 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         return (c == null) ? 0 : c.getPreferredSize().width;
     }
 
+    // ========================================================================
+    // Grouped sections
+    // ========================================================================
     /**
-     * Builds either readout arrangement. See {@link #updateReadoutPlacement()}.
+     * The three sections the controls are gathered into. Built once, at runtime.
      *
-     * @param readoutOnBottomRow {@code true} for the NARROW arrangement
+     * <p>WHY RUNTIME AND NOT THE FORM. {@code initComponents()} adds every
+     * control straight to {@code nmaTunnelPanel} under a GroupLayout the form
+     * generated — but that layout has never survived the first frame: {@link
+     * #updateReadoutPlacement()} replaces it on the first resize and has done
+     * since the responsive arrangement was introduced. Declaring the sub-panels
+     * in the form would therefore duplicate a structure only the GUI builder's
+     * preview ever sees, while adding three more containers to keep in step
+     * across the two runtime arrangements. Re-parenting once here keeps the form
+     * as the single declaration of the CONTROLS and this file as the single
+     * declaration of their ARRANGEMENT.</p>
+     *
+     * <p>Idempotent: the first call builds and re-parents, every later call
+     * returns immediately, so the resize path costs nothing extra.</p>
      */
-    private void rebuildTunnelPanelLayout(boolean readoutOnBottomRow) {
+    private javax.swing.JPanel chartGroupPanel;
+    private javax.swing.JPanel conformerGroupPanel;
+    private javax.swing.JPanel rankingGroupPanel;
+
+    private void buildGroupPanels() {
+        if (chartGroupPanel != null) {
+            return;
+        }
+
+        chartGroupPanel = titledGroup("Chart");
+        conformerGroupPanel = titledGroup("Conformer");
+        rankingGroupPanel = titledGroup("Ranking");
+
+        // Everything moves out of nmaTunnelPanel first. A GroupLayout throws if
+        // it is asked to lay out a component that is not a child of its host, so
+        // the form's layout must be discarded before the controls are re-parented,
+        // not after.
+        nmaTunnelPanel.removeAll();
+
+        // ---- Group 1: Chart. What is computed and how it is drawn. ----
+        javax.swing.GroupLayout c = new javax.swing.GroupLayout(chartGroupPanel);
+        chartGroupPanel.setLayout(c);
+        c.setHorizontalGroup(
+            c.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(c.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(c.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(compositionButton)
+                    .addGroup(c.createSequentialGroup()
+                        .addComponent(tunnelPropertyCombinedLabel)
+                        .addGap(8, 8, 8)
+                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(c.createSequentialGroup()
+                        .addComponent(chartAmplitudeLabel)
+                        .addGap(8, 8, 8)
+                        .addComponent(chartAmplitudeSlider, 80, 200, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(8, 8, 8)
+                        .addComponent(chartAmplitudeValueLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 40, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(c.createSequentialGroup()
+                        .addComponent(includeRigidWallMotionCheckBox)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(detailedHeadersCheckBox)))
+                .addContainerGap())
+        );
+        c.setVerticalGroup(
+            c.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(c.createSequentialGroup()
+                .addComponent(compositionButton)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(c.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(tunnelPropertyCombinedLabel)
+                    .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(c.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(chartAmplitudeLabel)
+                    .addComponent(chartAmplitudeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(chartAmplitudeValueLabel))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(c.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(includeRigidWallMotionCheckBox)
+                    .addComponent(detailedHeadersCheckBox))
+                .addContainerGap(0, Short.MAX_VALUE))
+        );
+
+        // ---- Group 2: Conformer. The selected column and what it would build. ----
+        javax.swing.GroupLayout f = new javax.swing.GroupLayout(conformerGroupPanel);
+        conformerGroupPanel.setLayout(f);
+        f.setHorizontalGroup(
+            f.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(f.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(f.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(computeConformerTrajectoryButton)
+                    .addGroup(f.createSequentialGroup()
+                        .addComponent(conformerAmplitudeLabel)
+                        .addGap(8, 8, 8)
+                        .addComponent(conformerAmplitudeReadout, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addComponent(combinationReadoutLabel, 60, 200, Short.MAX_VALUE)
+                    .addComponent(rmsdReadoutLabel, 60, 200, Short.MAX_VALUE))
+                .addContainerGap())
+        );
+        f.setVerticalGroup(
+            f.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(f.createSequentialGroup()
+                .addComponent(computeConformerTrajectoryButton)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(f.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(conformerAmplitudeLabel)
+                    .addComponent(conformerAmplitudeReadout))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(combinationReadoutLabel)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(rmsdReadoutLabel)
+                .addContainerGap(0, Short.MAX_VALUE))
+        );
+
+        // ---- Group 3: Ranking. How the columns are ordered. ----
+        javax.swing.GroupLayout r = new javax.swing.GroupLayout(rankingGroupPanel);
+        rankingGroupPanel.setLayout(r);
+        r.setHorizontalGroup(
+            r.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(r.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(r.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(rankByGateOpeningButton)
+                    .addGroup(r.createSequentialGroup()
+                        .addComponent(columnOrderLabel)
+                        .addGap(8, 8, 8)
+                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap())
+        );
+        r.setVerticalGroup(
+            r.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(r.createSequentialGroup()
+                .addComponent(rankByGateOpeningButton)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(r.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(columnOrderLabel)
+                    .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addContainerGap(0, Short.MAX_VALUE))
+        );
+
+        // nmaTunnelPanel is EMPTY at this instant and still holds the form's
+        // GroupLayout, which now names components that are no longer its
+        // children — a state that throws on the next layout pass. It must not
+        // survive this method, and the caller cannot be relied on to reach the
+        // rebuild: updateReadoutPlacement returns early when the panel has no
+        // width yet, which is exactly the first call.
+        //
+        // The nested buildGroupPanels() call returns immediately; the guard
+        // field is assigned at the top of this method.
+        rebuildTunnelPanelLayout(false);
+    }
+
+    /** A section container with the same titled-border idiom NMATopComponent uses. */
+    private static javax.swing.JPanel titledGroup(String title) {
+        javax.swing.JPanel p = new javax.swing.JPanel();
+        p.setBorder(javax.swing.BorderFactory.createTitledBorder(null, title,
+                javax.swing.border.TitledBorder.DEFAULT_JUSTIFICATION,
+                javax.swing.border.TitledBorder.DEFAULT_POSITION,
+                new java.awt.Font("Tahoma", java.awt.Font.BOLD, 11)));
+        return p;
+    }
+
+    /**
+     * Arranges the three sections: side by side when they fit, stacked when they
+     * do not.
+     *
+     * <p>Only the three panels move. Whatever a section contains is laid out by
+     * that section's own GroupLayout and is unaffected by the panel width, which
+     * is the whole point of the grouping — a control can no longer be lost from
+     * one arrangement by being added to the other.</p>
+     *
+     * @param stacked {@code true} for the NARROW arrangement
+     */
+    private void rebuildTunnelPanelLayout(boolean stacked) {
+        buildGroupPanels();
         javax.swing.GroupLayout l = new javax.swing.GroupLayout(nmaTunnelPanel);
         nmaTunnelPanel.setLayout(l);
 
-        if (!readoutOnBottomRow) {
+        if (!stacked) {
             l.setHorizontalGroup(
                 l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(l.createSequentialGroup()
                     .addContainerGap()
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addComponent(compositionButton)
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(includeRigidWallMotionCheckBox)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(detailedHeadersCheckBox))
-                        .addComponent(computeConformerTrajectoryButton))
+                    .addComponent(chartGroupPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(tunnelPropertyCombinedLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(conformerAmplitudeLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(conformerAmplitudeReadout, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(chartAmplitudeLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(chartAmplitudeSlider, 80, 220, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGap(8, 8, 8)
-                            .addComponent(chartAmplitudeValueLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 40, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(columnOrderLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(rankByGateOpeningButton)))
-                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addComponent(combinationReadoutLabel, 60, 180, Short.MAX_VALUE)
-                        .addComponent(rmsdReadoutLabel, 60, 180, Short.MAX_VALUE))
+                    .addComponent(conformerGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                    .addComponent(rankingGroupPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addContainerGap())
             );
             l.setVerticalGroup(
                 l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(l.createSequentialGroup()
                     .addGap(4, 4, 4)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(compositionButton)
-                        .addComponent(tunnelPropertyCombinedLabel)
-                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addComponent(combinationReadoutLabel))
-                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(includeRigidWallMotionCheckBox)
-                        .addComponent(detailedHeadersCheckBox)
-                        .addComponent(conformerAmplitudeLabel)
-                        .addComponent(conformerAmplitudeReadout)
-                        .addComponent(rmsdReadoutLabel))
-                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(computeConformerTrajectoryButton)
-                        .addComponent(chartAmplitudeLabel)
-                        .addComponent(chartAmplitudeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addComponent(chartAmplitudeValueLabel))
-                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(columnOrderLabel)
-                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addComponent(rankByGateOpeningButton))
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                        .addComponent(chartGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(conformerGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(rankingGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                     .addGap(4, 4, 4))
             );
         } else {
@@ -503,74 +682,20 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 .addGroup(l.createSequentialGroup()
                     .addContainerGap()
                     .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(compositionButton)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(tunnelPropertyCombinedLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGap(0, 0, Short.MAX_VALUE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(includeRigidWallMotionCheckBox)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(detailedHeadersCheckBox)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(conformerAmplitudeLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(conformerAmplitudeReadout, javax.swing.GroupLayout.PREFERRED_SIZE, 140, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGap(0, 0, Short.MAX_VALUE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(computeConformerTrajectoryButton)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(chartAmplitudeLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(chartAmplitudeSlider, 80, 220, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGap(8, 8, 8)
-                            .addComponent(chartAmplitudeValueLabel, javax.swing.GroupLayout.PREFERRED_SIZE, 40, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGap(0, 0, Short.MAX_VALUE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(columnOrderLabel)
-                            .addGap(8, 8, 8)
-                            .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(rankByGateOpeningButton)
-                            .addGap(0, 0, Short.MAX_VALUE))
-                        .addGroup(l.createSequentialGroup()
-                            .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                            .addComponent(rmsdReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addGap(0, 0, Short.MAX_VALUE)))
+                        .addComponent(chartGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(conformerGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(rankingGroupPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
                     .addContainerGap())
             );
             l.setVerticalGroup(
                 l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                 .addGroup(l.createSequentialGroup()
                     .addGap(4, 4, 4)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(compositionButton)
-                        .addComponent(tunnelPropertyCombinedLabel)
-                        .addComponent(combinedChartComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addComponent(chartGroupPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(includeRigidWallMotionCheckBox)
-                        .addComponent(detailedHeadersCheckBox)
-                        .addComponent(conformerAmplitudeLabel)
-                        .addComponent(conformerAmplitudeReadout))
+                    .addComponent(conformerGroupPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(computeConformerTrajectoryButton)
-                        .addComponent(chartAmplitudeLabel)
-                        .addComponent(chartAmplitudeSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addComponent(chartAmplitudeValueLabel))
-                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(columnOrderLabel)
-                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                        .addComponent(rankByGateOpeningButton))
-                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                        .addComponent(combinationReadoutLabel)
-                        .addComponent(rmsdReadoutLabel))
+                    .addComponent(rankingGroupPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addGap(4, 4, 4))
             );
         }
@@ -868,8 +993,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         combineNMAPanel1 = new cz.caver.nma.gui.CombineNMAPanel();
 
         setMaximumSize(new java.awt.Dimension(360, 2147483647));
-
-        nmaTunnelPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.nmaTunnelPanel.border.title"))); // NOI18N
 
         combinedChartComboBox.setModel(combinedChartComboBoxModel);
         combinedChartComboBox.addActionListener(new java.awt.event.ActionListener() {

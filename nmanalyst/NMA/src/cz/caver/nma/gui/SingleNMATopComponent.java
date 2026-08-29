@@ -599,8 +599,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         nmaTunnelPanel.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.nmaTunnelPanel.border.title"))); // NOI18N
 
-        amplitudeSlider2.setMaximum(20);
-        amplitudeSlider2.setMinimum(-20);
+        amplitudeSlider2.setMaximum(50);
+        amplitudeSlider2.setMinimum(-50);
         amplitudeSlider2.setToolTipText(org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class, "SingleNMATopComponent.amplitudeSlider2.toolTipText")); // NOI18N
         amplitudeSlider2.setValue(10);
         amplitudeSlider2.setName("Modes"); // NOI18N

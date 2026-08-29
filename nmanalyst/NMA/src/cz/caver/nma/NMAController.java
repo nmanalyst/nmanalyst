@@ -2403,6 +2403,34 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
         NMA activeNma = getActiveModeByStruct(struct);
 
+        // ============ CNMV phase override for the mode panel's trajectory ============
+        // This panel has always built an in-phase (all-positive) deformation:
+        // its combinations are assembled from the mode list, which carries no
+        // phases, and ModeTrajectory.buildSignMap falls back to +1 for every
+        // mode when the combination's phase list is empty.
+        //
+        // When a Combined-chart column is selected, that column IS the phase
+        // statement the user made, and building the same modes in phase instead
+        // silently produces a different conformer from the one they ranked. So
+        // the signs are copied onto the active combination here, exactly as
+        // computeCombineFromChart already does for the CNMV's own button — one
+        // rule, applied at both entry points, rather than two.
+        //
+        // THE AMPLITUDE IS NOT TOUCHED. It stays whatever this panel's slider
+        // says; only the signs come from the chart.
+        //
+        // The size check is what makes this safe: a stale phase selection from a
+        // different mode set cannot be applied, and the panel falls back to
+        // all-positive rather than pairing signs with the wrong modes.
+        NMACombination cnmvPhases = activeCnmvPhaseSelection;
+        if (activeCombination != null && cnmvPhases != null
+                && cnmvPhases.getPhases() != null && !cnmvPhases.getPhases().isEmpty()
+                && cnmvPhases.getNmaSet().size() == activeCombination.getNmaSet().size()) {
+            activeCombination.setPhases(cnmvPhases.getPhases());
+            LOG_NMA.info("NMA_TRAJ_PHASE_OVERRIDE phases=" + cnmvPhases.getPhases()
+                    + " amplitudeSource=NMATopComponent");
+        }
+
         Tunnel activeTunnel = getActiveTunnelByStruct(struct);
         if (activeTunnel != null) {
             LOG_NMA.info("Active tunnel found: " + activeTunnel.getName());
@@ -9601,6 +9629,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("CNMV phase selection set: " + (comb != null ? comb.getPhases() : "null"));
         this.activeCnmvPhaseSelection = comb;
         invalidateComboOverlay();
+        notifyCnmvPhaseSelectionChanged();
     }
 
     /**
@@ -9612,7 +9641,35 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("CNMV phase selection cleared — reverting to all-positive phases");
             activeCnmvPhaseSelection = null;
             invalidateComboOverlay();
+            notifyCnmvPhaseSelectionChanged();
         }
+    }
+
+    /**
+     * Tells the mode panel to re-read the phase selection.
+     *
+     * <p>PUSHED RATHER THAN LISTENED FOR. A listener interface would be the
+     * tidier shape, but this field is written from three places that already
+     * exist and none of them is on a listener path; adding one would mean
+     * registering the panel and remembering to unregister it on close. The
+     * direct lookup is the idiom the CNMV workspace restore already uses, and
+     * it degrades to a no-op when the window has never been opened.</p>
+     *
+     * <p>Silent by design when the panel is absent: the phase state lives on
+     * this controller, so a panel opened later reads the current value on its
+     * own rather than needing a replayed event.</p>
+     */
+    private void notifyCnmvPhaseSelectionChanged() {
+        SwingUtilities.invokeLater(() -> {
+            WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+            if (wm == null) {
+                return;
+            }
+            NMATopComponent ntc = (NMATopComponent) wm.findTopComponent(NMATopComponent.UNIQUE_NAME);
+            if (ntc != null) {
+                ntc.refreshCnmvPhaseReadout();
+            }
+        });
     }
 
     // ============ Imported gate-scan table, per structure ============

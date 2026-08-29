@@ -81,6 +81,39 @@ public final class GateScanLookup {
     private static final Result NO_ROW = new Result(null, false, "no clean in-window peak for this combination");
 
     /**
+     * Whether a gate-scan table is loaded AND describes THIS chart.
+     *
+     * <p>Separate from {@link #resolve} because the two answer different
+     * questions. This one asks whether ranking is available at all — the
+     * question the column-order control has to answer before offering it — and
+     * is true even for a combination the scan could not measure cleanly.
+     * {@code resolve} then asks what that table says about one column.</p>
+     *
+     * <p>Needs a sample combination only because the provenance check compares
+     * the ORDERED mode vector; any column of the chart carries the same one.</p>
+     *
+     * @param sample any combination from the chart; may be null
+     * @return true when the loaded table vouches for this structure, tunnel and
+     * mode set
+     */
+    public static boolean tableMatchesChart(NMACombination sample) {
+        NMAController controller = NMAController.getDefault();
+        if (controller == null || sample == null) {
+            return false;
+        }
+        Structure structure = controller.getSelectedStructure();
+        if (structure == null) {
+            return false;
+        }
+        GateScanTable table = controller.getGateScanTableByStruct(structure);
+        if (table == null) {
+            return false;
+        }
+        Tunnel tunnel = controller.getActiveTunnelByStruct(structure);
+        return NMACombinationDataset.provenanceMatches(table, structure, tunnel, sample);
+    }
+
+    /**
      * Resolves the gate-scan row for one chart column.
      *
      * <p>Cheap enough for a repaint: one map get for the table, a six-element
@@ -106,8 +139,7 @@ public final class GateScanLookup {
         if (table == null) {
             return NO_TABLE;
         }
-        Tunnel tunnel = controller.getActiveTunnelByStruct(structure);
-        if (!NMACombinationDataset.provenanceMatches(table, structure, tunnel, combination)) {
+        if (!tableMatchesChart(combination)) {
             return STALE;
         }
 
