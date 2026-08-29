@@ -365,6 +365,77 @@ public class AllAtomGateEstimatorOracleTest {
         }
     }
 
+    /**
+     * The extracted peak selector reproduces {@code estimate}'s own answer, on
+     * real frames, for every combination the corpus holds.
+     *
+     * <p>WHY THIS IS THE TEST THAT MATTERS FOR THE EXTRACTION. {@code selectPeak}
+     * was pulled out of {@code estimate} so a sensitivity re-read at another
+     * window could not drift from the published path. That is only true while the
+     * two agree at the production window, and "agree" has to mean the same peak,
+     * the same edge flag and the same opening percent — not merely a similar
+     * ranking. Anything less and the 1.50 A sensitivity line would be a second
+     * opinion rather than a restatement.</p>
+     *
+     * <p>Exact equality on the peak coefficient and the radius, because both come
+     * from the same {@code FrameValue} object rather than being recomputed; the
+     * opening percent is the same expression over the same doubles, so it is
+     * exact too. Nothing here is within a tolerance.</p>
+     */
+    @Test
+    public void selectPeakAtTheProductionWindowReproducesEstimate() {
+        List<String> failures = new ArrayList<>();
+        int checked = 0;
+
+        for (String key : oracle.keySet()) {
+            File folder = new File(BATCH_ROOT, key);
+            if (!folder.isDirectory()) {
+                continue;
+            }
+            List<AllAtomGateEstimator.FrameValue> frames = new ArrayList<>();
+            AllAtomGateEstimator.Result viaEstimate;
+            try {
+                viaEstimate = estimateFromPdbs(folder, frames);
+            } catch (IOException ex) {
+                failures.add(key + ": " + ex);
+                continue;
+            }
+            checked++;
+
+            AllAtomGateEstimator.PeakSelection viaSelect
+                    = AllAtomGateEstimator.selectPeak(frames, AllAtomGateEstimator.RMSD_WINDOW, refBaseR);
+
+            if (viaEstimate.cleanInWindow != viaSelect.cleanInWindow) {
+                failures.add(key + ": cleanInWindow " + viaEstimate.cleanInWindow
+                        + " vs " + viaSelect.cleanInWindow);
+                continue;
+            }
+            if (!viaEstimate.cleanInWindow) {
+                continue;
+            }
+            if (viaEstimate.peakCoeff != viaSelect.peak.coeff) {
+                failures.add(key + ": peakCoeff " + viaEstimate.peakCoeff
+                        + " vs " + viaSelect.peak.coeff);
+            }
+            if (viaEstimate.gateRadius != viaSelect.peak.gateRadius) {
+                failures.add(key + ": gateRadius " + viaEstimate.gateRadius
+                        + " vs " + viaSelect.peak.gateRadius);
+            }
+            if (viaEstimate.openingPct != viaSelect.openingPct) {
+                failures.add(key + ": openingPct " + viaEstimate.openingPct
+                        + " vs " + viaSelect.openingPct);
+            }
+            if (viaEstimate.windowEdge != viaSelect.windowEdge) {
+                failures.add(key + ": windowEdge " + viaEstimate.windowEdge
+                        + " vs " + viaSelect.windowEdge);
+            }
+        }
+
+        assertTrue("no combination folders were readable", checked > 0);
+        assertTrue(checked + " combinations checked, disagreements:\n"
+                + String.join("\n", failures), failures.isEmpty());
+    }
+
     // ------------------------------------------------------------- helpers
 
     /** Runs the estimator over one folder's nine forward frames, read from disk. */
