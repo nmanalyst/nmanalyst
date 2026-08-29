@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.vecmath.Vector3f;
@@ -139,6 +141,320 @@ public final class SignScanBatch {
                 }
             }
         });
+    }
+
+    // ================================================================
+    // The operator ranking entry point
+    // ================================================================
+    /**
+     * Runs the gate ranking on the batch's serial worker and returns its task.
+     *
+     * <p>SAME WORKER AS THE BATCH, ON PURPOSE. Both drivers set phases on the one
+     * live {@code NMACombination} and sweep the one {@code ModeTrajectory}; two of
+     * them at once would interleave sign vectors and produce a table that
+     * described no combination in particular. {@code RP} has a throughput of one,
+     * so whichever is asked for second simply queues. That is correct behaviour,
+     * not contention to be designed away.</p>
+     *
+     * <p>The returned task carries the completion hook the caller needs: add a
+     * {@code TaskListener} to it rather than blocking, since the caller is the
+     * EDT.</p>
+     */
+    public static RequestProcessor.Task submitRanking(final NMAController controller,
+            final Structure structure, final Tunnel tunnel, final NMACombination comb,
+            final Consumer<String> progress, final RankingRun run) {
+        return RP.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    computeGateRanking(controller, structure, tunnel, comb, progress, run);
+                } catch (Exception ex) {
+                    LOG.log(Level.SEVERE, "GATERANK aborted", ex);
+                }
+            }
+        });
+    }
+
+    /**
+     * One ranking invocation's cancel flag and outcome, shared between the
+     * caller's cancel control and the worker.
+     *
+     * <p>PER INVOCATION, NEVER STATIC. Two successive clicks must not see each
+     * other's flag: a second ranking would start already cancelled, or a stale
+     * "stamped" would let the first run's outcome decide the second one's UI.
+     * The caller constructs one, hands it to {@link #submitRanking}, and keeps it
+     * for the completion callback.</p>
+     *
+     * <p>WHY THE CALLBACK ASKS {@link #isStamped()} RATHER THAN "was it
+     * cancelled". Cancellation is only one of the ways a run can end with no new
+     * table: a G1 halt, a gate that could not be resolved, no measurable rows, or
+     * an exception all leave the controller holding whatever table it had before.
+     * Switching the chart to the ranking in any of those cases would show the
+     * PREVIOUS run's order as though it were this one's. One predicate — did this
+     * invocation actually stamp a table — covers them all.</p>
+     */
+    public static final class RankingRun {
+
+        private final AtomicBoolean cancelRequested = new AtomicBoolean();
+        private final AtomicBoolean stamped = new AtomicBoolean();
+
+        /** Asks the worker to stop at its next combination boundary. */
+        public void cancel() {
+            cancelRequested.set(true);
+        }
+
+        public boolean isCancelRequested() {
+            return cancelRequested.get();
+        }
+
+        /** True only when this invocation installed a new gate-scan table. */
+        public boolean isStamped() {
+            return stamped.get();
+        }
+
+        void markStamped() {
+            stamped.set(true);
+        }
+    }
+
+    /**
+     * The ranking: 32 sweeps measured in memory, nothing written and nothing
+     * displaced.
+     *
+     * <p>WHAT IT SHARES WITH THE BATCH AND WHAT IT DELIBERATELY DOES NOT. The
+     * sweep, the guards, the estimator call and every analysis line are the same
+     * code — it lives in this class precisely so it can call the batch's own
+     * private helpers rather than a second copy of them. What it omits are the
+     * three steps that exist only to produce a visible artefact:</p>
+     *
+     * <ul>
+     *   <li>{@code applyTrajectoryModifications} — the estimator reads
+     *       {@code getCurrSnapMapBySnapId}, which {@code compTrajectoryUnified}
+     *       fills from the CACHED reference positions as a pure computation. The
+     *       apply exists to put frames on the displayed structure and fires
+     *       {@code updateStructure} plus {@code RenderingRefresher.requestRefresh}.
+     *       Skipping it is what keeps the 3D view still; the measurement is
+     *       identical either way.</li>
+     *   <li>{@code fixTunnelSnapshotOnTrajectory} — sweeps the tunnel's snapshots.
+     *       The estimator needs none of that: its inputs are the reference pool,
+     *       the frame map, the coefficient grid and the gate, all resolved before
+     *       the loop. Skipping it also means the tunnel is never marked swept, so
+     *       the ranking cannot perturb workspace state.</li>
+     *   <li>{@code exportSnapshots} — the batch's reason for existing. The ranking
+     *       writes no PDB.</li>
+     * </ul>
+     *
+     * <p>G1 still HALTS and G2/G3 still SKIP, unchanged in meaning. G3 matters
+     * more here than it looks: {@code currSnapMapBySnapId} is never cleared and is
+     * shared across combinations, so a short sweep would leave the previous
+     * combination's frames readable under the missing indices — and without the
+     * export step there is no second signal that anything went wrong.</p>
+     *
+     * @param progress called once per combination with a human-readable status;
+     * may be null
+     */
+    static void computeGateRanking(NMAController controller, Structure structure,
+            Tunnel tunnel, NMACombination comb, Consumer<String> progress,
+            RankingRun run) throws Exception {
+
+        StructureController structureController
+                = Lookup.getDefault().lookup(StructureController.class);
+        if (controller == null || structureController == null || structure == null
+                || tunnel == null || comb == null) {
+            LOG.severe("GATERANK: missing context — nothing done.");
+            return;
+        }
+        ModeTrajectory modeTraj = controller.getTopCompModeTrajectory(structure);
+        if (modeTraj == null) {
+            LOG.severe("GATERANK: no mode trajectory for " + structure.getName());
+            return;
+        }
+        // The trajectory's own structure, never the selected one: if the
+        // selection drifts mid-run the phases would land on a different
+        // structure's combination than the one being swept.
+        structure = modeTraj.getStructure();
+
+        if (comb.getNmaSet() == null || comb.getNmaSet().size() != EXPECTED_MODES) {
+            LOG.severe("GATERANK: expected " + EXPECTED_MODES + " modes, found "
+                    + (comb.getNmaSet() == null ? "none" : comb.getNmaSet().size())
+                    + " — nothing done.");
+            return;
+        }
+
+        Optional<NMAResult> nmaRes
+                = controller.getLatestCompletedNMAResultByStructure(structure);
+        if (nmaRes.isPresent()
+                && nmaRes.get().getNMAs().getResidueMassHashMap().isEmpty()) {
+            nmaRes.get().getNMAs().loadMassesDataFromFile();
+        }
+
+        List<NMA> modes = new ArrayList<>(comb.getNmaSet());
+        int[] display = new int[modes.size()];
+        for (int i = 0; i < modes.size(); i++) {
+            display[i] = modes.get(i).getNumber() + 1;
+        }
+
+        controller.setActiveCnmvPhaseSelection(null);
+
+        LOG.info("GATERANK_BEGIN structure=" + structure.getName()
+                + " tunnel=" + tunnel.getName()
+                + " modes=" + Arrays.toString(display)
+                + " amplitude=" + AMPLITUDE
+                + " combinations=32 inMemoryOnly=true"
+                + " (no frame is applied to the displayed structure and no PDB is written)");
+
+        final int refSnapshotId = resolveGateReferenceSnapshotId(controller, tunnel);
+        float[] gate = controller.resolveGateIndexAndBaseRadius(tunnel, refSnapshotId);
+        if (gate == null) {
+            LOG.severe("GATERANK: the gate could not be established for tunnel "
+                    + tunnel.getName() + " at reference snapshot " + refSnapshotId
+                    + " — no ranking is possible.");
+            return;
+        }
+        final int gateIndex = (int) gate[0];
+        final double refBaseR = gate[1];
+        LOG.info(String.format("GATESCAN_GATE gateIndex=%d refBaseR=%.4f"
+                + " refSnapshotId=%d tunnel=%s", gateIndex, refBaseR,
+                refSnapshotId, tunnel.getName()));
+
+        final Map<Atom, Vector3f> referenceAllAtom
+                = AllAtomGateEstimator.buildAllAtomReference(structure,
+                        controller.getActiveInitialStructureSnapshotIdByStruct(structure),
+                        controller);
+        Set<Residue> liningResidues = null;
+        try {
+            liningResidues = new LiningResidues().getResidues(structure, tunnel, refSnapshotId);
+        } catch (RuntimeException ex) {
+            LOG.warning("GATERANK: lining residues unavailable (" + ex
+                    + "); in-lining flags will be reported false.");
+        }
+        LOG.info("GATESCAN_POOL allAtom=" + referenceAllAtom.size()
+                + " liningResidues=" + (liningResidues == null ? 0 : liningResidues.size()));
+        final Set<Residue> lining = liningResidues;
+
+        final Map<String, AllAtomGateEstimator.Result> gateRows = new LinkedHashMap<>();
+        final Map<String, List<Integer>> gatePhases = new LinkedHashMap<>();
+        final Map<String, List<AllAtomGateEstimator.FrameValue>> gateFrames = new LinkedHashMap<>();
+
+        logModeOverlap(modes, display);
+
+        int skipped = 0;
+        for (int mask = 0; mask < 32; mask++) {
+            // Checked BEFORE the sweep, so a cancel costs at most the combination
+            // already in flight. Nothing is stamped and nothing is logged as an
+            // analysis result: a partial ranking is not a ranking.
+            if (run != null && run.isCancelRequested()) {
+                LOG.info("GATERANK_CANCELLED after " + mask + "/32 combinations"
+                        + " — no table was stamped and the chart is unchanged.");
+                return;
+            }
+            float[] signs = signsForMask(mask, modes.size());
+            String label = folderName(display, signs);
+
+            if (progress != null) {
+                progress.accept("Combination " + (mask + 1) + " of 32");
+            }
+
+            controller.clearSphereComputationMaps();
+
+            EDTStructureModifier.TrajectoryModificationResult result;
+            structureController.lockStructureWrite(structure);
+            try {
+                List<Float> phases = new ArrayList<>(signs.length);
+                for (float sg : signs) {
+                    phases.add(sg);
+                }
+                comb.setPhases(phases);
+
+                if (!phasePreconditionHolds(comb)) {
+                    LOG.severe("GATERANK_HALT G1 failed at mask=" + mask
+                            + ": phases=" + comb.getPhases()
+                            + " modes=" + comb.getNmaSet().size()
+                            + " — this is a driver bug, not a data problem.");
+                    return;
+                }
+
+                modeTraj.setConformerAmplitude(AMPLITUDE);
+                result = modeTraj.compTrajectoryUnified(comb.getNmaSet(), null);
+            } finally {
+                structureController.unlockStructureWrite(structure);
+            }
+
+            if (result == null) {
+                skipped++;
+                LOG.warning("GATERANK_SKIPPED mask=" + mask + " reason=null-result");
+                continue;
+            }
+            if (!frameCountAcceptable(result.getSnapshots().size())) {
+                skipped++;
+                LOG.warning("GATERANK_SKIPPED mask=" + mask + " reason=G3 frames="
+                        + result.getSnapshots().size() + " expected=" + EXPECTED_FRAMES);
+                continue;
+            }
+            if (!requestedSignsSurvived(comb, signs)) {
+                skipped++;
+                LOG.warning("GATERANK_SKIPPED mask=" + mask + " reason=G2 phases="
+                        + comb.getPhases());
+                continue;
+            }
+
+            // NO applyTrajectoryModifications and NO fixTunnelSnapshotOnTrajectory.
+            // The frames the estimator reads were produced by the call above and
+            // live on the trajectory, not on the displayed structure.
+            try {
+                List<AllAtomGateEstimator.FrameValue> frames = new ArrayList<>();
+                AllAtomGateEstimator.Result r = AllAtomGateEstimator.estimate(
+                        controller, tunnel, referenceAllAtom,
+                        modeTraj.getCurrSnapMapBySnapId(),
+                        AllAtomGateEstimator.coefficientsByFrameIndex(
+                                AMPLITUDE, modeTraj.getTrajRangeNegPos()),
+                        gateIndex, refBaseR, lining, frames);
+                gateFrames.put(label, frames);
+                gateRows.put(label, r);
+                gatePhases.put(label, signedModeNumbers(display, signs));
+                LOG.info("GATESCAN_ROW " + label
+                        + (r.cleanInWindow
+                                ? String.format(" peakCoeff=%+.2f gate=%.4f opening=%+.1f%%"
+                                        + " atom=%s inLining=%b edge=%b",
+                                        r.peakCoeff, r.gateRadius, r.openingPct,
+                                        r.constraintAtom, r.inLining, r.windowEdge)
+                                : " no clean in-window peak"));
+            } catch (RuntimeException ex) {
+                skipped++;
+                LOG.log(Level.WARNING, "GATESCAN_ROW_FAILED " + label, ex);
+            }
+        }
+
+        if (gateRows.isEmpty()) {
+            LOG.warning("GATERANK_NOT_STAMPED no rows were measured; the controller"
+                    + " table is left as it was.");
+            return;
+        }
+
+        stampGateScanTable(controller, structure, tunnel, display,
+                gateIndex, refBaseR, gateRows, gatePhases);
+        if (run != null) {
+            run.markStamped();
+        }
+
+        if (!gateFrames.isEmpty()) {
+            logWindowSensitivity(gateFrames, refBaseR);
+        }
+
+        int clean = 0;
+        for (AllAtomGateEstimator.Result r : gateRows.values()) {
+            if (r.cleanInWindow) {
+                clean++;
+            }
+        }
+        LOG.info("GATERANK_COMPLETED rows=" + gateRows.size()
+                + " cleanInWindow=" + clean
+                + " skipped=" + skipped
+                + " gateIndex=" + gateIndex
+                + String.format(" refBaseR=%.4f", refBaseR)
+                + " structure=" + structure.getName()
+                + " tunnel=" + tunnel.getName()
+                + " modes=" + Arrays.toString(display));
     }
 
     // ------------------------------------------------------------ the batch

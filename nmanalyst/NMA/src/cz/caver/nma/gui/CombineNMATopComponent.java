@@ -1,6 +1,7 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.structure.StructureElement;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
@@ -18,6 +19,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.batch.SignScanBatch;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.visualization.IDataType;
@@ -42,6 +44,11 @@ import org.openide.awt.ActionReferences;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.JOptionPane;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.util.RequestProcessor;
 import org.openide.windows.WindowManager;
 
 /**
@@ -88,6 +95,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
     private static final String ORDER_MODE_NUMBER = "Mode number";
     private static final String ORDER_GATE_OPENING = "Gate opening (rank)";
+
+    /** One progress step per sign combination. */
+    private static final int RANKING_STEPS = 32;
 
     /** Restored when a selection is vetoed, so the combo never shows a state that did not take. */
     private String lastValidColumnOrder = null;
@@ -173,6 +183,116 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         nmaController.setCnmvOrderByGateOpening(ORDER_GATE_OPENING.equals(sel));
     }
 
+    /**
+     * Ranks the CNMV columns by gate opening, in the background, without moving
+     * the 3D view.
+     *
+     * <p>WHY THE VIEWPORT STAYS STILL. The estimator reads the frame map
+     * {@code compTrajectoryUnified} fills as a pure computation from cached
+     * reference positions; only {@code applyTrajectoryModifications} pushes
+     * frames onto the displayed structure, and the ranking never calls it. So
+     * "no animation" is an omission, not a suppression — there is no listener to
+     * mute and no shadow structure to maintain.</p>
+     *
+     * <p>Mirrors the SNMV ranking's shell: guard, disable, ProgressHandle with a
+     * cancel hook, work on the batch's serial worker, and everything
+     * user-visible marshalled back to the EDT on completion.</p>
+     */
+    private void rankByGateOpeningButtonActionPerformed(java.awt.event.ActionEvent evt) {
+        Structure structure = nmaController.getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+        // The button is disabled during a load, but a click can land in the gap
+        // before enablement is re-evaluated. Caught here so the rejection never
+        // reaches the user as a stack trace.
+        if (nmaController.isWorkspaceLoadInProgress()) {
+            LOG.info("Gate ranking skipped: workspace load in progress");
+            return;
+        }
+
+        Tunnel tunnel = nmaController.resolveActiveTunnelForStructure(structure);
+        if (tunnel == null) {
+            warn("No active tunnel selected for structure: " + structure.getName());
+            return;
+        }
+        NMACombination comb = nmaController.getActiveCombinationByStruct(structure);
+        if (comb == null || comb.getNmaSet() == null || comb.getNmaSet().isEmpty()) {
+            warn("No active mode combination for structure: " + structure.getName()
+                    + "\nCompute a combined chart first.");
+            return;
+        }
+        if (!nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+            warn("No normal mode analysis result available for structure: "
+                    + structure.getName());
+            return;
+        }
+
+        rankByGateOpeningButton.setEnabled(false);
+
+        // Constructed here so the cancel hook can reach it: the hook runs on
+        // whichever thread the progress UI dispatches from, NOT on the worker, so
+        // interrupting the current thread there reaches nothing. A flag both
+        // sides can see is the only mechanism that crosses that boundary.
+        final SignScanBatch.RankingRun run = new SignScanBatch.RankingRun();
+
+        final ProgressHandle handle = ProgressHandleFactory.createHandle(
+                "Ranking combinations by gate opening",
+                () -> {
+                    LOG.info("User cancelled the gate ranking");
+                    run.cancel();
+                    return true;
+                });
+        // Determinate: one step per combination, so the bar means something.
+        handle.start(RANKING_STEPS);
+
+        final AtomicInteger step = new AtomicInteger();
+        RequestProcessor.Task task = SignScanBatch.submitRanking(
+                nmaController, structure, tunnel, comb,
+                message -> handle.progress(message, Math.min(step.incrementAndGet(), RANKING_STEPS)),
+                run);
+
+        task.addTaskListener(t -> WindowManager.getDefault().invokeWhenUIReady(() -> {
+            handle.finish();
+            rankByGateOpeningButton.setEnabled(true);
+            // Only a run that actually stamped a table may move the chart.
+            // Cancellation, a halted guard, or no measurable rows all leave the
+            // controller holding the PREVIOUS table, and switching to it would
+            // present an older ranking as this one's result.
+            if (run.isStamped()) {
+                showRankedOrder();
+            }
+        }));
+    }
+
+    /**
+     * Switches the chart to the ranking the button just computed.
+     *
+     * <p>ONE ACTION, ONE RESULT. Ranking and then leaving the chart in mode-number
+     * order would make the button look like it did nothing, which is exactly the
+     * confusion the "rank selected, nothing changes" follow-up describes. After
+     * this button runs a matching table definitely exists, so the switch is
+     * guaranteed to show something.</p>
+     *
+     * <p>{@code setSelectedItem} fires the combo's handler once, which calls
+     * {@code setCnmvOrderByGateOpening} and repaints — identical to a manual
+     * switch. When the combo is ALREADY on the ranking it fires nothing, so the
+     * repaint is issued directly; otherwise a second ranking would leave the
+     * chart showing the first one's order.</p>
+     */
+    private void showRankedOrder() {
+        if (ORDER_GATE_OPENING.equals(columnOrderComboBoxModel.getSelectedItem())) {
+            nmaController.setCnmvOrderByGateOpening(true);
+        } else {
+            columnOrderComboBoxModel.setSelectedItem(ORDER_GATE_OPENING);
+        }
+    }
+
+    private void warn(String message) {
+        JOptionPane.showMessageDialog(this, message, "Gate ranking",
+                JOptionPane.WARNING_MESSAGE);
+    }
+
     private void init() {
         structureController.addStructureListener(this);
         structureController.addStructureActivityListener(this);
@@ -252,8 +372,12 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         // than assumed, so it tracks the live readout text and the platform font.
         int colA = Math.max(pref(compositionButton),
                 pref(includeRigidWallMotionCheckBox) + 12 + pref(detailedHeadersCheckBox));
+        // Three rows share this column now, not two. The Stage 2 combo was added
+        // to the form but not here, so `needed` under-measured and the WIDE
+        // arrangement was chosen at widths it does not fit in.
         int colB = Math.max(pref(tunnelPropertyCombinedLabel) + 8 + 141,
-                pref(conformerAmplitudeLabel) + 8 + 80);
+                Math.max(pref(conformerAmplitudeLabel) + 8 + 80,
+                        pref(columnOrderLabel) + 8 + 141 + 12 + pref(rankByGateOpeningButton)));
         int colC = Math.max(pref(combinationReadoutLabel), pref(rmsdReadoutLabel));
         java.awt.Insets in = nmaTunnelPanel.getInsets();
         int needed = in.left + in.right + 24 + colA + 12 + colB + 12 + colC;
@@ -310,7 +434,13 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addGroup(l.createSequentialGroup()
                             .addComponent(conformerAmplitudeLabel)
                             .addGap(8, 8, 8)
-                            .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                            .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGroup(l.createSequentialGroup()
+                            .addComponent(columnOrderLabel)
+                            .addGap(8, 8, 8)
+                            .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(rankByGateOpeningButton)))
                     .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                     .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                         .addComponent(combinationReadoutLabel, 60, 180, Short.MAX_VALUE)
@@ -333,6 +463,11 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addComponent(conformerAmplitudeLabel)
                         .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addComponent(rmsdReadoutLabel))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(columnOrderLabel)
+                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(rankByGateOpeningButton))
                     .addGap(4, 4, 4))
             );
         } else {
@@ -358,6 +493,13 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                             .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, 80, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addGap(0, 0, Short.MAX_VALUE))
                         .addGroup(l.createSequentialGroup()
+                            .addComponent(columnOrderLabel)
+                            .addGap(8, 8, 8)
+                            .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                            .addComponent(rankByGateOpeningButton)
+                            .addGap(0, 0, Short.MAX_VALUE))
+                        .addGroup(l.createSequentialGroup()
                             .addComponent(combinationReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                             .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                             .addComponent(rmsdReadoutLabel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
@@ -378,6 +520,11 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                         .addComponent(detailedHeadersCheckBox)
                         .addComponent(conformerAmplitudeLabel)
                         .addComponent(conformerAmplitudeSpinner, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                    .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(columnOrderLabel)
+                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(rankByGateOpeningButton))
                     .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                     .addGroup(l.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                         .addComponent(combinationReadoutLabel)
@@ -456,6 +603,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         compositionButton.setToolTipText(tip("compositionButton"));
         detailedHeadersCheckBox.setToolTipText(tip("detailedHeadersCheckBox"));
         combinationReadoutLabel.setToolTipText(tip("combinationReadoutLabel"));
+        columnOrderComboBox.setToolTipText(tip("columnOrderComboBox"));
+        rankByGateOpeningButton.setToolTipText(tip("rankByGateOpeningButton"));
     }
 
     public void updateCombinationReadout() {
@@ -544,6 +693,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         tunnelPropertyCombinedLabel = new javax.swing.JLabel();
         columnOrderLabel = new javax.swing.JLabel();
         columnOrderComboBox = new javax.swing.JComboBox<>();
+        rankByGateOpeningButton = new javax.swing.JButton();
         detailedHeadersCheckBox = new javax.swing.JCheckBox();
         includeRigidWallMotionCheckBox = new javax.swing.JCheckBox();
         conformerAmplitudeLabel = new javax.swing.JLabel();
@@ -579,6 +729,13 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         columnOrderComboBox.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 columnOrderComboBoxActionPerformed(evt);
+            }
+        });
+
+        org.openide.awt.Mnemonics.setLocalizedText(rankByGateOpeningButton, org.openide.util.NbBundle.getMessage(CombineNMATopComponent.class, "CombineNMATopComponent.rankByGateOpeningButton.text")); // NOI18N
+        rankByGateOpeningButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                rankByGateOpeningButtonActionPerformed(evt);
             }
         });
 
@@ -636,7 +793,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                     .addGroup(nmaTunnelPanelLayout.createSequentialGroup()
                         .addComponent(columnOrderLabel)
                         .addGap(8, 8, 8)
-                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                        .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, 141, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(rankByGateOpeningButton)))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(combinationReadoutLabel, 60, 180, Short.MAX_VALUE)
@@ -662,7 +821,8 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(nmaTunnelPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(columnOrderLabel)
-                    .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addComponent(columnOrderComboBox, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(rankByGateOpeningButton))
                 .addGap(4, 4, 4))
         );
 
@@ -779,6 +939,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private javax.swing.JComboBox<GenericProperty> combinedChartComboBox;
     private javax.swing.JComboBox<String> columnOrderComboBox;
     private javax.swing.JLabel columnOrderLabel;
+    private javax.swing.JButton rankByGateOpeningButton;
     private javax.swing.JButton compositionButton;
     private javax.swing.JCheckBox detailedHeadersCheckBox;
     private javax.swing.JLabel conformerAmplitudeLabel;
