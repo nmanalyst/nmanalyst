@@ -362,6 +362,54 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     @Override
     protected void draw(Graphics2D g2d, Rectangle2D area) {
+        try {
+            drawContent(g2d, area);
+        } catch (RuntimeException e) {
+            // A paint that throws does not just lose one frame. The exception
+            // escapes to the platform error handler, which opens a MODAL
+            // ExceptionDialog, and that dialog's nested event loop repaints this
+            // very plot — straight back into the same failure. Measured: one
+            // NullPointerException from the render buffer arrived already inside
+            // ExceptionDialog.setVisible, re-entered through
+            // RepaintManager.paintDirtyRegions, and kept refilling the dialog's
+            // error list until the view was closed.
+            //
+            // So a failure is contained here: reported, drawn where the user can
+            // see it, and never allowed to drive that loop.
+            reportDrawFailure(e);
+            try {
+                drawFailureMessage(g2d, area);
+            } catch (RuntimeException ignored) {
+                // The message is a courtesy; never let it throw from the handler.
+            }
+        }
+    }
+
+    /**
+     * Draws the failure notice, directly rather than through the
+     * {@code drawNoDataMessage(Graphics2D, String)} helper.
+     *
+     * <p>That helper swaps the plot's no-data message, draws, and swaps back, so a
+     * throw inside it would leave this error text installed as the plot's
+     * permanent no-data message. Nothing on an error path may mutate shared
+     * state.</p>
+     */
+    private void drawFailureMessage(Graphics2D g2d, Rectangle2D area) {
+        g2d.setColor(java.awt.Color.WHITE);
+        g2d.fillRect((int) area.getX(), (int) area.getY(),
+                (int) area.getWidth(), (int) area.getHeight());
+
+        g2d.setColor(java.awt.Color.DARK_GRAY);
+        g2d.setFont(new java.awt.Font("Arial", java.awt.Font.BOLD, 14));
+        String message = "Correlation matrix could not be drawn - see the log";
+        int msgWidth = g2d.getFontMetrics().stringWidth(message);
+        g2d.drawString(message,
+                (int) (area.getX() + (area.getWidth() - msgWidth) / 2),
+                (int) (area.getY() + area.getHeight() / 2));
+    }
+
+    /** The actual draw, routed by whether filtering is active. See {@link #draw}. */
+    private void drawContent(Graphics2D g2d, Rectangle2D area) {
         Structure structure = nmaController.getSelectedStructure();
         if (structure == null) {
             drawNoDataMessage(g2d, area);
@@ -380,6 +428,29 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // Then draw selection overlay on top if it exists
         if (this.selectionShape != null) {
             drawSelectionOverlayOnly(g2d, area);
+        }
+    }
+
+    /** When the last draw failure was reported, for {@link #reportDrawFailure}. */
+    private long lastDrawFailureReportMs = 0L;
+
+    /** How often a repeating draw failure is repeated into the log. */
+    private static final long DRAW_FAILURE_REPORT_INTERVAL_MS = 10_000L;
+
+    /**
+     * Reports a failed draw, rate-limited. A broken plot is repainted as fast as
+     * the event queue allows, so reporting every frame buries the log in copies of
+     * one message; staying silent after the first hides that it is still failing.
+     */
+    private void reportDrawFailure(RuntimeException e) {
+        long now = System.currentTimeMillis();
+        if (CorrelationBufferPolicy.shouldReport(now, lastDrawFailureReportMs,
+                DRAW_FAILURE_REPORT_INTERVAL_MS)) {
+            lastDrawFailureReportMs = now;
+            LOG.log(Level.WARNING,
+                    "Correlation matrix draw failed; the plot is showing a message instead."
+                    + " Further identical failures are reported at most every "
+                    + (DRAW_FAILURE_REPORT_INTERVAL_MS / 1000) + " s.", e);
         }
     }
 
@@ -740,7 +811,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     CorrelationDataset datasetToRender = nmaController.getPrecomputedCorrelationDatasetByStruct(
                             nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
                     if (datasetToRender != null && !datasetToRender.isEmpty()) {
-                        nmaController.requestCorrelationRender(structure, datasetToRender, renderingManager);
+                        // Hand over the configuration of the Graphics2D being painted
+                        // into: during a real paint it cannot be null, and it names the
+                        // device the matrix is actually drawn on. The window lookup this
+                        // replaces returned null whenever the NMA tab was closed.
+                        nmaController.requestCorrelationRender(structure, datasetToRender,
+                                renderingManager, g2d.getDeviceConfiguration());
                         drawRenderingInProgress(g2d, area, structure);
                         // bufferReady remains false
                     } else {

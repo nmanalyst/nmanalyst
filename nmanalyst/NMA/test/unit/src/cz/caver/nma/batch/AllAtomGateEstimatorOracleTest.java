@@ -15,6 +15,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -77,7 +78,12 @@ import org.openide.util.Lookup;
  * what is required here.
  *
  * <p>The whole fixture is skipped, not failed, when the 4TPO data is not on this
- * machine, so a fresh checkout still runs the suite.</p>
+ * machine, so a fresh checkout still runs the suite. That skip is ANNOUNCED --
+ * see {@link #requireBatchFixture} for why a silent one is worse here than
+ * anywhere else in the suite -- and {@code -Dnma.batch.required=true} turns it
+ * into a failure for a release gate. The announcement is asserted by
+ * {@link AllAtomGateEstimatorOracleGateTest}, which has no gate of its own and so
+ * still runs on the machines this class skips on.</p>
  *
  * @author pierreb
  */
@@ -128,12 +134,159 @@ public class AllAtomGateEstimatorOracleTest {
     private static Set<Residue> liningResidues;
     private static Map<String, OracleRow> oracle;
 
+    /**
+     * Opt-in strictness: with {@code -Dnma.batch.required=true} absent batch data
+     * FAILS instead of skipping. Both gates below answer to it, so a strict run
+     * cannot keep one silent skip.
+     *
+     * <p>Why opt-in rather than the default, exactly as for
+     * {@code nma.candidate.required}: {@code MODULE=NMA bash build-nma.sh test} is
+     * the routine compile-and-test command, run many times a day on machines that
+     * legitimately have no 32-folder conformer corpus. A permanently red suite is
+     * one nobody reads. So the default run is green but LOUD, and this flag is what
+     * a release gate sets to make the absence fatal.</p>
+     */
+    private static final String BATCH_REQUIRED_PROPERTY = "nma.batch.required";
+
+    // ---------------------------------------------------------- data gates
+
+    /** The three inputs {@link #buildFixture} reads, in the order the banner lists them. */
+    static List<File> requiredFixtureFiles() {
+        return Arrays.asList(ORACLE, REFERENCE_PDB, PROFILES);
+    }
+
+    /** Which of {@link #requiredFixtureFiles()} are not on this machine. */
+    static List<File> missingFixtureFiles() {
+        List<File> missing = new ArrayList<>();
+        for (File f : requiredFixtureFiles()) {
+            if (!f.isFile()) {
+                missing.add(f);
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * How many {@code @Test} methods this class declares, counted by reflection so
+     * the banner's figure cannot drift when a test is added. A stale figure would be
+     * worse than none: it makes the shortfall in the executed count look explained
+     * when it is not.
+     */
+    private static int declaredTestCount() {
+        int n = 0;
+        for (Method m : AllAtomGateEstimatorOracleTest.class.getDeclaredMethods()) {
+            if (m.getAnnotation(Test.class) != null) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * The single decision point for "the 4TPO batch data is not here". Takes the
+     * already-computed missing list so the decision can be exercised by
+     * {@link AllAtomGateEstimatorOracleGateTest} without the real data having to be
+     * moved out of the way; the same shape as
+     * {@code NMAChartGoldenRegressionTest.requireGolden}.
+     *
+     * <p>SKIPS by default, and rightly: unlike the golden {@code .dat}, the batch
+     * corpus is NOT committed, so its absence is the environmental condition an
+     * {@code Assume} exists for rather than a repository defect.</p>
+     *
+     * <p>WHY IT MUST STILL ANNOUNCE ITSELF, and why this gate is the worst one in
+     * the suite to leave silent. It runs in {@code @BeforeClass}, so JUnit4 skips
+     * the CLASS: no test method begins, the skipped tests are NOT counted inside
+     * {@code OK (N tests)}, and nothing at all is printed -- no banner, no skip
+     * notice, not even an ignored count. A method-level {@code Assume} at least
+     * starts its test and keeps the count steady. Here the only visible trace is
+     * that the executed total is lower than the declared {@code @Test} total, which
+     * a reader sees only if they reconcile the two by hand. Reconciled, it is an
+     * unexplained shortfall; unreconciled, it is a green suite that compared the
+     * estimator against nothing. This banner is what closes both readings.</p>
+     */
+    static void requireBatchFixture(List<File> missing) {
+        if (missing.isEmpty()) {
+            return;
+        }
+        StringBuilder banner = new StringBuilder("\n")
+                .append("################################################################################\n")
+                .append("#  4TPO BATCH ORACLE DATA IS NOT ON THIS MACHINE                               #\n")
+                .append("#                                                                              #\n")
+                .append("#  The in-app all-atom estimator was NOT compared against the offline oracle.  #\n")
+                .append(String.format("#  %-76s#%n",
+                        "All " + declaredTestCount() + " @Test methods in this class DID NOT START."))
+                .append("#                                                                              #\n")
+                .append("#  This gate is in @BeforeClass, so JUnit skips the CLASS: the tests never     #\n")
+                .append("#  begin, they are NOT counted inside 'OK (N tests)', and nothing is printed.  #\n")
+                .append("#  The only trace is that the executed total is lower than the declared        #\n")
+                .append("#  @Test total -- which is visible only to a reader who reconciles the two.    #\n")
+                .append("#                                                                              #\n")
+                .append("#  The batch corpus is not committed, so this SKIPS rather than fails.         #\n")
+                .append("#  To make the absence fatal (release gate): BATCH_REQUIRED=1                  #\n")
+                .append("################################################################################\n")
+                .append("  missing:\n");
+        for (File f : missing) {
+            banner.append("    ").append(f.getAbsolutePath()).append('\n');
+        }
+        banner.append("  batch root: ").append(BATCH_ROOT.getAbsolutePath()).append('\n');
+        System.err.println(banner.toString());
+
+        failOrSkip("4TPO batch data not present on this machine: " + missing.size()
+                + " of " + requiredFixtureFiles().size() + " required inputs are absent, so all "
+                + declaredTestCount() + " tests in this class did not run");
+    }
+
+    /**
+     * The second gate, on the one combination folder {@link
+     * #allAtomNeverExceedsTheLiningPool} reads. Method-level, so the test DOES start
+     * and JUnit counts it inside {@code OK (N tests)} either way -- which makes this
+     * skip quieter still than the one above, since not even the executed count
+     * moves. Hence the same banner, and the same strictness flag.
+     */
+    static void requireCombinationFolder(File folder) {
+        if (folder.isDirectory()) {
+            return;
+        }
+        String banner
+                = "\n"
+                + "################################################################################\n"
+                + "#  4TPO COMBINATION FOLDER IS NOT ON THIS MACHINE                              #\n"
+                + "#                                                                              #\n"
+                + "#  The all-atom <= lining direction rule was NOT checked on any frame.         #\n"
+                + "#                                                                              #\n"
+                + "#  This is a method-level skip, so the test STARTS and JUnit still counts it   #\n"
+                + "#  inside 'OK (N tests)'. The executed total does not move, and without this   #\n"
+                + "#  banner nothing whatsoever would mark the absence.                           #\n"
+                + "#                                                                              #\n"
+                + "#  To make the absence fatal (release gate): BATCH_REQUIRED=1                  #\n"
+                + "################################################################################\n"
+                + "  looked for: " + folder.getAbsolutePath() + "\n";
+        System.err.println(banner);
+
+        failOrSkip("combination folder not present on this machine: "
+                + folder.getAbsolutePath() + ", so the direction rule was not checked");
+    }
+
+    /**
+     * The shared tail of both gates: fail when {@link #BATCH_REQUIRED_PROPERTY} is
+     * set, otherwise skip. Never returns.
+     */
+    private static void failOrSkip(String reason) {
+        if (Boolean.parseBoolean(System.getProperty(BATCH_REQUIRED_PROPERTY))) {
+            throw new AssertionError("-D" + BATCH_REQUIRED_PROPERTY + " is set, but the 4TPO batch"
+                    + " data is not on this machine, so the oracle comparison could not run."
+                    + "\n  " + reason
+                    + "\nSupply the batch corpus, or drop the requirement to go back to skipping.");
+        }
+        Assume.assumeTrue(reason + " (set -D" + BATCH_REQUIRED_PROPERTY
+                + "=true to make this fatal)", false);
+    }
+
     // ------------------------------------------------------------- fixture
 
     @BeforeClass
     public static void buildFixture() throws IOException {
-        Assume.assumeTrue("4TPO batch data not present on this machine",
-                ORACLE.isFile() && REFERENCE_PDB.isFile() && PROFILES.isFile());
+        requireBatchFixture(missingFixtureFiles());
 
         // Same reasoning as SphereRadiusClearanceTest: real controllers, no
         // module system, CAVER_HOME_DIR redirected so no log lands in the real one.
@@ -305,7 +458,7 @@ public class AllAtomGateEstimatorOracleTest {
     @Test
     public void allAtomNeverExceedsTheLiningPool() throws IOException {
         File folder = new File(BATCH_ROOT, "comb_p11_m33_m36_m61_p63_p69");   // Run 2, the GLN186 case
-        Assume.assumeTrue("Run 2 folder present", folder.isDirectory());
+        requireCombinationFolder(folder);
 
         Map<Atom, Vector3f> liningReference = new LinkedHashMap<>();
         for (Map.Entry<Atom, Vector3f> e : referenceAllAtom.entrySet()) {

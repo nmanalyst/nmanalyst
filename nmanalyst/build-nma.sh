@@ -15,6 +15,11 @@
 #   CANDIDATE=/abs/path/outp_combine-nma_tunnel_2.dat ...   # explicit chart instead
 #   CANDIDATE_REQUIRED=1 ...                # absent candidate fails instead of skipping
 #   GOLDEN=/abs/path/other.dat ...          # compare against a different fixture
+# The 4TPO batch ORACLE (AllAtomGateEstimatorOracleTest) skips its whole class when
+# ~/nmanalyst/4tpo_sing-scan_batch is absent. The skip is announced; to make it fatal:
+#   BATCH_REQUIRED=1 MODULE=NMA bash build-nma.sh test
+# Every test run also reconciles the runner's executed count against the @Test count
+# in the sources, because a class-level skip removes tests from the count silently.
 # List what a workspace holds before choosing:
 #   MODULE=NMA bash build-nma.sh list-charts /abs/path/saved.cws
 #
@@ -233,8 +238,17 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   if [ -n "${CANDIDATE_REQUIRED:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.required=true")
   fi
+  # The 4TPO batch corpus (~/nmanalyst/4tpo_sing-scan_batch) is not committed, so
+  # AllAtomGateEstimatorOracleTest skips its whole class when it is absent. That
+  # skip is announced on stderr; BATCH_REQUIRED=1 makes it a hard failure instead,
+  # which is what a release gate wants.
+  if [ -n "${BATCH_REQUIRED:-}" ]; then
+    TEST_JVM_ARGS+=("-Dnma.batch.required=true")
+  fi
 
   # 5) Run every *Test class via JUnit (exit code reflects pass/fail).
+  #    Output is teed to a log so step 6 can read the runner's own count back out
+  #    of it; the terminal still sees everything, in order.
   TEST_CLASSES=$(cd "$TESTSRC" && find . -name '*Test.java' \
     | sed 's|^\./||; s|\.java$||; s|/|.|g')
   echo "Running: $TEST_CLASSES"
@@ -249,13 +263,72 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   echo "NOTE: one MetaInfServicesLookup/LogController NPE trace below is expected"
   echo "      (platform Log bootstrap outside the IDE). It is not a failure."
   echo
+  TEST_LOG="$SUITE_DIR/NMA/build/test-standalone/junit-output.txt"
   set +e
   "$JAVA_HOME/bin/java" -cp "${OUT_N}${CPSEP}${CP}" "${TEST_JVM_ARGS[@]+"${TEST_JVM_ARGS[@]}"}" \
-    org.junit.runner.JUnitCore $TEST_CLASSES
-  TEST_STATUS=$?
+    org.junit.runner.JUnitCore $TEST_CLASSES 2>&1 | tee "$TEST_LOG"
+  TEST_STATUS=${PIPESTATUS[0]}
   set -e
 
-  # 6) Say plainly whether chart values were compared. A green 'OK (N tests)' with
+  # 6) Reconcile the executed count against the @Test count declared in the sources.
+  #    WHY THIS IS DONE HERE. JUnit4 counts a METHOD-level assumption-skip inside its
+  #    'OK (N tests)' line, so a skip there leaves the total unchanged. A CLASS-level
+  #    one -- an Assume in @BeforeClass -- fires before any test method begins, so the
+  #    entire class drops OUT of the count and JUnit prints nothing whatsoever: no
+  #    banner, no skip notice, not even an ignored count. @Ignore behaves the same.
+  #    The only trace either leaves is that N is smaller than the number of @Test
+  #    methods in the tree, and that comparison used to be made by hand -- so a reader
+  #    who did not happen to make it saw a green suite. It is made here, every run.
+  #    The declared count is a grep anchored at the start of the line, so a
+  #    commented-out or javadoc '@Test' is not counted.
+  DECLARED_TESTS=$(grep -rhE '^[[:space:]]*@Test\b' "$TESTSRC" --include='*.java' \
+    | wc -l | tr -d '[:space:]')
+  DECLARED_FILES=$(grep -rlE '^[[:space:]]*@Test\b' "$TESTSRC" --include='*.java' \
+    | wc -l | tr -d '[:space:]')
+  EXECUTED_TESTS=$(sed -nE 's/^OK \(([0-9]+) tests?\)$/\1/p; s/^Tests run: ([0-9]+),.*/\1/p' \
+    "$TEST_LOG" | tail -1)
+  echo
+  if [ -z "$EXECUTED_TESTS" ]; then
+    echo "################################################################################"
+    printf '#  %-76s#\n' "NO TEST COUNT IN THE RUNNER OUTPUT - TREAT THIS RUN AS ZERO TESTS"
+    printf '#  %-76s#\n' ""
+    printf '#  %-76s#\n' "$DECLARED_TESTS @Test methods are declared in $DECLARED_FILES files, but neither an"
+    printf '#  %-76s#\n' "'OK (N tests)' nor a 'Tests run: N' line was printed above. Whatever else"
+    printf '#  %-76s#\n' "the exit status says, nothing was verified."
+    echo "################################################################################"
+  elif [ "$EXECUTED_TESTS" -eq "$DECLARED_TESTS" ]; then
+    echo "Test count: $EXECUTED_TESTS executed = $DECLARED_TESTS @Test methods declared in $DECLARED_FILES files."
+  elif [ "$EXECUTED_TESTS" -gt "$DECLARED_TESTS" ]; then
+    echo "Test count: $EXECUTED_TESTS executed, MORE than the $DECLARED_TESTS @Test methods declared in"
+    echo "            $DECLARED_FILES files. Expected only if a runner multiplies cases (parameterised"
+    echo "            or repeated tests); otherwise the grep and the runner disagree."
+  else
+    NEVER_STARTED=$((DECLARED_TESTS - EXECUTED_TESTS))
+    echo "################################################################################"
+    printf '#  %-76s#\n' "TEST COUNT MISMATCH - $NEVER_STARTED TESTS NEVER STARTED"
+    printf '#  %-76s#\n' ""
+    printf '#  %-76s#\n' "declared @Test methods: $DECLARED_TESTS (in $DECLARED_FILES files)"
+    printf '#  %-76s#\n' "executed by the runner: $EXECUTED_TESTS"
+    printf '#  %-76s#\n' "never started:          $NEVER_STARTED"
+    printf '#  %-76s#\n' ""
+    printf '#  %-76s#\n' "A class-level Assume (one in @BeforeClass) skips the whole class before"
+    printf '#  %-76s#\n' "any test method begins, so those tests are never counted and JUnit says"
+    printf '#  %-76s#\n' "nothing about them. @Ignore has the same effect. A green result above"
+    printf '#  %-76s#\n' "therefore does NOT cover them."
+    printf '#  %-76s#\n' ""
+    printf '#  %-76s#\n' "Classes with a @BeforeClass gate - look for their banner further up:"
+    echo "################################################################################"
+    while IFS= read -r f; do
+      if grep -q 'Assume\.' "$f"; then
+        echo "    ${f#"$TESTSRC/"}"
+      fi
+    done < <(grep -rl '@BeforeClass' "$TESTSRC" --include='*.java')
+    if [ -z "${BATCH_REQUIRED:-}" ]; then
+      echo "  Add BATCH_REQUIRED=1 to make absent 4TPO batch data a hard failure."
+    fi
+  fi
+
+  # 7) Say plainly whether chart values were compared. A green 'OK (N tests)' with
   #    no candidate means the golden regression skipped, which is easy to read as
   #    "the chart is unchanged" when nothing was read at all.
   echo

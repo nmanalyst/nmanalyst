@@ -440,12 +440,15 @@ public class CorrelationRenderingManager {
 
     /**
      * Creates a memory-efficient buffer with appropriate transparency.
+     *
+     * <p>A null {@code gc} is tolerated rather than dereferenced: this used to be
+     * the crash site, reached whenever the NMA window could not supply a
+     * configuration. See {@link CorrelationBufferPolicy}.</p>
      */
     private Image createCompatibleBuffer(GraphicsConfiguration gc, int size) {
         // Use BufferedImage.TYPE_INT_RGB for cases where transparency isn't needed
         // to reduce memory consumption
-        BufferedImage buffer = gc.createCompatibleImage(
-                size, size, Transparency.TRANSLUCENT);
+        BufferedImage buffer = CorrelationBufferPolicy.createBuffer(gc, size);
 
         // Initialize buffer with transparent background
         Graphics2D g2d = buffer.createGraphics();

@@ -63,6 +63,7 @@ import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.gui.AsyncStateHandler;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.NMATopComponent;
+import cz.caver.nma.gui.correlation.CorrelationBufferPolicy;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.gui.correlation.CorrelationPanel;
@@ -3206,6 +3207,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public void requestCorrelationRender(Structure structure, CorrelationDataset dataset,
             CorrelationRenderingManager renderingManager) {
+        requestCorrelationRender(structure, dataset, renderingManager, null);
+    }
+
+    /**
+     * As above, but with the configuration of the Graphics2D the caller is
+     * painting into.
+     *
+     * <p>A caller inside a paint has the one source that cannot be null and that
+     * describes the device the matrix is actually being drawn on, including which
+     * monitor. This is what the vendored JFreeChart ChartPanel uses for its own
+     * buffer. Callers outside a paint pass null and the window lookup decides.</p>
+     *
+     * @param preferredGc the painting Graphics2D's configuration, or null
+     */
+    public void requestCorrelationRender(Structure structure, CorrelationDataset dataset,
+            CorrelationRenderingManager renderingManager, GraphicsConfiguration preferredGc) {
         if (structure == null || dataset == null || renderingManager == null) {
             LOG_NMA.error("requestCorrelationRender called with null arguments.");
             return;
@@ -3258,7 +3275,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // --- If we proceed, we are committing to starting a render ---
             // 1. Prepare the rendering environment (buffer, graphics, etc.)
             int size = renderingManager.determineOptimalBufferSize(structure);
-            Image buffer = renderingManager.prepareBuffer(structure, getGraphicsConfiguration(), size);
+            Image buffer = renderingManager.prepareBuffer(structure, getGraphicsConfiguration(preferredGc), size);
             Graphics2D offscreen = (Graphics2D) buffer.getGraphics();
 
             // Ensure buffer is cleared for a new render
@@ -3286,12 +3303,50 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     // Helper to get a GraphicsConfiguration, needed for creating a compatible image buffer.
-    private GraphicsConfiguration getGraphicsConfiguration() {
-        NMATopComponent nmatp = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
-        if (nmatp != null) {
-            return nmatp.getGraphicsConfiguration();
+    //
+    // Returns the first source that can actually SUPPLY one. The previous version
+    // guarded the wrong object: it checked that the NMA window existed, then
+    // returned window.getGraphicsConfiguration() without checking THAT. A component
+    // with no realized parent returns null there, and NMATopComponent is registered
+    // PERSISTENCE_ALWAYS / openAtStartup=false in a different docking mode from the
+    // correlation view, so closing the NMA tab while the matrix stayed open handed a
+    // null to createCompatibleImage and NPE'd the paint. Null may still come back
+    // from here; CorrelationBufferPolicy.createBuffer is the net under it.
+    private GraphicsConfiguration getGraphicsConfiguration(GraphicsConfiguration preferred) {
+        GraphicsConfiguration nmaGc = configurationOf(
+                WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME));
+        GraphicsConfiguration correlationGc = configurationOf(
+                WindowManager.getDefault().findTopComponent(CorrelationTopComponent.UNIQUE_NAME));
+
+        switch (CorrelationBufferPolicy.chooseGcSource(preferred != null, nmaGc != null,
+                correlationGc != null, GraphicsEnvironment.isHeadless())) {
+            case PAINT_GRAPHICS:
+                return preferred;
+            case NMA_WINDOW:
+                return nmaGc;
+            case CORRELATION_WINDOW:
+                return correlationGc;
+            case DEFAULT_SCREEN:
+                try {
+                    return GraphicsEnvironment.getLocalGraphicsEnvironment()
+                            .getDefaultScreenDevice().getDefaultConfiguration();
+                } catch (java.awt.HeadlessException | java.awt.AWTError e) {
+                    // No usable screen device after all: the display went away between
+                    // the isHeadless() check and this call, or AWT cannot initialise.
+                    // Deliberately NOT catching Error broadly - swallowing an
+                    // OutOfMemoryError here would only lead to another large allocation.
+                    LOG_NMA.warn("No default screen configuration available for the correlation"
+                            + " buffer; falling back to a device-independent image: " + e);
+                    return null;
+                }
+            default:
+                return null;
         }
-        return GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration();
+    }
+
+    /** A component's configuration, or null when it is absent or not on screen. */
+    private static GraphicsConfiguration configurationOf(java.awt.Component component) {
+        return component == null ? null : component.getGraphicsConfiguration();
     }
 
     /**
