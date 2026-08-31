@@ -109,26 +109,27 @@ public class SignScanBatchTest {
                 SignScanBatch.requestedSignsSurvived(phases(), requested));
     }
 
-    // ------------------------------------------------- the canonical 32
+    // ------------------------------------------------- the canonical 2^(k-1)
 
     /**
      * The fold rule in force: mode 1 is always positive, so no vector in the set
-     * is the negation of another, and the 32 are distinct.
+     * is the negation of another, and the 2^(k-1) are distinct.
      */
     @Test
     public void theThirtyTwoAreDistinctAndFirstModeIsAlwaysPositive() {
         List<float[]> all = SignScanBatch.canonicalVectors(MODES);
-        assertEquals("six modes fold to 2^5 distinct sweeps", 32, all.size());
+        assertEquals("six modes fold to 2^5 distinct sweeps",
+                SignScanBatch.combinationCount(MODES), all.size());
 
         Set<String> seen = new HashSet<>();
         for (float[] v : all) {
             assertEquals("first mode must be fixed positive", 1f, v[0], 0f);
             assertTrue("duplicate vector in the enumeration", seen.add(Arrays.toString(v)));
         }
-        assertEquals(32, seen.size());
+        assertEquals(SignScanBatch.combinationCount(MODES), seen.size());
 
         // No member is the all-flipped negation of another, which is what makes
-        // 32 the complete distinct set rather than an arbitrary half of 64.
+        // 2^(k-1) the complete distinct set rather than an arbitrary half of 2^k.
         for (float[] v : all) {
             float[] neg = new float[v.length];
             for (int i = 0; i < v.length; i++) {
@@ -138,6 +139,111 @@ public class SignScanBatchTest {
                     + " and must not both be enumerated",
                     seen.contains(Arrays.toString(neg)));
         }
+    }
+
+    // ----------------------------------------------- generalisation past k=6
+
+    /**
+     * {@code combinationCount} IS the fold rule, arithmetically.
+     *
+     * <p>Written out per k rather than as {@code 1 << (k-1)} restated: a test
+     * that recomputes the formula under test only proves the formula equals
+     * itself.</p>
+     */
+    @Test
+    public void theCombinationCountIsTwoToTheKMinusOne() {
+        assertEquals(2, SignScanBatch.combinationCount(2));
+        assertEquals(4, SignScanBatch.combinationCount(3));
+        assertEquals(8, SignScanBatch.combinationCount(4));
+        assertEquals(16, SignScanBatch.combinationCount(5));
+        assertEquals(32, SignScanBatch.combinationCount(6));
+    }
+
+    /**
+     * The enumeration is complete and duplicate-free at EVERY supported k, not
+     * only at six.
+     *
+     * <p>WHY THIS EXISTS. {@code signsForMask} reads only bits {@code 0..k-2},
+     * so a loop bound that does not track k silently re-derives the same few
+     * vectors: before this was fixed, {@code canonicalVectors(3)} returned
+     * thirty-two entries holding four distinct sweeps, each computed eight
+     * times. Nothing threw and no value was wrong — the scan was simply eight
+     * times longer than the physics required, and every log line and progress
+     * step said thirty-two. A count assertion is the only thing that catches
+     * that class of defect.</p>
+     */
+    @Test
+    public void everySupportedModeCountEnumeratesItsOwnFoldExactlyOnce() {
+        for (int k = SignScanBatch.MIN_MODES; k <= SignScanBatch.MAX_MODES; k++) {
+            int expected = SignScanBatch.combinationCount(k);
+
+            List<float[]> all = SignScanBatch.canonicalVectors(k);
+            assertEquals("k=" + k + " must enumerate 2^(k-1) vectors",
+                    expected, all.size());
+
+            Set<String> seen = new HashSet<>();
+            for (int mask = 0; mask < expected; mask++) {
+                float[] v = SignScanBatch.signsForMask(mask, k);
+                assertEquals("k=" + k + " mask=" + mask + ": vector length is the mode count",
+                        k, v.length);
+                assertEquals("k=" + k + " mask=" + mask + ": first mode must be fixed positive",
+                        1f, v[0], 0f);
+                assertTrue("k=" + k + " mask=" + mask + ": duplicate vector",
+                        seen.add(Arrays.toString(v)));
+            }
+            assertEquals("k=" + k + " must yield 2^(k-1) DISTINCT vectors",
+                    expected, seen.size());
+
+            // The fold is exclusive at every k, not only at six.
+            for (float[] v : all) {
+                float[] neg = new float[k];
+                for (int i = 0; i < k; i++) {
+                    neg[i] = -v[i];
+                }
+                assertFalse("k=" + k + ": " + Arrays.toString(v) + " and its negation"
+                        + " are the same sweep reversed and must not both be enumerated",
+                        seen.contains(Arrays.toString(neg)));
+            }
+        }
+    }
+
+    /**
+     * The three-mode case end to end, at the count the recon named: four
+     * combinations, four distinct folder keys, and the four sign vectors the
+     * mask is supposed to produce in order.
+     */
+    @Test
+    public void threeModesFoldToFourDistinctSweeps() {
+        final int k = 3;
+        assertEquals(4, SignScanBatch.combinationCount(k));
+
+        List<float[]> all = SignScanBatch.canonicalVectors(k);
+        assertEquals("three modes fold to 2^2 distinct sweeps", 4, all.size());
+
+        int[] display = {11, 33, 36};
+        Set<String> keys = new HashSet<>();
+        for (float[] v : all) {
+            keys.add(SignScanBatch.folderName(display, v));
+        }
+        assertEquals("four sweeps must give four distinct folder keys", 4, keys.size());
+
+        // The enumeration order itself, spelled out. Nothing downstream depends
+        // on it, but a change here would silently renumber every logged mask.
+        assertEquals("[11, 33, 36]", SignScanBatch.echoOf(display, all.get(0)));
+        assertEquals("[11, -33, 36]", SignScanBatch.echoOf(display, all.get(1)));
+        assertEquals("[11, 33, -36]", SignScanBatch.echoOf(display, all.get(2)));
+        assertEquals("[11, -33, -36]", SignScanBatch.echoOf(display, all.get(3)));
+    }
+
+    /** The mask-to-sign mapping the log describes must be the one in force. */
+    @Test
+    public void theEnumerationDescriptionTracksTheModeCount() {
+        assertEquals("first-mode-fixed-positive,bit0=mode2",
+                SignScanBatch.enumerationDescription(2));
+        assertEquals("first-mode-fixed-positive,bits0..1=modes2..3",
+                SignScanBatch.enumerationDescription(3));
+        assertEquals("first-mode-fixed-positive,bits0..4=modes2..6",
+                SignScanBatch.enumerationDescription(6));
     }
 
     /**

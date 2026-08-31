@@ -50,26 +50,31 @@ import org.openide.util.RequestProcessor;
  * {@code NMAController.computeCombineFromChart} reads
  * {@code activeCnmvPhaseSelection} and, when a stale CNMV column selection is
  * present with a matching mode count, OVERWRITES the caller's phases with it.
- * Over 32 iterations that would silently compute the same GUI-selected sign
- * vector 32 times. So this driver replicates that method's load-bearing
+ * Over every iteration that would silently compute the same GUI-selected sign
+ * vector each time. So this driver replicates that method's load-bearing
  * preparation and never calls it. It also nulls the selection once before the
  * loop so no other path can reintroduce the contamination.
  *
- * <h2>The 32, and the fold rule</h2>
+ * <h2>The 2^(k-1), and the fold rule</h2>
  *
- * Six modes give 64 sign vectors. A vector {@code v} and its all-flipped
- * negation {@code -v} produce the SAME set of frames, so only 32 are distinct.
+ * k modes give 2^k sign vectors. A vector {@code v} and its all-flipped
+ * negation {@code -v} produce the SAME set of frames, so only 2^(k-1) are
+ * distinct — 32 at the six modes this path was first built for.
  * That is exact, not approximate: at coefficient {@code -c} the C-alpha
  * displacement under {@code v} is {@code -c * sum(s_i * v_i)}, and at
  * {@code +c} under {@code -v} it is {@code +c * sum(-s_i * v_i)} — the same
  * vector — and the side-chain rebuild is a pure function of that C-alpha map.
  * The two sweeps are therefore bit-identical, one traversed in reverse.
  *
- * <p>The canonical 32 are enumerated by FIXING THE SIGN OF THE FIRST MODE
- * POSITIVE and varying the other five: mask bits 0..4 of {@code 0..31} give the
- * signs of modes 2..6 in {@code getNmaSet()} iteration order. A combination
- * recorded elsewhere with a negative first mode folds into this set by negating
- * all six.</p>
+ * <p>The canonical half is enumerated by FIXING THE SIGN OF THE FIRST MODE
+ * POSITIVE and varying the other {@code k-1}: mask bits {@code 0..k-2} of
+ * {@code 0..2^(k-1)-1} give the signs of modes {@code 2..k} in
+ * {@code getNmaSet()} iteration order. A combination recorded elsewhere with a
+ * negative first mode folds into this set by negating every sign.</p>
+ *
+ * <p>k is whatever the active combination carries, between {@link #MIN_MODES}
+ * and {@link #MAX_MODES}; {@link #combinationCount} is the one place the
+ * relation is written down.</p>
  *
  * <h2>Guards, and what they do not cover</h2>
  *
@@ -114,13 +119,58 @@ public final class SignScanBatch {
     /** Conformer amplitude for every combination, matching the documented runs. */
     static final float AMPLITUDE = 25.0f;
 
-    /** Six modes: 2^5 canonical vectors after the fold. */
-    static final int EXPECTED_MODES = 6;
+    /**
+     * Fewest modes worth scanning. At k=1 the fold leaves 2^0 = 1 vector — the
+     * all-positive one — so there is no ranking to produce.
+     */
+    static final int MIN_MODES = 2;
+
+    /**
+     * Most modes the scan will accept.
+     *
+     * <p>A ceiling, not a physical limit: cost is 2^(k-1) sweeps of
+     * {@link #EXPECTED_FRAMES} frames each, so k=6 is 32 sweeps and every
+     * further mode doubles that. Six is the largest count this path has been
+     * exercised at. Nothing below it is special-cased.</p>
+     */
+    static final int MAX_MODES = 6;
 
     /** Nine forward frames plus eight mirrored. A short sweep is G3. */
     static final int EXPECTED_FRAMES = 17;
 
     private SignScanBatch() {
+    }
+
+    /**
+     * Distinct sign vectors for {@code modeCount} modes after the fold:
+     * 2^(k-1), because {@code v} and {@code -v} are the same sweep reversed and
+     * the enumeration keeps only the half whose first sign is positive.
+     *
+     * <p>Public because the CNMV progress bar sizes itself from it and lives in
+     * another package. Pure function, no state touched.</p>
+     *
+     * <p>Defined for {@code modeCount >= 1}. At zero the shift count is masked
+     * to five bits and {@code 1 << -1} returns {@code Integer.MIN_VALUE} rather
+     * than throwing, so callers must reject an empty mode set BEFORE asking —
+     * both of this class's entry points and the CNMV button already do.</p>
+     */
+    public static int combinationCount(int modeCount) {
+        return 1 << (modeCount - 1);
+    }
+
+    /**
+     * How the mask maps to signs, for the run's own log, at this mode count.
+     *
+     * <p>Spelled out per run rather than fixed in prose because the bit range is
+     * {@code k-1} wide: a reader reconciling a k=3 log against a sentence about
+     * bits 0..4 would have to work out which of the two was stale.</p>
+     */
+    static String enumerationDescription(int modeCount) {
+        if (modeCount <= MIN_MODES) {
+            return "first-mode-fixed-positive,bit0=mode2";
+        }
+        return "first-mode-fixed-positive,bits0.." + (modeCount - 2)
+                + "=modes2.." + modeCount;
     }
 
     /**
@@ -218,8 +268,8 @@ public final class SignScanBatch {
     }
 
     /**
-     * The ranking: 32 sweeps measured in memory, nothing written and nothing
-     * displaced.
+     * The ranking: {@link #combinationCount} sweeps measured in memory, nothing
+     * written and nothing displaced.
      *
      * <p>WHAT IT SHARES WITH THE BATCH AND WHAT IT DELIBERATELY DOES NOT. The
      * sweep, the guards, the estimator call and every analysis line are the same
@@ -274,12 +324,18 @@ public final class SignScanBatch {
         // structure's combination than the one being swept.
         structure = modeTraj.getStructure();
 
-        if (comb.getNmaSet() == null || comb.getNmaSet().size() != EXPECTED_MODES) {
-            LOG.severe("GATERANK: expected " + EXPECTED_MODES + " modes, found "
-                    + (comb.getNmaSet() == null ? "none" : comb.getNmaSet().size())
+        if (comb.getNmaSet() == null) {
+            LOG.severe("GATERANK: the active combination carries no modes"
                     + " — nothing done.");
             return;
         }
+        final int k = comb.getNmaSet().size();
+        if (k < MIN_MODES || k > MAX_MODES) {
+            LOG.severe("GATERANK: mode count " + k + " outside ["
+                    + MIN_MODES + ".." + MAX_MODES + "] — nothing done.");
+            return;
+        }
+        final int totalCombinations = combinationCount(k);
 
         Optional<NMAResult> nmaRes
                 = controller.getLatestCompletedNMAResultByStructure(structure);
@@ -300,7 +356,7 @@ public final class SignScanBatch {
                 + " tunnel=" + tunnel.getName()
                 + " modes=" + Arrays.toString(display)
                 + " amplitude=" + AMPLITUDE
-                + " combinations=32 inMemoryOnly=true"
+                + " combinations=" + totalCombinations + " inMemoryOnly=true"
                 + " (no frame is applied to the displayed structure and no PDB is written)");
 
         final int refSnapshotId = resolveGateReferenceSnapshotId(controller, tunnel);
@@ -339,12 +395,13 @@ public final class SignScanBatch {
         logModeOverlap(modes, display);
 
         int skipped = 0;
-        for (int mask = 0; mask < 32; mask++) {
+        for (int mask = 0; mask < totalCombinations; mask++) {
             // Checked BEFORE the sweep, so a cancel costs at most the combination
             // already in flight. Nothing is stamped and nothing is logged as an
             // analysis result: a partial ranking is not a ranking.
             if (run != null && run.isCancelRequested()) {
-                LOG.info("GATERANK_CANCELLED after " + mask + "/32 combinations"
+                LOG.info("GATERANK_CANCELLED after " + mask + "/" + totalCombinations
+                        + " combinations"
                         + " — no table was stamped and the chart is unchanged.");
                 return;
             }
@@ -352,7 +409,7 @@ public final class SignScanBatch {
             String label = folderName(display, signs);
 
             if (progress != null) {
-                progress.accept("Combination " + (mask + 1) + " of 32");
+                progress.accept("Combination " + (mask + 1) + " of " + totalCombinations);
             }
 
             controller.clearSphereComputationMaps();
@@ -485,11 +542,18 @@ public final class SignScanBatch {
         structure = modeTraj.getStructure();
 
         NMACombination comb = controller.getActiveCombinationByStruct(structure);
-        if (comb == null || comb.getNmaSet().size() != EXPECTED_MODES) {
-            LOG.severe("SIGNSCAN: active combination is null or not "
-                    + EXPECTED_MODES + " modes — nothing done.");
+        if (comb == null || comb.getNmaSet() == null) {
+            LOG.severe("SIGNSCAN: active combination is null or carries no modes"
+                    + " — nothing done.");
             return;
         }
+        final int k = comb.getNmaSet().size();
+        if (k < MIN_MODES || k > MAX_MODES) {
+            LOG.severe("SIGNSCAN: mode count " + k + " outside ["
+                    + MIN_MODES + ".." + MAX_MODES + "] — nothing done.");
+            return;
+        }
+        final int totalCombinations = combinationCount(k);
         Tunnel tunnel = controller.getActiveTunnelByStruct(structure);
         if (tunnel == null) {
             LOG.severe("SIGNSCAN: no active tunnel — the gate line would never be"
@@ -525,9 +589,9 @@ public final class SignScanBatch {
                 + " tunnel=" + tunnel.getName()
                 + " modes=" + Arrays.toString(display)
                 + " amplitude=" + AMPLITUDE
-                + " combinations=32"
+                + " combinations=" + totalCombinations
                 + " root=" + batchRoot.getAbsolutePath()
-                + " enumeration=first-mode-fixed-positive,bits0..4=modes2..6;"
+                + " enumeration=" + enumerationDescription(k) + ";"
                 + " v and -v are the same sweep reversed"
                 + " guards=G1-halt,G2-readback,G3-framecount"
                 + " residual=a defect inside buildSignMap is NOT covered in process;"
@@ -590,15 +654,15 @@ public final class SignScanBatch {
         // Nothing here reaches GateScanTable; the stamped table is unchanged.
         final Map<String, List<AllAtomGateEstimator.FrameValue>> gateFrames = new LinkedHashMap<>();
 
-        // Mode orthogonality, once. The six eigenvectors do not change across the
-        // 32 combinations -- only the signs applied to them do -- so this is a
+        // Mode orthogonality, once. The eigenvectors do not change across the
+        // combinations -- only the signs applied to them do -- so this is a
         // property of the mode set, not of any sweep.
         logModeOverlap(modes, display);
 
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
 
-        for (int mask = 0; mask < 32; mask++) {
+        for (int mask = 0; mask < totalCombinations; mask++) {
             float[] signs = signsForMask(mask, modes.size());
             String label = folderName(display, signs);
             String echo = echoOf(display, signs);
@@ -856,8 +920,16 @@ public final class SignScanBatch {
     private static final double[] SENSITIVITY_WINDOWS
             = {1.0, AllAtomGateEstimator.RMSD_WINDOW, 2.0, WIDENED_WINDOW};
 
-    /** How deep the ranked comparison goes. */
-    private static final int SENSITIVITY_TOP_N = 6;
+    /**
+     * How deep the ranked comparison prints — a DISPLAY CAP, not a mode count.
+     *
+     * <p>Its equalling {@link #MAX_MODES} is a coincidence of two unrelated
+     * sixes. A scan at k=3 has four combinations in total, so the cap never
+     * binds there and the printed list is simply shorter; the label reports the
+     * length actually printed rather than this constant, so it cannot claim a
+     * depth the run did not reach.</p>
+     */
+    private static final int SENSITIVITY_RANK_DEPTH = 6;
 
     /**
      * Which combinations change their window-edge status between the production
@@ -981,12 +1053,13 @@ public final class SignScanBatch {
             }
             sb.append(" cleanCount=").append(s.cleanCount).append('/').append(framesByKey.size());
             sb.append(" edgeCount=").append(s.edgeCount);
-            sb.append(" top").append(SENSITIVITY_TOP_N).append('=').append(s.top);
+            sb.append(" top").append(s.top.size()).append('=').append(s.top);
 
             if (window != AllAtomGateEstimator.RMSD_WINDOW) {
                 int divergence = firstDivergenceRank(s.top, baseTop);
-                sb.append(" rankStableTop").append(SENSITIVITY_TOP_N)
-                        .append("VsBase15=").append(divergence < 0);
+                sb.append(" rankStableTop").append(s.top.size())
+                        .append(String.format("VsBase%.2f=", AllAtomGateEstimator.RMSD_WINDOW))
+                        .append(divergence < 0);
                 sb.append(" firstDivergenceRank=")
                         .append(divergence < 0 ? "none" : String.valueOf(divergence));
             }
@@ -1147,7 +1220,7 @@ public final class SignScanBatch {
                 return Double.compare(b.getValue(), a.getValue());
             }
         });
-        for (int i = 0; i < Math.min(SENSITIVITY_TOP_N, ranked.size()); i++) {
+        for (int i = 0; i < Math.min(SENSITIVITY_RANK_DEPTH, ranked.size()); i++) {
             s.top.add(ranked.get(i).getKey());
         }
         return s;
@@ -1221,10 +1294,10 @@ public final class SignScanBatch {
     }
 
     /**
-     * Logs the six modes' self-overlap matrix, once, before any sweep.
+     * Logs the selected modes' self-overlap matrix, once, before any sweep.
      *
      * <p>WHAT THIS IS AND IS NOT. It is a self-overlap of the reference
-     * eigenvectors against each other: are the six modes being combined actually
+     * eigenvectors against each other: are the selected modes being combined actually
      * independent directions? It is NOT a decay measurement — nothing is compared
      * against a displaced geometry, and no mode is recomputed anywhere along the
      * trajectory. A clean diagonal here says the decomposition is orthonormal at
@@ -1402,8 +1475,9 @@ public final class SignScanBatch {
     }
 
     /**
-     * Canonical enumeration: mode 1 is always positive; bits 0..4 of the mask
-     * give the signs of modes 2..6 in {@code getNmaSet()} order.
+     * Canonical enumeration: mode 1 is always positive; bits {@code 0..k-2} of
+     * the mask give the signs of modes {@code 2..k} in {@code getNmaSet()}
+     * order, where {@code k} is {@code modeCount}.
      */
     static float[] signsForMask(int mask, int modeCount) {
         float[] signs = new float[modeCount];
@@ -1446,7 +1520,7 @@ public final class SignScanBatch {
      * <p>Calls {@code PDBStructureExporter} directly and synchronously.
      * {@code Functions.exportStructureTrajectoryToPDB} is asynchronous
      * fire-and-forget with a static task handle overwritten per call, so a
-     * 32-iteration loop could not wait on any particular export.</p>
+     * multi-iteration loop could not wait on any particular export.</p>
      */
     static int exportSnapshots(Structure structure, File dir) {
         if (!dir.isDirectory() && !dir.mkdirs()) {
@@ -1468,10 +1542,17 @@ public final class SignScanBatch {
         return written;
     }
 
-    /** The canonical 32, for tests and for the offline ranker's expectations. */
+    /**
+     * The canonical 2^(k-1), for tests and for the offline ranker's expectations.
+     *
+     * <p>The bound is {@link #combinationCount}, not a literal: {@code
+     * signsForMask} reads only bits {@code 0..k-2}, so a fixed 32-mask loop
+     * would return the same few vectors many times over at any k below six.</p>
+     */
     static List<float[]> canonicalVectors(int modeCount) {
-        List<float[]> out = new ArrayList<>(32);
-        for (int mask = 0; mask < 32; mask++) {
+        final int total = combinationCount(modeCount);
+        List<float[]> out = new ArrayList<>(total);
+        for (int mask = 0; mask < total; mask++) {
             out.add(signsForMask(mask, modeCount));
         }
         return Collections.unmodifiableList(out);

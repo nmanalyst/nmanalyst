@@ -100,9 +100,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private static final String ORDER_MODE_NUMBER = "Mode number";
     private static final String ORDER_GATE_OPENING = "Gate opening (rank)";
 
-    /** One progress step per sign combination. */
-    private static final int RANKING_STEPS = 32;
-
     /** Restored when a selection is vetoed, so the combo never shows a state that did not take. */
     private String lastValidColumnOrder = null;
     /** Guards the programmatic restore from re-entering the handler. */
@@ -303,12 +300,15 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                     return true;
                 });
         // Determinate: one step per combination, so the bar means something.
-        handle.start(RANKING_STEPS);
+        // Sized from THIS combination's mode count — a fixed 32 would leave the
+        // bar at an eighth of its travel on a three-mode ranking.
+        final int totalSteps = SignScanBatch.combinationCount(comb.getNmaSet().size());
+        handle.start(totalSteps);
 
         final AtomicInteger step = new AtomicInteger();
         RequestProcessor.Task task = SignScanBatch.submitRanking(
                 nmaController, structure, tunnel, comb,
-                message -> handle.progress(message, Math.min(step.incrementAndGet(), RANKING_STEPS)),
+                message -> handle.progress(message, Math.min(step.incrementAndGet(), totalSteps)),
                 run);
 
         task.addTaskListener(t -> WindowManager.getDefault().invokeWhenUIReady(() -> {

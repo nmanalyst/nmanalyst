@@ -6,6 +6,7 @@ import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import static org.junit.Assert.assertEquals;
@@ -149,6 +150,62 @@ public class GateScanCanonicalKeyTest {
         }
     }
 
+    // =====================================================================
+    // The same three properties at k=3
+    // =====================================================================
+    /**
+     * The key builder is driven by the mode set it is handed, so a three-mode
+     * scan produces three-segment keys and exactly four of them.
+     *
+     * <p>Keys are the join between the batch that writes a table and the chart
+     * that reads it. If the builder ever grew a fixed width, a k=3 table would
+     * stamp keys the chart could not look up and the ranking would silently
+     * show nothing — which is why the count, the format and the round trip are
+     * all asserted here rather than only the count.</p>
+     */
+    @Test
+    public void threeModesProduceFourThreeSegmentKeys() throws Exception {
+        final int[] modes3 = {11, 33, 36};
+        final int total = SignScanBatch.combinationCount(modes3.length);
+        assertEquals(4, total);
+
+        List<String> canonical = new ArrayList<>();
+        for (int mask = 0; mask < total; mask++) {
+            float[] signs = SignScanBatch.signsForMask(mask, modes3.length);
+            String key = GateScanTable.canonicalKey(modes3, signs);
+            assertTrue("mask " + mask + " must keep mode 1 positive: " + key,
+                    key.startsWith("comb_p11_"));
+            assertFalse("a three-mode key must not carry a fourth segment: " + key,
+                    key.matches("^(comb(_[pm]\\d+){4,})$"));
+            canonical.add(key);
+        }
+        assertEquals("the four keys must be distinct",
+                4, new java.util.HashSet<>(canonical).size());
+        assertEquals(Arrays.asList(
+                "comb_p11_p33_p36",
+                "comb_p11_m33_p36",
+                "comb_p11_p33_m36",
+                "comb_p11_m33_m36"), canonical);
+
+        // The read side: all 2^3 live columns fold onto those four rows.
+        for (int bits = 0; bits < 8; bits++) {
+            float[] phases = new float[modes3.length];
+            for (int i = 0; i < modes3.length; i++) {
+                phases[i] = ((bits >> i) & 1) == 0 ? 1f : -1f;
+            }
+            String folded = GateScanTable.foldedKey(combination(modes3, asList(phases)));
+            assertTrue("column " + bits + " -> " + folded, canonical.contains(folded));
+        }
+    }
+
+    private static List<Float> asList(float[] phases) {
+        List<Float> list = new ArrayList<>(phases.length);
+        for (float p : phases) {
+            list.add(p);
+        }
+        return list;
+    }
+
     /**
      * A null or NaN phase counts as positive, matching {@code binaryPhaseValue}'s
      * guard, so an odd state produces a key rather than an exception.
@@ -191,10 +248,16 @@ public class GateScanCanonicalKeyTest {
      * mode's structure matches.
      */
     private static NMACombination combination(List<Float> phases) throws Exception {
+        return combination(MODES, phases);
+    }
+
+    /** The same fixture over an arbitrary mode set, for the non-six cases. */
+    private static NMACombination combination(int[] modeNumbers, List<Float> phases)
+            throws Exception {
         Structure structure = new Structure();
         LinkedHashSet<NMA> modes = new LinkedHashSet<>();
-        for (int i = 0; i < MODES.length; i++) {
-            modes.add(new FixedStructureNMA(i, MODES[i] - 1, structure));
+        for (int i = 0; i < modeNumbers.length; i++) {
+            modes.add(new FixedStructureNMA(i, modeNumbers[i] - 1, structure));
         }
         NMACombination combo = new NMACombination(1, structure, modes, null);
         combo.setPhases(phases);
