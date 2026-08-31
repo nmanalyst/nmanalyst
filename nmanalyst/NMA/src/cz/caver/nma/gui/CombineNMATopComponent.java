@@ -131,7 +131,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      * Fills the column-order combo and selects the default.
      *
      * <p>DEFAULT IS "Mode number" ON PURPOSE. A chart with no gate-scan table —
-     * every chart until a Sign-Scan Batch has run against this exact structure,
+     * every chart until a Phase scan batch has run against this exact structure,
      * tunnel and mode set — must look exactly as it always did. The ranking is
      * something the user asks for, never something that happens to them.</p>
      */

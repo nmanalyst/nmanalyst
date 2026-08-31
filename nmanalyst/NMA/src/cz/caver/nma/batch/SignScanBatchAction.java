@@ -13,7 +13,7 @@ import org.openide.windows.WindowManager;
  * Menu entry for {@link SignScanBatch}. Batch tool only.
  *
  * <p>Deliberately its own action rather than a hook into an existing one: no
- * production path reaches the sign scan, and nothing about the shipped
+ * production path reaches the phase scan, and nothing about the shipped
  * behaviour changes because this class exists.</p>
  *
  * <p><b>WHY THE MENU IS WIRED HERE AND NOT IN THE LAYER.</b> The application's
@@ -41,7 +41,7 @@ public final class SignScanBatchAction implements ActionListener {
     public void actionPerformed(ActionEvent e) {
         JFileChooser chooser = new JFileChooser();
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        chooser.setDialogTitle("Sign-scan batch: choose the root folder for the 32 exports");
+        chooser.setDialogTitle("Phase scan batch: choose the root folder for the 32 exports");
         File defaultRoot = new File(System.getProperty("user.home"), "nmanalyst");
         if (defaultRoot.isDirectory()) {
             chooser.setCurrentDirectory(defaultRoot);

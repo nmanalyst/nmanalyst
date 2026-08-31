@@ -46,6 +46,7 @@ import javax.swing.SwingUtilities;
 import org.jfree.chart.entity.EntityCollection;
 import org.jfree.data.Range;
 import org.openide.util.Lookup;
+import org.openide.util.NbPreferences;
 
 /**
  * Enhanced plot for combined normal mode visualization with robust property
@@ -114,6 +115,58 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
         if (this.detailedHeaders != detailedHeaders) {
             this.detailedHeaders = detailedHeaders;
             fireChangeEvent();
+        }
+    }
+
+    // ========================================================================
+    // Gate-annotation toggle
+    // ========================================================================
+    /** Preference key backing {@link #isGateAnnotationsVisible()}. */
+    private static final String PREF_GATE_ANNOTATIONS = "cnmvGateAnnotations";
+
+    /**
+     * Whether the gate layer draws its three annotations — the window-edge cap,
+     * the out-of-lining dot and the no-clean-peak hatch. The rank spectrum, the
+     * gate-row box and the rank legend ignore this flag: they say what the
+     * ranking IS, while the annotations say how far to trust it, and hiding the
+     * caveats must never hide the measurement.
+     *
+     * <p><b>WHY STATIC.</b> {@code CombineNMAPanel.generatePlot} builds a new
+     * plot every time the dataset is rebuilt, so an instance field would revert
+     * to its default on the next chart compute while the menu item still showed
+     * the user's choice. The toggle lives on the menu, so its state has to
+     * outlive any one plot.</p>
+     */
+    private static volatile boolean gateAnnotationsVisible
+            = NbPreferences.forModule(CombineNMAPlot.class)
+                    .getBoolean(PREF_GATE_ANNOTATIONS, true);
+
+    public static boolean isGateAnnotationsVisible() {
+        return gateAnnotationsVisible;
+    }
+
+    /**
+     * Sets the annotation flag, remembers it, and redraws the open chart.
+     *
+     * <p>Repaints through the COMBINE dataset rather than the plot: the caller
+     * is a menu action with no plot in hand, and the dataset's change event
+     * re-runs {@code draw()}, which is what a draw-only flag needs. Does
+     * nothing beyond storing the flag when no chart is open.</p>
+     *
+     * @param visible {@code true} to draw the annotations
+     */
+    public static void setGateAnnotationsVisible(boolean visible) {
+        gateAnnotationsVisible = visible;
+        NbPreferences.forModule(CombineNMAPlot.class)
+                .putBoolean(PREF_GATE_ANNOTATIONS, visible);
+
+        NMAController controller = Lookup.getDefault().lookup(NMAController.class);
+        if (controller == null) {
+            return;
+        }
+        IDataset<? extends IDataItem_OLD> combine = controller.getDataset(NMADataType.COMBINE);
+        if (combine != null) {
+            combine.repaintJFreeChart();
         }
     }
 
@@ -813,6 +866,11 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             return;
         }
 
+        // Read the toggle once: the menu action can flip it from the EDT
+        // between columns, and a frame with the marks on half its columns
+        // would read as data rather than as a race.
+        final boolean annotations = gateAnnotationsVisible;
+
         Object oldHint = g2d.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         Stroke oldStroke = g2d.getStroke();
@@ -842,31 +900,37 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
                 g2d.setColor(capColor(ordering.normalisedOpening(column)));
                 g2d.fill(cap);
 
-                // 3b — window-edge mark: the peak sits at the edge of the
-                // harmonic window, so the value is a floor, not a maximum.
-                if (column.row != null && Boolean.TRUE.equals(column.row.windowEdge)) {
-                    g2d.setColor(Color.BLACK);
-                    g2d.fill(new Rectangle2D.Double(colX, area.getY(),
-                            Math.max(1.0, BLOCK_WIDTH - 1), 3));
-                }
+                // 3b/3c/3d — the honesty marks, suppressible together from the
+                // NMA menu. Only these three: the spectrum above and the gate
+                // box below still draw, so hiding the caveats never hides the
+                // measurement they qualify.
+                if (annotations) {
+                    // 3b — window-edge mark: the peak sits at the edge of the
+                    // harmonic window, so the value is a floor, not a maximum.
+                    if (column.row != null && Boolean.TRUE.equals(column.row.windowEdge)) {
+                        g2d.setColor(Color.BLACK);
+                        g2d.fill(new Rectangle2D.Double(colX, area.getY(),
+                                Math.max(1.0, BLOCK_WIDTH - 1), 3));
+                    }
 
-                // 3d — hatch a column with no clean in-window peak, over its
-                // whole height, so it reads as "not measured" rather than "zero".
-                if (!column.hasCleanPeak()) {
-                    hatch(g2d, new Rectangle2D.Double(colX, matrixTop,
-                            Math.max(1.0, BLOCK_WIDTH - 1), matrixHeight));
-                }
+                    // 3d — hatch a column with no clean in-window peak, over its
+                    // whole height, so it reads as "not measured" rather than "zero".
+                    if (!column.hasCleanPeak()) {
+                        hatch(g2d, new Rectangle2D.Double(colX, matrixTop,
+                                Math.max(1.0, BLOCK_WIDTH - 1), matrixHeight));
+                    }
 
-                // 3c — out-of-lining dot on the gate-row cell: the constraining
-                // atom is not a tunnel-lining atom, so the number is real but
-                // the chemistry is not the lining story.
-                if (gateRowIndex >= 0 && column.row != null
-                        && Boolean.FALSE.equals(column.row.inLining)) {
-                    double cx = colX + BLOCK_WIDTH / 2.0;
-                    double cy = matrixTop + gateRowIndex * BLOCK_HEIGHT + BLOCK_HEIGHT / 2.0;
-                    double d = Math.max(2.0, Math.min(5.0, BLOCK_HEIGHT * 0.45));
-                    g2d.setColor(Color.BLACK);
-                    g2d.fill(new Ellipse2D.Double(cx - d / 2, cy - d / 2, d, d));
+                    // 3c — out-of-lining dot on the gate-row cell: the constraining
+                    // atom is not a tunnel-lining atom, so the number is real but
+                    // the chemistry is not the lining story.
+                    if (gateRowIndex >= 0 && column.row != null
+                            && Boolean.FALSE.equals(column.row.inLining)) {
+                        double cx = colX + BLOCK_WIDTH / 2.0;
+                        double cy = matrixTop + gateRowIndex * BLOCK_HEIGHT + BLOCK_HEIGHT / 2.0;
+                        double d = Math.max(2.0, Math.min(5.0, BLOCK_HEIGHT * 0.45));
+                        g2d.setColor(Color.BLACK);
+                        g2d.fill(new Ellipse2D.Double(cx - d / 2, cy - d / 2, d, d));
+                    }
                 }
             }
 
