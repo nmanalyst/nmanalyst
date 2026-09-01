@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    The macOS bundle's Info.plist, OWNED BY THIS SUITE.
+
+    WHY IT LIVES HERE. The NetBeans harness ships its own template at
+    <harness>/etc/Info.plist and `suite.build-mac` fills it in. That template
+    sets CFBundleName from ${app.name} and offers ${app.title} as a filter
+    token WITHOUT USING IT, so the product name never reaches the bundle: the
+    Dock, Finder and — most visibly — Gatekeeper's "could not verify ... is
+    free of malware" panel all showed the launcher's internal name. The
+    template is in the NetBeans installation, outside version control, so
+    editing it in place would be machine-local and would not travel to the
+    Windows machine or survive a NetBeans reinstall.
+
+    `build-mac` in build.xml copies this file over the generated one after
+    suite.build-mac, with the same token filter the harness uses.
+
+    WHAT MUST NOT DRIFT. CFBundleExecutable and CFBundleIconFile are the only
+    two keys the surrounding build actually constrains: the harness writes the
+    launcher to Contents/MacOS/${app.name} and the icon to
+    Contents/Resources/${app.name}.icns. Both must stay ${app.name} — the
+    internal token — while the two NAME keys carry ${app.title}, the product
+    name. Setting CFBundleExecutable to the product name yields a bundle macOS
+    refuses to launch, with no useful diagnostic.
+-->
+<!DOCTYPE plist SYSTEM "file://localhost/System/Library/DTDs/PropertyList.dtd">
+<plist version="0.9">
+  <dict>
+
+    <!-- The product name: menu bar, Dock, Gatekeeper panels. -->
+    <key>CFBundleName</key>
+    <string>${app.title}</string>
+
+    <!-- What Finder shows. Absent from the harness template entirely, so
+         Finder fell back to CFBundleName. -->
+    <key>CFBundleDisplayName</key>
+    <string>${app.title}</string>
+
+    <!-- Absent from the harness template. macOS keys per-app state on this;
+         without it the bundle has no stable identity. -->
+    <key>CFBundleIdentifier</key>
+    <string>cz.muni.nmanalyst</string>
+
+    <key>CFBundleVersion</key>
+    <string>${app.version}</string>
+
+    <key>CFBundleShortVersionString</key>
+    <string>${app.version}</string>
+
+    <!-- The file at Contents/MacOS/. The internal token, NOT the product name. -->
+    <key>CFBundleExecutable</key>
+    <string>${app.name}</string>
+
+    <!-- The file at Contents/Resources/. The internal token, as above. -->
+    <key>CFBundleIconFile</key>
+    <string>${app.name}.icns</string>
+
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+
+    <key>CFBundleSignature</key>
+    <string>????</string>
+
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+  </dict>
+</plist>

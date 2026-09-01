@@ -9,13 +9,21 @@ import org.apache.commons.io.FileUtils;
 
 /**
  * Utility methods for manipulation with system and user
- * {@code application.conf} config files, i.e., {@code caver_analyst.conf}.
- * 
+ * {@code application.conf} config files, i.e., {@code nmanalyst.conf}.
+ *
  * @author <a href="mailto:author06@nmanalyst.invalid">Adam Jurčík</a>
  */
 public class ConfigUtils {
-    
-    public static final String FILENAME = "caver_analyst.conf";
+
+    /**
+     * The launcher config's file name.
+     *
+     * <p>MUST equal {@code app.conf} in {@code nbproject/project.properties},
+     * which the build derives from {@code branding.token}. The Settings panel
+     * reads and writes the heap size through this name; a mismatch is not an
+     * error, it is a silent no-op — the file simply is not found.</p>
+     */
+    public static final String FILENAME = "nmanalyst.conf";
     
     /**
      * Returns the system config.

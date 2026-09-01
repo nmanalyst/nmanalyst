@@ -21,7 +21,7 @@ public class LogLevelSupport {
         LogController lc = Lookup.getDefault().lookup(LogController.class);
         if (lc != null) {
             // find log by name or package. A -D system property overrides the log.properties value,
-            // so logging can be toggled at launch (e.g. -Dlog.cz.caver.nma=ALL in caver_analyst.conf)
+            // so logging can be toggled at launch (e.g. -Dlog.cz.caver.nma=ALL in nmanalyst.conf)
             // without rebuilding the application.
             String logKey = logName;
             String logLevel = null;

@@ -20,8 +20,8 @@ public class MustangLaunchDiagnosticsTest {
     private static final String MAC = "mac os x";
     private static final String LINUX = "linux";
     private static final String WINDOWS = "windows 10";
-    private static final String BIN = "/Applications/NMAnalyst.app/Contents/Resources/"
-            + "caver_analyst/caver_analyst/lib/mustang/mustang-3.2.4";
+    private static final String BIN = "/Applications/nmanalyst.app/Contents/Resources/"
+            + "nmanalyst/nmanalyst/lib/mustang/mustang-3.2.4";
 
     // --- start failures -------------------------------------------------------
 

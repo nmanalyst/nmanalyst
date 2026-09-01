@@ -405,7 +405,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * System property that enables the benchmark taps. Read once at class load,
      * so it must be on the command line: {@code -Dnma.benchmark.taps=true} for an
      * IDE run, or appended to {@code default_options} in the shipped
-     * {@code caver_analyst.conf} as {@code -J-Dnma.benchmark.taps=true} for a
+     * {@code nmanalyst.conf} as {@code -J-Dnma.benchmark.taps=true} for a
      * packaged build. It cannot be toggled in a running session, which is
      * deliberate: a benchmark run is a decision, not an accident.
      */

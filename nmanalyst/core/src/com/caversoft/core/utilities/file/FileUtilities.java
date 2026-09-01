@@ -27,7 +27,7 @@ public final class FileUtilities {
     /**
      * File name extension filter for CWS files.
      */
-    public static final FileNameExtensionFilter CWSFileNameExtensionFilter = new FileNameExtensionFilter("CWS - Caver Workspace (*.cws)", "cws");
+    public static final FileNameExtensionFilter CWSFileNameExtensionFilter = new FileNameExtensionFilter("CWS - NMAnalyst Workspace (*.cws)", "cws");
     public static final String LICENCES_DIRECTORY_NAME = "licences";
     public static final String EXTERNAL_LIBS_FOLDER_NAME = "external_libraries";
 
