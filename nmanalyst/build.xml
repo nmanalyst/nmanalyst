@@ -169,6 +169,20 @@
         <!-- Copied from suite.xml, just to be sure -->
         <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/platform/lib/nbexec" perm="755"/>
 
+        <!-- Put the suite's own icon where CFBundleIconFile points.
+             The harness ALREADY tries this (suite.xml, right after it copies its
+             stock applicationIcon.icns to the same destination) but omits
+             overwrite="true", and Ant's <copy> replaces a destination only when
+             the source is STRICTLY NEWER. Both files are written seconds apart in
+             one build, so the harness's own copy is silently skipped and the
+             bundle keeps the Apache NetBeans icon — with no warning, because the
+             file it looked for was found. Repeating the copy with overwrite="true"
+             is the whole fix. failonerror stays false so a build with no icns
+             behaves as before. -->
+        <copy failonerror="false" overwrite="true"
+              file="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/${app.name}/etc/${app.name}.icns"
+              tofile="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}.icns"/>
+
         <!-- Overwrite the harness-generated Info.plist with the suite's own.
              The harness template names the bundle after ${app.name} and never
              uses ${app.title}, and it carries no CFBundleDisplayName and no
