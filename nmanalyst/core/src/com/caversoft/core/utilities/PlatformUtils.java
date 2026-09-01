@@ -54,7 +54,7 @@ public class PlatformUtils {
     
     public static File getDefaultUserDir() {
         File userDir = Places.getUserDirectory();
-        String version = System.getProperty("app.version");
+        String version = System.getProperty("app.version", "dev");
         
         return new File(userDir.getParentFile(), version);
     }
