@@ -305,7 +305,7 @@ public class WorkspaceControllerImpl implements WorkspaceController {
      * Check if the current OS is Windows.
      */
     private boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
     /**

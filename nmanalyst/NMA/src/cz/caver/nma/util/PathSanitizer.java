@@ -56,7 +56,7 @@ public class PathSanitizer {
             // On Unix-like systems, prefer the Unix part
             // On Windows, prefer the Windows part
             String os = System.getProperty("os.name").toLowerCase();
-            if (os.contains("win")) {
+            if (os.startsWith("windows")) {
                 return normalizeWindowsPath(windowsPart);
             } else {
                 return normalizeUnixPath(unixPart);
@@ -105,7 +105,7 @@ public class PathSanitizer {
     }
 
     private static boolean isWindows() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
     /**
@@ -283,7 +283,7 @@ public class PathSanitizer {
     }
 
     public static boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
     /**

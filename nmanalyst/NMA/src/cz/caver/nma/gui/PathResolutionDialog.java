@@ -267,7 +267,7 @@ public class PathResolutionDialog extends JPanel {
                     .lookup(DefaultPathConfigurationProvider.class);
 
             if (configProvider != null) {
-                boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+                boolean isWindows = System.getProperty("os.name").toLowerCase().startsWith("windows");
 
                 if (isWindows) {
                     configProvider.addWindowsToMacOSMapping(originalPath, resolvedPath);

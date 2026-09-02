@@ -177,7 +177,7 @@ public class CrossPlatformWorkspaceModule extends ModuleInstall {
 
         DefaultPathConfigurationProvider provider = (DefaultPathConfigurationProvider) configProvider;
 
-        boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+        boolean isWindows = System.getProperty("os.name").toLowerCase().startsWith("windows");
         String username = System.getProperty("user.name");
 
         // Add standard mappings based on platform
@@ -235,7 +235,7 @@ public class CrossPlatformWorkspaceModule extends ModuleInstall {
         }
 
         // Add application-specific directories
-        boolean isWindows = System.getProperty("os.name").toLowerCase().contains("win");
+        boolean isWindows = System.getProperty("os.name").toLowerCase().startsWith("windows");
         if (isWindows) {
             // Windows-specific directories
             File cDriveDir = new File("C:\\nmanalyst");

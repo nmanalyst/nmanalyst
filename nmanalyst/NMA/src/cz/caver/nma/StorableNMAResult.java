@@ -245,7 +245,7 @@ public class StorableNMAResult {
 
         // Try platform-specific conversion for absolute paths
         boolean currentlyWindows = PathSanitizer.isWindowsOS();
-        boolean wasWindows = originatingOS != null && originatingOS.toLowerCase().contains("win");
+        boolean wasWindows = originatingOS != null && originatingOS.toLowerCase().startsWith("windows");
 
         if (currentlyWindows != wasWindows) {
             // Try platform-specific conversion

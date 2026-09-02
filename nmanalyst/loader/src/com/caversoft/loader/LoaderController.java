@@ -1881,7 +1881,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
      * Check if the current OS is Windows.
      */
     private boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
     /**

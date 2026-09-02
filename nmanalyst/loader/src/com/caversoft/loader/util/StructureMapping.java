@@ -139,7 +139,7 @@ public class StructureMapping implements Serializable {
      */
     public String getPlatformPath() {
         String os = System.getProperty("os.name").toLowerCase();
-        if (os.contains("win")) {
+        if (os.startsWith("windows")) {
             return windowsPath != null ? windowsPath : normalizedPath;
         } else {
             return unixPath != null ? unixPath : normalizedPath;

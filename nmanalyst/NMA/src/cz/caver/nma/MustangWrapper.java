@@ -93,13 +93,14 @@ public class MustangWrapper {
             return null;
         }
         String os = osName.toLowerCase();
-        // Mac BEFORE Windows: "darwin" contains the substring "win", so the naive order
-        // classifies darwin as Windows. os.name is "Mac OS X" in practice, but the collision is
-        // real and silent, and the wrong branch would also suppress the +x restore below.
+        // The Windows test below is startsWith("windows"), which is exact: "darwin" contains
+        // the substring "win" but does not start with "windows". Testing mac first is now
+        // belt-and-braces rather than load-bearing, and is kept because a wrong branch here
+        // would also suppress the +x restore below.
         if (os.contains("mac") || os.contains("darwin")) {
             return "lib/mustang/" + MUSTANG_BINARY;
         }
-        if (os.contains("win")) {
+        if (os.startsWith("windows")) {
             return "lib/mustang/windows/" + MUSTANG_BINARY;
         }
         return null; // e.g. Linux — no native ELF binary is shipped.

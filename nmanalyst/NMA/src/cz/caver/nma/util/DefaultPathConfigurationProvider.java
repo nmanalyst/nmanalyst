@@ -353,7 +353,7 @@ public class DefaultPathConfigurationProvider implements PathConfigurationProvid
      * Checks if the current operating system is Windows.
      */
     private boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
     /**

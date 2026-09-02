@@ -393,7 +393,7 @@ public class PathSanitizer {
     }
 
     public static boolean isWindowsOS() {
-        return System.getProperty("os.name").toLowerCase().contains("win");
+        return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
     /**
