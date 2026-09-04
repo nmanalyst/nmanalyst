@@ -13,6 +13,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,6 +26,7 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
 import org.apache.commons.io.FilenameUtils;
@@ -72,12 +74,22 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
     private final Map<String, T> lookupTable = new HashMap<>();
     /**
      * The cached set of visible data items.
+     * <p>
+     * Concurrent, and must stay so: readers iterate this set on the EDT while a
+     * background task can flip item visibility. See {@link #selectedItems}.
      */
-    protected final Set<T> visibleItems = new HashSet<>();
+    protected final Set<T> visibleItems = Collections.newSetFromMap(new ConcurrentHashMap<T, Boolean>());
     /**
      * The cached set of selected data items.
+     * <p>
+     * Concurrent for the same reason as {@link #visibleItems}: every
+     * {@code setVisibility}/{@code setSelected} call reaches
+     * {@link #onDataItemVisibilityChanged} / {@link #onDataItemSelectionChanged}
+     * on the caller's thread, so a plain {@code HashSet} here lets a background
+     * write throw {@link java.util.ConcurrentModificationException} out of a
+     * paint on the EDT.
      */
-    protected final Set<T> selectedItems = new HashSet<>();
+    protected final Set<T> selectedItems = Collections.newSetFromMap(new ConcurrentHashMap<T, Boolean>());
     /**
      * The set of event listeners that can receive events from this dataset.
      */
