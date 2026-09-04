@@ -561,10 +561,19 @@ public class CorrelationLoader extends AbstractController {
                 LOG_NMA.info("Lookup table for " + structure.getName() + " appears valid with "
                         + dataset.getLookupTable().size() + " entries");
 
-                // Verify the lookup table has entries for key pairs
+                // Verify the lookup table has entries for key pairs.
+                //
+                // One call each: getRowKeys/getColumnKeys build a fresh list from
+                // the dataset's live visible-item set every time, so calling twice
+                // took two snapshots and applied the SECOND one's size as the bound
+                // on the FIRST one's list. A concurrent write between them that
+                // grew the set made that bound too large for the list being cut,
+                // and subList threw IndexOutOfBoundsException.
                 int missingEntries = 0;
-                List<PropertyValue_OLD> sampleRowKeys = dataset.getRowKeys().subList(0, Math.min(3, dataset.getRowKeys().size()));
-                List<PropertyValue_OLD> sampleColKeys = dataset.getColumnKeys().subList(0, Math.min(3, dataset.getColumnKeys().size()));
+                List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
+                List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+                List<PropertyValue_OLD> sampleRowKeys = rowKeys.subList(0, Math.min(3, rowKeys.size()));
+                List<PropertyValue_OLD> sampleColKeys = columnKeys.subList(0, Math.min(3, columnKeys.size()));
 
                 for (PropertyValue_OLD rowKey : sampleRowKeys) {
                     for (PropertyValue_OLD colKey : sampleColKeys) {
