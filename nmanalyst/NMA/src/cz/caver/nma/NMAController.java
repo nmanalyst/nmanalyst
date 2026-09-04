@@ -11667,82 +11667,139 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Filters the correlation chart based on active selections with
-     * comprehensive validation. Now includes three-layer validation: 1. Dataset
-     * exists and has items 2. Active selection exists 3. Correlation data
-     * computed for current chains
+     * How many visibility flips one EDT slice applies. See
+     * {@link #applyCorrelationFilterChunk}.
+     */
+    private static final int CORRELATION_FILTER_CHUNK = 50_000;
+
+    /**
+     * Supersession token for correlation filters.
+     * <p>
+     * A filter plans on a background thread and applies on the EDT, so two
+     * filters can be in flight at once and nothing in {@code computeAsyncTask}
+     * cancels the older one. Each request takes the next value here; an apply
+     * that no longer holds the current value drops itself.
+     */
+    private final AtomicLong correlationFilterGeneration = new AtomicLong();
+
+    /**
+     * What a correlation filter WOULD change. Computed off the EDT, applied on
+     * it — see {@link #planCorrelationFilter} and
+     * {@link #applyCorrelationFilterPlan}.
+     *
+     * <p>Package-private, not private, so {@code CorrelationFilterPlanTest} can
+     * exercise the hide-before-show index split that chunking made load-bearing.
+     */
+    static final class CorrelationFilterPlan {
+
+        /** False when validation rejected the request; only {@link #feedback} is then set. */
+        final boolean applicable;
+        /** Message for {@code showFilterActivationFeedback}, shown when the plan is applied. */
+        final String feedback;
+        final LinkedHashSet<Residue> validResidues;
+        final List<CorrelationDataItem> toHide;
+        final List<CorrelationDataItem> toShow;
+        /** Every visited item, for the single visibility-modified event. */
+        final HashSet<IDataItem_OLD> allItems;
+
+        CorrelationFilterPlan(boolean applicable, String feedback,
+                LinkedHashSet<Residue> validResidues,
+                List<CorrelationDataItem> toHide, List<CorrelationDataItem> toShow,
+                HashSet<IDataItem_OLD> allItems) {
+            this.applicable = applicable;
+            this.feedback = feedback;
+            this.validResidues = validResidues;
+            this.toHide = toHide;
+            this.toShow = toShow;
+            this.allItems = allItems;
+        }
+
+        static CorrelationFilterPlan rejected(String feedback) {
+            return new CorrelationFilterPlan(false, feedback, null,
+                    Collections.<CorrelationDataItem>emptyList(),
+                    Collections.<CorrelationDataItem>emptyList(),
+                    new HashSet<IDataItem_OLD>());
+        }
+
+        int total() {
+            return toHide.size() + toShow.size();
+        }
+
+        /**
+         * Applies one flip. Hides come first so that a chunk boundary can never
+         * leave an item visible that the finished filter will hide.
+         */
+        void applyAt(int i) {
+            if (i < toHide.size()) {
+                toHide.get(i).setVisibility(false);
+            } else {
+                toShow.get(i - toHide.size()).setVisibility(true);
+            }
+        }
+    }
+
+    /**
+     * Decides what a correlation filter would change, without changing anything.
+     *
+     * <p><b>WHY THIS IS SPLIT FROM APPLYING IT.</b> This method used to flip
+     * visibility on every item as it walked the dataset, from the background
+     * thread {@code computeAsyncTask} put it on, while the EDT painted that same
+     * dataset. Every {@code setVisibility} reaches
+     * {@code DefaultDataset.onDataItemVisibilityChanged}, which mutates the
+     * {@code visibleItems} set that {@code CorrelationDataset.getRowKeys} is
+     * iterating for the axes — so the plot could paint a matrix that was half
+     * filtered, and on a plain {@code HashSet} it threw
+     * {@code ConcurrentModificationException} out of {@code paintComponent}.
+     *
+     * <p>So this method now only reads: it returns the partition, and
+     * {@link #applyCorrelationFilterPlan} performs every write on the EDT. It
+     * does not call {@code setVisibility}, does not write
+     * {@link #getIsCorrelationMatrixFilteredMapByStruct()} or the
+     * filtered-residue cache, and does not touch broadcast state. Those three
+     * are all read by the draw path, so they publish together or not at all.
      *
      * @param structure The structure to filter
      * @param dataset The correlation dataset
-     * @return Set of affected data items
+     * @return the plan; never null
      */
-    public HashSet<IDataItem_OLD> filterCorrelationChartComp(Structure structure, CorrelationDataset dataset) {
+    private CorrelationFilterPlan planCorrelationFilter(Structure structure, CorrelationDataset dataset) {
 
         // ========== LAYER 3: VALIDATION (Before Filter Activation) ==========
         // Validate 1: Dataset exists and has items
         if (dataset == null || dataset.isEmpty()) {
             LOG_NMA.warn("Cannot activate filter - correlation dataset is empty for " + structure.getName());
-
-            // Show non-blocking feedback via TopComponent
-            showFilterActivationFeedback(structure,
-                    "No correlation data available. Please compute correlations first.",
-                    false);
-
-            // Keep filter OFF
-            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
-            return new HashSet<>();
+            return CorrelationFilterPlan.rejected(
+                    "No correlation data available. Please compute correlations first.");
         }
 
         // Validate 2: Active selection exists
         SelectionController ssc = SelectionController.getDefault();
         if (ssc.getActiveSelectionCount() == 0) {
             LOG_NMA.warn("Cannot activate filter - no active selection for " + structure.getName());
-
-            showFilterActivationFeedback(structure,
-                    "Please select residues before activating the filter.",
-                    false);
-
-            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
-            return new HashSet<>();
+            return CorrelationFilterPlan.rejected(
+                    "Please select residues before activating the filter.");
         }
 
         // Validate 3: Correlation data computed for current chains
         List<String> currentChains = getTempComputedForChainListByStruct(structure);
         if (currentChains == null || currentChains.isEmpty()) {
             LOG_NMA.error("Cannot activate filter - no computed chains found for " + structure.getName());
-
-            showFilterActivationFeedback(structure,
-                    "Correlation data not available. Please compute normal modes first.",
-                    false);
-
-            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
-            return new HashSet<>();
+            return CorrelationFilterPlan.rejected(
+                    "Correlation data not available. Please compute normal modes first.");
         }
 
         // Validate 4: Check if correlation exists for current chain configuration
         if (!hasCorrelationCacheForChains(structure, currentChains)) {
             LOG_NMA.warn("Cannot activate filter - correlation not computed for chains: "
                     + ChainKeyHelper.getSortedChainKey(currentChains));
-
-            showFilterActivationFeedback(structure,
+            return CorrelationFilterPlan.rejected(
                     "Correlation data not available for current chain selection ("
-                    + String.join(", ", currentChains) + ").",
-                    false);
-
-            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
-            return new HashSet<>();
+                    + String.join(", ", currentChains) + ").");
         }
 
-        // ========== Validation Passed - Proceed with Filtering ==========
+        // ========== Validation Passed - Proceed with Planning ==========
         LOG_NMA.info("Filter validation passed for " + structure.getName()
                 + " with chains: " + ChainKeyHelper.getSortedChainKey(currentChains));
-
-        // Mark filter as active
-        getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
-
-        HashSet<IDataItem_OLD> items = new HashSet<>();
-
-        dataset.disableBroadcast();
 
         // Collect residues from all active selections
         LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
@@ -11779,26 +11836,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (validResidues.isEmpty()) {
             LOG_NMA.warn("No residues in selection match computed chains: "
                     + ChainKeyHelper.getSortedChainKey(currentChains));
-
-            showFilterActivationFeedback(structure,
+            return CorrelationFilterPlan.rejected(
                     "Current selection has no residues from computed chains ("
-                    + String.join(", ", currentChains) + "). Please update your selection.",
-                    false);
-
-            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
-            dataset.restoreBroadcast();
-            return new HashSet<>();
+                    + String.join(", ", currentChains) + "). Please update your selection.");
         }
-
-        // Store the chain-filtered residues in cache
-        setFilteredResiduesCorrMatrixByStructMap(structure, validResidues);
 
         LOG_NMA.info("Successfully filtered " + validResidues.size() + " residues for structure: "
                 + structure.getName() + " (chains: " + ChainKeyHelper.getSortedChainKey(currentChains) + ")");
 
-        // Apply visibility filtering to dataset items
-        int visibleCount = 0;
-        int hiddenCount = 0;
+        // Partition the dataset. Nothing is mutated here.
+        HashSet<IDataItem_OLD> items = new HashSet<>();
+        List<CorrelationDataItem> toShow = new ArrayList<>();
+        List<CorrelationDataItem> toHide = new ArrayList<>();
 
         for (CorrelationDataItem item : dataset.getDataItems()) {
             items.add(item);
@@ -11807,25 +11856,101 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Residue colResidue = item.getColumnResidue().getResidue();
 
             if (validResidues.contains(rowResidue) && validResidues.contains(colResidue)) {
-                item.setVisibility(true);
-                visibleCount++;
+                toShow.add(item);
             } else {
-                item.setVisibility(false);
-                hiddenCount++;
+                toHide.add(item);
             }
         }
 
-        LOG_NMA.info("Successfully filtered " + visibleCount + " correlation items (hidden: " + hiddenCount + ")");
+        LOG_NMA.info("Successfully filtered " + toShow.size() + " correlation items (hidden: "
+                + toHide.size() + ")");
 
-        // Show success feedback
-        showFilterActivationFeedback(structure,
+        return new CorrelationFilterPlan(true,
                 "Filter activated: " + validResidues.size() + " residues from chains "
                 + String.join(", ", currentChains),
-                true);
+                validResidues, toHide, toShow, items);
+    }
+
+    /**
+     * Applies a plan from {@link #planCorrelationFilter}. EDT only.
+     *
+     * <p>Broadcast is disabled for the whole application and restored once at
+     * the end, so the flips fire no repaints and the plot keeps drawing the
+     * PREVIOUS state until the last chunk publishes the new one in a single
+     * event. That is what keeps a half-filtered matrix off the screen even
+     * though the work is spread over several EDT slices.
+     *
+     * @param generation the value {@link #correlationFilterGeneration} had when
+     * this filter was requested; a stale plan is dropped
+     */
+    private void applyCorrelationFilterPlan(Structure structure, CorrelationDataset dataset,
+            CorrelationFilterPlan plan, long generation) {
+
+        if (plan == null) {
+            return;
+        }
+
+        if (correlationFilterGeneration.get() != generation) {
+            LOG_NMA.info("Correlation filter for " + structure.getName()
+                    + " superseded before it was applied - dropping it.");
+            return;
+        }
+
+        if (!plan.applicable) {
+            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            showFilterActivationFeedback(structure, plan.feedback, false);
+            return;
+        }
+
+        dataset.disableBroadcast();
+        applyCorrelationFilterChunk(structure, dataset, plan, generation, 0);
+    }
+
+    /**
+     * Applies one slice of a plan and reschedules itself until none is left.
+     *
+     * <p>Chunking keeps any single EDT slice short: the whole application is
+     * proportional to the residue count SQUARED, so a large structure would
+     * otherwise block the event queue for hundreds of milliseconds.
+     *
+     * <p>A superseding filter aborts this one mid-way. That is safe because a
+     * plan assigns EVERY item in the dataset, so the newer plan overwrites
+     * whatever partial state this one left, and the maps the draw path reads
+     * are published only by the final chunk — an aborted apply never publishes.
+     */
+    private void applyCorrelationFilterChunk(Structure structure, CorrelationDataset dataset,
+            CorrelationFilterPlan plan, long generation, int start) {
+
+        if (correlationFilterGeneration.get() != generation) {
+            // Release the broadcast disabled in applyCorrelationFilterPlan, or the
+            // dataset would stay silent for the rest of the session.
+            dataset.restoreBroadcast();
+            LOG_NMA.info("Correlation filter for " + structure.getName()
+                    + " superseded after " + start + " of " + plan.total()
+                    + " changes - leaving the rest to the newer filter.");
+            return;
+        }
+
+        int end = Math.min(start + CORRELATION_FILTER_CHUNK, plan.total());
+        for (int i = start; i < end; i++) {
+            plan.applyAt(i);
+        }
+
+        if (end < plan.total()) {
+            SwingUtilities.invokeLater(()
+                    -> applyCorrelationFilterChunk(structure, dataset, plan, generation, end));
+            return;
+        }
+
+        // Last chunk: publish everything the draw path reads, together.
+        setFilteredResiduesCorrMatrixByStructMap(structure, plan.validResidues);
+        getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
 
         dataset.restoreBroadcast();
+        dataset.updateRanges();
+        dataset.fireDatasetItemsVisibilityModifiedEvent(plan.allItems);
 
-        return items;
+        showFilterActivationFeedback(structure, plan.feedback, true);
     }
 
     /**
@@ -11892,25 +12017,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return null;
         }
 
-        final HashSet<IDataItem_OLD> itemsContainer = new HashSet<>();
+        // Claim this request BEFORE the task starts, so a filter requested while
+        // this one is still planning supersedes it rather than racing it.
+        final long generation = correlationFilterGeneration.incrementAndGet();
+        final CorrelationFilterPlan[] planHolder = new CorrelationFilterPlan[1];
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws Exception {
-                itemsContainer.addAll(filterCorrelationChartComp(structure, dataset));
+                planHolder[0] = planCorrelationFilter(structure, dataset);
             }
         };
 
+        // thenAccept runs on the completing pool thread, not the EDT, so the
+        // application is posted rather than performed here.
         return computeAsyncTask(
                 "Filter Correlation Chart based on selection.", runnable)
-                .thenAccept(r -> {
-                    dataset.restoreBroadcast();
-                    dataset.updateRanges();
-                    dataset.fireDatasetItemsVisibilityModifiedEvent(itemsContainer);
-                });
+                .thenAccept(r -> SwingUtilities.invokeLater(()
+                        -> applyCorrelationFilterPlan(structure, dataset, planHolder[0], generation)));
     }
 
     public void resetFilteredCorrelationChart(Structure structure, CorrelationDataset dataset) {
+        // A reset supersedes any filter still in flight; without this, a plan
+        // that finishes after the reset would re-hide what the reset just showed.
+        correlationFilterGeneration.incrementAndGet();
+
         dataset.disableBroadcast();
         HashSet<IDataItem_OLD> items = new HashSet<>();
 
