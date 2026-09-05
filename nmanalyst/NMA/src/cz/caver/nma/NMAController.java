@@ -45826,13 +45826,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    private void updateChartProperties(StorableNMAChart storableNMAChart) {
-        setColoringByAverageOverlap(storableNMAChart.colorByAverageOverlapCheckBoxState);
-        setSortingByAverageOverlap(storableNMAChart.sortByAverageOverlapCheckBoxState);
-        setSorting(storableNMAChart.sortingJToggleButtonState);
-        LOG_NMA.info("Chart properties updated for structure: " + storableNMAChart.structure.name);
-    }
-
     private Promise<Void> repaintAndForceChartUpdate(Structure structure, NMADataType dataType) {
         return Promises.from(CompletableFuture.runAsync(() -> {
             SwingUtilities.invokeLater(() -> {
