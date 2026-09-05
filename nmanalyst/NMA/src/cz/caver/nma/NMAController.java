@@ -17079,6 +17079,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("PRIMARY CACHE: Stored dataset with chart result " + chartResult.getInternalId());
         }
 
+        // ============ Fill the SECOND store the save path reads ============
+        //
+        // A correlation lives in two places: the dataset above, which draws the
+        // matrix, and corrMapByStruct, which is what hasCorrelations() — and so
+        // the workspace SAVE path — reads. compCorrs fills both as it computes.
+        // The workspace LOAD path arrives here with the dataset rebuilt from
+        // file and corrMapByStruct empty, so a loaded workspace looked
+        // correlation-free to the save path: every load-then-save cycle dropped
+        // the correlations, silently and irreversibly.
+        rebuildCorrMapIfAbsent(chartResult, correlationDataset, structure);
+
         // CRITICAL: Set this as the active correlation cache
         setActiveCorrelationChartResult(structure, chartResult);
 
@@ -17117,6 +17128,70 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Completed processing result for structure: " + structure.getName()
                 + " with chains: " + ChainKeyHelper.getSortedChainKey(targetChains)
                 + " - added to cache pool and set as active");
+    }
+
+    /**
+     * Fills {@code corrMapByStruct} for {@code chartResult} from a dataset,
+     * unless an entry is already there.
+     *
+     * <p><b>WHY THE DATASET IS A FAITHFUL SOURCE.</b> {@code compCorrs} writes
+     * one map entry and one {@link CorrelationDataItem} from the same
+     * {@code (r1, r2, value)} on every pass of its N&times;N loop, including the
+     * missing-alpha-carbon branch where both get {@code 0}. So the dataset
+     * carries the whole map, and rebuilding from it reproduces what the
+     * computation would have stored — the same N&times;N entries, not the
+     * triangular half.
+     *
+     * <p><b>WHY AN EXISTING ENTRY IS LEFT ALONE.</b> The map holds the
+     * {@code double} the computation produced; the data item holds its
+     * {@code float} cast. Rebuilding unconditionally would quietly downgrade the
+     * compute path to float precision, since both callers of
+     * {@code processComputationResult} pass through here. Skipping when present
+     * makes this a no-op on the compute path and a repair on the load path.
+     *
+     * @param chartResult the key {@code corrMapByStruct} is indexed by
+     * @param dataset the restored or freshly computed dataset
+     * @param structure the owning structure, for logging
+     */
+    private void rebuildCorrMapIfAbsent(NMAsCorrelationChartResult chartResult,
+            CorrelationDataset dataset, Structure structure) {
+
+        if (chartResult == null || dataset == null) {
+            return;
+        }
+
+        synchronized (corrMapByStruct) {
+            Map<Residue, Map<Residue, Double>> existing = corrMapByStruct.get(chartResult);
+            if (existing != null && !existing.isEmpty()) {
+                return;
+            }
+
+            Map<Residue, Map<Residue, Double>> rebuilt = new HashMap<>();
+            int pairs = 0;
+            for (CorrelationDataItem item : dataset.getDataItems()) {
+                if (item == null || item.getRowResidue() == null || item.getColumnResidue() == null) {
+                    continue;
+                }
+                Residue r1 = item.getRowResidue().getResidue();
+                Residue r2 = item.getColumnResidue().getResidue();
+                if (r1 == null || r2 == null) {
+                    continue;
+                }
+                CodeUtils.putToMapOfHashMaps(rebuilt, r1, r2, (double) item.getCorrelation());
+                pairs++;
+            }
+
+            if (pairs == 0) {
+                LOG_NMA.warn("Correlation dataset for " + structure.getName()
+                        + " yielded no residue pairs - corrMapByStruct left empty,"
+                        + " so this correlation will not survive a workspace save.");
+                return;
+            }
+
+            corrMapByStruct.put(chartResult, rebuilt);
+            LOG_NMA.info("Rebuilt corrMapByStruct from restored dataset: " + pairs
+                    + " residue pairs for structure " + structure.getName());
+        }
     }
 
     /**
