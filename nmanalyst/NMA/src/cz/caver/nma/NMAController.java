@@ -35597,6 +35597,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 storableNMAChart.sortingJToggleButtonState = getSorting();
 
+                // The ranking the three flags above select. Without it a reload
+                // restores flags that point at nothing: getReturnSortedMapByStruct
+                // returns null, so the columns fall back to mode order and the
+                // headers to grey while the UI still claims the ranking is on.
+                storableNMAChart.suggestionResult = toStorableSuggestionResult(structure);
+
                 // Stores the cursors. TODO currently support just for one
                 /*cursors.keySet().forEach((cursor) -> {
         storableSettings.cursorPosition = cursor.getValue();
@@ -44893,10 +44899,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Set the selected property in multiple places to ensure it's used
         setSelGenericPropByStruct(structure, selectedProperty);
 
+        // Restore the ranking BEFORE the flags that select it, so that no draw
+        // provoked by a flag setter can land in the window where the flag says
+        // "ranked" and the map is still absent.
+        boolean rankingRestored = restoreSuggestionResult(structure, storableNMAChart.suggestionResult);
+
         // Set other chart settings
-        setColoringByAverageOverlap(storableNMAChart.colorByAverageOverlapCheckBoxState);
-        setSortingByAverageOverlap(storableNMAChart.sortByAverageOverlapCheckBoxState);
-        setSorting(storableNMAChart.sortingJToggleButtonState);
+        setColoringByAverageOverlap(rankingRestored && storableNMAChart.colorByAverageOverlapCheckBoxState);
+        setSortingByAverageOverlap(rankingRestored && storableNMAChart.sortByAverageOverlapCheckBoxState);
+        setSorting(rankingRestored && storableNMAChart.sortingJToggleButtonState);
+
+        // The flags live on the controller; the two SNMV combos are a separate
+        // copy of the same state that nothing else writes back. Without this the
+        // chart would order by overlap while the combos read "Mode number".
+        syncSnmvModeOptionCombos();
 
         // Force the dataset to use the selected property
         if (dataset != null) {
@@ -45671,6 +45687,143 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         }
+    }
+
+    /**
+     * Converts the active tunnel's ranking into its storable form, or null when
+     * no ranking has been computed for this structure's active tunnel.
+     *
+     * <p>The map is keyed by mode NUMBER rather than by {@code NMA}, because a
+     * restored {@code NMA} is a different object than the one ranked; the number
+     * is the identity that survives. Ranked order is the map's insertion order.
+     */
+    private StorableSuggestionResult toStorableSuggestionResult(Structure structure) {
+        SuggestionResult result = getSuggestionResultForActiveTunnel(structure);
+        if (result == null) {
+            return null;
+        }
+
+        LinkedHashMap<NMA, Double> ranked = result.getRankedModesAsLinkedHashMap();
+        if (ranked == null || ranked.isEmpty()) {
+            return null;
+        }
+
+        StorableSuggestionResult storable = new StorableSuggestionResult();
+        storable.tunnelInternalId = result.getTunnelInternalId();
+        storable.tunnelName = result.getTunnelName();
+        storable.snapshotId = result.getSnapshotId();
+        storable.totalModesScanned = result.getTotalModesScanned();
+        storable.computationTimestamp = result.getComputationTimestamp();
+        for (Map.Entry<NMA, Double> entry : ranked.entrySet()) {
+            if (entry.getKey() != null) {
+                storable.rankedModeNumbers.put(entry.getKey().getNumber(), entry.getValue());
+            }
+        }
+
+        LOG_NMA.info("Saved SuggestionResult for structure " + structure.getName()
+                + ": " + storable.rankedModeNumbers.size() + " ranked modes for tunnel "
+                + storable.tunnelName);
+        return storable;
+    }
+
+    /**
+     * Rebuilds a saved ranking and files it under the key the chart reads.
+     *
+     * <p>Re-binds mode numbers to the restored {@code NMA} instances and stores
+     * the result at the tunnel id the chart will look up. The stored id is
+     * preferred, but if the live tunnel of the same NAME carries a different id
+     * — the load renumbered it — the live id wins, since that is the one
+     * {@code getSuggestionResultForActiveTunnel} will ask for.
+     *
+     * @return true when a ranking is now available for this structure; false
+     * when there was nothing to restore or it could not be re-bound, in which
+     * case the caller must not turn the ranking flags on
+     */
+    private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable) {
+        if (storable == null || storable.rankedModeNumbers == null
+                || storable.rankedModeNumbers.isEmpty()) {
+            LOG_NMA.debug("No saved SNMV ranking for structure "
+                    + (structure == null ? "<null>" : structure.getName())
+                    + " - the ranking flags stay off so the chart does not claim a ranking it lacks.");
+            return false;
+        }
+
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent() || nmaResult.get().getNMAs() == null) {
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName()
+                    + " - no NMA result to bind the ranked mode numbers to.");
+            return false;
+        }
+
+        Map<Integer, NMA> byNumber = new HashMap<>();
+        for (NMA nma : nmaResult.get().getNMAs().getNMAList()) {
+            if (nma != null) {
+                byNumber.put(nma.getNumber(), nma);
+            }
+        }
+
+        LinkedHashMap<NMA, Double> ranked = new LinkedHashMap<>();
+        int missing = 0;
+        for (Map.Entry<Integer, Double> entry : storable.rankedModeNumbers.entrySet()) {
+            NMA nma = byNumber.get(entry.getKey());
+            if (nma == null) {
+                missing++;
+                continue;
+            }
+            ranked.put(nma, entry.getValue());
+        }
+
+        if (ranked.isEmpty()) {
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName()
+                    + " - none of the " + storable.rankedModeNumbers.size()
+                    + " ranked mode numbers matched a restored mode.");
+            return false;
+        }
+        if (missing > 0) {
+            LOG_NMA.warn("Restoring SNMV ranking for " + structure.getName() + " without "
+                    + missing + " of " + storable.rankedModeNumbers.size()
+                    + " ranked modes - they are not in the restored mode list.");
+        }
+
+        // Prefer the live tunnel's id: the chart looks the ranking up by the id
+        // the ACTIVE tunnel carries now, which a load may have renumbered.
+        int tunnelId = storable.tunnelInternalId;
+        Tunnel activeTunnel = getActiveTunnelByStruct(structure);
+        if (activeTunnel != null && storable.tunnelName != null
+                && storable.tunnelName.equals(activeTunnel.getName())
+                && activeTunnel.getInternalId() != tunnelId) {
+            LOG_NMA.info("Saved SNMV ranking names tunnel " + storable.tunnelName
+                    + " with id " + tunnelId + ", but the restored tunnel carries id "
+                    + activeTunnel.getInternalId() + " - filing the ranking under the restored id.");
+            tunnelId = activeTunnel.getInternalId();
+        }
+
+        storeSuggestionResult(new SuggestionResult.Builder()
+                .structure(structure)
+                .tunnelInternalId(tunnelId)
+                .tunnelName(storable.tunnelName)
+                .snapshotId(storable.snapshotId)
+                .rankedModes(ranked)
+                .totalModesScanned(storable.totalModesScanned)
+                .computationTimestamp(storable.computationTimestamp)
+                .build());
+
+        LOG_NMA.info("Restored SuggestionResult for structure " + structure.getName()
+                + ": " + ranked.size() + " ranked modes for tunnel " + storable.tunnelName);
+        return true;
+    }
+
+    /**
+     * Pushes the controller's ranking flags into the SNMV's two mode-option
+     * combos. No-op when the window is not open.
+     */
+    private void syncSnmvModeOptionCombos() {
+        SwingUtilities.invokeLater(() -> {
+            TopComponent tc = WindowManager.getDefault().findTopComponent("SingleNMATopComponent");
+            if (tc instanceof SingleNMATopComponent) {
+                ((SingleNMATopComponent) tc).syncModeOptionCombosFromController();
+            }
+        });
     }
 
     private void updateChartProperties(StorableNMAChart storableNMAChart) {

@@ -1765,6 +1765,48 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         }
     }
 
+    /**
+     * Sets the two mode-option combos from the controller's ranking flags.
+     *
+     * <p><b>WHY THIS IS NEEDED.</b> The flags and the combos are two copies of
+     * one piece of state, and every path that existed wrote the combo first and
+     * the controller second. Workspace load writes the controller directly, so
+     * nothing moved the value the other way: the chart would order by average
+     * overlap while both combos still read "Mode number" and "Default". The
+     * constructor's defaults are deliberately left in place — they are correct
+     * for a fresh window, and this runs later, when a workspace has said
+     * otherwise.
+     *
+     * <p>Handlers are suppressed throughout: they write back to the controller
+     * and can provoke a chart repaint, so letting them fire here would turn a
+     * one-way sync into a loop through the state it is trying to copy.
+     */
+    public void syncModeOptionCombosFromController() {
+        boolean sortByOverlap = nmaController.getSortingByAverageOverlap()
+                && nmaController.getSorting();
+        boolean colorByOverlap
+                = nmaController.getHeaderColorMode() == NMAController.HeaderColorMode.AVG_OVERLAP;
+
+        String order = sortByOverlap ? ORDER_AVG_OVERLAP : ORDER_MODE_NUMBER;
+        String color = colorByOverlap ? COLOR_AVG_OVERLAP : COLOR_DEFAULT;
+
+        suppressComboHandlers = true;
+        try {
+            columnOrderComboBoxModel.setSelectedItem(order);
+            lastValidColumnOrder = order;
+            headerColorComboBoxModel.setSelectedItem(color);
+            lastValidHeaderColor = color;
+        } finally {
+            suppressComboHandlers = false;
+        }
+
+        columnOrderComboBox.repaint();
+        headerColorComboBox.repaint();
+
+        LOG_NMA.debug("SNMV mode-option combos synced from controller: order=" + order
+                + ", header colour=" + color);
+    }
+
     private boolean isOptionAvailable(Object value) {
         if (value == null) {
             return true;

@@ -19,7 +19,8 @@ import java.util.Optional;
         fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition",
             "computationDirectory",
             "nmaSlider", "amplitudeSlider", "chartComboBoxString", "colorByAverageOverlapCheckBoxState",
-            "sortByAverageOverlapCheckBoxState", "sortingJToggleButtonState"})
+            "sortByAverageOverlapCheckBoxState", "sortingJToggleButtonState",
+            "suggestionResult"})
 public class StorableNMAChart {
 
     @XStreamAlias("structure")
@@ -61,6 +62,14 @@ public class StorableNMAChart {
 
     @XStreamAlias("sortingJToggleButtonState")
     public boolean sortingJToggleButtonState;
+
+    /**
+     * The average-overlap ranking the three flags above select, or null when
+     * the ranking was never run. Appended last so that a workspace written
+     * before this field existed still reads back — it simply arrives null.
+     */
+    @XStreamAlias("suggestionResult")
+    public StorableSuggestionResult suggestionResult;
 
     public StorableNMAChart() {
         // For deserialization
