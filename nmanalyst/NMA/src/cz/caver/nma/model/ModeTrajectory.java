@@ -1097,9 +1097,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         // ===== end achieved-sweep record =====
 
+        // The APPLIED sign vector, resolved through this trajectory's own sign
+        // map, in orderedModes order. Read here rather than re-derived by the
+        // caller: a defect inside buildSignMap is invisible to any caller that
+        // only inspects what it requested, and this is the one place the two can
+        // be compared in process instead of by diffing logs afterwards.
+        List<Float> appliedSigns = new ArrayList<>(orderedModes.size());
+        for (NMA m : orderedModes) {
+            appliedSigns.add(modeSign.getOrDefault(m, 1f));
+        }
+
         return new EDTStructureModifier.TrajectoryModificationResult(
                 allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot,
-                skippedSnapshots.get(), totalSteps, skippedCoeffDetails);
+                skippedSnapshots.get(), totalSteps, skippedCoeffDetails,
+                appliedSigns);
     }
 
     private Map<NMA, Float> uniformWeights(List<NMA> modes) {

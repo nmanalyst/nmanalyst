@@ -65,11 +65,35 @@ public class EDTStructureModifier {
         private final int totalExpectedSnapshots;
         private final List<String> skippedCoefficients;
 
+        /**
+         * The signs the trajectory ACTUALLY applied, one per mode, in the same
+         * order as the mode list the caller passed in. Null when the producer
+         * did not record them.
+         * <p>
+         * This is the only value in this class that is not about snapshots. It
+         * is here because it is the only place the applied vector can be
+         * observed in process: the caller sets phases on a combination, the
+         * trajectory resolves them through its own sign map, and until now
+         * nothing carried the resolved result back out. A caller that must
+         * assert applied-equals-requested before exporting has no other source.
+         */
+        private final List<Float> appliedSigns;
+
         public TrajectoryModificationResult(
                 List<List<Vector3f>> allSnapshots, List<File> filesToSet,
                 int mainIndex, boolean shouldRemoveInitialSnapshot,
                 int skippedSnapshotCount, int totalExpectedSnapshots,
                 List<String> skippedCoefficients) {
+            this(allSnapshots, filesToSet, mainIndex, shouldRemoveInitialSnapshot,
+                    skippedSnapshotCount, totalExpectedSnapshots, skippedCoefficients,
+                    null);
+        }
+
+        public TrajectoryModificationResult(
+                List<List<Vector3f>> allSnapshots, List<File> filesToSet,
+                int mainIndex, boolean shouldRemoveInitialSnapshot,
+                int skippedSnapshotCount, int totalExpectedSnapshots,
+                List<String> skippedCoefficients, List<Float> appliedSigns) {
             this.snapshots = allSnapshots;
             this.sources = filesToSet;
             this.mainIndex = mainIndex;
@@ -78,6 +102,15 @@ public class EDTStructureModifier {
             this.skippedSnapshotCount = skippedSnapshotCount;
             this.totalExpectedSnapshots = totalExpectedSnapshots;
             this.skippedCoefficients = skippedCoefficients;
+            this.appliedSigns = appliedSigns;
+        }
+
+        /**
+         * @return the applied per-mode signs in caller-mode order, or null when
+         * the producer did not record them
+         */
+        public List<Float> getAppliedSigns() {
+            return appliedSigns;
         }
 
         public int getSkippedSnapshotCount() {
