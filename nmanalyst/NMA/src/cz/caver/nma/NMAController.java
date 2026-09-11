@@ -6515,6 +6515,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Public entry to the existing {@link #ensureVibrationalFormat(List, NMAs)}, for
+     * batch/offline callers that must compute K on a freshly loaded structure whose
+     * chart has NOT been computed. {@code getVibrationalAtomMap} is a bare getter with
+     * no lazy conversion, so {@code predictedKFromCalphas} returns null (used == 0) on
+     * raw modes; this converts them first. It loads mass data if needed and skips modes
+     * already vibrational. No new conversion is introduced — it delegates.
+     *
+     * @param modes the modes to ensure carry vibrational maps
+     * @param nmas the NMAs supplying mass data
+     */
+    public void ensureModesVibrational(List<NMA> modes, NMAs nmas) {
+        ensureVibrationalFormat(modes, nmas);
+    }
+
+    /**
      * Builds the pre-computation context for overlap calculation. This extracts
      * all sphere-atom relationships, pre-computes radial directions, and stores
      * original positions — all in primitive arrays for efficient access.
