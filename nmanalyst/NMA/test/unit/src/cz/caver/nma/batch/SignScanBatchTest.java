@@ -1,12 +1,19 @@
 package cz.caver.nma.batch;
 
+import com.caversoft.caverapi.caver3.api.IncompleteDataException;
+import com.caversoft.structure.Structure;
+import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -284,5 +291,199 @@ public class SignScanBatchTest {
                 SignScanBatch.folderName(display, new float[]{1, 1, 1, 1, -1, -1}));
         assertEquals("[11, 33, 36, 61, -63, -69]",
                 SignScanBatch.echoOf(display, new float[]{1, 1, 1, 1, -1, -1}));
+    }
+
+    // ------------------------------------------------------------ G0, halts
+
+    /**
+     * G0 rejects supersession, and it must do so by IDENTITY.
+     *
+     * <p>The trap this guards is quiet: the batch captures the active
+     * combination once, before the mask loop, then calls {@code setPhases} on
+     * that captured object 32 times. If the controller swaps in a different
+     * object mid-sweep, the signs land on an object the trajectory no longer
+     * reads, and every remaining folder is labelled with signs it was not swept
+     * at. Nothing throws.</p>
+     *
+     * <p>The reason the assertion below is the load-bearing one:
+     * {@code NMACombination.equals} compares {@code internalId} alone
+     * ({@code NMACombination.java:126-133}). A rebuilt combination carrying the
+     * same id is therefore {@code equals} to the captured one while being a
+     * different object. An equality-based guard would pass on exactly the state
+     * that must halt the run.</p>
+     */
+    @Test
+    public void g0RejectsASupersedingCombinationEvenWhenEqualsSaysTheyMatch()
+            throws IncompleteDataException {
+        Structure structure = new Structure();
+        structure.setName("g0");
+
+        NMACombination captured = combination(1, structure);
+        NMACombination rebuiltSameId = combination(1, structure);
+        NMACombination different = combination(2, structure);
+
+        assertTrue("the same object must pass",
+                SignScanBatch.activeCombinationUnchanged(captured, captured));
+
+        assertTrue("precondition: equals compares internalId alone, so these two"
+                + " distinct objects ARE equal -- that is what makes the identity"
+                + " check load-bearing",
+                captured.equals(rebuiltSameId));
+        assertFalse("a rebuilt combination with the same id is a DIFFERENT object"
+                + " and must halt the run, however equals answers",
+                SignScanBatch.activeCombinationUnchanged(captured, rebuiltSameId));
+
+        assertFalse("a plainly different combination must halt the run",
+                SignScanBatch.activeCombinationUnchanged(captured, different));
+        assertFalse("a vanished combination must halt the run, not be treated as"
+                + " unchanged",
+                SignScanBatch.activeCombinationUnchanged(captured, null));
+        assertFalse("a null capture is a driver bug and must not pass",
+                SignScanBatch.activeCombinationUnchanged(null, captured));
+        assertFalse("two nulls are not 'unchanged'",
+                SignScanBatch.activeCombinationUnchanged(null, null));
+    }
+
+    // ------------------------------------------------------------ G4, halts
+
+    /**
+     * G4 fires on the state G2 is blind to: the phase list is intact, but the
+     * trajectory resolved a different vector from it.
+     *
+     * <p>G2 reads the phases back off the combination, so it proves only that
+     * nothing overwrote what the driver wrote. The all-positive fallback inside
+     * {@code buildSignMap} leaves that list untouched and still sweeps the wrong
+     * signs — which is exactly the residual {@code SIGNSCAN_BEGIN} used to admit
+     * to and hand off to an offline diff. The applied vector is the only value
+     * that distinguishes the two.</p>
+     */
+    @Test
+    public void g4CatchesTheAllPositiveFallbackThatG2CannotSee() {
+        float[] requested = {1, -1, 1, 1, -1, -1};
+
+        assertTrue("the applied vector equalling the requested one is the pass case",
+                SignScanBatch.requestedSignsSurvived(phases(1, -1, 1, 1, -1, -1), requested));
+
+        assertFalse("buildSignMap's all-positive fallback is the defect G4 exists"
+                + " for, and it leaves the phase list intact so G2 passes",
+                SignScanBatch.requestedSignsSurvived(phases(1, 1, 1, 1, 1, 1), requested));
+        assertFalse("a single flipped sign must halt",
+                SignScanBatch.requestedSignsSurvived(phases(1, -1, 1, 1, -1, 1), requested));
+        assertFalse("a short applied vector must halt, not be padded",
+                SignScanBatch.requestedSignsSurvived(phases(1, -1, 1), requested));
+        assertFalse("a null applied vector must halt",
+                SignScanBatch.requestedSignsSurvived((List<Float>) null, requested));
+    }
+
+    /**
+     * The echo of a mismatch must be readable, so {@code toSignArray} maps the
+     * applied list back to the same notation the requested vector is printed in.
+     * Null and zero read as +1, matching {@code buildSignMap}'s own semantics
+     * ({@code ModeTrajectory.java:1189-1191}).
+     */
+    @Test
+    public void toSignArrayReproducesBuildSignMapSemantics() {
+        assertArrayEquals(new float[]{1, -1, 1, 1, -1, -1},
+                SignScanBatch.toSignArray(phases(1, -1, 1, 1, -1, -1)), 0f);
+        assertArrayEquals("zero is not negative, so it takes the +1 branch",
+                new float[]{1, 1, -1}, SignScanBatch.toSignArray(phases(0, 5, -0.5f)), 0f);
+        assertEquals("a null list yields an empty array rather than throwing",
+                0, SignScanBatch.toSignArray(null).length);
+
+        List<Float> withNull = new ArrayList<>();
+        withNull.add(-1f);
+        withNull.add(null);
+        assertArrayEquals("a null element reads as +1, as buildSignMap does",
+                new float[]{-1, 1}, SignScanBatch.toSignArray(withNull), 0f);
+    }
+
+    // ------------------------------------------------- B4, the sweep amplitude
+
+    /**
+     * No target means the historical fixed amplitude, EXACTLY — not a value that
+     * rounds to it.
+     *
+     * <p>This is the equivalence the whole change rests on: every run made
+     * before the target existed must be reproducible after it, and the only way
+     * to guarantee that is for the no-target path to return the same constant
+     * the driver used to read directly.</p>
+     */
+    @Test
+    public void noTargetYieldsTheHistoricalAmplitudeExactly() {
+        assertEquals("the no-target path must be bit-identical to the old constant",
+                SignScanBatch.AMPLITUDE, SignScanBatch.sweepAmplitudeFor(null, null), 0f);
+        assertEquals("a K is present but irrelevant without a target",
+                SignScanBatch.AMPLITUDE, SignScanBatch.sweepAmplitudeFor(null, 0.0123), 0f);
+        assertEquals("even an unusable K is irrelevant without a target",
+                SignScanBatch.AMPLITUDE, SignScanBatch.sweepAmplitudeFor(null, -1.0), 0f);
+    }
+
+    /** With a target, the amplitude is target / K. */
+    @Test
+    public void aTargetYieldsTargetDividedByK() {
+        assertEquals(1.0 / 0.05, SignScanBatch.sweepAmplitudeFor(1.0, 0.05), 1e-4);
+        assertEquals(3.0 / 0.05, SignScanBatch.sweepAmplitudeFor(3.0, 0.05), 1e-4);
+        assertEquals("K = 1 makes the amplitude the target itself",
+                2.5, SignScanBatch.sweepAmplitudeFor(2.5, 1.0), 1e-6);
+
+        // The property C3 tests against real geometry: tripling the target
+        // triples the amplitude, so frame 8 of the 1.0 run and frame 6 of the
+        // 3.0 run land on the same coefficient and therefore the same structure.
+        float a1 = SignScanBatch.sweepAmplitudeFor(1.0, 0.037);
+        float a3 = SignScanBatch.sweepAmplitudeFor(3.0, 0.037);
+        assertEquals("0.75 * A(target 3) must equal 0.25 * A(target 1) * 3",
+                0.75f * a1, 0.25f * a3, 1e-4f);
+    }
+
+    /**
+     * An unusable K must HALT, not fall back.
+     *
+     * <p>A fallback to the fixed amplitude would sweep that one combination on a
+     * different RMSD ladder than the other 31 while producing a folder that
+     * looks exactly like the rest — the same class of silent defect as the
+     * all-positive fallback G1 and G4 exist for.</p>
+     */
+    @Test
+    public void anUnusableKHaltsRatherThanFallingBack() {
+        assertNull("null K cannot yield an amplitude",
+                SignScanBatch.sweepAmplitudeFor(1.0, null));
+        assertNull("zero K would divide by zero",
+                SignScanBatch.sweepAmplitudeFor(1.0, 0.0));
+        assertNull("negative K is not physical",
+                SignScanBatch.sweepAmplitudeFor(1.0, -0.05));
+        assertNull("NaN K must not propagate into the sweep",
+                SignScanBatch.sweepAmplitudeFor(1.0, Double.NaN));
+        assertNull("infinite K must not propagate into the sweep",
+                SignScanBatch.sweepAmplitudeFor(1.0, Double.POSITIVE_INFINITY));
+    }
+
+    /** Minimal combination: the constructor demands at least two modes. */
+    private static NMACombination combination(int id, Structure structure)
+            throws IncompleteDataException {
+        LinkedHashSet<NMA> modes = new LinkedHashSet<>();
+        for (int i = 0; i < MODES; i++) {
+            modes.add(new FixedStructureNMA(i, i, structure));
+        }
+        return new NMACombination(id, structure, modes, null);
+    }
+
+    /**
+     * {@code NMA.getStructure()} would otherwise reach the platform. Same
+     * approach as {@code GateScanProvenanceMatchTest}.
+     */
+    private static final class FixedStructureNMA extends NMA {
+
+        private final Structure fixedStructure;
+
+        FixedStructureNMA(int id, int number, Structure structure)
+                throws IncompleteDataException {
+            super(id, number, null);
+            this.fixedStructure = structure;
+        }
+
+        @Override
+        public Structure getStructure() {
+            return fixedStructure;
+        }
     }
 }

@@ -4,6 +4,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
 import javax.swing.JFileChooser;
+import javax.swing.JOptionPane;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionRegistration;
@@ -50,6 +51,45 @@ public final class SignScanBatchAction implements ActionListener {
         if (answer != JFileChooser.APPROVE_OPTION) {
             return;
         }
-        SignScanBatch.submit(chooser.getSelectedFile());
+
+        // One field, defaulted to empty, because empty IS the historical
+        // behaviour: a fixed amplitude for every combination. Anything typed
+        // here becomes the shared Calpha-RMSD target the per-combination
+        // amplitude is derived from, which is what puts the 32 sweeps on one
+        // ladder instead of 32.
+        String typed = JOptionPane.showInputDialog(
+                WindowManager.getDefault().getMainWindow(),
+                "Target C-alpha displacement RMSD in Angstrom for the outermost frame.\n"
+                + "Leave EMPTY to sweep every combination at the fixed amplitude,\n"
+                + "which is exactly what this batch did before this field existed.",
+                "Phase scan batch: sweep target",
+                JOptionPane.QUESTION_MESSAGE);
+        if (typed == null) {
+            return;                      // Cancel means cancel the whole run
+        }
+
+        Double target = null;
+        typed = typed.trim();
+        if (!typed.isEmpty()) {
+            try {
+                target = Double.valueOf(typed);
+            } catch (NumberFormatException ex) {
+                target = null;
+            }
+            if (target == null || target <= 0d || target.isNaN() || target.isInfinite()) {
+                // Refuse rather than silently reverting to the fixed amplitude:
+                // a typo would otherwise produce a full 32-folder run that looks
+                // like the requested one and is not.
+                JOptionPane.showMessageDialog(
+                        WindowManager.getDefault().getMainWindow(),
+                        "'" + typed + "' is not a positive number of Angstrom.\n"
+                        + "Nothing was run. Re-open the tool and either type a"
+                        + " positive value or leave the field empty.",
+                        "Phase scan batch: not started",
+                        JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+        }
+        SignScanBatch.submit(chooser.getSelectedFile(), target);
     }
 }

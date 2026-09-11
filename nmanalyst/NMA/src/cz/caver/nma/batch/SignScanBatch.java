@@ -181,11 +181,33 @@ public final class SignScanBatch {
      * completed by the EDT; calling that from the EDT would deadlock.</p>
      */
     public static void submit(final File batchRoot) {
+        submit(batchRoot, null);
+    }
+
+    /**
+     * Posts one task to the SAME single worker the sweeps run on.
+     * <p>
+     * Exists so a caller that must run several sweeps back to back can post them
+     * as ONE task. Posting them separately would put three tasks on the queue
+     * with nothing preventing anything else being posted between them, and the
+     * sweeps mutate one shared structure.
+     */
+    static void postToWorker(Runnable task) {
+        RP.post(task);
+    }
+
+    /**
+     * @param batchRoot where the 32 folders are written
+     * @param targetRmsdCA the Calpha displacement RMSD every combination's
+     * outermost frame should reach, in Angstrom, or null for the historical
+     * fixed amplitude
+     */
+    public static void submit(final File batchRoot, final Double targetRmsdCA) {
         RP.post(new Runnable() {
             @Override
             public void run() {
                 try {
-                    runBatch(batchRoot);
+                    runBatch(batchRoot, targetRmsdCA);
                 } catch (Exception ex) {
                     LOG.log(Level.SEVERE, "SIGNSCAN aborted", ex);
                 }
@@ -514,26 +536,95 @@ public final class SignScanBatch {
                 + " modes=" + Arrays.toString(display));
     }
 
+    // ------------------------------------------------------------ the outcome
+
+    /**
+     * What one {@link #runBatch} call did, so a caller that chains runs can stop
+     * on the first halt instead of discovering it in the log afterwards.
+     *
+     * <p>Every early {@code return} inside the driver names its own reason. A
+     * halted run is a FINDING: the folders written before it are valid and the
+     * reason says which guard fired, so the caller reports both rather than
+     * treating the run as a uniform failure.</p>
+     *
+     * <p>The per-combination records exist because K and the derived amplitude
+     * are otherwise visible only in the log. A verification harness that must
+     * assert the 32 amplitudes actually differ needs them as values.</p>
+     */
+    public static final class BatchOutcome {
+
+        /** True only when all combinations were attempted without a halt. */
+        public final boolean completed;
+        /** Why the run stopped early, or null when it did not. */
+        public final String haltReason;
+        public final String structureName;
+        public final String tunnelName;
+        /** Mode numbers, 1-based, in {@code getNmaSet()} order. */
+        public final List<Integer> modeNumbers;
+        public final List<CombinationRecord> combinations;
+
+        BatchOutcome(boolean completed, String haltReason, String structureName,
+                String tunnelName, List<Integer> modeNumbers,
+                List<CombinationRecord> combinations) {
+            this.completed = completed;
+            this.haltReason = haltReason;
+            this.structureName = structureName;
+            this.tunnelName = tunnelName;
+            this.modeNumbers = modeNumbers;
+            this.combinations = combinations;
+        }
+
+        static BatchOutcome halt(String reason) {
+            return new BatchOutcome(false, reason, null, null,
+                    Collections.<Integer>emptyList(),
+                    Collections.<CombinationRecord>emptyList());
+        }
+    }
+
+    /** One combination's sweep parameters, as they were actually applied. */
+    public static final class CombinationRecord {
+
+        public final int mask;
+        public final String folder;
+        /** K in Angstrom per unit amplitude, or null on the fixed-amplitude path. */
+        public final Double k;
+        public final float amplitude;
+
+        CombinationRecord(int mask, String folder, Double k, float amplitude) {
+            this.mask = mask;
+            this.folder = folder;
+            this.k = k;
+            this.amplitude = amplitude;
+        }
+    }
+
     // ------------------------------------------------------------ the batch
 
-    static void runBatch(File batchRoot) throws Exception {
+    /**
+     * @param batchRoot where the 32 folders are written
+     * @param targetRmsdCA the Calpha displacement RMSD every combination's
+     * outermost frame should reach, in Angstrom, or null to keep the historical
+     * fixed {@link #AMPLITUDE} for every combination
+     * @return what the run did; never null
+     */
+    static BatchOutcome runBatch(File batchRoot, Double targetRmsdCA) throws Exception {
         NMAController controller = Lookup.getDefault().lookup(NMAController.class);
         StructureController structureController
                 = Lookup.getDefault().lookup(StructureController.class);
         if (controller == null || structureController == null) {
             LOG.severe("SIGNSCAN: controllers unavailable — nothing done.");
-            return;
+            return BatchOutcome.halt("controllers unavailable");
         }
 
         Structure structure = controller.getSelectedStructure();
         if (structure == null) {
             LOG.severe("SIGNSCAN: no selected structure — nothing done.");
-            return;
+            return BatchOutcome.halt("no selected structure");
         }
         ModeTrajectory modeTraj = controller.getTopCompModeTrajectory(structure);
         if (modeTraj == null) {
             LOG.severe("SIGNSCAN: no mode trajectory for " + structure.getName());
-            return;
+            return BatchOutcome.halt("no mode trajectory for " + structure.getName());
         }
         // Every later step uses the trajectory's own structure, never the
         // selected one: computeCombineFromChart mixes the two, and if the
@@ -545,24 +636,24 @@ public final class SignScanBatch {
         if (comb == null || comb.getNmaSet() == null) {
             LOG.severe("SIGNSCAN: active combination is null or carries no modes"
                     + " — nothing done.");
-            return;
+            return BatchOutcome.halt("active combination is null or carries no modes");
         }
         final int k = comb.getNmaSet().size();
         if (k < MIN_MODES || k > MAX_MODES) {
             LOG.severe("SIGNSCAN: mode count " + k + " outside ["
                     + MIN_MODES + ".." + MAX_MODES + "] — nothing done.");
-            return;
+            return BatchOutcome.halt("mode count " + k + " outside [" + MIN_MODES + ".." + MAX_MODES + "]");
         }
         final int totalCombinations = combinationCount(k);
         Tunnel tunnel = controller.getActiveTunnelByStruct(structure);
         if (tunnel == null) {
             LOG.severe("SIGNSCAN: no active tunnel — the gate line would never be"
                     + " emitted. Select the tunnel first.");
-            return;
+            return BatchOutcome.halt("no active tunnel");
         }
         if (!batchRoot.isDirectory() && !batchRoot.mkdirs()) {
             LOG.severe("SIGNSCAN: cannot create batch root " + batchRoot);
-            return;
+            return BatchOutcome.halt("cannot create batch root " + batchRoot);
         }
 
         // Modes in getNmaSet() order. That order is insertion order (the set is
@@ -591,11 +682,15 @@ public final class SignScanBatch {
                 + " amplitude=" + AMPLITUDE
                 + " combinations=" + totalCombinations
                 + " root=" + batchRoot.getAbsolutePath()
+                + " targetRmsdCA=" + (targetRmsdCA == null ? "none (fixed amplitude)"
+                        : String.format("%.6g", targetRmsdCA))
                 + " enumeration=" + enumerationDescription(k) + ";"
                 + " v and -v are the same sweep reversed"
-                + " guards=G1-halt,G2-readback,G3-framecount"
-                + " residual=a defect inside buildSignMap is NOT covered in process;"
-                + " diff SIGNSCAN_REQUESTED against the computed echo offline");
+                + " guards=G0-identity,G1-halt,G2-readback,G3-framecount,"
+                + "G4-applied-vs-requested"
+                + " residual=none in process; G4 compares the sign vector the"
+                + " trajectory actually resolved against the requested one before"
+                + " any PDB is written");
 
         // ---- the gate, once, before the loop
         //
@@ -659,8 +754,25 @@ public final class SignScanBatch {
         // property of the mode set, not of any sweep.
         logModeOverlap(modes, display);
 
+        // The Calpha set K is averaged over, resolved ONCE. It is a property of
+        // the structure and the computed chains, not of any combination, and
+        // re-resolving it per mask would only invite the two to drift.
+        final List<Atom> calphasForK = (targetRmsdCA == null)
+                ? null : controller.getCalphaAtomsForPredictedK(structure);
+        if (targetRmsdCA != null && (calphasForK == null || calphasForK.isEmpty())) {
+            LOG.severe("SIGNSCAN_HALT B4: a target Calpha RMSD of " + targetRmsdCA
+                    + " A was requested, but no Calpha set could be resolved for "
+                    + structure.getName() + ", so no per-combination amplitude can"
+                    + " be derived. Nothing written.");
+            return BatchOutcome.halt("B4: no Calpha set could be resolved for " + structure.getName());
+        }
+
         List<String> passed = new ArrayList<>();
         List<String> failed = new ArrayList<>();
+        // The sweep parameters as APPLIED, per combination. Logged too, but a
+        // harness that must assert the 32 amplitudes actually differ needs them
+        // as values rather than as text to be re-parsed.
+        List<CombinationRecord> records = new ArrayList<>();
 
         for (int mask = 0; mask < totalCombinations; mask++) {
             float[] signs = signsForMask(mask, modes.size());
@@ -668,6 +780,50 @@ public final class SignScanBatch {
             String echo = echoOf(display, signs);
 
             LOG.info("SIGNSCAN_REQUESTED mask=" + mask + " " + echo + " folder=" + label);
+
+            // ---- this combination's sweep amplitude
+            //
+            // K depends on the SIGN VECTOR, not only on the mode set: the
+            // displacement summed over modes cancels differently for every
+            // vector. A single fixed amplitude therefore puts the 32
+            // combinations on 32 different Calpha-RMSD ladders, and a ranking
+            // taken across them compares sweeps of different sizes. Deriving the
+            // amplitude from a shared target RMSD puts them on ONE ladder.
+            //
+            // The STATIC form of predictedKFromCalphas is used deliberately: it
+            // takes the signs as an argument, so nothing is written to the live
+            // combination and the supersession hazard G0 guards is not engaged a
+            // second time here.
+            Double kForLog = null;
+            if (targetRmsdCA != null) {
+                List<Float> signList = new ArrayList<>(signs.length);
+                for (float s : signs) {
+                    signList.add(s);
+                }
+                double[] kPair = NMAController.predictedKFromCalphas(modes, signList, calphasForK);
+                kForLog = (kPair == null) ? null : kPair[0];
+            }
+            Float derived = sweepAmplitudeFor(targetRmsdCA, kForLog);
+            if (derived == null) {
+                LOG.severe("SIGNSCAN_HALT B4 at mask=" + mask + " folder=" + label
+                        + " " + echo + ": K is "
+                        + (kForLog == null ? "null" : String.valueOf(kForLog))
+                        + ", so target/K is not a usable amplitude. NOT falling"
+                        + " back to " + AMPLITUDE + " -- that would sweep this"
+                        + " combination on a different RMSD ladder than the rest"
+                        + " and the ranking would be silently incomparable.");
+                return BatchOutcome.halt("B4: unusable K at mask=" + mask + " folder=" + label);
+            }
+            float sweepAmplitude = derived;
+            records.add(new CombinationRecord(mask, label, kForLog, sweepAmplitude));
+            // Load-bearing for WP7: the offline scripts must be able to
+            // reconstruct this folder's coefficient grid from the log alone.
+            LOG.info(String.format("SIGNSCAN_AMPLITUDE mask=%d folder=%s K=%s"
+                    + " targetRmsdCA=%s amplitude=%.6g",
+                    mask, label,
+                    kForLog == null ? "n/a" : String.format("%.6g", kForLog),
+                    targetRmsdCA == null ? "none" : String.format("%.6g", targetRmsdCA),
+                    sweepAmplitude));
 
             // Loop hygiene. These three controller maps are unguarded shared
             // state that the trajectory path never clears, so a sphere that
@@ -686,6 +842,28 @@ public final class SignScanBatch {
                 for (float s : signs) {
                     phases.add(s);
                 }
+
+                // G0. The combination was captured once, before the loop. If the
+                // controller has since swapped in a different object, setPhases
+                // would write this mask's signs onto an object the trajectory no
+                // longer reads, and every folder from here on would be labelled
+                // with signs it was not swept at. HALT, do not skip: one
+                // supersession makes the rest of the run suspect, not just this
+                // iteration.
+                NMACombination live = controller.getActiveCombinationByStruct(structure);
+                if (!activeCombinationUnchanged(comb, live)) {
+                    LOG.severe("SIGNSCAN_HALT G0 supersession at mask=" + mask
+                            + " folder=" + label
+                            + ": the active combination is no longer the object this"
+                            + " batch captured (captured="
+                            + System.identityHashCode(comb)
+                            + " live=" + (live == null ? "null"
+                                    : String.valueOf(System.identityHashCode(live)))
+                            + "). Every folder written so far is valid; nothing"
+                            + " further is written. Re-run the batch.");
+                    return BatchOutcome.halt("G0: active combination superseded at mask=" + mask + " folder=" + label);
+                }
+
                 comb.setPhases(phases);
 
                 if (!phasePreconditionHolds(comb)) {
@@ -693,10 +871,10 @@ public final class SignScanBatch {
                             + ": phases=" + comb.getPhases()
                             + " modes=" + comb.getNmaSet().size()
                             + " — this is a driver bug, not a data problem.");
-                    return;
+                    return BatchOutcome.halt("G1: phase precondition failed at mask=" + mask);
                 }
 
-                modeTraj.setConformerAmplitude(AMPLITUDE);
+                modeTraj.setConformerAmplitude(sweepAmplitude);
                 result = modeTraj.compTrajectoryUnified(comb.getNmaSet(), null);
             } finally {
                 structureController.unlockStructureWrite(structure);
@@ -722,6 +900,37 @@ public final class SignScanBatch {
                 LOG.warning("SIGNSCAN_FAILED mask=" + mask + " reason=G2 phases="
                         + comb.getPhases());
                 continue;
+            }
+
+            // G4. APPLIED versus REQUESTED, in process, before any PDB is
+            // written. G2 reads the phase list back off the combination, which
+            // proves only that nothing overwrote what this driver set; it cannot
+            // see what the trajectory did with it. This reads the sign vector the
+            // trajectory actually resolved and compares that. It closes the
+            // residual SIGNSCAN_BEGIN admits to -- a defect inside buildSignMap,
+            // whose all-positive fallback produces a valid-looking sweep for the
+            // wrong signs -- without waiting for an offline diff.
+            //
+            // HALT, not skip: buildSignMap is shared by every combination, so if
+            // it resolved this one wrongly the rest of the run is not
+            // trustworthy either.
+            List<Float> applied = result.getAppliedSigns();
+            if (applied == null) {
+                LOG.severe("SIGNSCAN_HALT G4 at mask=" + mask + " folder=" + label
+                        + ": the trajectory reported no applied sign vector, so"
+                        + " applied-versus-requested cannot be checked. Refusing to"
+                        + " export unverifiable frames.");
+                return BatchOutcome.halt("G4: no applied sign vector at mask=" + mask + " folder=" + label);
+            }
+            if (!requestedSignsSurvived(applied, signs)) {
+                LOG.severe("SIGNSCAN_HALT G4 applied-versus-requested mismatch at mask="
+                        + mask + " folder=" + label
+                        + ": requested=" + echo
+                        + " applied=" + echoOf(display, toSignArray(applied))
+                        + ". The trajectory resolved a different sign vector than"
+                        + " the one requested; every folder written so far is"
+                        + " valid, nothing further is written.");
+                return BatchOutcome.halt("G4: applied-versus-requested mismatch at mask=" + mask + " folder=" + label);
             }
 
             // Step 8: frames reach the structure. Blocking, off the EDT.
@@ -751,7 +960,7 @@ public final class SignScanBatch {
                             controller, tunnel, referenceAllAtom,
                             modeTraj.getCurrSnapMapBySnapId(),
                             AllAtomGateEstimator.coefficientsByFrameIndex(
-                                    AMPLITUDE, modeTraj.getTrajRangeNegPos()),
+                                    sweepAmplitude, modeTraj.getTrajRangeNegPos()),
                             gateIndex, refBaseR, lining, frames);
                     gateFrames.put(label, frames);
                     gateRows.put(label, r);
@@ -805,6 +1014,13 @@ public final class SignScanBatch {
         for (String f : failed) {
             LOG.info("SIGNSCAN_SUMMARY FAILED " + f);
         }
+
+        List<Integer> modeNumbers = new ArrayList<>(display.length);
+        for (int d : display) {
+            modeNumbers.add(d);
+        }
+        return new BatchOutcome(true, null, structure.getName(), tunnel.getName(),
+                modeNumbers, records);
     }
 
     // ------------------------------------------------- the gate-scan table
@@ -1113,9 +1329,13 @@ public final class SignScanBatch {
                 + " (the measurement series; SIGNSCAN_PASSED frames= counts exported"
                 + " PDBs over the whole trajectory and is a different number)");
         for (AllAtomGateEstimator.FrameValue v : values) {
+            // constraintAtom is the estimator's own argmin for this frame, and the
+            // zero-coefficient row is the only place the undeformed tangent atom
+            // becomes observable in-app: nothing else prints it.
             LOG.info(String.format("GATESCAN_FRAME_DUMP_ROW key=%s frameIndex=%d"
-                    + " coeff=%+.2f rmsdCA=%.4f gateRadius=%.4f",
-                    key, v.frameIndex, v.coeff, v.rmsdCA, v.gateRadius));
+                    + " coeff=%+.2f rmsdCA=%.4f gateRadius=%.4f constraintAtom=%s",
+                    key, v.frameIndex, v.coeff, v.rmsdCA, v.gateRadius,
+                    v.constraintAtom == null ? "n/a" : v.constraintAtom));
         }
     }
 
@@ -1433,6 +1653,31 @@ public final class SignScanBatch {
     // ------------------------------------------------------------- helpers
 
     /**
+     * G0. Is the combination the batch captured still the active one?
+     * <p>
+     * IDENTITY, not equality. {@code setPhases} mutates a specific object and the
+     * trajectory reads whichever object the controller currently holds; if those
+     * two stop being the same object mid-sweep, the signs are written to one and
+     * read from another and nothing downstream notices.
+     * <p>
+     * {@code ==} is NOT interchangeable with {@code equals} here.
+     * {@code NMACombination.equals} compares {@code internalId} ALONE, so a
+     * rebuilt combination carrying the same id is {@code equals} to the captured
+     * one while being a different object -- which is precisely the state this
+     * guard must reject.
+     * <p>
+     * A null live combination is a mismatch: the batch cannot proceed against a
+     * combination that no longer exists.
+     *
+     * @param captured the combination read once, before the mask loop
+     * @param live the combination the controller holds now
+     * @return true only when both are non-null and the same object
+     */
+    static boolean activeCombinationUnchanged(NMACombination captured, NMACombination live) {
+        return captured != null && captured == live;
+    }
+
+    /**
      * G1. The sole trigger of {@code buildSignMap}'s silent all-positive
      * fallback: a null, empty, or wrong-sized phase list.
      */
@@ -1453,6 +1698,51 @@ public final class SignScanBatch {
      */
     static boolean frameCountAcceptable(int produced) {
         return produced == EXPECTED_FRAMES;
+    }
+
+    /**
+     * B4. This combination's sweep amplitude, on the two values that decide it,
+     * so the arithmetic is testable without the app.
+     * <p>
+     * With no target the answer is {@link #AMPLITUDE} exactly -- the historical
+     * behaviour, bit for bit, not an approximation of it.
+     * <p>
+     * With a target it is {@code target / K}. K is the predicted Calpha
+     * displacement RMSD per unit amplitude for THIS sign vector, so dividing by
+     * it lands every combination's outermost frame on the same RMSD. K depends on
+     * the vector, which is why a single fixed amplitude cannot do this.
+     *
+     * @param targetRmsdCA the shared target, or null for the fixed amplitude
+     * @param k K for this combination, ignored when {@code targetRmsdCA} is null
+     * @return the amplitude, or null when a target was asked for and K cannot
+     * support it -- callers must halt rather than substitute {@link #AMPLITUDE},
+     * which would sweep that combination on a different ladder than the rest
+     */
+    static Float sweepAmplitudeFor(Double targetRmsdCA, Double k) {
+        if (targetRmsdCA == null) {
+            return AMPLITUDE;
+        }
+        if (k == null || k <= 0d || k.isNaN() || k.isInfinite()) {
+            return null;
+        }
+        return (float) (targetRmsdCA / k);
+    }
+
+    /**
+     * G4. The applied sign list as a sign array, for echoing a mismatch in the
+     * same notation as the requested vector. Null and zero both read as +1,
+     * matching {@code buildSignMap}'s own semantics.
+     */
+    static float[] toSignArray(List<Float> applied) {
+        if (applied == null) {
+            return new float[0];
+        }
+        float[] out = new float[applied.size()];
+        for (int i = 0; i < applied.size(); i++) {
+            Float f = applied.get(i);
+            out[i] = (f != null && f < 0f) ? -1f : 1f;
+        }
+        return out;
     }
 
     /** G2. Did the phases this driver set survive the sweep unchanged? */
