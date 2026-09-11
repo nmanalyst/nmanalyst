@@ -851,6 +851,34 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 text = String.format(java.util.Locale.US, "%+.2f", peak);
                 canCompute = true;
                 nmaController.setConformerAmplitude(peak.floatValue());
+
+                // The predicted Calpha RMSD, BESIDE the control that sets the
+                // amplitude rather than only on the combination label further
+                // along the row. The amplitude alone does not say how far the
+                // structure moves -- K varies with the sign vector, so the same
+                // number means a different displacement for a different
+                // combination -- and this is where the amplitude is chosen.
+                //
+                // DISPLAY ONLY. getPredictedK is the same cached, pure call the
+                // combination readout already makes, and its null branch is
+                // reused verbatim: no second computation path, nothing written
+                // back to the controller here.
+                Double k = nmaController.getPredictedK(selected);
+                if (k == null || Double.isNaN(k)) {
+                    text = text + "  (RMSD n/a)";
+                    tip = "Predicted RMSD not available: the modes are not converted to"
+                            + " vibrational, or there is no Calpha overlap with the"
+                            + " computed chains.";
+                } else {
+                    double predicted = Math.abs(peak) * k;
+                    text = String.format(java.util.Locale.US, "%s  (%.3f A)", text, predicted);
+                    tip = String.format(java.util.Locale.US,
+                            "<html>Conformer amplitude %+.2f<br>"
+                            + "PREDICTED Calpha RMSD %.4f A<br>"
+                            + "K = %.6f A per unit amplitude<br>"
+                            + "<i>prediction from the linear model, not a measurement</i></html>",
+                            peak, predicted, k);
+                }
             }
         }
 
