@@ -1831,10 +1831,19 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             if (alignment == null) {
                 // Degenerate / missing-position window — copy originals rather than abort the snapshot.
+                Vector3f caDisp = calphaModePosMap.get(preferredAlphaCarbon);
+                Vector3f caUndef = preferredAlphaCarbon.getPosition(initialSnapId);
+                Vector3f delta = (caDisp != null && caUndef != null)
+                        ? new Vector3f(caDisp.x - caUndef.x, caDisp.y - caUndef.y, caDisp.z - caUndef.z)
+                        : new Vector3f(0f, 0f, 0f);
                 for (Atom atRes : getAllResidueAtoms(residue)) {
                     Vector3f origPos = atRes.getPosition(initialSnapId);
                     if (origPos != null) {
-                        returnVecMap.put(atRes, new Vector3f(origPos));
+                        if (atRes.isAlphaCarbon() && caDisp != null) {
+                            returnVecMap.put(atRes, new Vector3f(caDisp));
+                        } else {
+                            returnVecMap.put(atRes, new Vector3f(origPos.x + delta.x, origPos.y + delta.y, origPos.z + delta.z));
+                        }
                     }
                 }
                 return;

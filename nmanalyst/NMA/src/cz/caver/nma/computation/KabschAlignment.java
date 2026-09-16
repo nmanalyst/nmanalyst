@@ -568,27 +568,65 @@ public class KabschAlignment {
         final int maxIterations = 100;
         final double convergenceThreshold = 1e-12;
 
-        // Try multiple initial guesses to handle degenerate cases
-        double[][] initialGuesses = {
-            {1.0, 0.0, 0.0, 0.0}, // Identity quaternion
-            {1.0, 1.0, 0.0, 0.0}, // Mixed
-            {1.0, 0.0, 1.0, 0.0}, // Mixed
-            {1.0, 0.0, 0.0, 1.0}, // Mixed
-            {1.0, 1.0, 1.0, 1.0} // All equal
-        };
-
-        double bestEigenvalue = Double.NEGATIVE_INFINITY;
-        double[] bestEigenvector = {1.0, 0.0, 0.0, 0.0};
-
-        for (double[] initialGuess : initialGuesses) {
-            double[] result = powerIteration(N, initialGuess, maxIterations, convergenceThreshold);
-            double eigenvalue = computeRayleighQuotient(N, result);
-
-            if (eigenvalue > bestEigenvalue) {
-                bestEigenvalue = eigenvalue;
-                bestEigenvector = result;
+        // Closed-form symmetric eigendecomposition of the real symmetric 4x4 N by cyclic Jacobi
+        // rotations, then the eigenvector of the LARGEST (most positive) eigenvalue -- Horn's
+        // optimal quaternion. Jacobi computes all eigenpairs of a small real symmetric matrix to
+        // machine precision with guaranteed convergence regardless of eigenvalue spacing or sign,
+        // so unlike the previous power iteration it never under-converges or locks onto a
+        // large-magnitude NEGATIVE eigenvalue.
+        double[][] a = new double[4][4];
+        double[][] v = new double[4][4];
+        for (int i = 0; i < 4; i++) {
+            System.arraycopy(N[i], 0, a[i], 0, 4);
+            v[i][i] = 1.0;
+        }
+        for (int sweep = 0; sweep < 100; sweep++) {
+            double off = 0.0;
+            for (int p = 0; p < 4; p++) {
+                for (int q = p + 1; q < 4; q++) {
+                    off += a[p][q] * a[p][q];
+                }
+            }
+            if (off < 1e-24) {
+                break;
+            }
+            for (int p = 0; p < 4; p++) {
+                for (int q = p + 1; q < 4; q++) {
+                    if (a[p][q] == 0.0) {
+                        continue;
+                    }
+                    double theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+                    double t = (theta == 0.0)
+                            ? 1.0
+                            : Math.signum(theta) / (Math.abs(theta) + Math.sqrt(theta * theta + 1.0));
+                    double c = 1.0 / Math.sqrt(t * t + 1.0);
+                    double s = t * c;
+                    for (int k = 0; k < 4; k++) {
+                        double akp = a[k][p], akq = a[k][q];
+                        a[k][p] = c * akp - s * akq;
+                        a[k][q] = s * akp + c * akq;
+                    }
+                    for (int k = 0; k < 4; k++) {
+                        double apk = a[p][k], aqk = a[q][k];
+                        a[p][k] = c * apk - s * aqk;
+                        a[q][k] = s * apk + c * aqk;
+                    }
+                    for (int k = 0; k < 4; k++) {
+                        double vkp = v[k][p], vkq = v[k][q];
+                        v[k][p] = c * vkp - s * vkq;
+                        v[k][q] = s * vkp + c * vkq;
+                    }
+                }
             }
         }
+
+        int best = 0;
+        for (int i = 1; i < 4; i++) {
+            if (a[i][i] > a[best][best]) {
+                best = i;
+            }
+        }
+        double[] bestEigenvector = {v[0][best], v[1][best], v[2][best], v[3][best]};
 
         // Ensure the quaternion represents the "short path" rotation
         // Convention: w >= 0 (this avoids 180° flip ambiguity)
