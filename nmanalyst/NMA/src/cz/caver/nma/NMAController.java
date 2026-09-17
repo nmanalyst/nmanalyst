@@ -18679,6 +18679,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " but got " + nmaRes.getStructure().getName());
                 }
 
+                // The user can remove a structure while this is parsing, which is the bulk of the
+                // load. Publishing the result now would put it back into maps the removal has
+                // already cleared, and the restore would then replay the structure's modes.
+                if (isStructureRemoved(finalStructure)) {
+                    LOG_NMA.info("Discarding the NMA result of a structure removed during load: "
+                            + structureName);
+                    return new LinkedHashSet<>();
+                }
+
                 LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
                 set.add(nmaRes);
                 latestCompletedNMAResultMap.put(finalStructure, nmaRes);
@@ -18686,6 +18695,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 return set;
             } catch (Exception e) {
+                // A removal mid-load also surfaces here, because the parser updates the GUI state
+                // this removal has cleared. That is an expected discard, not a load failure, and
+                // must not write a computation state back for a structure that is gone.
+                if (isStructureRemoved(finalStructure)) {
+                    LOG_NMA.info("Load abandoned for a structure removed during it: " + structureName);
+                    return new LinkedHashSet<>();
+                }
                 LOG_NMA.error("Failed to load NMA file: " + fileName + " for structure: " + structureName, e);
                 setComputationState(finalStructure, ComputationState.FAILED);
                 throw new RuntimeException("Failed to load NMA file", e);
@@ -18706,7 +18722,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 "Loading Normal Modes for " + structureName, computation);
 
         task.thenAccept(nmaResultSet -> {
-            if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
+            // Checked before the empty test, so a discarded load is reported as what it is rather
+            // than as a failure to load, and publishes nothing for the removed structure.
+            if (isStructureRemoved(finalStructure)) {
+                LOG_NMA.info("Not publishing the NMA result of a removed structure: " + structureName);
+                callback.accept(null);
+            } else if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
                 LOG_NMA.info("NMA Result set loaded for structure: " + structureName);
 
                 NMAResult latestResult = nmaResultSet.iterator().next();
@@ -32782,6 +32803,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return removedStructures.isRemoved(structure);
     }
 
+    /** Records a removal. Called by {@link #structureRemoved}; visible so a test can set one up. */
+    void markStructureRemoved(Structure structure) {
+        removedStructures.markRemoved(structure);
+    }
+
     /**
      * Clears the slider state a removed structure would otherwise leave behind: neither mode-range
      * map nor either memoized bound is cleared anywhere else, so it leaked on every removal.
@@ -32806,7 +32832,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void structureRemoved(StructureEvent e) {
         Structure removedStructure = e.getStructure();
         // First, so every later step here and any concurrent background task sees it.
-        removedStructures.markRemoved(removedStructure);
+        markStructureRemoved(removedStructure);
 
         beforeStructureRemoval(removedStructure);
 
@@ -36998,7 +37024,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    private Promise<Void> waitForNMAResultAdded(Structure structure) {
+    Promise<Void> waitForNMAResultAdded(Structure structure) {
+        // Nothing will ever satisfy this wait for a removed structure: the loader no longer
+        // publishes its result and no event is fired for it. Without this the wait would run to
+        // its timeout, and since every structure's promise is joined before the final UI step,
+        // the whole workspace finalisation would stall for it. Package-private for the test.
+        if (isStructureRemoved(structure)) {
+            LOG_NMA.info("Not waiting for the NMA result of a removed structure: "
+                    + getStructureNameSafely(structure));
+            return Promises.success(null);
+        }
+
         // During workspace loading, we know events are deferred
         if (isGlobalLoadingFromWorkspace()) {
             // Check if the task is complete
@@ -39063,6 +39099,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     continue;
                 }
 
+                // Removed before its processing was even launched: everything below writes
+                // per-structure state, so skip it rather than seed maps the removal has cleared.
+                if (isStructureRemoved(structure.get())) {
+                    LOG_NMA.info("Not processing a structure removed before its load started: "
+                            + getStructureNameSafely(structure.get()));
+                    continue;
+                }
+
                 StorableNMAResult snmar = entry.getValue();
                 String structureName = structure.get().getName();
 
@@ -39174,6 +39218,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         })
                         .handle((result, ex) -> {
                             if (ex != null) {
+                                if (isStructureRemoved(structure.get())) {
+                                    // Expected: the load was discarded because the structure went
+                                    // away. Not an error, and its state must not come back.
+                                    LOG_NMA.info("Processing chain ended for a removed structure: "
+                                            + structureName);
+                                    return null;
+                                }
                                 LOG_NMA.error("Error in async processing chain for structure: " + structureName, ex);
                                 setComputationState(structure.get(), ComputationState.FAILED);
                                 return null;
@@ -39862,6 +39913,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             disableBroadcast();
                             try {
                                 for (NMAEventData event : batch) {
+                                    // Queued before the removal, fired after it: replaying it now
+                                    // would re-announce a structure that is gone.
+                                    if (isStructureRemoved(event.structure)) {
+                                        continue;
+                                    }
                                     // updateState fires the event and updates UI
                                     updateState(event.result);
                                 }
@@ -39918,6 +39974,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Update all data structures in background
             for (NMAEventData event : allEvents) {
+                // Queued before the removal, drained after it: re-adding here would recreate the
+                // removed structure's promise entry. Runs off the EDT, which is why the removal
+                // record is a concurrent set rather than the controller's own lists.
+                if (isStructureRemoved(event.structure)) {
+                    continue;
+                }
                 // This only updates data structures, no events fired
                 addToActiveNMAResult(event.structure, event.result);
             }
@@ -39928,6 +39990,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 try {
                     // Fire events for all structures at once
                     for (NMAEventData event : allEvents) {
+                        if (isStructureRemoved(event.structure)) {
+                            continue;
+                        }
                         fireNMAResultAddedEvent(event.structure, event.result);
                     }
                 } finally {
