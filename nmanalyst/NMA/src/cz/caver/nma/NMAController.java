@@ -173,6 +173,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -36915,6 +36916,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return null;
     }
 
+    /**
+     * Timeout for {@link #waitForNMAResultAdded}, in MILLISECONDS.
+     * <p>
+     * {@code calculateTimeout} returns milliseconds — {@code waitForFluctuationsComputation}
+     * measures its value against {@code System.currentTimeMillis()} — so arming it as SECONDS
+     * waited 20000 s (5.6 h) and the awaited promise never completed, stalling the whole
+     * post-load chain that joins it. Split out so the unit can be pinned by a test without
+     * arming a real timer: the shortest timeout here is 20 s.
+     */
+    static long nmaResultWaitTimeoutMillis(boolean loadingFromWorkspace, long calculatedMillis) {
+        return loadingFromWorkspace ? 30_000L : calculatedMillis;
+    }
+
+    /**
+     * Scheduler for one wait timeout. Daemon threads, so a timer still pending when the
+     * application closes can never hold the VM open, and named so a thread dump attributes it.
+     */
+    static ScheduledExecutorService newWaitTimeoutScheduler() {
+        return Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "nma-wait-timeout");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
     private Promise<Void> waitForNMAResultAdded(Structure structure) {
         // During workspace loading, we know events are deferred
         if (isGlobalLoadingFromWorkspace()) {
@@ -36987,19 +37013,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Set up a timeout
-        long timeout = isGlobalLoadingFromWorkspace() ? 30 : calculateTimeout(structure); // Longer timeout for workspace
+        long timeoutMs = nmaResultWaitTimeoutMillis(isGlobalLoadingFromWorkspace(), calculateTimeout(structure));
 
-        ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
-        executor.schedule(() -> {
-            if (!future.isDone()) {
-                future.completeExceptionally(new TimeoutException(
-                        "Timeout waiting for NMA result added for structure: " + structure.getName()));
+        ScheduledExecutorService executor = newWaitTimeoutScheduler();
+        ScheduledFuture<?> timeoutTask = executor.schedule(() -> {
+            // completeExceptionally reports whether THIS call completed the future, which makes
+            // the check and the act atomic; isDone() could race the listener firing.
+            if (future.completeExceptionally(new TimeoutException(
+                    "Timeout waiting for NMA result added for structure: " + structure.getName()))) {
                 removeListener(listener);
             }
-        }, timeout, TimeUnit.SECONDS);
+        }, timeoutMs, TimeUnit.MILLISECONDS);
 
         return Promises.from(future).handle((v, ex) -> {
-            executor.shutdownNow();
+            // Cancel and shut down, never shutdownNow: on the timeout path this handler runs ON
+            // the scheduler's own worker, so shutdownNow interrupted the very thread the rest of
+            // the post-load chain then continued on (measured: the next interruptible wait threw
+            // immediately). Cancelling the already-fired task is a no-op; shutdown lets the idle
+            // worker exit on its own.
+            timeoutTask.cancel(false);
+            executor.shutdown();
             if (ex != null) {
                 LOG_NMA.error("Error waiting for NMA result added for structure: " + structure.getName(), ex);
                 throw new CompletionException(ex);
