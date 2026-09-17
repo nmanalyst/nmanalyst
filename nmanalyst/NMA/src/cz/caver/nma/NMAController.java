@@ -35565,6 +35565,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Structure structure = structureNMAResults.getKey();
             StorableStructure storableStructure = context.getStorable(structure, StorableStructure.class);
 
+            // The structure saver registers only structures still loaded, so a null storable here
+            // means this cached result outlived its structure. Every put below is keyed by it, so
+            // saving anyway would write the whole block — result, active mode, combination,
+            // selection and correlations — under a null key. Nothing crashes: the loader drops
+            // such an entry on reload with "Failed to get Structure object from context". It is
+            // simply dead weight in the file, and this loop is the only one at risk, the others
+            // iterating the live structure list.
+            if (storableStructure == null) {
+                LOG_NMA.warn("Not saving the NMA data of a structure that is no longer loaded: "
+                        + getStructureNameSafely(structure));
+                continue;
+            }
+
             NMAResult nr = structureNMAResults.getValue();
 
             // Use cross-platform workspace manager to prepare result for saving
