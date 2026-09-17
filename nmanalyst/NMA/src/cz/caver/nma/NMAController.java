@@ -43171,6 +43171,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return true;
     }
 
+    /**
+     * The entries whose structure is still live, in the input's own iteration order.
+     * <p>
+     * A workspace restore runs on the EDT against a set captured when the background load
+     * finished, so a structure removed in between is still in it. Restoring one put its active
+     * combination back into a map the removal had just cleared, which is how the restore reached
+     * {@code updateSliderRange} with no GUI state.
+     * <p>
+     * The order is preserved and never imposed: which structure a restore handles first decides
+     * the propagation source in comparative mode, and that is a separate concern. This only ever
+     * makes the collection smaller.
+     */
+    static <K> List<Map.Entry<K, Structure>> retainLiveStructures(
+            Collection<Map.Entry<K, Structure>> entries, Predicate<Structure> isLive) {
+        List<Map.Entry<K, Structure>> live = new ArrayList<>();
+        if (entries == null) {
+            return live;
+        }
+        for (Map.Entry<K, Structure> entry : entries) {
+            if (entry != null && entry.getValue() != null && isLive.test(entry.getValue())) {
+                live.add(entry);
+            }
+        }
+        return live;
+    }
+
     private void updateUIAndActiveModes(StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes,
             Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult,
             Set<Structure> structuresWithFluctuations) {
@@ -43183,11 +43209,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // IMPORTANT: Set loading context for mode/combination restoration
             setWorkspaceLoadingContext(true);
 
+            // The captured set predates this runnable, so a structure removed while it waited is
+            // still in it. Filtered once here and used by BOTH loops below: restoring one would
+            // put its combination back into maps the removal cleared, and the coloring loop would
+            // recolour and re-flag a structure that no longer exists.
+            List<Map.Entry<StorableStructure, Structure>> liveStructuresWithNMAResult
+                    = retainLiveStructures(storableStructuresWithNMAResult,
+                            structure -> !isStructureRemoved(structure)
+                            && structureController.getStructures().contains(structure));
+            if (liveStructuresWithNMAResult.size() != storableStructuresWithNMAResult.size()) {
+                LOG_NMA.info("Restoring " + liveStructuresWithNMAResult.size() + " structures"
+                        + " (filtered from " + storableStructuresWithNMAResult.size() + " original)");
+            }
+
             // Track structures that need testListSel sync
             List<Structure> structuresNeedingTestListSync = new ArrayList<>();
 
             // First, handle mode/combination restoration
-            for (Map.Entry<StorableStructure, Structure> storableStructureEntry : storableStructuresWithNMAResult) {
+            for (Map.Entry<StorableStructure, Structure> storableStructureEntry : liveStructuresWithNMAResult) {
                 // Setting the combine / single selected modes from the saved workspace
                 Structure structure = storableStructureEntry.getValue();
                 StorableNMACombination activeStorableCombination = storableNMAResultsAndActiveModes.activeStorableCombinations.get(storableStructureEntry.getKey());
@@ -43326,7 +43365,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // NOW apply final coloring decisions
             LOG_NMA.info("Applying final coloring decisions based on preservation logic");
 
-            for (Structure structure : storableStructuresWithNMAResult.stream()
+            for (Structure structure : liveStructuresWithNMAResult.stream()
                     .map(Map.Entry::getValue)
                     .collect(Collectors.toList())) {
 
