@@ -31919,8 +31919,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void updateSliderRange(Structure structure, int lower, int upper) {
+        // Removing a structure clears guiStateMapByStruct while other per-structure maps can
+        // still answer, so a workspace load restoring a removed structure's combination reached
+        // here with no state and threw. Checked BEFORE the slider write: after it, the crash
+        // would only be traded for an entry left behind for a structure that no longer exists.
+        GUIState currentState = getGuiStateByStruct(structure);
+        if (currentState == null) {
+            LOG_NMA.warn("No GUI state for structure " + getStructureNameSafely(structure)
+                    + " - skipping slider range update " + lower + ".." + upper);
+            return;
+        }
         setModeRangeSliderValue(structure, lower, upper); // Existing method, presumably
-        GUIState updatedState = getGuiStateByStruct(structure).withModeRangeSliderValues(lower, upper);
+        GUIState updatedState = currentState.withModeRangeSliderValues(lower, upper);
         setGuiStateByStruct(updatedState, structure); // And existing method
     }
 
