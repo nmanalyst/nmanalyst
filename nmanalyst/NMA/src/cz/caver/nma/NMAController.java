@@ -32745,12 +32745,68 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Ids of the structures this controller has seen removed.
+     * <p>
+     * A workspace load keeps running after the user removes a structure mid-load, and its
+     * background tasks would otherwise write that structure's state back into the controller.
+     * This is the signal those tasks consult, and it must be readable from a background thread:
+     * {@code structureController.getStructures()} is a plain {@code ArrayList} and
+     * {@code Structure.isMarkedAsRemoved()} is a non-volatile field, so neither is safe there.
+     * <p>
+     * Ids rather than structures, for two reasons. {@code Structure} equality and hash are by
+     * {@code id}, so this has exactly the semantics of the per-structure maps it protects; and it
+     * holds no reference that would keep a removed structure's atoms alive. Ids are never reused —
+     * {@code StructureController.generateStructureId} only increments, and its reset method is a
+     * documented no-op whose only caller is commented out — so a later structure cannot inherit a
+     * removed one's verdict. Id 0 means "not yet numbered" and is deliberately never recorded.
+     */
+    static final class RemovedStructures {
+
+        private final Set<Integer> ids = ConcurrentHashMap.newKeySet();
+
+        void markRemoved(Structure structure) {
+            if (structure != null && structure.getId() > 0) {
+                ids.add(structure.getId());
+            }
+        }
+
+        boolean isRemoved(Structure structure) {
+            return structure != null && ids.contains(structure.getId());
+        }
+    }
+
+    private final RemovedStructures removedStructures = new RemovedStructures();
+
+    /** Whether this structure has been removed; safe to call from any thread. */
+    boolean isStructureRemoved(Structure structure) {
+        return removedStructures.isRemoved(structure);
+    }
+
+    /**
+     * Clears the slider state a removed structure would otherwise leave behind: neither mode-range
+     * map nor either memoized bound is cleared anywhere else, so it leaked on every removal.
+     * <p>
+     * Called from {@link #structureRemoved} and deliberately NOT from
+     * {@code removeFromModeDataMapsByStruct}, which also runs when an NMA result is removed while
+     * the structure stays loaded — discarding a live structure's slider memo there would be a
+     * behaviour change of its own. {@code clearMemoizationForStructure} covers the two memoized
+     * bounds and the selection indices.
+     */
+    void clearSliderStateForStructure(Structure struct) {
+        modeSliderValuesByStruct.keySet().removeIf(k -> k.equals(struct));
+        modeSliderComparativeFluctsValuesByStruct.keySet().removeIf(k -> k.equals(struct));
+        clearMemoizationForStructure(struct);
+    }
+
+    /**
      * Handler for structure removal events. Add this to the appropriate
      * controller class.
      */
     @Override
     public void structureRemoved(StructureEvent e) {
         Structure removedStructure = e.getStructure();
+        // First, so every later step here and any concurrent background task sees it.
+        removedStructures.markRemoved(removedStructure);
 
         beforeStructureRemoval(removedStructure);
 
@@ -32784,6 +32840,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         removeFromModeDataMapsByStruct(removedStructure);
         removeFromStructureDataMapsByStruct(removedStructure);
+        clearSliderStateForStructure(removedStructure);
         structureWithShortestResidueSeq = null;
 
         // Cancel any running suggestion computations
