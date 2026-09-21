@@ -16470,6 +16470,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
 
+    /**
+     * Whether a correlation toggle covering these structures should display as on.
+     * <p>
+     * One definition for all three controls — the toolbar action, the NMA panel toggle and the
+     * correlation panel toggle — so they cannot disagree. Intent alone is not enough: a structure
+     * whose correlations have not been computed has nothing on screen for a lit toggle to mean.
+     */
+    public boolean shouldCorrelationToggleShowOn(Set<Structure> structures) {
+        return CorrelationSticksFlow.shouldShowToggleOn(structures,
+                structure -> getCorrMapByStruct(structure) != null
+                && !getCorrMapByStruct(structure).isEmpty(),
+                structure -> correlationStickBooleanStructMap.getOrDefault(structure, false));
+    }
+
     public void fireCorrelationSticksListeners(Structure structure) {
         getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
             listener.onCorrelationSticksChanged(structure);

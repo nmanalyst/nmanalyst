@@ -5785,6 +5785,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
+        // The other controls (the toolbar action, and the correlation panel) write the same intent
+        // map, so this is how this toggle follows them. Empty until now, which is why using the
+        // toolbar left this button visually stale while the sticks appeared in 3D.
+        // setSelected fires item/change events, never an ActionEvent, so this cannot re-enter
+        // jToggleCorrButton1ActionPerformed.
+        SwingUtilities.invokeLater(() -> {
+            HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
+            jToggleCorrButton1.setSelected(
+                    nmaController.shouldCorrelationToggleShowOn(selectedStructures));
+        });
     }
 
     @Override
@@ -7273,9 +7283,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setPreciseDoubleValue(correlationsSpinnerNeg1, spinnerValueNeg * 100);
             setPreciseDoubleValue(correlationsSpinnerPos1, spinnerValuePos * 100);
 
-            // ============ CorelationStrategyButton state
-            //Boolean currentState = nmaController.getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
-            //jToggleCorrButton1.setSelected(currentState);
             // ============ Fluctuation JToggleButton state
             Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false);
             if (currentStateFluctuations) {
@@ -7459,7 +7466,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         if (getSelectedStructure() == null
                 && structureController.getActiveStructureCount() == 0) {
             jToggleFluctuation.setSelected(false);
-            //jToggleCorrButton1.setSelected(false);
         }
     }
 
