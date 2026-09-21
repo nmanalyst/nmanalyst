@@ -2845,29 +2845,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void onCorrelationsComputed(Structure structure) {
-        // Handle the correlation sticks
-        /*Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-        Boolean currentButtonStateForStruct = getCorrelationStickBooleanStructMap().getOrDefault(structure, false);
-
-        if (currentButtonStateForStruct && nmaResult.isPresent()
-                && getCorrMapByStruct(structure) != null) {
-            if (!renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_CORRELATION)) {
-                /*activateCorrelationStrategy(renderManager)
-                .whenComplete((r, t) -> {
-                // either fnished or failed, re-enable all GUI components
-                //WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true, false, false));
-                RenderingRefresher.requestRefresh();
-                });*/
-
- /*renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-                RenderingRefresher.requestRefresh();
-            }
-        } else {
-            // Check structure rendering status
-            if (renderManager.isStructureRenderingTypePresent(NMARenderingType.NMA_CORRELATION)) {
-                renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-            }
-        }*/
         ensureCleanDataset(structure);
     }
 
@@ -16492,48 +16469,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return myResultEntry;
     }
 
-    public Promise<Void> activateCorrelationStrategy(RenderManager renderManager) {
-        ListenableRunnable runnable;
-        runnable = new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException {
-                List<Structure> structuresToActivate = correlationStickBooleanStructMap.entrySet().stream()
-                        .filter(Map.Entry::getValue)
-                        .map(Map.Entry::getKey)
-                        .collect(Collectors.toList());
-
-                for (Structure structure : structuresToActivate) {
-                    Boolean isActivated = correlationStickBooleanStructMap.get(structure);
-                    if (isActivated) {
-                        enableCorrelationStrategy(structure);
-                    } else {
-                        disableCorrelationStrategy(structure);
-                    }
-                }
-            }
-        };
-        // TODO replace with runAsyncTask or change result type
-        return computeAsyncTask(
-                "Selecting Mode correlations.", runnable)
-                .thenApply(r -> {
-                    //fireCorrelationSticksListeners();
-                    return null;
-                });
-    }
-
-    public Promise<Void> activateCorrelationStrategy(Structure structure, RenderManager renderManager) {
-        return computeAsyncTask(
-                "Selecting Mode correlations.", new ListenableRunnable(1) {
-            @Override
-            public void run() throws InterruptedException, IncompleteDataException {
-                enableCorrelationStrategy(structure);
-            }
-        }).thenApply(r -> {
-                    // Notify listeners
-                    fireCorrelationSticksListeners(structure);
-                    return null;
-                });
-    }
 
     public void fireCorrelationSticksListeners(Structure structure) {
         getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
@@ -16548,13 +16483,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    public void enableCorrelationStrategy(Structure structure) {
-        renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-    }
-
-    public void disableCorrelationStrategy(Structure structure) {
-        renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-    }
 
     public boolean isAnyStructureCorrelationStickActive() {
         return correlationStickBooleanStructMap.values().stream().anyMatch(Boolean::booleanValue);
@@ -17320,7 +17248,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Turn correlation "on" for this structure
-        setCorrelationStickStateForStructure(structure, true);
+
 
         // Notify listeners that the computation is complete
         notifyListeners(chartResult, structure);
@@ -42226,7 +42154,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Set active correlation dataset (size: " + cachedDataset.size() + " items)");
 
         // ✅ Enable correlation rendering
-        setCorrelationStickStateForStructure(structure, true);
+
         renderManager.activateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
         LOG_NMA.info("Activated correlation rendering for structure");
 
@@ -46862,51 +46790,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return isOn;
     }
 
-    // ============================================================================
-    // LEVEL 2: RENDERING CONTROL (Low-level API - Actually shows/hides)
-    // ============================================================================
-    /**
-     * Controls whether correlation sticks are rendered in 3D view. Checks user
-     * intent first - won't enable if user toggle is OFF.
-     *
-     * @param structure The structure
-     * @param enabled True to show sticks, false to hide
-     */
-    public void setCorrelationStickStateForStructure(Structure structure, boolean enabled) {
-        if (structure == null) {
-            return;
-        }
-
-        // GUARD: Check user intent first
-        boolean userWantsCorrelations = correlationStickBooleanStructMap.getOrDefault(structure, false);
-
-        if (enabled && !userWantsCorrelations) {
-            LOG_NMA.warn("Cannot enable correlation rendering for " + structure.getName()
-                    + " - user toggle is OFF");
-            return;
-        }
-
-        // Check if the structure has a correlation map
-        boolean hasCorrMap = getCorrMapByStruct(structure) != null;
-
-        if (hasCorrMap && userWantsCorrelations != enabled) {
-            setCorrelationStickBooleanStructMap(structure, enabled);
-
-            if (enabled) {
-                activateCorrelationStrategy(structure, renderManager)
-                        .whenComplete((r, t) -> {
-                        });
-            } else {
-                renderManager.deactivateStructureRenderingType(structure, NMARenderingType.NMA_CORRELATION);
-            }
-
-            LOG_NMA.debug("Correlation sticks rendering " + (enabled ? "ENABLED" : "DISABLED")
-                    + " for " + structure.getName());
-
-            // Notify listeners
-            fireCorrelationSticksListeners(structure);
-        }
-    }
 
     /**
      * Helper to check if ANY correlation cache exists for this structure.

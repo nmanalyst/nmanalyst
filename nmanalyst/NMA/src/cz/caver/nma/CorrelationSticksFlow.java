@@ -167,10 +167,6 @@ public final class CorrelationSticksFlow {
                     if (nmaResult.isPresent()) {
                         controller.switchToCorrelationCache(structure,
                                 nmaResult.get().getNMAs().getComputedForChainList());
-                        // Carried over unchanged from both originals. It is inert — the flag was
-                        // already set above, so the method's own guard skips its body — and is
-                        // removed in a follow-up so that any regression has one obvious cause.
-                        controller.setCorrelationStickStateForStructure(structure, true);
                     }
                 } catch (Exception ex) {
                     LOG.error("Error switching to cached correlation for structure: "
@@ -348,8 +344,7 @@ public final class CorrelationSticksFlow {
         cancellation.thenRunAsync(() -> {
             for (Structure structure : structures) {
                 if (hasCorrelationData(structure)) {
-                    // Inert, carried over unchanged; removed in the follow-up. See switchOn.
-                    controller.setCorrelationStickStateForStructure(structure, false);
+
                     controller.setActiveCorrelationChartResult(structure, null);
                 }
             }
