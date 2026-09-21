@@ -21,7 +21,7 @@ import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
-import cz.caver.nma.CorrelationComputationManager;
+import cz.caver.nma.CorrelationSticksFlow;
 import cz.caver.nma.CorrelationToggleSyncManager;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
@@ -31,7 +31,6 @@ import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.SynchronizationManager;
 import static cz.caver.nma.gui.OpenModeFileWizardAction.showOpenWizard;
-import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.gui.swing.ColorSwatchIcon;
 import cz.caver.nma.model.ModeTrajectory;
@@ -121,14 +120,12 @@ import javax.swing.text.NumberFormatter;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
 import org.apache.commons.lang3.ArrayUtils;
-import org.apache.commons.lang3.tuple.Pair;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
 import org.openide.awt.StatusDisplayer;
-import org.openide.util.Cancellable;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 import org.openide.windows.TopComponent;
@@ -4106,154 +4103,26 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return;
         }
 
-        // STEP 1: Record user intent (HIGH-LEVEL API)
-        boolean toggleState = jToggleCorrButton1.isSelected();
-        nmaController.setCorrelationToggleStateForAll(selectedStructures, toggleState);
-
-        if (toggleState) {
-            // STEP 2: Try to activate correlations
-            Set<Structure> structuresWithCache = new HashSet<>();
-            Set<Structure> structuresNeedingComputation = new HashSet<>();
-
-            for (Structure structure : selectedStructures) {
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                if (!nmaResult.isPresent()) {
-                    continue;
-                }
-
-                List<String> currentChains = nmaResult.get().getNMAs().getComputedForChainList();
-
-                // Check cache
-                if (nmaController.hasCorrelationCacheForChains(structure, currentChains)) {
-                    structuresWithCache.add(structure);
+        new CorrelationSticksFlow(nmaController).apply(selectedStructures,
+                jToggleCorrButton1.isSelected(),
+                new CorrelationSticksFlow.Ui() {
+            @Override
+            public void setBusy(boolean busy) {
+                // Exactly the original's two calls: setGUIEnabled clears panelBusy itself when
+                // it re-enables, so only the busy side sets it.
+                if (busy) {
+                    panelBusy = true;
+                    setGUIEnabled(false, false, false);
                 } else {
-                    structuresNeedingComputation.add(structure);
+                    setGUIEnabled(true, true, true);
                 }
             }
 
-            // Switch to cached (instant)
-            if (!structuresWithCache.isEmpty()) {
-                for (Structure structure : structuresWithCache) {
-                    try {
-                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                        if (nmaResult.isPresent()) {
-                            List<String> chains = nmaResult.get().getNMAs().getComputedForChainList();
-                            nmaController.switchToCorrelationCache(structure, chains);
-
-                            // LOW-LEVEL: Enable rendering
-                            nmaController.setCorrelationStickStateForStructure(structure, true);
-                        }
-                    } catch (Exception ex) {
-                        log.error("Error switching to cached correlation for structure: "
-                                + structure.getName(), ex);
-                    }
-                }
-                RenderingRefresher.requestRefresh();
+            @Override
+            public void refreshControls() {
+                updateCorrrelationToggleButtonState(selectedStructures);
             }
-
-            // Only proceed with computation if there are structures that need it
-            if (!structuresNeedingComputation.isEmpty()) {
-                // Disable UI elements during computation
-                panelBusy = true;
-                setGUIEnabled(false, false, false);
-
-                // Add a progress listener for status bar updates
-                final ProgressHandle statusProgress = ProgressHandleFactory.createHandle(
-                        "Correlation computation progress",
-                        new Cancellable() {
-                    @Override
-                    public boolean cancel() {
-                        nmaController.cancelCorrelationComputation();
-                        return true;
-                    }
-                }
-                );
-                statusProgress.start();
-                statusProgress.switchToIndeterminate();
-
-                // Create and register progress listener
-                CorrelationComputationManager.ProgressListener progressListener
-                        = (structure, percentage, message) -> {
-                            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                statusProgress.progress(structure.getName() + ": " + message, percentage);
-                            });
-                        };
-                nmaController.getCorrelationManager().addProgressListener(progressListener);
-
-                // Start computation
-                nmaController.computeCorrelations(
-                        structuresNeedingComputation,
-                        () -> {
-                            // Cleanup
-                            nmaController.getCorrelationManager().removeProgressListener(progressListener);
-                            statusProgress.finish();
-
-                            // Update UI
-                            RenderingRefresher.requestRefresh();
-                            updateCorrrelationToggleButtonState(selectedStructures);
-                            setGUIEnabled(true, true, true);
-                        }
-                ).whenComplete((r, t) -> {
-                    if (t == null) {
-                        for (Pair<Structure, CorrelationDataset> resultCorrelationDataset : r) {
-                            if (resultCorrelationDataset != null
-                                    && resultCorrelationDataset.getKey() != null
-                                    && resultCorrelationDataset.getValue() != null) {
-
-                                final Structure structure = resultCorrelationDataset.getKey();
-                                final CorrelationDataset dataset = resultCorrelationDataset.getValue();
-
-                                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                    try {
-                                        // Get chains for this structure
-                                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                                        List<String> chains = nmaResult.isPresent()
-                                                ? nmaResult.get().getNMAs().getComputedForChainList()
-                                                : null;
-
-                                        // Call with explicit chains
-                                        nmaController.processComputationResult(dataset, structure, chains);
-                                    } catch (Exception e) {
-                                        log.error("Error processing result for structure: "
-                                                + structure.getName(), e);
-                                    }
-                                });
-                            }
-                        }
-                    } else {
-                        // Handle error cases
-                        Throwable rootCause = t;
-                        while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-                            rootCause = rootCause.getCause();
-                        }
-
-                        if (rootCause instanceof InterruptedException
-                                || rootCause instanceof CancellationException) {
-                            log.log(SeverityLevel.WARN, "Operation was interrupted or cancelled.");
-                        } else {
-                            log.error("An error occurred: " + t.getMessage());
-                        }
-                    }
-
-                    // Always cleanup progress listeners and UI state
-                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                        nmaController.getCorrelationManager().removeProgressListener(progressListener);
-                        statusProgress.finish();
-                        setGUIEnabled(true, true, true);
-                    });
-                });
-            }
-
-            updateCorrrelationToggleButtonState(selectedStructures);
-        } else {
-            // STEP 2: Turn off rendering (LOW-LEVEL API)
-            for (Structure structure : selectedStructures) {
-                nmaController.setCorrelationStickStateForStructure(structure, false);
-                nmaController.setActiveCorrelationChartResult(structure, null);
-            }
-            RenderingRefresher.requestRefresh();
-            updateCorrrelationToggleButtonState(selectedStructures);
-        }
+        });
     }//GEN-LAST:event_jToggleCorrButton1ActionPerformed
 
     private void computeTrajectoryJButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeTrajectoryJButtonActionPerformed

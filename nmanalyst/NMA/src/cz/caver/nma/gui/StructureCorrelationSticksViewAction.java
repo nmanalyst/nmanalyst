@@ -4,13 +4,11 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.gui.functions.Functions;
-import cz.caver.nma.CorrelationComputationManager;
+import cz.caver.nma.CorrelationSticksFlow;
 import cz.caver.nma.CorrelationToggleSyncManager;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
-import cz.caver.nma.gui.correlation.CorrelationDataset;
-import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
@@ -25,28 +23,18 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Optional;
-import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 import javax.swing.Action;
 import javax.swing.SwingUtilities;
-import org.apache.commons.lang3.tuple.Pair;
-import org.netbeans.api.progress.ProgressHandle;
-import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionReferences;
 import org.openide.awt.ActionRegistration;
-import org.openide.util.Cancellable;
 import org.openide.util.HelpCtx;
 import org.openide.util.Lookup;
 import org.openide.util.actions.BooleanStateAction;
-import org.openide.windows.WindowManager;
 
 /**
  * Action that toggles the correlation sticks visualization for protein
@@ -139,254 +127,9 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
             return;
         }
 
-        boolean toggleOn = !getBooleanState();
-
-        log.info("Correlation toggle action: " + (toggleOn ? "ON" : "OFF")
-                + " for structures: " + selectedStructures.stream()
-                        .map(Structure::getName).collect(Collectors.joining(", ")));
-
-        // STEP 1: Record user intent (HIGH-LEVEL API)
-        nmaController.setCorrelationToggleStateForAll(selectedStructures, toggleOn);
-
-        if (toggleOn) {
-            // STEP 2: Try to activate correlations
-            Set<Structure> structuresWithCache = new HashSet<>();
-            Set<Structure> structuresNeedingComputation = new HashSet<>();
-
-            for (Structure structure : selectedStructures) {
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                if (!nmaResult.isPresent()) {
-                    continue;
-                }
-
-                List<String> currentChains = nmaResult.get().getNMAs().getComputedForChainList();
-
-                // Check cache
-                if (nmaController.hasCorrelationCacheForChains(structure, currentChains)) {
-                    structuresWithCache.add(structure);
-                } else {
-                    structuresNeedingComputation.add(structure);
-                }
-            }
-
-            // Switch to cached (instant) - UPDATED TO MATCH BUTTON
-            if (!structuresWithCache.isEmpty()) {
-                for (Structure structure : structuresWithCache) {
-                    try {
-                        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                        if (nmaResult.isPresent()) {
-                            List<String> chains = nmaResult.get().getNMAs().getComputedForChainList();
-                            nmaController.switchToCorrelationCache(structure, chains);
-
-                            // LOW-LEVEL: Enable rendering
-                            nmaController.setCorrelationStickStateForStructure(structure, true);
-                        }
-                    } catch (Exception ex) {
-                        log.error("Error switching to cached correlation for structure: "
-                                + structure.getName(), ex);
-                    }
-                }
-                RenderingRefresher.requestRefresh();
-            }
-
-            // Filter out structures that already have computations in progress
-            structuresNeedingComputation = structuresNeedingComputation.stream()
-                    .filter(structure -> !nmaController.isCorrelationComputationActive(structure))
-                    .collect(Collectors.toSet());
-
-            // 3) Compute correlation for those that need it
-            if (!structuresNeedingComputation.isEmpty()) {
-                // Create progress handle with defined work units
-                final ProgressHandle batchProgress = ProgressHandleFactory.createHandle(
-                        "Computing correlations for " + structuresNeedingComputation.size() + " structures",
-                        new Cancellable() {
-                    @Override
-                    public boolean cancel() {
-                        nmaController.cancelCorrelationComputation();
-                        return true;
-                    }
-                }
-                );
-                batchProgress.start(structuresNeedingComputation.size());
-
-                final int structureSize = structuresNeedingComputation.size() - 1;
-
-                // Add a progress listener for detailed updates
-                CorrelationComputationManager.ProgressListener progressListener
-                        = (structure, percentage, message) -> {
-                            // Update UI on EDT to prevent UI freezes
-                            SwingUtilities.invokeLater(() -> {
-                                try {
-                                    if (batchProgress != null) {
-                                        // Update both progress handle and button state
-                                        batchProgress.progress(structure.getName() + ": " + message,
-                                                Math.min(structureSize,
-                                                        percentage / 100));
-                                    }
-
-                                    // Update button state as computation progresses
-                                    if (percentage >= 100) {
-                                        updateCorrelationStrategyButtonState();
-                                    }
-                                } catch (Exception ex) {
-                                    log.error("Error updating progress UI: " + ex.getMessage());
-                                }
-                            });
-                        };
-
-                // Register the progress listener
-                nmaController.getCorrelationManager().addProgressListener(progressListener);
-
-                // Start computation
-                nmaController.computeCorrelations(
-                        structuresNeedingComputation,
-                        () -> {
-                            // Cleanup progress
-                            try {
-                                nmaController.getCorrelationManager().removeProgressListener(progressListener);
-                                if (batchProgress != null) {
-                                    batchProgress.finish();
-                                }
-                            } catch (Exception ex) {
-                                log.error("Error during progress cleanup: " + ex.getMessage());
-                            }
-
-                            // Update UI
-                            RenderingRefresher.requestRefresh();
-                            updateCorrelationStrategyButtonState();
-                        }
-                ).whenComplete((r, t) -> {
-                    try {
-                        if (t == null) {
-                            // ============ CRITICAL FIX ============
-                            for (Pair<Structure, CorrelationDataset> resultPair : r) {
-                                if (resultPair != null && resultPair.getKey() != null && resultPair.getValue() != null) {
-                                    final Structure structure = resultPair.getKey();
-                                    final CorrelationDataset dataset = resultPair.getValue();
-
-                                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                        try {
-                                            // Get chains for this structure
-                                            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
-                                            List<String> chains = nmaResult.isPresent()
-                                                    ? nmaResult.get().getNMAs().getComputedForChainList()
-                                                    : null;
-
-                                            // Call with explicit chains ✓
-                                            nmaController.processComputationResult(dataset, structure, chains);
-                                        } catch (Exception ex) {
-                                            log.error("Error processing correlation result for structure: "
-                                                    + structure.getName(), ex);
-                                        }
-                                    });
-                                }
-                            }
-                            // =====================================
-                        } else {
-                            // Handle error cases with more robust error reporting
-                            Throwable rootCause = t;
-                            while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-                                rootCause = rootCause.getCause();
-                            }
-
-                            if (rootCause instanceof InterruptedException
-                                    || rootCause instanceof CancellationException) {
-                                log.warn("Correlation computation was interrupted or cancelled.");
-                            } else {
-                                log.error("Error during correlation computation: " + t.getMessage());
-                            }
-                        }
-                    } finally {
-                        // Always ensure progress indicators are cleaned up
-                        WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            try {
-                                nmaController.getCorrelationManager().removeProgressListener(progressListener);
-                                if (batchProgress != null) {
-                                    batchProgress.finish();
-                                }
-                                updateCorrelationStrategyButtonState();
-                            } catch (Exception ex) {
-                                log.error("Error during final cleanup: " + ex.getMessage());
-                            }
-                        });
-                    }
-                });
-            }
-        } else {
-            // --- Toggle OFF: Use non-blocking cancellation ---
-            // First, check if any selected structures have active computations
-            Set<Structure> computingStructures = selectedStructures.stream()
-                    .filter(nmaController::isCorrelationComputationActive)
-                    .collect(Collectors.toSet());
-
-            // Create a separate CompletableFuture for cancellation to avoid blocking the EDT
-            final CompletableFuture<Void> cancellationTask = new CompletableFuture<>();
-
-            if (!computingStructures.isEmpty()) {
-                log.info("Cancelling active computations for " + computingStructures.size() + " structures");
-
-                // Create a progress dialog for cancellation
-                final ProgressHandle cancelProgress = ProgressHandleFactory.createHandle(
-                        "Stopping correlation computations...",
-                        (Cancellable) null // Explicitly cast null to Cancellable
-                );
-                cancelProgress.start();
-                cancelProgress.switchToIndeterminate();
-
-                // Handle cancellation in a background thread
-                CompletableFuture.runAsync(() -> {
-                    try {
-                        // Cancel each computation individually with small delays to avoid deadlocks
-                        for (Structure structure : computingStructures) {
-                            try {
-                                log.info("Cancelling computation for: " + structure.getName());
-                                nmaController.cancelCorrelationComputationForStructure(structure);
-                                // Short delay helps avoid deadlocks
-                                Thread.sleep(50);
-                            } catch (Exception ex) {
-                                log.error("Error cancelling computation for structure: "
-                                        + structure.getName(), ex);
-                            }
-                        }
-
-                        // Complete the cancellation task
-                        cancellationTask.complete(null);
-                    } catch (Exception ex) {
-                        log.error("Error during batch cancellation: " + ex.getMessage());
-                        cancellationTask.completeExceptionally(ex);
-                    } finally {
-                        // Always cleanup the progress dialog on EDT
-                        SwingUtilities.invokeLater(() -> {
-                            try {
-                                cancelProgress.finish();
-                            } catch (Exception ex) {
-                                log.error("Error finishing cancel progress", ex);
-                            }
-                        });
-                    }
-                });
-            } else {
-                // No active computations
-                cancellationTask.complete(null);
-            }
-
-            // Run this part after cancellation is done
-            cancellationTask.thenRunAsync(() -> {
-                // Turn off correlations for all structures with data
-                for (Structure structure : selectedStructures) {
-                    if (hasCorrelationData(structure)) {
-                        nmaController.setCorrelationStickStateForStructure(structure, false);
-                        nmaController.setActiveCorrelationChartResult(structure, null);
-                    }
-                }
-
-                // Update UI on EDT
-                SwingUtilities.invokeLater(() -> {
-                    RenderingRefresher.requestRefresh();
-                    updateCorrelationStrategyButtonState();
-                });
-            });
-        }
+        new CorrelationSticksFlow(nmaController).apply(selectedStructures,
+                !getBooleanState(),
+                this::updateCorrelationStrategyButtonState);
     }
 
     /**

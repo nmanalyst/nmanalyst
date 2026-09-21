@@ -131,21 +131,12 @@ public class CorrelationToggleSyncManager {
             return;
         }
 
-        // Determine proper toggle state based on selected structures
-        // Only consider structures that have correlation data
-        Set<Structure> computedStructures = selectedStructures.stream()
-                .filter(s -> nmaController.getCorrMapByStruct(s) != null
-                && !nmaController.getCorrMapByStruct(s).isEmpty())
-                .collect(Collectors.toSet());
+        // One definition of "should a correlation toggle read as on", shared with every control.
+        boolean anyStructureOn = CorrelationSticksFlow.shouldShowToggleOn(selectedStructures,
+                s -> nmaController.getCorrMapByStruct(s) != null
+                && !nmaController.getCorrMapByStruct(s).isEmpty(),
+                s -> nmaController.getCorrelationStickBooleanStructMap().getOrDefault(s, false));
 
-        if (computedStructures.isEmpty()) {
-            notifyToggleStateChanged(false, selectedStructures);
-        } else {
-            // If at least one structure is "on," we show the toggle as selected
-            boolean anyStructureOn = computedStructures.stream()
-                    .anyMatch(s -> nmaController.getCorrelationStickBooleanStructMap()
-                    .getOrDefault(s, false));
-            notifyToggleStateChanged(anyStructureOn, selectedStructures);
-        }
+        notifyToggleStateChanged(anyStructureOn, selectedStructures);
     }
 }
