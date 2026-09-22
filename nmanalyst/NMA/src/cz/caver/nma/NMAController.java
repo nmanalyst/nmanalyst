@@ -16479,8 +16479,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public boolean shouldCorrelationToggleShowOn(Set<Structure> structures) {
         return CorrelationSticksFlow.shouldShowToggleOn(structures,
-                structure -> getCorrMapByStruct(structure) != null
-                && !getCorrMapByStruct(structure).isEmpty(),
+                structure -> (getCorrMapByStruct(structure) != null
+                && !getCorrMapByStruct(structure).isEmpty())
+                || isCorrelationComputationActive(structure),
                 structure -> correlationStickBooleanStructMap.getOrDefault(structure, false));
     }
 

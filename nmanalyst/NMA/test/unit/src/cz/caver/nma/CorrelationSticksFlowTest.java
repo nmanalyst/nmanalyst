@@ -142,13 +142,27 @@ public class CorrelationSticksFlowTest {
     }
 
     /**
-     * Intent alone is not enough: a structure whose correlations have never been computed has
-     * nothing to show, so it must not light the toggle up.
+     * Intent alone is not enough: a structure with neither computed data nor a computation in
+     * flight has nothing to show, so it must not light the toggle up.
      */
     @Test
-    public void intentWithoutComputedDataDoesNotLightTheToggle() {
+    public void intentWithNothingToShowDoesNotLightTheToggle() {
         assertFalse(CorrelationSticksFlow.shouldShowToggleOn(
                 setOf(structureWithId(8501)), s -> false, s -> true));
+    }
+
+    /**
+     * A computation in flight counts as something to show, which is what the controller passes in
+     * for it. Without this the toggle would pop back off the moment it was clicked and stay off
+     * for the whole computation, then come on when the data landed — and the toolbar icon, which
+     * had its own rule for this before the three were unified, would disagree with it throughout.
+     */
+    @Test
+    public void aStructureStillComputingReadsOn() {
+        Structure computing = structureWithId(8502);
+
+        assertTrue(CorrelationSticksFlow.shouldShowToggleOn(
+                setOf(computing), s -> true, s -> true));
     }
 
     @Test

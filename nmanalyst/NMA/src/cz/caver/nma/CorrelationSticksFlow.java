@@ -112,16 +112,20 @@ public final class CorrelationSticksFlow {
 
     /**
      * Whether a toggle covering these structures should read as on: true when at least one of them
-     * has computed correlation data AND has its flag set. Intent without data does not count —
-     * there would be nothing on screen to match it.
+     * has its flag set AND has something to show for it.
+     * <p>
+     * "Something to show" is computed correlation data, or a computation in flight — a structure
+     * whose correlations are still being computed reads as on, because the user asked for them and
+     * they are coming. Flag alone, with neither, does not count: there would be nothing on screen
+     * to match a lit toggle.
      */
     public static boolean shouldShowToggleOn(Set<Structure> structures,
-            Predicate<Structure> hasCorrelationData, Predicate<Structure> intentOn) {
+            Predicate<Structure> hasSomethingToShow, Predicate<Structure> intentOn) {
         if (structures == null || structures.isEmpty()) {
             return false;
         }
         return structures.stream()
-                .filter(hasCorrelationData)
+                .filter(hasSomethingToShow)
                 .anyMatch(intentOn);
     }
 

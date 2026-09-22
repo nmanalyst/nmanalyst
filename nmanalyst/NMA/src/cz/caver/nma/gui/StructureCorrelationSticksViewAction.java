@@ -5,7 +5,6 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.CorrelationSticksFlow;
-import cz.caver.nma.CorrelationToggleSyncManager;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
@@ -20,7 +19,6 @@ import cz.visitlab.renderer.events.IStructureRenderingListener;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Timer;
@@ -77,17 +75,6 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         nmaController.registerListener(this);
         structureController.addStructureActivityListener(this);
 
-        // Register with the toggle sync manager
-        CorrelationToggleSyncManager.getInstance().registerMenuBarAction(this);
-
-        // Add listener to update button when notified from other controls
-        CorrelationToggleSyncManager.getInstance().addToggleListener((isSelected, affectedStructures) -> {
-            // Only update if the state differs
-            if (getBooleanState() != isSelected) {
-                setBooleanState(isSelected);
-                RenderingRefresher.requestRefresh();
-            }
-        });
     }
 
     private HashSet<Structure> getSelectedStructuresFromFirst() {
@@ -183,9 +170,6 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
                 RenderingRefresher.requestRefresh();
             }
 
-            // Update all toggle controls through the sync manager
-            CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
-                    Collections.emptySet(), nmaController);
             return;
         }
 
@@ -214,8 +198,10 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
             }
         }
 
-        // Determine toggle state with enhanced logic - only focused on CURRENTLY selected structures
-        boolean shouldBeOn = !activeStructures.isEmpty() || !completeStructures.isEmpty();
+        // One definition, shared with the NMA panel and the correlation panel toggles: a flag
+        // set, with computed data or a computation in flight behind it. The lists below stay
+        // for the tooltip, which reports the three states separately.
+        boolean shouldBeOn = nmaController.shouldCorrelationToggleShowOn(selectedStructures);
 
         // Save previous state to detect changes
         boolean oldState = getBooleanState();
@@ -235,9 +221,6 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         setBooleanState(shouldBeOn);
         updateTooltip(tooltip.toString());
 
-        // Update all toggle controls through the sync manager
-        CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
-                selectedStructures, nmaController);
 
         // Force a UI refresh if state changed
         if (oldState != shouldBeOn) {

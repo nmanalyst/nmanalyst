@@ -22,7 +22,6 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
 import cz.caver.nma.CorrelationSticksFlow;
-import cz.caver.nma.CorrelationToggleSyncManager;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
@@ -2640,9 +2639,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             SwingUtilities.invokeLater(() -> jToggleCorrButton1.setSelected(on));
         }
 
-        // Keep the toolbar action following, as before.
-        CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
-                selectedStructures, nmaController);
+        // The toolbar action follows through the controller's own listener bus, which
+        // fires whenever the intent map changes — no separate sync channel is needed.
     }
 
     private void jToggleVectorsAction(Structure selectedStructure, Boolean newState) {
