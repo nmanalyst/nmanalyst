@@ -2628,7 +2628,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     private void updateCorrrelationToggleButtonState(Set<Structure> selectedStructures) {
-        // Use the sync manager to update all toggle states consistently
+        // This button's OWN state. Every structure activation and removal already reached here,
+        // but the body only notified the sync manager — which has no listener that writes this
+        // button — so switching structures left it showing the previous structure's state while
+        // the toolbar icon updated correctly.
+        final boolean on = nmaController.shouldCorrelationToggleShowOn(selectedStructures);
+        if (SwingUtilities.isEventDispatchThread()) {
+            jToggleCorrButton1.setSelected(on);
+        } else {
+            // A computation's completion callback reaches this off the EDT.
+            SwingUtilities.invokeLater(() -> jToggleCorrButton1.setSelected(on));
+        }
+
+        // Keep the toolbar action following, as before.
         CorrelationToggleSyncManager.getInstance().updateAllTogglesState(
                 selectedStructures, nmaController);
     }
@@ -5785,16 +5797,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        // The other controls (the toolbar action, and the correlation panel) write the same intent
-        // map, so this is how this toggle follows them. Empty until now, which is why using the
-        // toolbar left this button visually stale while the sticks appeared in 3D.
-        // setSelected fires item/change events, never an ActionEvent, so this cannot re-enter
-        // jToggleCorrButton1ActionPerformed.
-        SwingUtilities.invokeLater(() -> {
-            HashSet<Structure> selectedStructures = getSelectedStructuresFromFirst();
-            jToggleCorrButton1.setSelected(
-                    nmaController.shouldCorrelationToggleShowOn(selectedStructures));
-        });
+        // The other controls write the same intent map, so this is how this toggle follows them.
+        // Empty until recently, which is why using the toolbar left this button visually stale
+        // while the sticks appeared in 3D. One shared updater with the structure-activation path,
+        // so the two can never disagree. setSelected fires item/change events, never an
+        // ActionEvent, so this cannot re-enter jToggleCorrButton1ActionPerformed.
+        updateCorrrelationToggleButtonState(getSelectedStructuresFromFirst());
     }
 
     @Override
