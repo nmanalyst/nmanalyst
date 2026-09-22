@@ -103,6 +103,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     public CorrelationTopComponent() {
         // Initialize all components.
         initComponents();
+        makeControlRowResponsive();
 
         setName(Bundle.CTL_CorrelationTopComponent());
         setToolTipText(Bundle.HINT_CorrelationTopComponent());
@@ -155,6 +156,40 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     private static String tip(String componentName) {
         return org.openide.util.NbBundle.getMessage(
                 CorrelationTopComponent.class, "CorrelationTopComponent." + componentName + ".toolTipText");
+    }
+
+    /**
+     * Lays the control row out so it reflows instead of dictating the window's minimum width.
+     * <p>
+     * The form gives {@code jPanel1} a GroupLayout sequential group, whose minimum width is the
+     * sum of every control plus its fixed gaps — so the whole window could not be narrowed past
+     * roughly 700px however little the matrix needed. Replacing that with a wrapping row lets the
+     * controls reflow while the window is dragged, and drops the minimum to the widest single
+     * control. The generated layout is replaced here rather than in the form because a wrapping
+     * layout cannot be expressed in the GUI builder; the form still opens and edits normally.
+     * <p>
+     * Only this row is touched. The matrix below keeps its own layout untouched.
+     */
+    private void makeControlRowResponsive() {
+        // The threshold readout, its unit and the slider are one control in three widgets. Left
+        // loose in the wrapping row they can split across a line break — "10" ending one row and
+        // "Å" starting the next — so they travel together in their own group.
+        JPanel distanceGroup = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        distanceGroup.setOpaque(false);
+        distanceGroup.add(distanceThreshold);
+        distanceGroup.add(jLabel3);
+        distanceGroup.add(distanceSelectionSlider);
+
+        java.awt.Component[] controlsInReadingOrder = {
+            jPanel2, correlationSticksToggleButton, distanceCutoffJButton,
+            distanceGroup, matrixSelectionFilterJButton, resetJButton
+        };
+
+        jPanel1.removeAll();
+        jPanel1.setLayout(new WrapLayout(java.awt.FlowLayout.LEFT, 10, 4));
+        for (java.awt.Component control : controlsInReadingOrder) {
+            jPanel1.add(control);
+        }
     }
 
     /**
@@ -259,6 +294,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         jPanel2 = new javax.swing.JPanel();
         computedForChainsjLabel = new javax.swing.JLabel();
 
+        setMinimumSize(new java.awt.Dimension(450, 0));
         setPreferredSize(new java.awt.Dimension(470, 400));
 
         javax.swing.GroupLayout correlationPanel1Layout = new javax.swing.GroupLayout(correlationPanel1);
@@ -388,7 +424,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         layout.setVerticalGroup(
             layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layout.createSequentialGroup()
-                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 58, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(correlationPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 336, Short.MAX_VALUE))
         );
