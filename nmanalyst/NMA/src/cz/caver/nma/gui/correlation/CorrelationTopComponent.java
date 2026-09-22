@@ -13,6 +13,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.nma.CorrelationSticksFlow;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
@@ -86,6 +87,9 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     private volatile boolean isSelectionBeingAdded = false;
 
+    /** True while a correlation computation started from this panel is running. */
+    private volatile boolean correlationComputationRunning = false;
+
     private JPanel statusPanel;
     private JProgressBar progressBar;
     private JLabel statusLabel;
@@ -158,6 +162,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
      * tooltip text in one place instead of split between the form and code.
      */
     private void installTooltips() {
+        correlationSticksToggleButton.setToolTipText(tip("correlationSticksToggleButton"));
         computedForChainsjLabel.setToolTipText(tip("computedForChainsjLabel"));
         distanceSelectionSlider.setToolTipText(tip("distanceSelectionSlider"));
         distanceCutoffJButton.setToolTipText(tip("distanceCutoffJButton"));
@@ -244,6 +249,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         correlationPanel1 = new cz.caver.nma.gui.correlation.CorrelationPanel();
         jPanel1 = new javax.swing.JPanel();
+        correlationSticksToggleButton = new javax.swing.JToggleButton();
         distanceCutoffJButton = new javax.swing.JButton();
         distanceThreshold = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
@@ -265,6 +271,13 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             correlationPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGap(0, 736, Short.MAX_VALUE)
         );
+
+        org.openide.awt.Mnemonics.setLocalizedText(correlationSticksToggleButton, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.correlationSticksToggleButton.text")); // NOI18N
+        correlationSticksToggleButton.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                correlationSticksToggleButtonActionPerformed(evt);
+            }
+        });
 
         org.openide.awt.Mnemonics.setLocalizedText(distanceCutoffJButton, org.openide.util.NbBundle.getMessage(CorrelationTopComponent.class, "CorrelationTopComponent.distanceCutoffJButton.text")); // NOI18N
         distanceCutoffJButton.addActionListener(new java.awt.event.ActionListener() {
@@ -328,6 +341,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
                 .addContainerGap()
                 .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(correlationSticksToggleButton)
+                .addGap(18, 18, 18)
                 .addComponent(distanceCutoffJButton)
                 .addGap(10, 10, 10)
                 .addComponent(distanceThreshold)
@@ -350,6 +365,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(correlationSticksToggleButton)
                     .addComponent(distanceCutoffJButton)
                     .addComponent(distanceSelectionSlider, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(matrixSelectionFilterJButton)
@@ -528,6 +544,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JLabel computedForChainsjLabel;
+    private javax.swing.JToggleButton correlationSticksToggleButton;
     private cz.caver.nma.gui.correlation.CorrelationPanel correlationPanel1;
     private javax.swing.JButton distanceCutoffJButton;
     private javax.swing.JSlider distanceSelectionSlider;
@@ -579,6 +596,35 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
      * Updates the enabled state of all buttons based on current application
      * state. This is the single source of truth for button enabling logic.
      */
+
+    private void correlationSticksToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationSticksToggleButtonActionPerformed
+        // This panel only ever shows ONE structure: getSelectedStructure() returns null unless
+        // exactly one is active, and every other control here is disabled in that case. So the
+        // toggle acts on the displayed structure alone, while the toolbar action and the NMA
+        // panel's toggle act on the whole active set — which is the same set whenever this
+        // button is usable, so the three can never disagree.
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return;
+        }
+
+        new CorrelationSticksFlow(nmaController).apply(
+                java.util.Collections.singleton(structure),
+                correlationSticksToggleButton.isSelected(),
+                new CorrelationSticksFlow.Ui() {
+            @Override
+            public void refreshControls() {
+                SwingUtilities.invokeLater(() -> updateButtonStates());
+            }
+
+            @Override
+            public void setBusy(boolean busy) {
+                correlationComputationRunning = busy;
+                SwingUtilities.invokeLater(() -> updateButtonStates());
+            }
+        });
+    }//GEN-LAST:event_correlationSticksToggleButtonActionPerformed
+
     private void updateButtonStates() {
         Structure selectedStructure = getSelectedStructure();
         boolean hasCorrelation = hasCorrelationData(selectedStructure);
@@ -590,6 +636,20 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             LOG.fine(String.format("updateButtonStates: hasCorrelation=%b, hasExactlyOneActive=%b, filteringActive=%b, activeCount=%d",
                     hasCorrelation, hasExactlyOneActive, filteringActive,
                     selectionController != null ? selectionController.getActiveSelectionCount() : -1));
+        }
+
+        // The correlation sticks toggle. Enabled as soon as the structure HAS normal modes,
+        // NOT only when correlations already exist: computing them is half of what this
+        // button does, which is what separates it from its neighbours below.
+        if (correlationSticksToggleButton != null) {
+            boolean hasModes = selectedStructure != null
+                    && nmaController.getLatestCompletedNMAResultByStructure(selectedStructure).isPresent();
+            correlationSticksToggleButton.setEnabled(hasModes && !correlationComputationRunning);
+            // setSelected fires item/change events, never an ActionEvent, so this cannot
+            // re-enter the handler above.
+            correlationSticksToggleButton.setSelected(selectedStructure != null
+                    && nmaController.shouldCorrelationToggleShowOn(
+                            java.util.Collections.singleton(selectedStructure)));
         }
 
         // Distance cutoff button: needs correlation data AND exactly one active selection
