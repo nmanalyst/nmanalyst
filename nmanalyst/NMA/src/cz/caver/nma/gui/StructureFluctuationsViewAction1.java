@@ -94,9 +94,14 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
         return "Fluctuations";
     }
 
+    /**
+     * Its own 16/24 pair rather than the chart's {@code fluctuation.png}, which exists only at 24px
+     * and is also {@code FluctuationTopComponent}'s icon — shrinking that would have shrunk the NMA
+     * menu item with it.
+     */
     @Override
     protected String iconResource() {
-        return "resources/fluctuation.png";
+        return "resources/structure_fluctuations.png";
     }
 
     @Override

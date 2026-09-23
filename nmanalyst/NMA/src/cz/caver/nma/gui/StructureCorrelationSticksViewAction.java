@@ -94,7 +94,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     protected String iconResource() {
-        return "resources/corr_sticks_2.png";
+        return "resources/corr_sticks.png";
     }
 
     @Override
