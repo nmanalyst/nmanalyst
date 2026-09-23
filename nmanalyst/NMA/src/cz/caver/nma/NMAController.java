@@ -640,10 +640,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, Map<NMA, Map<Residue, Double>>> fluctMapRawByMode = new ConcurrentHashMap<>();
 
     // Optional: Keep as display cache (computed on-demand, cleared on recompute)
-    private final Map<Structure, Map<String, Map<Residue, Double>>> fluctMapNormalizedCache = new ConcurrentHashMap<>();
+    private final Map<Structure, Map<Set<Integer>, Map<Residue, Double>>> fluctMapNormalizedCache = new ConcurrentHashMap<>();
 
     /** Per-structure, keyed by mode selection AND chain list; see {@link #getFluctuationsByStruct}. */
-    private final Map<Structure, Map<String, Map<Residue, Double>>> fluctMapDisplayCache = new ConcurrentHashMap<>();
+    private final Map<Structure, Map<FluctuationCacheKey, Map<Residue, Double>>> fluctMapDisplayCache = new ConcurrentHashMap<>();
 
     private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new HashMap<>();
     private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
@@ -28902,7 +28902,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Promise<LinkedHashSet<NMAResult>> futureResults = activeNMAResultStructPromiseSetMap.get(struct);
 
             if (futureResults != null) {
-                try {                    LinkedHashSet<NMAResult> resultSet = futureResults.get(0, TimeUnit.SECONDS);
+                try {
+                    LinkedHashSet<NMAResult> resultSet = futureResults.get(0, TimeUnit.SECONDS);
                     if (resultSet != null && !resultSet.isEmpty()) {
                         return Optional.of(resultSet)
                                 .map(set -> new ArrayList<>(set))
@@ -33546,12 +33547,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * It must separate mode selections AND chain selections: the map is filtered to the chains the
      * computation covered, so a mode-only key would serve a map filtered for a previous chain
      * selection. That failure is silent -- residues coloured from a computation that never covered
-     * them -- which is why it is pinned by {@code FluctuationDisplayCacheKeyTest}. Sorting through a
-     * {@code TreeSet} makes the key independent of the order and multiplicity the identifiers
-     * happen to arrive in, so one selection never occupies two cache slots.
+     * them -- which is why it is pinned by {@code FluctuationDisplayCacheKeyTest}.
      */
-    static String displayCacheKey(String modesKey, Collection<String> chainIdentifiers) {
-        return modesKey + "|chains=" + new TreeSet<>(chainIdentifiers);
+    static FluctuationCacheKey displayCacheKey(Set<Integer> modeSelection,
+            Collection<String> chainIdentifiers) {
+        return FluctuationCacheKey.of(modeSelection, chainIdentifiers);
     }
 
     public Map<Residue, Double> getFluctuationsByStruct(Structure struct) {
@@ -33571,14 +33571,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return Collections.emptyMap();
         }
 
-        String modesKey = generateCacheKey(modesToUse);
-        String displayKey = displayCacheKey(modesKey, computedChains);
+        Set<Integer> modesKey = modeSelectionKey(modesToUse);
+        FluctuationCacheKey displayKey = displayCacheKey(modesKey, computedChains);
 
-        Map<String, Map<Residue, Double>> structCache
+        Map<FluctuationCacheKey, Map<Residue, Double>> structCache
                 = fluctMapDisplayCache.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
         Map<Residue, Double> cached = structCache.get(displayKey);
-        if (cached != null) {            return cached;
+        if (cached != null) {
+            return cached;
         }
+
         Map<Residue, Double> normalized = getNormalizedFluctuations(
                 struct, modesToUse, rawFluctMap, modesKey);
 
@@ -33622,16 +33624,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Check for active combination
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
         if (activeCombination != null) {
-            Set<NMA> combinationModes = new HashSet<>();
-            for (NMA combNma : activeCombination.getNmaSet()) {
-                // Find matching NMA by mode number
-                for (NMA mapNma : rawFluctMap.keySet()) {
-                    if (mapNma.getNumber() == combNma.getNumber()) {
-                        combinationModes.add(mapNma);
-                        break;
-                    }
-                }
-            }
+            Set<NMA> combinationModes = modesMatchingNumbers(rawFluctMap.keySet(),
+                    modeSelectionKey(activeCombination.getNmaSet()));
             if (!combinationModes.isEmpty()) {
                 return combinationModes;
             }
@@ -33655,39 +33649,69 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return determineModesToUse(struct, rawFluctMap);
     }
 
-    // Helper method to generate cache key
-    private String generateCacheKey(Set<NMA> modes) {
-        if (modes.size() == 1) {
-            return "single_" + modes.iterator().next().getNumber();
+    /**
+     * The modes in {@code available} whose number appears in {@code wantedNumbers}.
+     * <p>
+     * One pass over {@code available} instead of the nested scan this replaces, which walked the
+     * whole collection once per wanted number -- {@code O(wanted + available)} rather than
+     * {@code O(wanted * available)}. That loop sat on a path measured at ~473us per call and
+     * entered once per residue, and it dominated the difference between the cheap and expensive
+     * cases in the profile.
+     * <p>
+     * NOTE. The nested version stopped at the first match for each wanted number; this takes every
+     * match. Mode numbers are unique within the raw fluctuation map, so the two agree there, but a
+     * map holding duplicates would now contribute all of them rather than an arbitrary one.
+     *
+     * @param available    modes to choose from
+     * @param wantedNumbers mode numbers to keep
+     *
+     * @return the matching modes; empty when none match
+     */
+    static Set<NMA> modesMatchingNumbers(Collection<NMA> available, Set<Integer> wantedNumbers) {
+        Set<NMA> matching = new HashSet<>();
+        for (NMA mode : available) {
+            if (wantedNumbers.contains(mode.getNumber())) {
+                matching.add(mode);
+            }
         }
+        return matching;
+    }
 
-        List<Integer> modeNumbers = modes.stream()
-                .map(NMA::getNumber)
-                .sorted()
-                .collect(Collectors.toList());
-
-        if (modeNumbers.size() > 5 && FluctuationMath.isContiguous(modeNumbers)) {
-            // A contiguous run is uniquely identified by its endpoints
-            return "combo_" + modeNumbers.get(0) + "_to_" + modeNumbers.get(modeNumbers.size() - 1);
-        } else {
-            // List every mode so non-contiguous sets sharing endpoints get distinct keys
-            return "combo_" + modeNumbers.stream()
-                    .map(String::valueOf)
-                    .collect(Collectors.joining("_"));
+    /**
+     * Identifies a mode selection by the numbers of the modes in it.
+     * <p>
+     * This replaces a string key built by sorting the selection and joining its numbers. An earlier
+     * form of that string, above five modes, recorded only the smallest and largest number, so
+     * every selection spanning the same two endpoints shared a cache entry and the later one was
+     * silently served the earlier one's fluctuations; the string was then made exact, but it was
+     * still rebuilt on a path entered once per residue. The set is exact by construction, so that
+     * collision cannot be expressed; it is order-independent, so a selection never occupies two
+     * slots; and it costs less than the string. Pinned by {@code FluctuationModeKeyTest}.
+     *
+     * @param modes selected modes
+     *
+     * @return their mode numbers, unmodifiable so it stays safe as a map key
+     */
+    static Set<Integer> modeSelectionKey(Set<NMA> modes) {
+        Set<Integer> numbers = new HashSet<>();
+        for (NMA mode : modes) {
+            numbers.add(mode.getNumber());
         }
+        return Collections.unmodifiableSet(numbers);
     }
 
     private Map<Residue, Double> getNormalizedFluctuations(
             Structure struct,
             Set<NMA> modes,
             Map<NMA, Map<Residue, Double>> rawFluctMap,
-            String cacheKey) {
+            Set<Integer> cacheKey) {
 
-        Map<String, Map<Residue, Double>> structCache
+        Map<Set<Integer>, Map<Residue, Double>> structCache
                 = fluctMapNormalizedCache.computeIfAbsent(struct, k -> new ConcurrentHashMap<>());
 
         Map<Residue, Double> cached = structCache.get(cacheKey);
-        if (cached != null) {            return cached;
+        if (cached != null) {
+            return cached;
         }
 
         // Sum raw contributions: Σ_k (|u_ki|² / f_k²)

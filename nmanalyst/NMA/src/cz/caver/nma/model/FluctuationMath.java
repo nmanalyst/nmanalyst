@@ -48,15 +48,6 @@ public final class FluctuationMath {
         return total > 0 ? 100.0 * value / total : 0.0;
     }
 
-    /**
-     * Whether the mode numbers form a contiguous run: last minus first plus one equals the count.
-     * Assumes the list is sorted ascending.
-     */
-    public static boolean isContiguous(List<Integer> sortedModeNumbers) {
-        int n = sortedModeNumbers.size();
-        return n > 0 && sortedModeNumbers.get(n - 1) - sortedModeNumbers.get(0) + 1 == n;
-    }
-
     /** Up to this many modes are printed one by one, with no run compression, as before. */
     public static final int MAX_LISTED_MODES = 5;
 
