@@ -1667,6 +1667,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // Create a local list of series to add - we'll add to mainCollection later
         List<XYSeries> newSeries = new ArrayList<>();
 
+        // One map for the whole structure rather than a lookup per residue; see
+        // NMAController.getFluctuationsByStruct for why that mattered.
+        Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(structure);
+
         for (Chain chain : controller.getActiveChainFluctuationsListByStruct(structure)) {
             if (chain == null) {
                 continue;
@@ -1695,7 +1699,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             && residue.getType().getShortcut().charAt(0) == alignedResidue) {
 
                         // Add data point for this residue
-                        double value = controller.getFluctuationByStruct(structure, residue);
+                        double value = fluctuationsByResidue.getOrDefault(residue, 0.0);
                         double xValue = residueIndex;
                         double yValue = value;
                         series.add(xValue, yValue);
@@ -1826,6 +1830,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // REMOVED: List<XYSeries> seriesToAdd = new ArrayList<>();
 
         try {
+            // One map for the whole structure rather than a lookup per residue; see
+            // NMAController.getFluctuationsByStruct for why that mattered.
+            Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(structure);
+
             for (Chain chain : activeChainFluctuationsList) {
                 if (chain == null) {
                     continue;
@@ -1845,7 +1853,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             && residue.getStructure().equals(structure)) {
                         double value = 0d;
                         try {
-                            value = controller.getFluctuationByStruct(structure, residue);
+                            value = fluctuationsByResidue.getOrDefault(residue, 0.0);
                         } catch (Exception ex) {
                             LOG_FLUCTS.error("Exception while calling getFluctuationByStruct for Struct: "
                                     + structure.getName(), ex);
@@ -2345,11 +2353,15 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         // ============ KEY FIX: Build list of (x, y) pairs, then sort by x before adding to series ============
         List<double[]> dataPoints = new ArrayList<>();
 
+        // One map for the whole structure rather than a lookup per residue; see
+        // NMAController.getFluctuationsByStruct for why that mattered.
+        Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(structure);
+
         for (Residue residue : residuesFromActiveStructureOnly) {
             try {
                 double fluctuation = 0.0;
                 try {
-                    fluctuation = controller.getFluctuationByStruct(structure, residue);
+                    fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
                 } catch (Exception e) {
                     LOG_FLUCTS.debug("Could not get fluctuation for residue "
                             + residue.getSequenceNumber() + ": " + e.getMessage());
@@ -2477,10 +2489,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     currentOffset += lastSequenceNumber;
                 }
 
+                // One map for the whole structure rather than a lookup per residue; see
+                // NMAController.getFluctuationsByStruct for why that mattered.
+                Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(struct);
+
                 // Add data points with proper offset calculation
                 for (Residue residue : residuesStructureSelectionsFiltered) {
                     try {
-                        double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                        double fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
 
                         // FIX: Calculate x-coordinate using the same logic as computeSeriesData
                         int chainOffset = chainOffsets.getOrDefault(residue.getChain().getIdentifier(), 0);
@@ -2587,6 +2603,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 }
             }
 
+            // One map for the whole structure rather than a lookup per residue; see
+            // NMAController.getFluctuationsByStruct for why that mattered.
+            Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(struct);
+
             if (structMappingList != null && !structMappingList.isEmpty()) {
                 for (Residue residue : residuesStructureSelectionsFiltered) {
                     int residueSeqNum = residue.getSequenceNumber();
@@ -2599,7 +2619,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                     if (alignmentIndexOpt.isPresent()) {
                         try {
-                            double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                            double fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
                             int alignmentIndex = alignmentIndexOpt.get();
                             series.add(alignmentIndex, fluctuation);
 
@@ -4241,6 +4261,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                         currentOffset = chainEnd;
                     }
 
+                    // One map for the whole structure rather than a lookup per residue; see
+                    // NMAController.getFluctuationsByStruct for why that mattered.
+                    Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(structure);
+
                     // Iterate through chart x-coordinates in the selection range
                     for (int chartX = minRes; chartX <= maxRes; chartX++) {
                         Residue residue = null;
@@ -4271,7 +4295,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                         // Add residue to selection if it meets fluctuation criteria
                         if (residue != null && residue.isAminoAcid() && !residue.isSolvent()) {
-                            double fluctuation = controller.getFluctuationByStruct(structure, residue);
+                            double fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
                             if (fluctuation > minFluct && fluctuation < maxFluct) {
                                 residues.add(residue);
                             }
@@ -4323,6 +4347,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             currentOffset = chainEnd;
                         }
 
+                        // One map for the whole structure rather than a lookup per residue; see
+                        // NMAController.getFluctuationsByStruct for why that mattered.
+                        Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(struct);
+
                         // Iterate through chart x-coordinates in the selection range
                         for (int chartX = minRes; chartX <= maxRes; chartX++) {
                             Residue residue = null;
@@ -4353,7 +4381,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                             // Add residue to selection if it meets fluctuation criteria
                             if (residue != null && residue.isAminoAcid() && !residue.isSolvent()) {
-                                double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                                double fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
                                 if (fluctuation > minFluct && fluctuation < maxFluct) {
                                     structureResidues.add(residue);
                                 }
@@ -4382,6 +4410,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                 continue;
                             }
 
+                            // One map for the whole structure rather than a lookup per residue; see
+                            // NMAController.getFluctuationsByStruct for why that mattered.
+                            Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(struct);
+
                             // Create a lookup map for faster access (alignmentIndex -> Residue)
                             Map<Integer, Residue> alignmentIndexToResidue = new HashMap<>();
                             for (Map.Entry<Integer, Residue> entry : structMapping) {
@@ -4393,7 +4425,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                 Residue residue = alignmentIndexToResidue.get(alignmentIndex);
 
                                 if (residue != null && residue.isAminoAcid() && !residue.isSolvent()) {
-                                    double fluctuation = controller.getFluctuationByStruct(struct, residue);
+                                    double fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
                                     if (fluctuation > minFluct && fluctuation < maxFluct) {
                                         residues.add(residue);
                                     }
