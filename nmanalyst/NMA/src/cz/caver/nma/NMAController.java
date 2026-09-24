@@ -26972,6 +26972,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 clearActiveCnmvPhaseSelection();  // This also calls invalidateComboOverlay() internally
 
                 fireActiveNMACombinationsChangedEvent(struct, nmaCombination, isFromWorkspace);
+
+                // A residue's fluctuation depends on the mode selection, so changing the
+                // combination changes what the structure should be coloured by -- but nothing here
+                // ever told the renderer, which went on showing the colours it had built for the
+                // previous selection. setActiveModeByStruct has always done this inside its own
+                // event guard, which is exactly why switching single modes recoloured and switching
+                // combinations did not.
+                //
+                // INSIDE the guard deliberately. The batch callers pass fireEvent=false precisely
+                // so they can issue ONE refresh for a whole set of structures afterwards; putting
+                // the call outside would give them a refresh per structure instead. A workspace
+                // restore is excluded for the same reason: updateUIAndActiveModes fires one colouring
+                // change itself once every structure is settled, and loading is a path that has been
+                // tuned for exactly this repetition.
+                if (!isFromWorkspace) {
+                    colorChangeForStructuresAndRefresh();
+                }
             }
         }
     }
@@ -27811,6 +27828,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // every header mark follows it (no mark stays behind for a mode of the removed combination).
         if (removed) {
             refreshHeaderMarks(struct);
+        }
+
+        // Dropping the combination changes the fluctuations too, so the same reasoning as in
+        // setActiveCombinationByStruct applies. Callers that clear a combination as one step of a
+        // larger change pass false and refresh once themselves -- setActiveModeByStruct is one.
+        //
+        // Outside the lock on purpose: this reaches the renderer and the colour listeners, and
+        // there is no reason to hold activeCombinationStructMap while that runs.
+        if (removed && isActiveNmaCombinationChangedFired) {
+            colorChangeForStructuresAndRefresh();
         }
     }
 
