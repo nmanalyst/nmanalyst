@@ -16,3 +16,4 @@ __pycache__/
 caver_analyst/Flexibility/
 caver_analyst/annotations/
 caver_analyst/ProteinComplexes/
+caver_analyst/claude_code_state_of_play.md
