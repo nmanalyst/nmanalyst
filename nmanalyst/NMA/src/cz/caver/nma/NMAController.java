@@ -220,9 +220,12 @@ import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.windows.WindowManager;
+import com.caversoft.color.ColorListener;
 import com.caversoft.color.ColorProfile;
 import com.caversoft.color.ColorScheme;
 import com.caversoft.color.ColorSchemeManager;
+import com.caversoft.color.Colorable;
+import com.caversoft.color.ColoringGlobalType;
 import com.caversoft.color.ColoringType;
 import com.caversoft.loader.TrajectoryPlaceholderRegistry;
 import com.caversoft.structure.tertiary.FastAtomPositions;
@@ -363,7 +366,8 @@ enum ComputationState {
 })
 @WorkspaceMember(uuid = "abcdab98-c1d7-4586-93b6-3d8e958ecb94", dependecies = {"com.caversoft.loader.LoaderController", "com.caversoft.tunnel.controller.TunnelController"})
 public class NMAController extends AbstractVisController implements DatasetEventListener, StructureListener, IStructureActivityListener, DynamicsListener, TunnelListener,
-        NMAListener, WorkspaceListener, WorkspaceStateListener, NMACorrelationListener, PostLoadProcessor, StructureModificationListener {
+        NMAListener, WorkspaceListener, WorkspaceStateListener, NMACorrelationListener, PostLoadProcessor, StructureModificationListener,
+        ColorListener {
 
     /**
      * PRIVATE FINAL STATIC Variables
@@ -1310,8 +1314,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private final Map<Structure, ColoringStrategy> originalColoringBeforeFluctuations = new HashMap<>();
     private final Map<Structure, Boolean> shouldPreserveOriginalColoring = new HashMap<>();
-    /** The name the fluctuation colouring is registered under: the colour profiles are asked for it by name. */
-    private static final String FLUCTUATION_COLOURING = "NormalModeColoringStrategy";
     private final Map<Structure, Boolean> structureShouldUseFluctuationColoring = new HashMap<>();
     private final Map<Structure, ColoringStrategy> preservedColoringStrategies = new HashMap<>();
     private volatile boolean isInWorkspaceLoadingContext = false;
@@ -1756,6 +1758,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         tunnelController = Lookup.getDefault().lookup(TunnelController.class);
         tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
         structureColorController = Lookup.getDefault().lookup(StructureColorController.class);
+        // Keeps the fluctuation flag in step with what each structure displays, whichever control
+        // changed it; see coloringChanged. Absent only outside the platform, e.g. in unit tests.
+        if (structureColorController != null) {
+            structureColorController.addColorListener(this);
+        }
         highlightManager = Lookup.getDefault().lookup(HighlightManager.class);
         renderManager = Lookup.getDefault().lookup(RenderManager.class);
         customLabelingController = Lookup.getDefault().lookup(CustomLabelingController.class);
@@ -26381,19 +26388,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Whether every colour profile of the structure carries the fluctuation colouring, as the Fluctuations
      * toggles leave it. A structure whose representations are on different colourings is not: each keeps its own.
+     * The rule itself is FluctuationColouringState.isShown, so that the fluctuation flag follows the same one.
      */
     private boolean isOnFluctuationColouring(Structure structure) {
         Set<ColorProfile> profiles = structureColorController.getColorProfiles(structure);
-        if (profiles == null || profiles.isEmpty()) {
+        if (profiles == null) {
             return false;
         }
+        List<String> displayed = new ArrayList<>();
         for (ColorProfile profile : profiles) {
             ColoringStrategy strategy = profile.getColoringStrategy();
-            if (strategy == null || !FLUCTUATION_COLOURING.equals(strategy.getName())) {
-                return false;
-            }
+            displayed.add(strategy == null ? null : strategy.getName());
         }
-        return true;
+        return FluctuationColouringState.isShown(displayed);
     }
 
     /**
@@ -31741,6 +31748,69 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         fluctuationActionBooleanStructMap.put(struct, bool);
 
         fireFluctuationsChangedListeners(struct);
+    }
+
+    /**
+     * Keeps each structure's fluctuation flag in step with what its colour profiles display.
+     * <p>
+     * WHY. The flag drives the NMA panel's Fluctuation toggle, the toolbar action's button and the
+     * workspace save, but only NMA's own paths wrote it -- so fluctuation colouring chosen in the
+     * colouring panel left both toggles showing off, and the workspace saving off, while the
+     * structure was visibly coloured. Every way of changing a colouring ends in this event, so
+     * deriving the flag here gives it a single definition whichever control made the change.
+     * <p>
+     * Both controls are told through fireFluctuationsChangedListeners, which they already handle
+     * by redrawing, and only for structures whose state actually moved: this event fires on every
+     * colouring change, and firing only on a change is also what guarantees the handlers cannot
+     * start a loop.
+     * <p>
+     * Safe during workspace restore: that path writes the flag alongside each strategy it applies
+     * and decides from shouldUseFluctuationColoring, never from this flag, so the sync recomputes
+     * the values the restore has just set instead of feeding back into its decisions.
+     */
+    @Override
+    public void coloringChanged(ColoringGlobalType type) {
+        if (type == ColoringGlobalType.STRUCTURE) {
+            syncFluctuationColouringState();
+        }
+    }
+
+    private void syncFluctuationColouringState() {
+        if (structureController == null || structureColorController == null
+                || structureController.getStructures() == null) {
+            return;
+        }
+
+        Map<Structure, Boolean> shown = new LinkedHashMap<>();
+        for (Structure structure : structureController.getStructures()) {
+            shown.put(structure, isOnFluctuationColouring(structure));
+        }
+
+        for (Map.Entry<Structure, Boolean> change
+                : FluctuationColouringState.changes(fluctuationBooleanStructMap, shown).entrySet()) {
+            setFluctuationBooleanStructMap(change.getKey(), change.getValue());
+            fireFluctuationsChangedListeners(change.getKey());
+        }
+    }
+
+    @Override
+    public void colorableAdded(Colorable colorable) {
+        // nothing: the next colouring change covers a newly added structure
+    }
+
+    @Override
+    public void colorableRemoved(Colorable colorable) {
+        // nothing: removal clears per-structure state on its own path
+    }
+
+    @Override
+    public void activeColorableChanged(Colorable colorable) {
+        // nothing: which structure is active does not change what any of them displays
+    }
+
+    @Override
+    public void coloringGroupRegistered() {
+        // nothing
     }
 
     public Map<Structure, Boolean> getFluctuationBooleanStructMap() {
