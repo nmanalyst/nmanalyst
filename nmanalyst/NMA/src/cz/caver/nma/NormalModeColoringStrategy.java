@@ -26,6 +26,22 @@ public class NormalModeColoringStrategy extends AbstractAtomColoringStrategy {
         super(controller, type, "NormalModeColoringStrategy", isDefault);
     }
 
+    /**
+     * What the colouring panels display.
+     * <p>
+     * Deliberately NOT the name. The name -- "NormalModeColoringStrategy" -- is this strategy's
+     * identity: the colour controller files strategies under it, the NMA module looks it up by that
+     * literal, and saved colour schemes record it as their {@code strategy} attribute. Only the
+     * label changes here, so it reads like its neighbours ("B-factor", "Rainbow") while every lookup
+     * and every scheme already on disk keeps working. The selection colouring panel's wrapper
+     * delegates {@code toString()} here as well. Pinned by
+     * {@code NormalModeColoringStrategyLabelTest}.
+     */
+    @Override
+    public String toString() {
+        return "Normal mode fluctuation";
+    }
+
     @Override
     public Color getColor(Atom atom, ColorProfile profile) {
         NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
