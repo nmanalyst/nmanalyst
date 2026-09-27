@@ -2240,8 +2240,25 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                                 + " with chains: " + computationChains);
                                     });
                                 } else {
+                                    // A structure deactivated while its fluctuations were computed
+                                    // still takes its OWN colouring: the colouring is the sign that
+                                    // the fluctuations of that structure are there, whatever is active
+                                    // or selected by then. Everything applyFluctuationColoring does is
+                                    // keyed by this structure -- its colouring, the fluctuation-on
+                                    // flag, its chain list -- so none of it is a property of which
+                                    // structures are active. The cache-hit path above already applies
+                                    // it unconditionally. Only the window is left alone for it:
+                                    // updateFluctuationToggleState self-gates on the selected
+                                    // structure, so calling it here is a no-op for the others.
+                                    if (shouldApplyColoring) {
+                                        SwingUtilities.invokeLater(() -> {
+                                            applyFluctuationColoring(structure, true);
+                                            updateFluctuationToggleState(structure, true);
+                                        });
+                                    }
+
                                     log.info("Fluctuations computed for background structure: " + structure.getName()
-                                            + " - NOT updating UI (active structures: "
+                                            + " - coloured, but NOT updating UI (active structures: "
                                             + (stillActive == null || stillActive.isEmpty() ? "none"
                                                     : stillActive.stream().map(Structure::getName).sorted()
                                                             .collect(Collectors.joining(", "))) + ")");

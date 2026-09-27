@@ -8,8 +8,9 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
- * After a normal-mode computation the fluctuation colouring is switched on for every structure the computation covers
- * that is still active: for one structure, and for each of two. A structure deactivated in the meantime is left alone.
+ * After a normal-mode computation the Normal Mode Analysis window is updated for every structure the computation
+ * covers that is still active: for one structure, and for each of two. For a structure deactivated in the meantime
+ * the window is left alone; the structure is coloured by fluctuation all the same, by the caller of the rule.
  */
 public class FluctuationColouringScopeTest {
 
@@ -30,13 +31,13 @@ public class FluctuationColouringScopeTest {
     }
 
     @Test
-    public void aStructureNoLongerActiveIsLeftAlone() {
+    public void theWindowIsLeftAloneForAStructureNoLongerActive() {
         assertFalse(FluctuationColouringScope.covers(new HashSet<>(Arrays.asList(first, second)), third));
         assertFalse(FluctuationColouringScope.covers(Collections.singleton(second), first));
     }
 
     @Test
-    public void nothingIsColouredWhenNoStructureIsActive() {
+    public void theWindowIsUpdatedForNoStructureWhenNoneIsActive() {
         assertFalse(FluctuationColouringScope.covers(null, first));
         assertFalse(FluctuationColouringScope.covers(Collections.emptySet(), first));
         assertFalse(FluctuationColouringScope.covers(Collections.singleton(first), null));
