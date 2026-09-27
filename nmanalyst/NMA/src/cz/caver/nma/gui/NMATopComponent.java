@@ -7319,10 +7319,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             setPreciseDoubleValue(correlationsSpinnerPos1, spinnerValuePos * 100);
 
             // ============ Fluctuation JToggleButton state
-            Boolean currentStateFluctuations = nmaController.getFluctuationBooleanStructMap().getOrDefault(structure, false);
-            if (currentStateFluctuations) {
-                jToggleFluctuationAction();
-            }
+            // Deliberately NOT jToggleFluctuationAction(). That handler decides from what the
+            // button currently shows, and early in a load it shows off because the fluctuation data
+            // is not restored yet -- so for a structure saved as on it took the OFF branch. It
+            // switched nothing off only because the same missing data made that branch skip the
+            // structure; with the data already present it would have turned the restored colouring
+            // off. It also acts on the selection rather than on this structure, once per structure
+            // in this loop: with two structures active it put the fluctuation colouring on one the
+            // load had restored on another colouring, or took it off both, depending on the button.
+            // The restore applies or keeps the colouring itself, and both controls are told to
+            // redraw once it has, at the end of NMAController's final colouring phase. Pinned by
+            // LoadFinishedColouringTest.
 
         }
         SwingUtilities.invokeLater(() -> this.refresh(false));

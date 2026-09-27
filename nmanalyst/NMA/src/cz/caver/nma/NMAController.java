@@ -43438,6 +43438,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         : "Preserved: " + (preserved != null ? preserved.getName() : "unknown")));
             }
 
+            // Tell both fluctuation controls to redraw now that this phase has settled every
+            // structure's colouring. The restore writes the fluctuation flag directly rather than
+            // through a colouring change, so the colouring sync has nothing to announce; and the
+            // toolbar action, which has no load hook of its own, otherwise keeps what it drew
+            // earlier in the load -- before any fluctuation data existed, when it ignores the
+            // structure and draws off. Strategies, flags and data are all in place at this point.
+            for (Structure struct : structureController.getStructures()) {
+                fireFluctuationsChangedListeners(struct);
+            }
+
             // Enhanced version with diagnostic logging for updateUIAndActiveModes():
             FluctuationTopComponent ftc = (FluctuationTopComponent) WindowManager.getDefault()
                     .findTopComponent(FluctuationTopComponent.UNIQUE_NAME);
