@@ -701,7 +701,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private HashMap<Structure, Boolean> isFluctuationEnabledStructMap = new HashMap<>();
     private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
-    private Map<Structure, Boolean> fluctuationActionBooleanStructMap = new HashMap<>();
     private Map<Structure, Boolean> fluctuationBooleanStructMap = new HashMap<>();
     private Map<Structure, Boolean> vectorFieldBooleanStructMap = new HashMap<>();
 
@@ -831,8 +830,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     structuresNeedingUpdate.add(structure);
                 }
             } else {
-                // Fluctuation toggle is off: the global flag follows it
-                setIsColorStrategyFluctWanted(false);
+                // Fluctuation toggle is off: nothing to undo here
             }
         }
 
@@ -1038,7 +1036,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public boolean isSingleMatrixPlotChanged = false;
     public boolean isCombineMatrixPlotChanged = false;
-    public boolean isColorStrategyFluctWanted = false;
     public boolean isComparativeModeFlucts = false;
     public boolean isStructuralAlignmentToggle = false;
     public boolean isAlignementButtonActivable = true;
@@ -21378,7 +21375,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                             StructureColouringChange.apply(structureColorController,
                                                                     nmaColoringStrategy, structure);
                                                         }
-                                                        setIsColorStrategyFluctWanted(true);
                                                         colorChangeForStructuresAndRefresh();
                                                     } catch (Exception ex) {
                                                         LOG_NMA.error("Error applying Normal Mode Coloring Strategy", ex);
@@ -21418,8 +21414,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 }
             } else {
-                // Fluctuation toggle is off: the global flag follows it
-                setIsColorStrategyFluctWanted(false);
+                // Fluctuation toggle is off: nothing to undo here
             }
         }
         // ============ END FLUCTUATION HANDLING ============
@@ -26508,7 +26503,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Check if a specific structure should use fluctuation coloring. This
-     * replaces checking the global isColorStrategyFluctWanted flag.
+     * superseded a global flag that was written everywhere, read nowhere, and has since been removed.
      */
     public boolean shouldUseFluctuationColoring(Structure structure) {
         return structureShouldUseFluctuationColoring.getOrDefault(structure, false);
@@ -29164,11 +29159,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // First clear computational data
         clearFluctuationComputationalDataForStructure(structure);
 
-        // Then also clear user preferences
-        if (fluctuationActionBooleanStructMap != null) {
-            fluctuationActionBooleanStructMap.remove(structure);
-        }
-
         LOG_NMA.debug("Cleared ALL fluctuation-related cache (including preferences) for structure: "
                 + structure.getName());
     }
@@ -31740,16 +31730,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         fireCorrelationSticksListeners(struct);
     }
 
-    public Map<Structure, Boolean> getFluctuationActionBooleanStructMap() {
-        return fluctuationActionBooleanStructMap;
-    }
-
-    public void setActionFluctuationBooleanStructMap(Structure struct, boolean bool) {
-        fluctuationActionBooleanStructMap.put(struct, bool);
-
-        fireFluctuationsChangedListeners(struct);
-    }
-
     /**
      * Keeps each structure's fluctuation flag in step with what its colour profiles display.
      * <p>
@@ -33599,11 +33579,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         if (activeChainFluctuationsListByStruct != null) {
             activeChainFluctuationsListByStruct.remove(structure);
-        }
-
-        // Clear action state
-        if (fluctuationActionBooleanStructMap != null) {
-            fluctuationActionBooleanStructMap.remove(structure);
         }
 
         LOG_NMA.debug("Cleared ALL fluctuation data for structure: " + structure.getName());
@@ -43414,11 +43389,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 restoreColouringAtLoadEnd(structure, structuresWithFluctuations.contains(structure));
             }
 
-            // Update global flag
-            boolean anyUsingFluctuation = structureController.getStructures().stream()
-                    .anyMatch(this::shouldUseFluctuationColoring);
-            setIsColorStrategyFluctWanted(anyUsingFluctuation);
-
             // Only fire coloring changed if we have valid structures
             if (structureController.getStructures() != null && !structureController.getStructures().isEmpty()) {
                 try {
@@ -48227,10 +48197,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void setSelTunnelChartMapByStruct(Map<Structure, Tunnel> selTunnelChartMapByStruct) {
         this.selTunnelChartMapByStruct = selTunnelChartMapByStruct;
-    }
-
-    public void setIsColorStrategyFluctWanted(boolean isColorStrategyFluctWanted) {
-        this.isColorStrategyFluctWanted = isColorStrategyFluctWanted;
     }
 
     public Map<Chain, List<Integer>> getSequenceIdComputedForChainMapByStruct(Structure structure) {

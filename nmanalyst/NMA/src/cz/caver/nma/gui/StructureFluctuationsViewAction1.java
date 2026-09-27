@@ -186,9 +186,6 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
         boolean newState = getBooleanState();
 
         if (!newState) {
-            // Set global flag for fluctuation coloring
-            nmaController.setIsColorStrategyFluctWanted(true);
-
             // Handle structures with cached results immediately
             if (!structuresWithCachedResults.isEmpty()) {
                 ColoringStrategy nmaColoringStrategy = structureColorController
@@ -200,7 +197,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                         nmaController.colorChangeForStructuresAndRefresh();
 
                         // Update state
-                        nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                        nmaController.fireFluctuationsChangedListeners(structure);
                         updateStructureState(structure, true);
                         handleChainComputations(structure);
 
@@ -265,7 +262,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                                                 colourAfterComputation(structureColorController, nmaColoringStrategy, structure);
 
                                                 // Update state
-                                                nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                                                nmaController.fireFluctuationsChangedListeners(structure);
                                                 updateStructureState(structure, true);
                                                 handleChainComputations(structure);
 
@@ -290,9 +287,6 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                         });
             }
         } else {
-            // Set global flag for fluctuation coloring
-            nmaController.setIsColorStrategyFluctWanted(false);
-
             ColoringStrategy atomColoringStrategy = structureColorController
                     .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE, "Atom element (structure)");
 
@@ -301,7 +295,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                 if (!nmaController.getFluctMapRawByMode(structure).isEmpty()) {
                     try {
                         StructureColouringChange.apply(structureColorController, atomColoringStrategy, structure);
-                        nmaController.setActionFluctuationBooleanStructMap(structure, false);
+                        nmaController.fireFluctuationsChangedListeners(structure);
                         nmaController.colorChangeForStructuresAndRefresh();
                         updateStructureState(structure, false);
                     } catch (NullPointerException ex) {

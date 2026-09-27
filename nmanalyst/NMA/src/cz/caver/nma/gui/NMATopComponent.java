@@ -2378,9 +2378,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void applyFluctuationColoring(Structure structure, boolean enable) {
         try {
             if (enable) {
-                // Set global flag for fluctuation coloring
-                nmaController.setIsColorStrategyFluctWanted(true);
-
                 // Get and apply NMA coloring strategy
                 ColoringStrategy nmaColoringStrategy = structureColorController
                         .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
@@ -2392,13 +2389,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.colorChangeForStructuresAndRefresh();
 
                 // Update state maps
-                nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                nmaController.fireFluctuationsChangedListeners(structure);
                 updateFluctuationStructureState(structure, true);
                 handleChainComputations(structure);
             } else {
                 // Apply default atom coloring
-                nmaController.setIsColorStrategyFluctWanted(false);
-
                 ColoringStrategy atomColoringStrategy = structureColorController
                         .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE,
                                 "Atom element (structure)");
@@ -2469,9 +2464,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             Set<Structure> structuresNeedingComputation = structuresByComputationState.getOrDefault(false, Collections.emptySet());
             Set<Structure> structuresWithCachedResults = structuresByComputationState.getOrDefault(true, Collections.emptySet());
 
-            // Set global flag for fluctuation coloring
-            nmaController.setIsColorStrategyFluctWanted(true);
-
             // Handle structures with cached results immediately
             if (!structuresWithCachedResults.isEmpty()) {
                 ColoringStrategy nmaColoringStrategy = structureColorController
@@ -2483,7 +2475,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         nmaController.colorChangeForStructuresAndRefresh();
 
                         // Update state
-                        nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                        nmaController.fireFluctuationsChangedListeners(structure);
                         updateFluctuationStructureState(structure, true);
                         handleChainComputations(structure);
                     } catch (Exception ex) {
@@ -2551,7 +2543,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                                 colourAfterComputation(nmaColoringStrategy, structure);
 
                                                 // Update state before firing color change
-                                                nmaController.setActionFluctuationBooleanStructMap(structure, true);
+                                                nmaController.fireFluctuationsChangedListeners(structure);
                                                 updateFluctuationStructureState(structure, true);
                                                 handleChainComputations(structure);
 
@@ -2575,9 +2567,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         });
             }
         } else {
-            // Set global flag for fluctuation coloring
-            nmaController.setIsColorStrategyFluctWanted(false);
-
             ColoringStrategy atomColoringStrategy = structureColorController
                     .getColoringStrategy(structureColorController.ATOM_COLORING_TYPE, "Atom element (structure)");
 
@@ -2619,7 +2608,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Through the same change as switching it on, so that the sticks of a structure that is not the
             // Coloring panel's lose the fluctuation colours too.
             StructureColouringChange.apply(structureColorController, atomColoringStrategy, structure);
-            nmaController.setActionFluctuationBooleanStructMap(structure, false);
+            nmaController.fireFluctuationsChangedListeners(structure);
             nmaController.colorChangeForStructuresAndRefresh();
             updateFluctuationStructureState(structure, false);
         } catch (NullPointerException ex) {
