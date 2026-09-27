@@ -138,7 +138,18 @@ public class StructureColorCache implements StructureListener, StructureModifica
     @Override
     public void coloringChanged(ColoringGlobalType type) {
         if (type == ColoringGlobalType.STRUCTURE) {
-            atomColors.remove((Structure) colorController.getActiveColorable());
+            // Every structure, not only the active colourable. The event does not say whose
+            // colouring changed, and a strategy applied to a structure that is not the active
+            // colourable -- which is how normal-mode fluctuation colouring reaches the second of
+            // two structures computed together -- used to leave that structure's colours cached
+            // under its previous strategy. Every representation reading this cache then kept
+            // drawing them; Cartoon, which does not read it, showed the right colours, and the
+            // structure only corrected itself when something else happened to rebuild it.
+            //
+            // Evicting too much can only cost a rebuild; evicting too little is exactly that bug.
+            // RenderManager.coloringChanged already treats this event as touching every structure
+            // (it marks all of them dirty), so this brings the cache into line with it.
+            atomColors.clear();
         }
     }
 
