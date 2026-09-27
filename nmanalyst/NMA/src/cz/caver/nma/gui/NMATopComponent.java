@@ -2978,19 +2978,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 setGUIEnabled(true, false, false);
 
-                // Check if completed structure is currently selected
                 HashSet<Structure> currentlySelectedStructures = getSelectedStructuresFromFirst();
 
-                boolean completedStructureIsCurrentlySelected = false;
-                if (currentlySelectedStructures != null && !currentlySelectedStructures.isEmpty()) {
-                    completedStructureIsCurrentlySelected = currentlySelectedStructures.contains(completedStructure);
+                // Announce EVERY structure whose fluctuations succeeded, not just the one that
+                // happened to finish last. Announcing only that one left a second structure's
+                // colouring off although its data was computed and waiting; and when it was not
+                // itself selected, nothing was announced at all. Note isFullyComplete() also
+                // passes on a fluctuation error and with auto-computation switched off, so the
+                // success flag is what is read here, not the state.
+                List<Structure> structuresWithFluctuations = new ArrayList<>();
+                for (Map.Entry<Structure, DualComputationState> entry : computationStates.entrySet()) {
+                    if (entry.getValue().fluctuationCompleted) {
+                        structuresWithFluctuations.add(entry.getKey());
+                    }
                 }
+                final List<Structure> structuresToAnnounce = FluctuationNotification.targets(
+                        structuresWithFluctuations, currentlySelectedStructures);
 
-                if (completedStructureIsCurrentlySelected) {
+                if (!structuresToAnnounce.isEmpty()) {
                     SwingUtilities.invokeLater(() -> {
-                        log.info("Updating visualization for completed structure: "
-                                + completedStructure.getName() + " (currently selected)");
-                        nmaController.fireFluctuationsComputed(Collections.singletonList(completedStructure));
+                        log.info("Updating visualization for completed structure(s): "
+                                + structuresToAnnounce.stream()
+                                        .map(Structure::getName)
+                                        .collect(Collectors.joining(", ")));
+                        nmaController.fireFluctuationsComputed(structuresToAnnounce);
 
                         // ============ CRITICAL: Clear flags AFTER visualization events fire ============
                         SwingUtilities.invokeLater(() -> {
@@ -3008,8 +3019,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         });
                     });
                 } else {
-                    log.info("Completed structure " + completedStructure.getName()
-                            + " is not currently selected - NOT firing fluctuation events");
+                    log.info("No structure with computed fluctuations is currently selected"
+                            + " - NOT firing fluctuation events (last to finish: "
+                            + completedStructure.getName() + ")");
 
                     if (currentlySelectedStructures != null && !currentlySelectedStructures.isEmpty()) {
                         log.info("Currently selected structures: "
