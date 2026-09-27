@@ -69,6 +69,7 @@ import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.gui.correlation.CorrelationPanel;
 import cz.caver.nma.gui.correlation.CorrelationPlot;
 import cz.caver.nma.gui.correlation.CorrelationTopComponent;
+import cz.caver.nma.model.FluctuationMath;
 import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.ModeType;
@@ -11076,6 +11077,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return 0.0;
         }
 
+        // Divide each residue's raw contribution by its mass (WEBnma3 v3.6), same lookup and
+        // missing-mass handling as getNormalizedFluctuations; the sum over residues is unchanged.
+        NMAResult massNmaRes = getLatestCompletedNMAResultByStructure(struct).orElse(null);
+        Map<ResidueKey, Double> sphereMassMap = massNmaRes != null ? massNmaRes.getNMAs().getResidueMassHashMap() : null;
+
         // Use a safer stream approach with comprehensive null checking
         return modes.stream()
                 .mapToDouble(mode -> {
@@ -11096,7 +11102,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     LOG_NMA.debug("No fluctuation value for residue: " + res + " in mode: " + mode.getName());
                                     return 0.0;
                                 }
-                                return fluctValue;
+                                Double mass = sphereMassMap != null ? sphereMassMap.get(new ResidueKey(res)) : null;
+                                return FluctuationMath.byMass(fluctValue, mass);
                             })
                             .sum();
                 })
@@ -15544,6 +15551,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure structure = nma.getStructure();
         double fluctSum = 0d;
 
+        // Divide each residue's raw contribution by its mass (WEBnma3 v3.6), same lookup and
+        // missing-mass handling as getNormalizedFluctuations; the average over residues is unchanged.
+        NMAResult massNmaRes = getLatestCompletedNMAResultByStructure(structure).orElse(null);
+        Map<ResidueKey, Double> sphereMassMap = massNmaRes != null ? massNmaRes.getNMAs().getResidueMassHashMap() : null;
+
         // Check for cached fluctuation data
         Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
 
@@ -15575,7 +15587,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 Map<Residue, Double> nmaFluctMap = fluctMap.get(nma);
                 if (nmaFluctMap != null && nmaFluctMap.containsKey(residue)) {
-                    fluctSum += nmaFluctMap.get(residue);
+                    Double mass = sphereMassMap != null ? sphereMassMap.get(new ResidueKey(residue)) : null;
+                    fluctSum += FluctuationMath.byMass(nmaFluctMap.get(residue), mass);
                     validResidueCount++;
                 }
             }
@@ -33751,10 +33764,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .sorted()
                 .collect(Collectors.toList());
 
-        if (modeNumbers.size() > 5) {
-            // For large combinations, create compact key
+        if (modeNumbers.size() > 5 && FluctuationMath.isContiguous(modeNumbers)) {
+            // A contiguous run is uniquely identified by its endpoints
             return "combo_" + modeNumbers.get(0) + "_to_" + modeNumbers.get(modeNumbers.size() - 1);
         } else {
+            // List every mode so non-contiguous sets sharing endpoints get distinct keys
             return "combo_" + modeNumbers.stream()
                     .map(String::valueOf)
                     .collect(Collectors.joining("_"));
@@ -33775,7 +33789,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return cached;
         }
 
-        // Sum raw contributions: Σ_k (|u_ki|² / λ_k)
+        // Sum raw contributions: Σ_k (|u_ki|² / f_k²)
         Map<Residue, Double> summedRaw = new HashMap<>();
 
         for (NMA mode : modes) {
@@ -33787,33 +33801,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // Apply your published equation: F_i = (k_B T × summed_raw) / m_i
+        // WEBnma3 v3.6: F_i = sum over the selected modes of |u_ki|^2 / (f_k^2 * m_i), normalized
+        // to a sum of 100 (the k_B*T factor cancels under the normalization).
         NMAResult nmaRes = getLatestCompletedNMAResultByStructure(struct).orElse(null);
         if (nmaRes != null) {
             Map<ResidueKey, Double> residueMassMap = nmaRes.getNMAs().getResidueMassHashMap();
-            double temperature = nmaRes.getNMAs().getNMAList().get(0).getTemperature();
-            double kB_T = temperature; // Assuming kB = 1 in our units
-
             for (Map.Entry<Residue, Double> entry : summedRaw.entrySet()) {
                 Residue res = entry.getKey();
-                ResidueKey resKey = new ResidueKey(res);
-                Double mass = residueMassMap.get(resKey);
-                if (mass != null && mass != 0) {
-                    double F_i = (kB_T * entry.getValue()) / mass;
-                    summedRaw.put(res, F_i);
-                }
+                Double mass = residueMassMap.get(new ResidueKey(res));
+                summedRaw.put(res, FluctuationMath.byMass(entry.getValue(), mass));
             }
         }
 
-        // Normalize to sum=100 for display (Konrad paper likely normalizes to sum=1)
         double sum = summedRaw.values().stream().mapToDouble(Double::doubleValue).sum();
 
         Map<Residue, Double> normalized = new HashMap<>();
         if (sum > 0) {
             for (Map.Entry<Residue, Double> entry : summedRaw.entrySet()) {
-                // Scale to 100 for easier reading in UI
-                double normalizedVal = 100.0 * entry.getValue() / sum;
-                normalized.put(entry.getKey(), normalizedVal);
+                normalized.put(entry.getKey(), FluctuationMath.normalizedToSum100(entry.getValue(), sum));
             }
         }
 
@@ -37874,8 +37879,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Initialize raw per-mode storage
         initFluctuationMaps(structure, nmaRes);
 
-        // Get eigenvalues (needed for raw fluctuation formula)
-        List<Double> eigenvalues = nmaRes.getNMAs().omegaSqToLambda(
+        // Convert eigenvalues (omega^2) to mode frequencies f = sqrt(|omega^2|)/(2 pi) via omegaSqToLambda
+        List<Double> frequencies = nmaRes.getNMAs().omegaSqToLambda(
                 nmaRes.getNMAs().getEigenvalues());
 
         // Process modes sequentially, storing RAW contributions
@@ -37892,7 +37897,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         for (NMA mode : modesToProcess) {
             try {
                 // Store raw fluctuations for this mode
-                computeModeFluctuations(mode, structure, nmaRes, eigenvalues);
+                computeModeFluctuations(mode, structure, nmaRes, frequencies);
                 processedCount++;
 
                 // Log progress
@@ -37996,7 +38001,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private void computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, List<Double> eigenvalues) throws IOException {
+    private void computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, List<Double> frequencies) throws IOException {
         if (!mode.getIsVibrational()) {
             mode.rawModeToVibrational();
         }
@@ -38016,11 +38021,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 Vector3f modeVec = mode.getModeAtomMap().get(res.getAlphaCarbon());
                 if (modeVec != null) {
-                    double lambda = eigenvalues.get(mode.getNumber()); // λ = 4π²f²
-
-                    // Store RAW: |u|² / λ (NOT λ²!)
-                    // This gives the un-normalized contribution per published equation
-                    double rawContribution = modeVec.lengthSquared() / lambda;
+                    // WEBnma3 v3.6 fluc_disp.calc_fluc: per-mode contribution |u|^2 / f^2, where f
+                    // (omegaSqToLambda's output) is the mode frequency, so 1/f^2 is proportional to
+                    // 1/omega^2; the residue mass and the sum-to-100 normalization are applied downstream.
+                    double frequency = frequencies.get(mode.getNumber());
+                    double rawContribution = FluctuationMath.perModeContribution(modeVec.lengthSquared(), frequency);
                     modeRawFluctuations.put(res, rawContribution);
                 }
             }

@@ -41,6 +41,7 @@ import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.NMATopComponent;
 import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
+import cz.caver.nma.model.FluctuationMath;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.renderer.NMAActiveChainListener;
@@ -430,15 +431,12 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private StringBuilder getActiveModeStringBuider(Structure structure, StringBuilder sb) {
         TreeSet<NMA> activeModeSet = controller.getActiveModes(structure);
-        if (!activeModeSet.isEmpty() && activeModeSet.size() > 5) {
-            sb.append(activeModeSet.first().getNumber() + 1).append(" to ");
-            sb.append(activeModeSet.last().getNumber() + 1);
-        } else {
-            for (NMA nma : controller.getActiveModes(structure)) {
-                sb.append(nma.getNumber() + 1).append(", ");
-            }
-            sb.setLength(sb.length() - 2);
+        List<Integer> modeNumbers = new ArrayList<>();
+        for (NMA nma : activeModeSet) {
+            modeNumbers.add(nma.getNumber() + 1);
         }
+        // "a to b" only for more than five contiguous modes; otherwise list the modes (see FluctuationMath)
+        sb.append(FluctuationMath.modeRangeLabel(modeNumbers));
         return sb;
     }
 
