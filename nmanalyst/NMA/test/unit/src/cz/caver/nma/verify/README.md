@@ -251,25 +251,31 @@ several.
 
 ## Re-verify at any time
 
-1. On the shipping build, load
-   `NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_4.cws`.
+1. On the shipping build, load the manifest's `source.workspace`,
+   `NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_6.cws`.
 
-   **Not the workspace named in the manifest's `source.workspace`.** That key
-   names `..._SNMV-CNMV_Fig-2_TEST_6-1.cws`, and its stored CNMV differs from the
-   golden in ALL FOUR columns (overlap maxRel 0.998), so it is not the save the
-   golden came from. Measured across every 4TPO save on disk, only
-   `..._new-build_fixed-sphere-radius_4.cws` reproduces the golden `IDENTICAL`,
-   CRC32 and phase floats included; the other amplitude-6 saves match on `overlap`
-   and `fluctuation` but differ on `radius`/`radiusChange`, exactly as the
-   manifest's own `d3dc7bef` note describes for pre-switch data. The manifest key
-   is left untouched here; correcting it is a fixture edit.
+   Since the **2026-09-28 re-baseline** this IS the save the golden came from: it
+   reproduces the golden `IDENTICAL`, CRC32 and phase floats included. The manifest
+   keeps two earlier values for recognition only: `source.workspace.superseded`
+   (`..._fixed-sphere-radius_4.cws`, the pre-rebaseline byte source, IDENTICAL at
+   `f05b38a9c`) and `source.workspace.superseded.original`
+   (`..._SNMV-CNMV_Fig-2_TEST_6-1.cws`, an even earlier value corrected as WRONG,
+   overlap maxRel 0.998). Neither is the current source.
 2. Confirm the log reports reference snapshot ID 4 and
    `sphere[0]=(50.137,20.023,71.007,r=3.130)`.
-3. Recompute the CNMV for modes `[10, 21, 22, 29, 48, 73]` at the SCREENING
-   amplitude 6 (this defeats the cache). Two controls are irrelevant here: the
+3. Recompute the CNMV for modes `[10, 21, 22, 29, 48, 73]` at amplitude 6. A compute
+   done right after a load returns the CACHED chart, so it does NOT defeat the cache:
+   set the CNMV chart-amplitude to 7 and compute, then back to 6 and compute. Since
+   `d0994a69b` the CNMV has its OWN chart-amplitude field
+   (`NMAController.cnmvChartAmplitude`, default 5.0) that reaches the chart through
+   `screeningAmplitudeFor(true)` and therefore `TunnelChartResult`'s cache identity,
+   so it MUST read 6, and a fresh compute logs `CNMV amplitude scaling: raw=6.0`
+   (a `raw=5.0` means the field was left at its default and the `.dat` is wrong),
+   along with `No matching TunnelChartResult found, using new one`, `amplitude=6.0`
+   and `CNMV: Using reference snapshot ID=4`. Two controls remain irrelevant: the
    wall-sway checkbox, because the persisted `.dat` always stores the deformation
-   value, and the CNMV conformer amplitude, which is read only by
-   `ModeTrajectory` and never by the chart.
+   value, and the CNMV TRAJECTORY/conformer amplitude, which `ModeTrajectory` reads
+   and no chart path does (distinct from the chart-amplitude field above).
 4. Save, so the `.dat` and `.dat.sphere` are written into the workspace's nested
    `data` zip under `outp/`.
 5. Run the comparison straight against the saved workspace — no extraction by
