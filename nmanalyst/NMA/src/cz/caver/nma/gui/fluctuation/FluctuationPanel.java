@@ -435,8 +435,16 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         for (NMA nma : activeModeSet) {
             modeNumbers.add(nma.getNumber() + 1);
         }
-        // "a to b" only for more than five contiguous modes; otherwise list the modes (see FluctuationMath)
-        sb.append(FluctuationMath.modeRangeLabel(modeNumbers));
+        String label = FluctuationMath.modeRangeLabel(modeNumbers);
+        sb.append(label);
+        // When the title summarises the modes ("N modes between A and B, not contiguous"), the
+        // individual modes are no longer on the title. Keep the full compressed list reachable in
+        // the application log. A JFreeChart title tooltip is deliberately not used: a ChartPanel
+        // title tooltip competes with the per-data-point tooltips this panel already shows.
+        if (label.endsWith("not contiguous")) {
+            LOG_FLUCTS.info("Fluctuation chart title summarised " + modeNumbers.size()
+                    + " modes; full list: " + FluctuationMath.modeRangeLabelFull(modeNumbers));
+        }
         return sb;
     }
 

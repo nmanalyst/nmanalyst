@@ -36,7 +36,9 @@ import cz.caver.nma.gui.fluctuation.FluctuationTopComponent;
 import cz.caver.nma.gui.swing.ColorSwatchIcon;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.FluctuationMath;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.util.ModeIndexManager;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
@@ -571,6 +573,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                     // After setting the initial slider values
                     initializeSpinners();
+
+                    // The widget and its spinners now show the restored slider range (the span the
+                    // "Set mode range slider for" log line reports). Seed the handler's previous
+                    // values to the same range so a later move compares against what is shown, not
+                    // the widget's default; and, without a modal dialog, tell the user when the
+                    // active set does not fill that whole range.
+                    nmaController.getInitialLowerSliderValueMapByStruct().put(selectedStructure, lowerValue);
+                    nmaController.getInitialUpperSliderValueMapByStruct().put(selectedStructure, upperValue);
+                    NMACombination restoredCombination = nmaController.getActiveCombinationByStruct(selectedStructure);
+                    if (restoredCombination != null
+                            && nmaController.isDiscontinuousCombinationNmaSet(restoredCombination.getNmaSet())) {
+                        callDiscontinuousCombinationMessage(restoredCombination);
+                    }
 
                     // Update the NMA list models
                     updateNMALists(selectedStructure);
@@ -1854,33 +1869,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             return "No modes selected";
         }
 
-        if (modeNumbers.size() == 1) {
-            return "Mode " + modeNumbers.get(0);
+        // Same run compression as the chart title (maximal runs of three or more consecutive modes
+        // as "a to b", every other mode listed), but with the "Mode(s)" wording and no eight-item
+        // summary: a hover tooltip can be as long as it needs to be.
+        List<String> tokens = new ArrayList<>();
+        for (String item : FluctuationMath.compressRuns(modeNumbers)) {
+            tokens.add(item.indexOf(" to ") >= 0 ? "Modes " + item : "Mode " + item);
         }
-
-        List<String> ranges = new ArrayList<>();
-        int start = modeNumbers.get(0);
-        int prev = start;
-
-        for (int i = 1; i <= modeNumbers.size(); i++) {
-            if (i == modeNumbers.size() || modeNumbers.get(i) != prev + 1) {
-                if (start == prev) {
-                    ranges.add("Mode " + start);
-                } else if (start == prev - 1) {
-                    ranges.add("Mode " + start + ", Mode " + prev);
-                } else {
-                    ranges.add("Modes " + start + " to " + prev);
-                }
-                if (i < modeNumbers.size()) {
-                    start = modeNumbers.get(i);
-                    prev = start;
-                }
-            } else {
-                prev = modeNumbers.get(i);
-            }
-        }
-
-        return String.join(", ", ranges);
+        return String.join(", ", tokens);
     }
 
     Set<Integer> getTargetIndicesForTestListSel(NMA activeMode, NMACombination activeComb) {
@@ -4760,13 +4756,19 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaCombinationModeSet = activeComb.getNmaSet();
             }
 
-            if (nmaCombinationModeSet != null) {
-                newModeList.set(nmaController.useSavedDiscontinuousCombOrReloadFromSlider(structure, nmaCombinationModeSet,
-                        lowerValue, upperValue));
-            } else {
-                // Default to the range slider values
-                newModeList.set(nmaController.loadModesFromSliderRange(structure, lowerValue/* - 1*/, upperValue));
-            }
+            // A slider move sets the active combination to EXACTLY the contiguous range
+            // [lowerValue, upperValue], widening or narrowing, whatever the prior (possibly
+            // discontinuous) active set was. ModeIndexManager.activeModesForSliderMove is the rule;
+            // loadModesFromSliderRange realises those mode numbers as this structure's NMA objects.
+            List<Integer> oldActiveNumbers = nmaCombinationModeSet == null
+                    ? Collections.<Integer>emptyList()
+                    : nmaCombinationModeSet.stream().map(m -> m.getNumber() + 1).collect(Collectors.toList());
+            List<Integer> exactRange = ModeIndexManager.activeModesForSliderMove(
+                    oldActiveNumbers, lowerValue, upperValue);
+            newModeList.set(exactRange.isEmpty()
+                    ? new ArrayList<NMA>()
+                    : nmaController.loadModesFromSliderRange(structure,
+                            exactRange.get(0), exactRange.get(exactRange.size() - 1)));
         }
 
         handleSliderInteractionSubMethod(structure, newModeList, lowerValue, upperValue);

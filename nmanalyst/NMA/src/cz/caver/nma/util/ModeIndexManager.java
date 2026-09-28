@@ -176,4 +176,24 @@ public final class ModeIndexManager {
         }
         return indices;
     }
+
+    /**
+     * The active modes after a mode-range slider move: exactly the contiguous range from the lower
+     * to the upper slider value, inclusive, whatever the prior active set was (widening or
+     * narrowing). The prior set is passed only to make the discard explicit; it is intentionally
+     * ignored, which is the fix for the discontinuous-union growth of the old slider handler.
+     *
+     * @param oldActiveModeNumbers the modes active before the move (ignored: the move replaces them)
+     * @param lowerValue the slider's lower value (1-based mode number)
+     * @param upperValue the slider's upper value (1-based mode number)
+     * @return the mode numbers lowerValue..upperValue inclusive, or an empty list if lowerValue &gt; upperValue
+     */
+    public static java.util.List<Integer> activeModesForSliderMove(
+            java.util.Collection<Integer> oldActiveModeNumbers, int lowerValue, int upperValue) {
+        java.util.List<Integer> result = new java.util.ArrayList<>();
+        for (int m = lowerValue; m <= upperValue; m++) {
+            result.add(m);
+        }
+        return result;
+    }
 }

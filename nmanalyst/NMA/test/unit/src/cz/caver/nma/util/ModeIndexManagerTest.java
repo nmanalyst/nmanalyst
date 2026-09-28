@@ -87,4 +87,46 @@ public class ModeIndexManagerTest {
         assertTrue(ModeIndexManager.computeSelectedIndices(
                 Arrays.asList(1, 2, 3), null).isEmpty());
     }
+
+    // ---- activeModesForSliderMove (a slider move sets EXACTLY the range) ----
+
+    @Test
+    public void sliderMoveSetsExactlyTheRangeAndDropsOldDiscontinuousSet() {
+        // The _H active set that the 28-Sep session started from (1-based).
+        java.util.List<Integer> oldActive = Arrays.asList(11, 33, 36, 61, 63, 69);
+        java.util.List<Integer> got = ModeIndexManager.activeModesForSliderMove(oldActive, 7, 106);
+        assertEquals(100, got.size());
+        assertEquals(Integer.valueOf(7), got.get(0));
+        assertEquals(Integer.valueOf(106), got.get(got.size() - 1));
+        // The exact holes Pierre saw (display modes 8, 9, 10, 12..32) are now PRESENT.
+        assertTrue(got.contains(8));
+        assertTrue(got.contains(9));
+        assertTrue(got.contains(10));
+        assertTrue(got.contains(20));
+        assertTrue(got.contains(32));
+    }
+
+    @Test
+    public void narrowingMoveSetsExactlyTheNarrowerRange() {
+        java.util.List<Integer> oldActive = Arrays.asList(11, 33, 36, 61, 63, 69);
+        java.util.List<Integer> got = ModeIndexManager.activeModesForSliderMove(oldActive, 30, 70);
+        assertEquals(41, got.size());
+        assertEquals(Integer.valueOf(30), got.get(0));
+        assertEquals(Integer.valueOf(70), got.get(got.size() - 1));
+        // Old-set members outside the new range are gone; every mode of [30, 70] is present.
+        assertFalse(got.contains(11));
+        assertTrue(got.contains(30));
+        assertTrue(got.contains(70));
+    }
+
+    @Test
+    public void movingBetweenTwoRangesIgnoresTheStartRange() {
+        // From a 7..33 range to 7..106 gives exactly 7..106, whatever the start range was.
+        java.util.List<Integer> from7to33 = ModeIndexManager.activeModesForSliderMove(
+                Collections.<Integer>emptyList(), 7, 33);
+        java.util.List<Integer> got = ModeIndexManager.activeModesForSliderMove(from7to33, 7, 106);
+        assertEquals(100, got.size());
+        assertEquals(Integer.valueOf(7), got.get(0));
+        assertEquals(Integer.valueOf(106), got.get(got.size() - 1));
+    }
 }

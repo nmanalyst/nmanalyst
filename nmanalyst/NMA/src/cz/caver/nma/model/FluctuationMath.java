@@ -57,9 +57,21 @@ public final class FluctuationMath {
         return n > 0 && sortedModeNumbers.get(n - 1) - sortedModeNumbers.get(0) + 1 == n;
     }
 
+    /** Up to this many modes are printed one by one, with no run compression, as before. */
+    public static final int MAX_LISTED_MODES = 5;
+
+    /** A maximal run of this many consecutive modes or more is collapsed to "a to b". */
+    public static final int RUN_COLLAPSE_MIN = 3;
+
+    /** Above this many printed items (a run counting as one) the title is summarised. */
+    public static final int MAX_LABEL_ITEMS = 8;
+
     /**
-     * The chart-title label for a set of (1-based) mode numbers: "a to b" only for more than five
-     * contiguous modes; otherwise the modes listed, comma separated, as for five or fewer.
+     * The chart-title label for a set of (1-based) mode numbers. Up to {@value #MAX_LISTED_MODES}
+     * modes are listed one by one. A larger set has each maximal run of {@value #RUN_COLLAPSE_MIN}
+     * or more consecutive modes printed as "a to b" and every other mode as a number, joined by
+     * commas (for example "7, 11, 33 to 106" or "7 to 11, 33 to 106"). Above {@value #MAX_LABEL_ITEMS}
+     * printed items the title reads "N modes between A and B, not contiguous".
      */
     public static String modeRangeLabel(List<Integer> modeNumbers) {
         if (modeNumbers.isEmpty()) {
@@ -67,10 +79,59 @@ public final class FluctuationMath {
         }
         List<Integer> sorted = new ArrayList<>(modeNumbers);
         Collections.sort(sorted);
-        int n = sorted.size();
-        if (n > 5 && isContiguous(sorted)) {
-            return sorted.get(0) + " to " + sorted.get(n - 1);
+        if (sorted.size() <= MAX_LISTED_MODES) {
+            return sorted.stream().map(String::valueOf).collect(Collectors.joining(", "));
         }
-        return sorted.stream().map(String::valueOf).collect(Collectors.joining(", "));
+        List<String> items = compressRuns(sorted);
+        if (items.size() > MAX_LABEL_ITEMS) {
+            return sorted.size() + " modes between " + sorted.get(0)
+                    + " and " + sorted.get(sorted.size() - 1) + ", not contiguous";
+        }
+        return String.join(", ", items);
+    }
+
+    /**
+     * The full compressed list a summarised title stands for, with no item cap: the same run
+     * compression as {@link #modeRangeLabel} but never the "not contiguous" summary. Used to keep
+     * the individual modes reachable (in the log) when the title summarises them.
+     */
+    public static String modeRangeLabelFull(List<Integer> modeNumbers) {
+        if (modeNumbers.isEmpty()) {
+            return "";
+        }
+        List<Integer> sorted = new ArrayList<>(modeNumbers);
+        Collections.sort(sorted);
+        if (sorted.size() <= MAX_LISTED_MODES) {
+            return sorted.stream().map(String::valueOf).collect(Collectors.joining(", "));
+        }
+        return String.join(", ", compressRuns(sorted));
+    }
+
+    /**
+     * Renders a sorted (ascending) mode-number list as items: a maximal run of
+     * {@value #RUN_COLLAPSE_MIN} or more consecutive modes becomes one "a to b" item, every other
+     * mode becomes its own number item (e.g. {7, 11, 33..106} to ["7", "11", "33 to 106"]). Assumes
+     * the input is sorted ascending. Shared by the chart title and NMATopComponent.formatModeInfo.
+     */
+    public static List<String> compressRuns(List<Integer> sortedModeNumbers) {
+        List<String> items = new ArrayList<>();
+        int n = sortedModeNumbers.size();
+        int i = 0;
+        while (i < n) {
+            int runStart = i;
+            while (i + 1 < n && sortedModeNumbers.get(i + 1).intValue() == sortedModeNumbers.get(i).intValue() + 1) {
+                i++;
+            }
+            int runLen = i - runStart + 1;
+            if (runLen >= RUN_COLLAPSE_MIN) {
+                items.add(sortedModeNumbers.get(runStart) + " to " + sortedModeNumbers.get(i));
+            } else {
+                for (int j = runStart; j <= i; j++) {
+                    items.add(String.valueOf(sortedModeNumbers.get(j)));
+                }
+            }
+            i++;
+        }
+        return items;
     }
 }

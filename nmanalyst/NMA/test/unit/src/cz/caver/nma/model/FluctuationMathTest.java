@@ -70,4 +70,44 @@ public class FluctuationMathTest {
     public void fiveOrFewerModesAreListed() {
         assertEquals("7, 8, 9", FluctuationMath.modeRangeLabel(Arrays.asList(7, 8, 9)));
     }
+
+    @Test
+    public void singletonsThenLongRunCompress() {
+        // 7, 11 and 33..106 -> two singletons and one run
+        List<Integer> modes = new ArrayList<>(Arrays.asList(7, 11));
+        for (int m = 33; m <= 106; m++) {
+            modes.add(m);
+        }
+        assertEquals("7, 11, 33 to 106", FluctuationMath.modeRangeLabel(modes));
+    }
+
+    @Test
+    public void twoRunsCompress() {
+        // 7..11 and 33..106 -> two runs
+        List<Integer> modes = new ArrayList<>();
+        for (int m = 7; m <= 11; m++) {
+            modes.add(m);
+        }
+        for (int m = 33; m <= 106; m++) {
+            modes.add(m);
+        }
+        assertEquals("7 to 11, 33 to 106", FluctuationMath.modeRangeLabel(modes));
+    }
+
+    @Test
+    public void shortRunListedLongRunCompressed() {
+        // 7, 8 (a run of two, listed) and 20..30 (a run of eleven, collapsed)
+        List<Integer> modes = new ArrayList<>(Arrays.asList(7, 8));
+        for (int m = 20; m <= 30; m++) {
+            modes.add(m);
+        }
+        assertEquals("7, 8, 20 to 30", FluctuationMath.modeRangeLabel(modes));
+    }
+
+    @Test
+    public void moreThanEightItemsSummarise() {
+        // Nine scattered singletons -> the summary form (nine printed items, above the limit of eight)
+        assertEquals("9 modes between 7 and 23, not contiguous",
+                FluctuationMath.modeRangeLabel(Arrays.asList(7, 9, 11, 13, 15, 17, 19, 21, 23)));
+    }
 }
