@@ -312,6 +312,7 @@ import com.caversoft.structure.StructureElement;
 import cz.caver.nma.gui.correlation.RenderingProgressManager;
 import cz.caver.nma.util.LoadingContextManager;
 import cz.caver.nma.util.ModeIndexManager;
+import cz.caver.nma.util.ModeSelectionMarks;
 import cz.caver.nma.util.SelectionBatchProcessor;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import java.awt.GraphicsConfiguration;
@@ -26180,23 +26181,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        // NEW: Check if we're transitioning from deselected combination mode to single selection
-        NMACombination activeComb = getActiveCombinationByStruct(struct);
-        if (shouldBeSelected && activeComb != null && activeComb.getNmaSet().contains(nma)) {
-            // This mode is being selected but it's part of a combination
-            // Check if it was deselected due to visual clutter
-            boolean wasDeselectedForClutter = shouldDeselectAllChartHeaders(struct, activeComb.getNmaSet());
-
-            if (wasDeselectedForClutter) {
-                LOG_NMA.info("Mode " + nma.getName()
-                        + " being selected from deselected combination - transitioning to single mode");
-
-                // Transition to single mode selection
-                handleChartHeaderModeSelection(struct, nma);
-                return;  // handleChartHeaderModeSelection will do the list sync
-            }
-        }
-
         // Normal synchronization logic continues...
         ListModel<NMA> model = list.getModel();
         int index = -1;
@@ -26241,6 +26225,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (checkModeObjectsSelectedForCombination) {
             checkModeObjectSelectedFromNmaListSelForCombinationByStruct(struct, null);
         }
+
+        // The single mode is gone, so the active set changed: every header mark follows it.
+        refreshHeaderMarks(struct);
 
         // CRITICAL: Skip automatic coloring during workspace loading
         if (!isInWorkspaceLoadingContext) {
@@ -26771,6 +26758,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // 4. Clear the mode combination nma list without any change event
         removeActiveCombination(struct, false);
 
+        // 4b. The active set is now this one mode: every header mark follows it
+        refreshHeaderMarks(struct);
+
         // 5. Fire events
         if (isActiveNmaChangedFired) {
             fireActiveNMAsChangedEvent(nma);
@@ -27229,32 +27219,142 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Applies the runtime selection logic to determine if modes should be
-     * selected or deselected based on chart column coverage
+     * Brings the SNMV header marks in line with the structure's active set. The mark of a mode is
+     * true exactly when the mode is active, whatever the chart shows: there is no longer a rule that
+     * clears every mark when the active modes cover all displayed columns. The combination passed
+     * is not what the marks come from, {@link #refreshHeaderMarks} reads the whole active set.
      */
     private void applyRuntimeSelectionLogic(Structure struct, NMACombination combination) {
-        if (combination == null || combination.getNmaSet().isEmpty()) {
+        refreshHeaderMarks(struct);
+    }
+
+    /**
+     * Guards the flag writes of {@link #refreshHeaderMarks} so two threads cannot interleave the
+     * writes of two different active sets.
+     */
+    private final Object headerMarksLock = new Object();
+
+    /**
+     * Makes the blue mark of every SNMV column header equal to the structure's ACTIVE set: a mode's
+     * flag is true exactly when the mode is active (the modes of the active combination, else the
+     * active single mode), and false for every other mode of the structure. The two never both stay
+     * set; they coexist only inside {@link #setActiveCombinationByStruct}, between the write of the
+     * new combination and the removal of the old single mode, and the combination is then the new
+     * active set.
+     * <p>
+     * The mark is the per-mode flag {@code NMA.selected}, read by the header renderer through the
+     * objects of {@link #getNmaListByStruct}. It is a second copy of the active set, so it is
+     * rewritten here for EVERY mode, not only for the modes of the old and new set: a writer that
+     * cleared only those left stale marks on the modes in neither. The active set is compared by
+     * mode NUMBER, and the flags are written on the objects of the structure's mode list, so the
+     * marks stay right even when the active set holds the objects of a different NMA result (a chain
+     * change that restores a cached result installs that result without replacing the list).
+     * <p>
+     * Every write goes through {@link #toggleModeIfNotSelDeselectedWithoutSelEvent}, the silent
+     * primitive: no selection event fires, so a refresh cannot start a second change of the active
+     * set or loop. The header is repainted once afterwards. During a workspace load the primitive
+     * would only record the change for the batch processor, so nothing is written then; the load
+     * ends with one refresh per structure ({@link #refreshHeaderMarksForLoadedStructures}).
+     *
+     * @param struct the structure whose header marks to refresh
+     */
+    public void refreshHeaderMarks(Structure struct) {
+        if (struct == null) {
+            return;
+        }
+        if (loadingContextManager.shouldDeferSelection() || isGlobalLoadingFromWorkspace()) {
+            LOG_NMA.debug("Header marks for " + struct.getName()
+                    + " not refreshed during workspace loading; refreshed when the load ends");
             return;
         }
 
-        // Check if we should deselect all for visual clutter
-        boolean shouldDeselectAll = shouldDeselectAllChartHeaders(struct, combination.getNmaSet());
+        NMACombination activeCombination = getActiveCombinationByStruct(struct);
+        NMA activeMode = getActiveModeByStruct(struct);
+        List<NMA> activeNmas = new ArrayList<>();
+        if (activeCombination != null && !activeCombination.getNmaSet().isEmpty()) {
+            activeNmas.addAll(activeCombination.getNmaSet());
+        } else if (activeMode != null) {
+            activeNmas.add(activeMode);
+        }
+        Set<Integer> activeNumbers = new HashSet<>();
+        for (NMA nma : activeNmas) {
+            activeNumbers.add(nma.getNumber());
+        }
 
-        LOG_NMA.debug("Runtime selection logic for " + struct.getName()
-                + ": " + combination.getNmaSet().size() + " modes, deselect all: " + shouldDeselectAll);
+        // The objects the header renderer reads, plus the active ones (the same objects, except
+        // after a chain change that restored a cached result). By identity: two objects of the same
+        // number are two different flags.
+        Set<NMA> targets = Collections.newSetFromMap(new IdentityHashMap<NMA, Boolean>());
+        List<NMA> headerModes = getNmaListByStruct(struct);
+        if (headerModes != null) {
+            targets.addAll(headerModes);
+        }
+        targets.addAll(activeNmas);
+        targets.remove(null);
 
-        // Apply selection state to each NMA object (for chart display)
-        for (NMA nma : combination.getNmaSet()) {
-            boolean targetState = !shouldDeselectAll;
-            if (nma.isSelected() != targetState) {
-                toggleModeIfNotSelDeselectedWithoutSelEvent(nma, targetState);
+        Set<Integer> allNumbers = new HashSet<>();
+        for (NMA nma : targets) {
+            allNumbers.add(nma.getNumber());
+        }
+        Set<Integer> marked = ModeSelectionMarks.marked(allNumbers, activeNumbers);
+
+        synchronized (headerMarksLock) {
+            for (NMA nma : targets) {
+                boolean shouldBeMarked = marked.contains(nma.getNumber());
+                if (nma.isSelected() != shouldBeMarked) {
+                    toggleModeIfNotSelDeselectedWithoutSelEvent(nma, shouldBeMarked);
+                }
             }
         }
 
-        // Refresh chart if needed
+        LOG_NMA.debug("Header marks for " + struct.getName() + ": "
+                + ModeSelectionMarks.describeMarks(marked) + " (" + marked.size() + " modes)");
+
         NMADataset dataset = getDataset(NMADataType.NMA);
         if (dataset != null) {
             dataset.repaintJFreeChart();
+        }
+    }
+
+    /**
+     * The mode numbers ({@code NMA.getNumber()}, zero-based) of the active set a workspace stored for
+     * one structure: its active single mode, else the modes of its active combination, else none.
+     * That is the precedence the workspace was saved with and is restored with.
+     */
+    private static Set<Integer> storedActiveModeNumbers(StorableNMAResultsAndActiveModes stored,
+            StorableStructure key) {
+        Set<Integer> numbers = new TreeSet<>();
+        StorableNMA mode = stored.activeStorableModes == null ? null : stored.activeStorableModes.get(key);
+        StorableNMACombination combination = stored.activeStorableCombinations == null
+                ? null : stored.activeStorableCombinations.get(key);
+        if (mode != null) {
+            numbers.add(mode.number);
+        } else if (combination != null && combination.nmaNumbers != null) {
+            for (Integer number : combination.nmaNumbers) {
+                if (number != null) {
+                    numbers.add(number);
+                }
+            }
+        }
+        return numbers;
+    }
+
+    /**
+     * Runs {@link #refreshHeaderMarks} once for every structure that has a mode list. Called when a
+     * workspace load ends, after the loading flags are cleared, because refreshes requested while
+     * they were set were skipped.
+     */
+    private void refreshHeaderMarksForLoadedStructures() {
+        for (Structure struct : new ArrayList<>(structureController.getStructures())) {
+            if (struct != null && getNmaListByStruct(struct) != null) {
+                try {
+                    refreshHeaderMarks(struct);
+                } catch (RuntimeException ex) {
+                    // A failed refresh must not abort the end of the load.
+                    LOG_NMA.error("Header marks refresh after workspace load failed for "
+                            + struct.getName(), ex);
+                }
+            }
         }
     }
 
@@ -27296,25 +27396,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         try {
             Set<NMA> modesInCombination = activeCombination.getNmaSet();
 
-            // Check if we should deselect all based on chart columns
-            boolean shouldDeselectAll = shouldDeselectAllChartHeaders(structure, modesInCombination);
-
             // First, set all NMA internal states without ANY event processing
             for (NMA nma : modesInCombination) {
                 if (nma == null) {
                     continue;
                 }
 
-                boolean targetState = !shouldDeselectAll;
-                if (nma.isSelected() != targetState) {
+                if (!nma.isSelected()) {
                     // Directly set the internal flag - we need to bypass setSelected entirely
-                    setNMASelectionDirectly(nma, targetState);
-                    LOG_NMA.debug("Direct-set NMA " + nma.getName() + " to selected=" + targetState);
+                    setNMASelectionDirectly(nma, true);
+                    LOG_NMA.debug("Direct-set NMA " + nma.getName() + " to selected=true");
                 }
             }
 
             // Second, update the JList in one batch operation
-            updateJListForCombination(structure, modesInCombination, !shouldDeselectAll);
+            updateJListForCombination(structure, modesInCombination, true);
 
             // Third, single chart refresh
             forceChartDisplayRefresh(structure, NMADataType.NMA);
@@ -27323,55 +27419,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // ALWAYS clear the flag for this thread
             setReassertingSelections(false);
         }
-    }
-
-    /**
-     * Determines if all chart headers should be deselected based on the display
-     * rule
-     */
-    private boolean shouldDeselectAllChartHeaders(Structure structure, Set<NMA> modesInCombination) {
-        NMADataset nmaDataset = getDataset(NMADataType.NMA);
-        if (nmaDataset == null) {
-            LOG_NMA.debug("No NMA dataset available - not deselecting modes");
-            return false;
-        }
-
-        List<PropertyValue_OLD> columnsDisplayed = nmaDataset.getColumnKeys();
-        if (columnsDisplayed == null || columnsDisplayed.isEmpty()) {
-            LOG_NMA.debug("No chart columns displayed - not deselecting modes");
-            return false;
-        }
-
-        int displayedCount = columnsDisplayed.size();
-
-        // NEW LOGIC: Check if every column corresponds to a mode in the combination
-        // Get the actual mode numbers displayed in the chart
-        Set<Integer> displayedModeNumbers = new HashSet<>();
-        for (Object col : columnsDisplayed) {
-            if (col instanceof PropertyValue_OLD) {
-                PropertyValue_OLD prop = (PropertyValue_OLD) col;
-                displayedModeNumbers.add(prop.doubleValue().intValue());
-            }
-        }
-
-        // Get mode numbers from the combination
-        Set<Integer> combinationModeNumbers = modesInCombination.stream()
-                .map(NMA::getNumber)
-                .collect(Collectors.toSet());
-
-        // Check if ALL displayed columns are in the combination
-        boolean allColumnsInCombination = displayedModeNumbers.stream()
-                .allMatch(combinationModeNumbers::contains);
-
-        // Only deselect if ALL columns would be selected AND there are columns to display
-        boolean shouldDeselect = allColumnsInCombination && displayedCount > 0;
-
-        LOG_NMA.debug("Chart columns: " + displayedModeNumbers
-                + ", Combination modes: " + combinationModeNumbers
-                + ", All columns in combination: " + allColumnsInCombination
-                + ", Deselect all: " + shouldDeselect);
-
-        return shouldDeselect;
     }
 
     /**
@@ -27686,49 +27733,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        // Get selected indices from testListSel (the new primary source)
-        Set<Integer> selectedIndices = getTestListSelIndexSetByStruct(struct);
-
-        // Get number of columns displayed in SingleNMA chart
-        NMADataset nmaDataset = getDataset(NMADataType.NMA);
-
-        if (nmaDataset != null && selectedIndices != null) {
-            List<PropertyValue_OLD> columnsDisplayed = nmaDataset.getColumnKeys();
-
-            // Count how many of the first N indices (displayed columns) are selected
-            boolean allDisplayedAreSelected = true;
-            for (PropertyValue_OLD propCol : columnsDisplayed) {
-                if (!selectedIndices.contains(propCol.doubleValue().intValue())) {
-                    allDisplayedAreSelected = false;
-                    break;
-                }
-            }
-
-            // If ALL displayed columns would be selected, deselect them (avoid clutter)
-            // Otherwise, select the modes that should be highlighted
-            boolean shouldDeselectAll = (allDisplayedAreSelected && columnsDisplayed.size() > 0);
-
-            if (shouldDeselectAll) {
-                // Deselect all modes in the combination to avoid visual clutter
-                activeComb.getNmaSet().forEach(nma
-                        -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, false));
-            } else {
-                // Select only the modes that are both in the combination AND displayed
-                Set<NMA> activeCombNmas = activeComb.getNmaSet();
-
-                // For each mode in the combination, check if it should be selected
-                for (NMA nma : activeCombNmas) {
-                    // Check if this mode is within the displayed range
-                    /*int modeIndex = nma.getNumber(); // 0-based
-                    boolean isDisplayed = modeIndex < columnsDisplayed.size();*/
-
-                    // Select if it's displayed and part of the selection
-                    // Deselect if it's not displayed or if we're avoiding clutter
-                    boolean shouldSelect = /*isDisplayed &&*/ !shouldDeselectAll;
-                    toggleModeIfNotSelDeselectedWithoutSelEvent(nma, shouldSelect);
-                }
-            }
-        }
+        // Every member of the active combination carries its mark, whatever the chart shows. (A rule
+        // used to clear them all when the members covered every displayed column.)
+        activeComb.getNmaSet().forEach(nma
+                -> toggleModeIfNotSelDeselectedWithoutSelEvent(nma, true));
     }
 
     /**
@@ -27904,11 +27912,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void removeActiveCombination(Structure struct, boolean isActiveNmaCombinationChangedFired) {
+        boolean removed = false;
         synchronized (activeCombinationStructMap) {
             NMACombination activeCombination = getActiveCombinationByStruct(struct);
             if (activeCombination != null) {
                 // Remove the active combination
                 activeCombinationStructMap.remove(struct);
+                removed = true;
 
                 // Fire event if required
                 if (isActiveNmaCombinationChangedFired) {
@@ -27923,6 +27933,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     getDataset(NMADataType.NMA).repaintJFreeChart();
                 }
             }
+        }
+        // Outside the monitor: the flag writes fire selection events. The active set changed, so
+        // every header mark follows it (no mark stays behind for a mode of the removed combination).
+        if (removed) {
+            refreshHeaderMarks(struct);
         }
     }
 
@@ -28038,6 +28053,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void addAllToActiveCombinationByStruct(Structure struct, List<NMA> nmaListForStruct) {
         getActiveCombinationByStruct(struct).addToNmaSet(nmaListForStruct);
+        // The active combination grew in place: every header mark follows the new set.
+        refreshHeaderMarks(struct);
     }
 
     public TreeSet<NMA> getActiveModes(Structure struct) {
@@ -37769,6 +37786,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Clear active mode/combination
         activeModeStructMap.remove(structure);
         activeCombinationStructMap.remove(structure);
+        // Nothing is active now, so no header carries a mark.
+        refreshHeaderMarks(structure);
 
         testListSelIndexMapByStruct.remove(structure);
 
@@ -37812,6 +37831,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " for chains " + resultChains);
             } else {
                 activeModeStructMap.remove(structure);
+                refreshHeaderMarks(structure);
                 LOG_NMA.warn("Active mode " + modeNumber
                         + " not available in result for chains " + resultChains + " - cleared");
             }
@@ -37846,6 +37866,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 getActiveCombinationStructMap().put(structure, newCombination);
+                refreshHeaderMarks(structure);
                 LOG_NMA.info("Restored active combination with " + newModes.size()
                         + " modes for chains " + resultChains);
             } else {
@@ -39134,12 +39155,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 normalModeLoadingCompleteByStructure.put(structure.get(), new AtomicBoolean(false));
                 storableStructuresWithNMAResult.add(new AbstractMap.SimpleEntry<>(entry.getKey(), structure.get()));
 
-                // Set slider range if valid
-                if (snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMax != null
-                        && snmar.sliderNmaRangeMin != 0 && snmar.sliderNmaRangeMax != 0) {
-                    setModeRangeSliderValue(structure.get(), snmar.sliderNmaRangeMin, snmar.sliderNmaRangeMax);
+                // Set slider range if valid. The slider and its spinners show the span of the
+                // active set this workspace restores (first to last active mode), the range they
+                // would show had the set been chosen in the session, and not the range saved
+                // beside it: the two differ when the workspace was saved with the slider out of step.
+                // With no active set stored, the saved range is what is set. The log line reports
+                // what is set.
+                boolean savedRangeValid = snmar.sliderNmaRangeMin != null && snmar.sliderNmaRangeMax != null
+                        && snmar.sliderNmaRangeMin != 0 && snmar.sliderNmaRangeMax != 0;
+                int[] restoredSpan = ModeSelectionMarks.spanFor(
+                        storedActiveModeNumbers(storableDataToProcess, entry.getKey()));
+                if (restoredSpan != null || savedRangeValid) {
+                    int sliderLower = restoredSpan != null ? restoredSpan[0] : snmar.sliderNmaRangeMin;
+                    int sliderUpper = restoredSpan != null ? restoredSpan[1] : snmar.sliderNmaRangeMax;
+                    setModeRangeSliderValue(structure.get(), sliderLower, sliderUpper);
                     LOG_NMA.debug("Set mode range slider for " + structureName + ": ["
-                            + snmar.sliderNmaRangeMin + ", " + snmar.sliderNmaRangeMax + "]");
+                            + sliderLower + ", " + sliderUpper + "]"
+                            + (restoredSpan != null
+                            ? " (span of the restored active set, saved range "
+                            + (savedRangeValid
+                                    ? "[" + snmar.sliderNmaRangeMin + ", " + snmar.sliderNmaRangeMax + "]"
+                                    : "absent") + ")"
+                            : " (saved range, no active set stored)"));
                 }
 
                 // Handle fluctuations flag
@@ -39469,6 +39506,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 LOG_NMA.info("Resetting global loading flags...");
                                 setGlobalLoadingFromWorkspace(false);
                                 setIsFromWorkspaceVolatile(false);
+
+                                // Header-mark refreshes asked for while the loading flags were set were
+                                // skipped: run one per structure now that they are cleared.
+                                refreshHeaderMarksForLoadedStructures();
 
                                 // ============================================================
                                 // Post-load eviction of posInitTunnelMapByTunnel.

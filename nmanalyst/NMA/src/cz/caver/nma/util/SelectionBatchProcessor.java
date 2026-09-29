@@ -8,7 +8,6 @@ package cz.caver.nma.util;
 import com.caversoft.structure.Structure;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
-import cz.caver.nma.NMADataset;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -105,20 +104,19 @@ public class SelectionBatchProcessor {
         final Set<NMA> modesToSelect;
         final Set<NMA> modesToDeselect;
         final NMACombination activeCombination;
-        final boolean shouldDeselectAllHeaders;
 
         SelectionResult(Set<NMA> modesToSelect, Set<NMA> modesToDeselect,
-                NMACombination activeCombination, boolean shouldDeselectAllHeaders) {
+                NMACombination activeCombination) {
             this.modesToSelect = modesToSelect;
             this.modesToDeselect = modesToDeselect;
             this.activeCombination = activeCombination;
-            this.shouldDeselectAllHeaders = shouldDeselectAllHeaders;
         }
     }
 
     /**
-     * Calculates the final selection state based on pending changes and display
-     * rules
+     * Calculates the final selection state from the pending changes. Nothing about the chart is
+     * an input: the modes selected are the modes the changes select, and the header marks of the
+     * active set are then written by the controller's refreshHeaderMarks.
      */
     private SelectionResult calculateFinalSelectionState(Structure structure,
             LoadingContextManager.PendingSelectionState state) {
@@ -127,47 +125,7 @@ public class SelectionBatchProcessor {
         Set<NMA> modesToDeselect = new LinkedHashSet<>(state.getModesToDeselect());
         NMACombination activeCombination = state.getTargetCombination();
 
-        // Check if we should deselect all headers based on the display rule
-        boolean shouldDeselectAllHeaders = false;
-
-        if (activeCombination != null && !activeCombination.getNmaSet().isEmpty()) {
-            // Get the number of columns that will be displayed
-            NMADataset nmaDataset = controller.getDataset(NMADataType.NMA);
-
-            if (nmaDataset != null) {
-                List<?> columnsDisplayed = nmaDataset.getColumnKeys();
-                int displayedCount = columnsDisplayed.size();
-
-                // Check how many of the combination modes would be displayed
-                int combinationModesDisplayed = 0;
-                for (NMA nma : activeCombination.getNmaSet()) {
-                    if (nma.getNumber() < displayedCount) {  // 0-based index
-                        combinationModesDisplayed++;
-                    }
-                }
-
-                // If all displayed columns would be selected, we should deselect headers
-                shouldDeselectAllHeaders = (combinationModesDisplayed >= displayedCount && displayedCount > 0);
-
-                LOG.log(Level.FINE,
-                        "Structure {0}: {1} columns displayed, {2} combination modes would be displayed, deselect all headers: {3}",
-                        new Object[]{structure.getName(), displayedCount, combinationModesDisplayed, shouldDeselectAllHeaders});
-            }
-        }
-
-        // Adjust the selection sets based on the deselect-all rule
-        if (shouldDeselectAllHeaders) {
-            // Move all modes from select to deselect
-            modesToDeselect.addAll(modesToSelect);
-            modesToSelect.clear();
-
-            // Also deselect the combination modes
-            if (activeCombination != null) {
-                modesToDeselect.addAll(activeCombination.getNmaSet());
-            }
-        }
-
-        return new SelectionResult(modesToSelect, modesToDeselect, activeCombination, shouldDeselectAllHeaders);
+        return new SelectionResult(modesToSelect, modesToDeselect, activeCombination);
     }
 
     /**
@@ -250,8 +208,7 @@ public class SelectionBatchProcessor {
             NMA mode = model.getElementAt(i);
             if (result.modesToSelect.contains(mode)
                     || (result.activeCombination != null
-                    && result.activeCombination.getNmaSet().contains(mode)
-                    && !result.shouldDeselectAllHeaders)) {
+                    && result.activeCombination.getNmaSet().contains(mode))) {
                 indicesToSelect.add(i);
             }
         }

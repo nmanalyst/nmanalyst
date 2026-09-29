@@ -39,6 +39,7 @@ import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.FluctuationMath;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.util.ModeIndexManager;
+import cz.caver.nma.util.ModeSelectionMarks;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
@@ -567,9 +568,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     nmaController.setGuiStateByStruct(updatedState, selectedStructure);
                     nmaController.getAsyncStateHandler().signalStateStable();
 
-                    // Simply set the mode range slider values
-                    modeRangeSlider.setUpperValue(upperValue);
-                    modeRangeSlider.setLowerValue(lowerValue);
+                    // Set both thumbs in one write: writing them one after the other lets the
+                    // slider clamp the first to the old position of the second
+                    ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
 
                     // After setting the initial slider values
                     initializeSpinners();
@@ -1902,18 +1903,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (idx >= 0) {
                 targetIndicesTest.add(idx);
             }
-        } else {
-            // If no active selection exists, use the current slider range.
-            int lower = getModeRangeSliderValueLower();
-            int upper = getModeRangeSliderValueUpper();
-            for (int i = 0; i < testList.size(); i++) {
-                NMA mode = testList.get(i);
-                int modeNum = mode.getNumber() + 1;
-                if (modeNum >= lower && modeNum <= upper) {
-                    targetIndicesTest.add(i);
-                }
-            }
         }
+        // With no active selection nothing is selected. The slider range used to be selected here,
+        // which put the modes back in the list right after the user emptied it (and stored them as
+        // its memo) while no mode was active.
         return targetIndicesTest;
     }
 
@@ -4697,6 +4690,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.syncFluctuationTopComponent(lowerValue, upperValue);
             }
 
+            // While isHandlingCombinationChange is set the combination-changed handler returns at
+            // once, so on this path nothing else recomputes the non-contiguous warning: do it here,
+            // for the active set this path just made.
+            showWarningForActiveSet(structure);
+
         } finally {
             // 7) Re‐enable combination‐change events
             isHandlingCombinationChange = originalVal;
@@ -4902,7 +4900,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     public void callDiscontinuousCombinationMessage(NMACombination combination) {
         if (nmaController.isDiscontinuousCombinationNmaSet(combination.getNmaSet())) {
-            updateDiscontinuousComparativeFeedback("Warning: non-contiguous mode selection", true);
+            updateDiscontinuousComparativeFeedback(ModeSelectionMarks.NON_CONTIGUOUS_WARNING, true);
         } else {
             collapseDiscontinuousFeedbackLabel();
         }
@@ -5117,16 +5115,35 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * Event flags are set to avoid infinite loops.
      */
     private void setSliderValues(int lower, int upper) {
+        writeModeRange(lower, upper);
+    }
+
+    /**
+     * Writes the slider and both spinners to lower..upper in one go and returns the range they now
+     * show. The slider takes both thumbs in ONE model write (ModeRangeSliderWriter), so neither
+     * RangeSlider clamp can leave the wrong thumb (setLowerValue clamps to the current upper value,
+     * setUpperValue to the current lower one, so two writes end wrong whenever the new range lies
+     * wholly to one side of the old). The spinners are then set from what the slider holds, so the
+     * three always agree. The update guards are set for the whole write: no listener takes it for
+     * a user edit, so it cannot start a change of the active set.
+     *
+     * @return {lower, upper} as shown
+     */
+    private int[] writeModeRange(int lower, int upper) {
+        boolean wasUpdatingFromSlider = isUpdatingFromSlider;
+        boolean wasUpdatingFromSpinner = isUpdatingFromSpinner;
         isUpdatingFromSlider = true;
         isUpdatingFromSpinner = true;
         try {
-            modeRangeSlider.setLowerValue(lower);
-            modeRangeSlider.setUpperValue(upper);
-            modeRangeLowerSpinner.setValue(lower);
-            modeRangeUpperSpinner.setValue(upper);
+            ModeRangeSliderWriter.setRange(modeRangeSlider, lower, upper);
+            int shownLower = modeRangeSlider.getLowerValue();
+            int shownUpper = modeRangeSlider.getUpperValue();
+            modeRangeLowerSpinner.setValue(shownLower);
+            modeRangeUpperSpinner.setValue(shownUpper);
+            return new int[]{shownLower, shownUpper};
         } finally {
-            isUpdatingFromSpinner = false;
-            isUpdatingFromSlider = false;
+            isUpdatingFromSpinner = wasUpdatingFromSpinner;
+            isUpdatingFromSlider = wasUpdatingFromSlider;
         }
     }
 
@@ -5319,15 +5336,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 // If a memoized combination selection exists (from a previous combination),
                 // restore it.
                 SETSelectedIndicesTestListSel(memoTestIndices.toArray(new Integer[0]));
+            } else if (memoTestIndices != null) {
+                // An EMPTY memo is a decision, not an absence: the list was emptied, and nothing is
+                // active. Nothing is selected, and the slider range must not come back as a selection.
+                log.debug("testListSel for " + struct.getName() + ": nothing active and an empty memo, "
+                        + "nothing selected");
             } else {
-                // Fallback: no active mode/combination or memoized selection;
-                // derive selection from the slider range.
+                // Fallback: no active mode/combination and no selection ever stored;
+                // derive selection from the slider range. The slider counts modes from 1 (the
+                // displayed number) and NMA.getNumber() from 0: compare like with like.
                 int lowerValue = getModeRangeSliderValueLower();
                 int upperValue = getModeRangeSliderValueUpper();
                 TreeSet<Integer> indicesToSelect = new TreeSet<>();
                 for (int i = 0; i < currentModelContent.size(); i++) {
                     NMA mode = currentModelContent.get(i);
-                    int modeNum = mode.getNumber();
+                    int modeNum = mode.getNumber() + 1;
                     if (modeNum >= lowerValue && modeNum <= upperValue) {
                         indicesToSelect.add(i);
                     }
@@ -7012,6 +7035,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     // Clear selection if no active combination
                     withTestListSelListenerDisabled(() -> testListSel.clearSelection());
 
+                    // The active set may be empty now: the slider, spinners and the non-contiguous
+                    // warning follow it (an empty set keeps the range and hides the warning)
+                    syncSliderFromActiveSelection(struct);
+
                     // In comparative mode, clear for all structures
                     if (nmaController.isComparativeModeFlucts()) {
                         nmaController.propagateNullCombinationInComparativeMode(true);
@@ -7079,15 +7106,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * For NMATopComponent: Add method to sync slider from controller
      */
     public void syncComparativeSliderFromController(Structure structure, int lowerValue, int upperValue) {
-        isUpdatingFromSlider = true;
         isUpdatingFromOtherComponent = true;
         try {
-            modeRangeSlider.setLowerValue(lowerValue);
-            modeRangeSlider.setUpperValue(upperValue);
-            modeRangeLowerSpinner.setValue(lowerValue);
-            modeRangeUpperSpinner.setValue(upperValue);
+            // One write with the slider AND the spinner guards set. Only the slider guard was set
+            // before, so each spinner write reached its listener, which called
+            // handleSliderInteractionFinished for a range the controller had just set: with the
+            // other spinner still on its old value, that made a wrong intermediate active set.
+            writeModeRange(lowerValue, upperValue);
         } finally {
-            isUpdatingFromSlider = false;
             isUpdatingFromOtherComponent = false;
         }
     }
@@ -7198,62 +7224,78 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
-     * Synchronizes the main slider and its spinners based on the currently
-     * active selection for the given structure. This method uses the active
-     * nmaCombination (or active mode if no combination exists) as the single
-     * source of truth.
+     * Synchronizes the main slider, its spinners and the non-contiguous warning
+     * based on the currently active selection for the given structure. The
+     * active set (the modes of the active nmaCombination, or else the active
+     * mode) is the single source of truth: the slider and spinners show its
+     * span, first to last active mode, in one write, and the warning shows
+     * exactly when the set is not the whole of that span. An empty active set
+     * has no span, so the slider and spinners keep their last range; only the
+     * warning follows (it is hidden).
      */
     private void syncSliderFromActiveSelection(Structure struct) {
         if (struct == null) {
             return;
         }
 
-        int newLower, newUpper;
-        NMA activeMode = nmaController.getActiveModeByStruct(struct);
+        int[] span = ModeSelectionMarks.spanFor(activeModeNumbers(struct));
+
+        // If the slider and spinners already show these bounds, write nothing.
+        boolean widgetsDiffer = span != null
+                && (span[0] != modeRangeSlider.getLowerValue()
+                || span[1] != modeRangeSlider.getUpperValue()
+                || span[0] != (Integer) modeRangeLowerSpinner.getValue()
+                || span[1] != (Integer) modeRangeUpperSpinner.getValue());
+        if (widgetsDiffer) {
+            // Update slider and spinners in one write (listeners guarded to avoid events)
+            int[] shown = writeModeRange(span[0], span[1]);
+
+            // Update controller state.
+            nmaController.updateSliderRange(struct, shown[0], shown[1]);
+            nmaController.syncFluctuationTopComponent(shown[0], shown[1]);
+
+            // Also update our memoization maps.
+            nmaController.getInitialLowerSliderValueMapByStruct().put(struct, shown[0]);
+            nmaController.getInitialUpperSliderValueMapByStruct().put(struct, shown[1]);
+        }
+
+        showWarningForActiveSet(struct);
+    }
+
+    /**
+     * The mode numbers ({@code NMA.getNumber()}, zero-based) of a structure's active set: the modes
+     * of the active combination, else the active single mode, else none. Same precedence as the
+     * SNMV header marks (NMAController.refreshHeaderMarks).
+     */
+    private Set<Integer> activeModeNumbers(Structure struct) {
+        Set<Integer> numbers = new TreeSet<>();
         NMACombination activeComb = nmaController.getActiveCombinationByStruct(struct);
-
+        NMA activeMode = nmaController.getActiveModeByStruct(struct);
         if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
-            // Compute the span from the combination.
-            List<NMA> modes = new ArrayList<>(activeComb.getNmaSet());
-            // Sort modes by their mode number
-            modes.sort(Comparator.comparingInt(NMA::getNumber));
-            // Assume mode.getNumber() is 0-based; if you want 1-based, add one as needed.
-            newLower = modes.get(0).getNumber() + 1;
-            newUpper = modes.get(modes.size() - 1).getNumber() + 1;
+            for (NMA nma : activeComb.getNmaSet()) {
+                numbers.add(nma.getNumber());
+            }
         } else if (activeMode != null) {
-            // Single active mode: both lower and upper equal that mode number.
-            newLower = newUpper = activeMode.getNumber() + 1;
+            numbers.add(activeMode.getNumber());
+        }
+        return numbers;
+    }
+
+    /**
+     * Shows or hides the non-contiguous warning for a structure's active set, and logs what the
+     * slider now shows. The one place that decides the warning from the active set itself, so every
+     * path that changes the set (the spinner path, whose combination-changed event is skipped while
+     * isHandlingCombinationChange is set, included) ends the same way.
+     */
+    private void showWarningForActiveSet(Structure struct) {
+        boolean warn = ModeSelectionMarks.warnsNonContiguous(activeModeNumbers(struct));
+        if (warn) {
+            expandDiscontinuousFeedbackLabel(ModeSelectionMarks.NON_CONTIGUOUS_WARNING);
         } else {
-            // No active selection; fall back on the current slider values.
-            newLower = modeRangeSlider.getLowerValue();
-            newUpper = modeRangeSlider.getUpperValue();
+            collapseDiscontinuousFeedbackLabel();
         }
-
-        // If the slider already reflects these bounds, do nothing.
-        if (newLower == modeRangeSlider.getLowerValue() && newUpper == modeRangeSlider.getUpperValue()) {
-            return;
-        }
-
-        // Update slider and spinners (disable listeners to avoid events)
-        isUpdatingFromSlider = true;
-        isUpdatingFromSpinner = true;
-        try {
-            modeRangeSlider.setLowerValue(newLower);
-            modeRangeSlider.setUpperValue(newUpper);
-            modeRangeLowerSpinner.setValue(newLower);
-            modeRangeUpperSpinner.setValue(newUpper);
-        } finally {
-            isUpdatingFromSpinner = false;
-            isUpdatingFromSlider = false;
-        }
-
-        // Update controller state.
-        nmaController.updateSliderRange(struct, newLower, newUpper);
-        nmaController.syncFluctuationTopComponent(newLower, newUpper);
-
-        // Also update our memoization maps.
-        nmaController.getInitialLowerSliderValueMapByStruct().put(struct, newLower);
-        nmaController.getInitialUpperSliderValueMapByStruct().put(struct, newUpper);
+        log.debug("Slider synced for " + struct.getName() + ": [" + modeRangeSlider.getLowerValue()
+                + ", " + modeRangeSlider.getUpperValue() + "], warning " + (warn ? "shown" : "hidden"));
     }
 
     /**
@@ -7450,9 +7492,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.getAsyncStateHandler().signalStateStable();
 
                 SwingUtilities.invokeLater(() -> {
-                    // Simply set the mode range slider values
-                    modeRangeSlider.setUpperValue(upperValue);
-                    modeRangeSlider.setLowerValue(lowerValue);
+                    // Both thumbs and both spinners in one write (the controller holds the span of
+                    // the restored active set here, see the load in NMAController)
+                    writeModeRange(lowerValue, upperValue);
                 });
             }
             // ============= Display the loaded correlation threshold Neg
