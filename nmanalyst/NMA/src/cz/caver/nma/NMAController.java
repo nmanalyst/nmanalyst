@@ -26113,55 +26113,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /**
-     * Handles when a user clicks on a chart header to select a single mode This
-     * should transition from any current state to single mode selection
-     */
-    public void handleChartHeaderModeSelection(Structure structure, NMA selectedMode) {
-        if (structure == null || selectedMode == null) {
-            return;
-        }
-
-        LOG_NMA.info("Chart header clicked for mode " + selectedMode.getName()
-                + " in structure " + structure.getName());
-
-        // Clear any active combination first
-        NMACombination previousCombination = getActiveCombinationByStruct(structure);
-        if (previousCombination != null) {
-            LOG_NMA.debug("Clearing active combination to set single mode");
-            // Deselect all modes from the combination
-            for (NMA mode : previousCombination.getNmaSet()) {
-                if (mode != selectedMode && mode.isSelected()) {
-                    toggleModeIfNotSelDeselectedWithoutSelEvent(mode, false);
-                }
-            }
-            removeActiveCombination(structure, false);
-        }
-
-        // Set as active single mode
-        setActiveModeByStruct(structure, selectedMode, true);
-
-        // Ensure it's selected (override any deselection from visual clutter)
-        if (!selectedMode.isSelected()) {
-            toggleModeIfNotSelDeselectedWithoutSelEvent(selectedMode, true);
-        }
-
-        // Now sync the list - it should have only this mode selected
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault()
-                .findTopComponent(NMATopComponent.UNIQUE_NAME);
-        if (ntc != null) {
-            JList<NMA> list = ntc.getTestListSel();
-            if (list != null) {
-                int index = getIndexOfNMA(list, selectedMode);
-                if (index != -1) {
-                    // Clear all selections and select only this mode
-                    withtTestListSelListenerDisabled(() -> list.clearSelection());
-                    withtTestListSelListenerDisabled(() -> list.setSelectionInterval(index, index));
-                }
-            }
-        }
-    }
-
     public void synchronizeListSelectionForNMA(Structure struct, NMA nma, boolean shouldBeSelected) {
         // CHECK IF WE'RE IN RE-ASSERTION PHASE
         if (isReassertingSelections()) {
@@ -27074,10 +27025,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // thermal variance it carries against the softest modes.
             logVarianceFraction(struct, nmaCombination);
 
+            // The old single mode stops being active BEFORE anything reads the pair (the header-mark
+            // refresh, the fluctuation colouring): the two are never both set where a reader can see them.
+            removeModeInActiveModeStructMap(struct, true);
+
             // NEW: Apply runtime selection logic
             applyRuntimeSelectionLogic(struct, nmaCombination);
-
-            removeModeInActiveModeStructMap(struct, true);
 
             if (fireEvent) {
                 // Added overlay possibility on tunnelColoringStrategy
@@ -27236,8 +27189,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Makes the blue mark of every SNMV column header equal to the structure's ACTIVE set: a mode's
-     * flag is true exactly when the mode is active (the modes of the active combination, else the
-     * active single mode), and false for every other mode of the structure. The two never both stay
+     * flag is true exactly when the mode is active (the active single mode, else the modes of the
+     * active combination), and false for every other mode of the structure. The two never both stay
      * set; they coexist only inside {@link #setActiveCombinationByStruct}, between the write of the
      * new combination and the removal of the old single mode, and the combination is then the new
      * active set.
@@ -27247,8 +27200,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * rewritten here for EVERY mode, not only for the modes of the old and new set: a writer that
      * cleared only those left stale marks on the modes in neither. The active set is compared by
      * mode NUMBER, and the flags are written on the objects of the structure's mode list, so the
-     * marks stay right even when the active set holds the objects of a different NMA result (a chain
-     * change that restores a cached result installs that result without replacing the list).
+     * marks stay right even when the active set holds the objects of a different NMA result than the
+     * list (a chain change that restores a cached result now replaces the list, see
+     * {@link #updateActiveModeReferencesForChain}; the comparison by number does not rely on it).
      * <p>
      * Every write goes through {@link #toggleModeIfNotSelDeselectedWithoutSelEvent}, the silent
      * primitive: no selection event fires, so a refresh cannot start a second change of the active
@@ -27271,10 +27225,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         NMACombination activeCombination = getActiveCombinationByStruct(struct);
         NMA activeMode = getActiveModeByStruct(struct);
         List<NMA> activeNmas = new ArrayList<>();
-        if (activeCombination != null && !activeCombination.getNmaSet().isEmpty()) {
-            activeNmas.addAll(activeCombination.getNmaSet());
-        } else if (activeMode != null) {
+        if (activeMode != null) {
             activeNmas.add(activeMode);
+        } else if (activeCombination != null && !activeCombination.getNmaSet().isEmpty()) {
+            activeNmas.addAll(activeCombination.getNmaSet());
         }
         Set<Integer> activeNumbers = new HashSet<>();
         for (NMA nma : activeNmas) {
@@ -27496,22 +27450,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             } finally {
                 selectionModel.setValueIsAdjusting(false);
-            }
-        }
-    }
-
-    private void withtTestListSelListenerDisabled(Runnable action) {
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-        if (ntc != null) {
-            JList<NMA> list = ntc.getTestListSel();
-            ListSelectionModel model = list.getSelectionModel();
-            try {
-                model.removeListSelectionListener(ntc.getTestListSelSelectionListener());
-                ntc.setIsUpdatingTestList(true);
-                action.run(); // Execute the passed-in block of code
-            } finally {
-                ntc.setIsUpdatingTestList(false);
-                model.addListSelectionListener(ntc.getTestListSelSelectionListener());
             }
         }
     }
@@ -31687,6 +31625,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void userClearedSelection(Structure structure, List<NMA> selectedModes) {
+        // The last active mode cannot be removed by emptying the Mode Selection list. The list listener
+        // reaches here from a Cmd-click (Ctrl-click off macOS) on the last selected item and from a
+        // selection click on the header of the last active mode (NMA.toggleSelect ->
+        // synchronizeListSelectionForNMA -> the same listener). The set stays; the header flag the click
+        // flipped is written back from it, and the caller re-selects the list from the active set
+        // (updateSharedListSelection).
+        if ((selectedModes == null || selectedModes.isEmpty()) && !getActiveModes(structure).isEmpty()) {
+            refreshHeaderMarks(structure);
+            return;
+        }
+
         // Retrieve the current working range from the GUI state.
         //Set<Integer> currentRange = getGuiStateByStruct(structure).getSelectedTestListSelIndices();
 
@@ -31699,10 +31648,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             removeActiveCombination(structure, true);
             removeModeInActiveModeStructMap(structure, false);
 
-            // Update the GUI state to show that nothing is selected.
-            GUIState newState = getGuiStateByStruct(structure)
-                    .withSelectedTestListSelIndices(new HashSet<>());
-            setGuiStateByStruct(newState, structure);
+            // Update the GUI state to show that nothing is selected (a structure removed meanwhile has
+            // no GUI state left, see updateSliderRange).
+            GUIState guiStateStruct = getGuiStateByStruct(structure);
+            if (guiStateStruct != null) {
+                setGuiStateByStruct(guiStateStruct.withSelectedTestListSelIndices(new HashSet<>()), structure);
+            }
 
             return;
         }
@@ -33768,6 +33719,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Default: use all available modes
         return new HashSet<>(rawFluctMap.keySet());
+    }
+
+    /**
+     * The modes the fluctuation curve of a structure is drawn from, taken as
+     * {@link #getFluctuationByStruct} takes them ({@link #determineModesToUse}); empty when no
+     * fluctuation is computed for the structure. The Fluctuation Chart title reads it when nothing is
+     * active, so the title and the curve name the same modes.
+     */
+    public Set<NMA> getFluctuationCurveModes(Structure struct) {
+        Map<NMA, Map<Residue, Double>> rawFluctMap = fluctMapRawByMode.get(struct);
+        if (rawFluctMap == null || rawFluctMap.isEmpty()) {
+            return Collections.emptySet();
+        }
+        return determineModesToUse(struct, rawFluctMap);
     }
 
     // Helper method to generate cache key
@@ -37188,7 +37153,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final boolean waitForNMA = nma != null;
 
         if (!waitForCombination && !waitForNMA) {
-            throw new IllegalArgumentException("Either combination or nma must be provided");
+            // Nothing is active after a slider or spinner range that held no mode, so there is nothing
+            // to wait for. The callers chain whenComplete on the result to clear comingFromMainSlider.
+            return Promises.success(null);
         }
 
         // Reference holders for our listeners so we can remove them later
@@ -37812,6 +37779,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("updateActiveModeReferencesForChain CALLED for " + structure.getName()
                 + " with chains: " + resultChains + ", available modes: " + newNmaList.size());
 
+        // The SNMV header renderer reads this list, so it holds the objects of the result now installed,
+        // as compute and import leave it; the marks of the new list are rewritten from the active set.
+        setNmaListByStruct(structure, newNmaList);
+        refreshHeaderMarks(structure);
+
         // ============ PRIORITY 1: Check active single mode ============
         NMA oldActiveMode = getActiveModeByStruct(structure);
 
@@ -37834,6 +37806,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 refreshHeaderMarks(structure);
                 LOG_NMA.warn("Active mode " + modeNumber
                         + " not available in result for chains " + resultChains + " - cleared");
+                // The active set is now empty. Announce it as an emptied combination is announced
+                // (removeActiveCombination), so the list, the slider and the charts follow it.
+                fireActiveNMACombinationsChangedEvent(structure, null, false);
             }
             return;
         }

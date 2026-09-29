@@ -435,15 +435,24 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         for (NMA nma : activeModeSet) {
             modeNumbers.add(nma.getNumber() + 1);
         }
-        String label = FluctuationMath.modeRangeLabel(modeNumbers);
+        // With nothing active the curve falls back to every computed mode; the title then names the
+        // modes the curve uses, read from the method the curve reads (determineModesToUse).
+        List<Integer> curveModeNumbers = new ArrayList<>();
+        if (modeNumbers.isEmpty()) {
+            for (NMA nma : controller.getFluctuationCurveModes(structure)) {
+                curveModeNumbers.add(nma.getNumber() + 1);
+            }
+        }
+        List<Integer> titleModeNumbers = modeNumbers.isEmpty() ? curveModeNumbers : modeNumbers;
+        String label = FluctuationMath.fluctuationTitleModes(modeNumbers, curveModeNumbers);
         sb.append(label);
         // When the title summarises the modes ("N modes between A and B, not contiguous"), the
         // individual modes are no longer on the title. Keep the full compressed list reachable in
         // the application log. A JFreeChart title tooltip is deliberately not used: a ChartPanel
         // title tooltip competes with the per-data-point tooltips this panel already shows.
-        if (label.endsWith("not contiguous")) {
-            LOG_FLUCTS.info("Fluctuation chart title summarised " + modeNumbers.size()
-                    + " modes; full list: " + FluctuationMath.modeRangeLabelFull(modeNumbers));
+        if (FluctuationMath.modeRangeLabel(titleModeNumbers).endsWith("not contiguous")) {
+            LOG_FLUCTS.info("Fluctuation chart title summarised " + titleModeNumbers.size()
+                    + " modes; full list: " + FluctuationMath.modeRangeLabelFull(titleModeNumbers));
         }
         return sb;
     }

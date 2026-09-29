@@ -90,6 +90,28 @@ public final class FluctuationMath {
         return String.join(", ", items);
     }
 
+    /** Follows the modes on the Fluctuation Chart title when nothing is active. */
+    public static final String ALL_MODES_NONE_ACTIVE = "(all modes, none active)";
+
+    /**
+     * The mode part of the Fluctuation Chart titles, from 1-based mode numbers. With an active set,
+     * its {@link #modeRangeLabel}. With nothing active the curve falls back to every computed mode
+     * (NMAController.determineModesToUse), so the title names the modes the curve uses, by the same
+     * rule, followed by {@value #ALL_MODES_NONE_ACTIVE}. Empty when neither list holds a mode.
+     *
+     * @param activeModeNumbers the active set's modes (empty when nothing is active)
+     * @param curveModeNumbers the modes the curve uses (read only when nothing is active)
+     */
+    public static String fluctuationTitleModes(List<Integer> activeModeNumbers, List<Integer> curveModeNumbers) {
+        if (!activeModeNumbers.isEmpty()) {
+            return modeRangeLabel(activeModeNumbers);
+        }
+        if (curveModeNumbers.isEmpty()) {
+            return "";
+        }
+        return modeRangeLabel(curveModeNumbers) + " " + ALL_MODES_NONE_ACTIVE;
+    }
+
     /**
      * The full compressed list a summarised title stands for, with no item cap: the same run
      * compression as {@link #modeRangeLabel} but never the "not contiguous" summary. Used to keep

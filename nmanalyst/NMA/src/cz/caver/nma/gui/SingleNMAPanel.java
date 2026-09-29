@@ -969,6 +969,18 @@ public class SingleNMAPanel extends MatrixPanel<NMADataset, NMAController> {
                             + " one of those to select a row.");
                 }
             }
+        } else if (modeHeaderIndex.findHeaderAt(lastMousePosition.x, lastMousePosition.y) != null) {
+            // A click on a column header WITHOUT the selection modifier changes nothing, and used to
+            // say nothing. Say which gesture adds or removes a mode, as the CNMV panel does
+            // (CombineNMAPanel), and where one mode alone is kept.
+            LOG_NMA.debug("SNMV click on a column header WITHOUT the selection modifier (held: "
+                    + SelectionGesture.describeModifiers(modifiers)
+                    + ", required: " + SelectionGesture.modifierName()
+                    + "); the active modes are unchanged");
+            StatusDisplayer.getDefault().setStatusText(
+                    "Use " + SelectionGesture.gesture() + " on a column header to add or remove"
+                    + " that mode from the active modes. To keep one mode only, click it in the"
+                    + " Mode Selection list.");
         }
 
         if (!isSelectionClick || !handledBySpatialIndex) {

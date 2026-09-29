@@ -1888,7 +1888,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             testList.add(testListSelModel.getElementAt(i));
         }
 
-        if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+        if (activeMode != null) {
+            int idx = testList.indexOf(activeMode);
+            if (idx >= 0) {
+                targetIndicesTest.add(idx);
+            }
+        } else if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
             // For an active combination, select the corresponding indices in the full list.
             List<NMA> combList = new ArrayList<>(activeComb.getNmaSet());
             combList.sort(Comparator.comparingInt(NMA::getNumber));
@@ -1897,11 +1902,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 if (idx >= 0) {
                     targetIndicesTest.add(idx);
                 }
-            }
-        } else if (activeMode != null) {
-            int idx = testList.indexOf(activeMode);
-            if (idx >= 0) {
-                targetIndicesTest.add(idx);
             }
         }
         // With no active selection nothing is selected. The slider range used to be selected here,
@@ -5229,7 +5229,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         NMACombination activeComb = nmaController.getActiveCombinationByStruct(struct);
         NMA activeMode = nmaController.getActiveModeByStruct(struct);
 
-        if (activeComb != null) {
+        if (activeMode != null) {
+            // Single mode
+            List<NMA> allModes = nmaController.getAllModesForAllAvailableModeList(struct);
+            int index = allModes.indexOf(activeMode);
+            if (index >= 0) {
+                nmaController.setTestListSelIndexMapByStruct(struct, Collections.singleton(index));
+            }
+        } else if (activeComb != null) {
             // Calculate indices for this combination
             List<NMA> allModes = nmaController.getAllModesForAllAvailableModeList(struct);
             Set<Integer> indices = new HashSet<>();
@@ -5239,13 +5246,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
             }
             nmaController.setTestListSelIndexMapByStruct(struct, indices);
-        } else if (activeMode != null) {
-            // Single mode
-            List<NMA> allModes = nmaController.getAllModesForAllAvailableModeList(struct);
-            int index = allModes.indexOf(activeMode);
-            if (index >= 0) {
-                nmaController.setTestListSelIndexMapByStruct(struct, Collections.singleton(index));
-            }
         }
     }
 
@@ -7263,20 +7263,20 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
-     * The mode numbers ({@code NMA.getNumber()}, zero-based) of a structure's active set: the modes
-     * of the active combination, else the active single mode, else none. Same precedence as the
+     * The mode numbers ({@code NMA.getNumber()}, zero-based) of a structure's active set: the active
+     * single mode, else the modes of the active combination, else none. Same precedence as the
      * SNMV header marks (NMAController.refreshHeaderMarks).
      */
     private Set<Integer> activeModeNumbers(Structure struct) {
         Set<Integer> numbers = new TreeSet<>();
         NMACombination activeComb = nmaController.getActiveCombinationByStruct(struct);
         NMA activeMode = nmaController.getActiveModeByStruct(struct);
-        if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
+        if (activeMode != null) {
+            numbers.add(activeMode.getNumber());
+        } else if (activeComb != null && !activeComb.getNmaSet().isEmpty()) {
             for (NMA nma : activeComb.getNmaSet()) {
                 numbers.add(nma.getNumber());
             }
-        } else if (activeMode != null) {
-            numbers.add(activeMode.getNumber());
         }
         return numbers;
     }
