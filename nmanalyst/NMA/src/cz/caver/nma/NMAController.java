@@ -1064,8 +1064,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private HashMap<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = new HashMap<>();
     private final HashMap<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = new HashMap<>();
 
-    private HashMap<Atom, Vector3f> sphereDispMap = new HashMap<>();
-    private Map<Vector4f, List<Atom>> sphereAtomMap = new HashMap<>();
+    private final Map<Atom, Vector3f> sphereDispMap = new ConcurrentHashMap<>();
+    private final Map<Vector4f, List<Atom>> sphereAtomMap = new ConcurrentHashMap<>();
 
     /**
      * DIAGNOSTIC ONLY: reference sphere -&gt; the SIGNED minimum clearance the
@@ -1085,9 +1085,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * way: the moment a clearance re-enters a radius, the zero-clamp decision
      * has been silently reversed.</p>
      *
-     * <p>Concurrent by construction. The two sibling maps above are plain
-     * HashMaps written from parallel SNMV threads, a pre-existing race; this
-     * one does not join it.</p>
+     * <p>Concurrent by construction, like the two sibling maps above. The SNMV
+     * mode tasks run one at a time (see createAdaptiveThreadPool), so this is
+     * protection for overlapping computations, not for the SNMV pool.</p>
      */
     private final Map<Vector4f, Float> sphereSignedClearanceMap = new ConcurrentHashMap<>();
 
@@ -8539,7 +8539,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Sphere atom detection
                             List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
-                            sphereAtomMap = new HashMap<>();
+                            sphereAtomMap.clear();
                             Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
 
                             // ============ NEW: Null check for tunnel snapshot ============
@@ -10646,8 +10646,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // → calculateSphereOverlap uses wrong atoms → inconsistent data → grey cells.
                             // 
                             // NOTE: This clear is placed HERE (in the CNMV loop) rather than inside
-                            // compSphereVecLocal because the SNMV path calls compSphereVecLocal from
-                            // parallel threads — clearing inside would cause race conditions.
+                            // compSphereVecLocal because compSphereVecLocal is shared with the SNMV,
+                            // trajectory and overlay callers, whose entries it must not clear. (The SNMV
+                            // mode tasks run one at a time, see createAdaptiveThreadPool.)
                             sphereAtomMap.clear();
                             sphereDispMap.clear();
                             sphereSignedClearanceMap.clear();
@@ -13386,8 +13387,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     Runtime.getRuntime().availableProcessors() / 2,
                                     availableMemoryMB / 100));
 
-                            LOG.info("Creating thread pool with " + threadCount + " threads "
-                                    + "(available processors: " + Runtime.getRuntime().availableProcessors()
+                            LOG.info("Creating thread pool with 1 worker thread (core 1, max " + threadCount
+                                    + " never reached: the work queue is unbounded, so the " + modeBatch.size()
+                                    + " modes of this batch run one at a time; available processors: "
+                                    + Runtime.getRuntime().availableProcessors()
                                     + ", available memory: " + availableMemoryMB + "MB)");
 
                             executor = createAdaptiveThreadPool(memoryMonitor, threadCount);
@@ -15668,7 +15671,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Create an adaptive thread pool that adjusts based on memory conditions
+     * Create the batch pool of the SNMV computation.
+     *
+     * <p>NOT parallel: core size 1 with an unbounded work queue means ThreadPoolExecutor
+     * never starts a second worker (its javadoc: with an unbounded queue "no more than
+     * corePoolSize threads will ever be created"), so the mode tasks run one at a time
+     * on one thread, SphereChartWorker-1. The maximum size, and the memory monitor's
+     * setMaximumPoolSize below, therefore have no effect. Do not widen the pool without
+     * giving each mode task its own sphere-atom selection: see compSphereVecLocal.</p>
      */
     private ExecutorService createAdaptiveThreadPool(MemoryMonitor memoryMonitor, int initialThreadCount) {
         // Create a thread pool that can adapt based on memory conditions
@@ -15686,17 +15696,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         };
 
+        // The memory monitor's scheduler. The pool shuts it down when the pool terminates.
+        ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
+
         // Create executor service with memory-sensing capabilities
-        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+        ThreadPoolExecutor executor = new BatchPoolWithMonitor(
                 1, finalThreadCount, // Min/max thread count
                 30, TimeUnit.SECONDS, // Thread keep-alive time
                 new LinkedBlockingQueue<>(), // Work queue
                 threadFactory, // Use our custom thread factory
-                new ThreadPoolExecutor.CallerRunsPolicy() // Fallback policy
+                new ThreadPoolExecutor.CallerRunsPolicy(), // Fallback policy
+                scheduler
         );
 
         // Add periodic memory monitor task to adjust thread count
-        ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
         scheduler.scheduleAtFixedRate(() -> {
             if (memoryMonitor.isMemoryLow()) {
                 // Reduce max threads if memory is low
@@ -15711,6 +15724,35 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }, 5, 5, TimeUnit.SECONDS);
 
         return executor;
+    }
+
+    /**
+     * The SNMV batch pool, which shuts down the memory monitor's scheduler that
+     * createAdaptiveThreadPool starts for it. Every batch starts one (a non-daemon thread
+     * that checks the memory every 5 s) and nothing stopped it, so each SNMV batch left one
+     * running for the rest of the session. The pool ends in the batch loop (shutdown, then
+     * shutdownNow on a timeout) or in the task's cleanup; either way terminated() runs once,
+     * after the last worker has exited, and stops the scheduler with it.
+     */
+    private static final class BatchPoolWithMonitor extends ThreadPoolExecutor {
+
+        private final ScheduledExecutorService monitorScheduler;
+
+        BatchPoolWithMonitor(int corePoolSize, int maximumPoolSize, long keepAliveTime, TimeUnit unit,
+                java.util.concurrent.BlockingQueue<Runnable> workQueue, ThreadFactory threadFactory,
+                java.util.concurrent.RejectedExecutionHandler handler, ScheduledExecutorService monitorScheduler) {
+            super(corePoolSize, maximumPoolSize, keepAliveTime, unit, workQueue, threadFactory, handler);
+            this.monitorScheduler = monitorScheduler;
+        }
+
+        @Override
+        protected void terminated() {
+            try {
+                super.terminated();
+            } finally {
+                monitorScheduler.shutdownNow();
+            }
+        }
     }
 
     /**
@@ -19855,7 +19897,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * to compute the spheres WITHOUT publishing the by-product maps.
      *
      * <p>WHY THE FLAG EXISTS. {@code sphereDispMap}, {@code sphereAtomMap} and
-     * {@code sphereResidueMapByStruct} are plain, unguarded controller fields
+     * {@code sphereResidueMapByStruct} are shared controller fields
      * that this method mutates in place. They are written and never read back
      * inside this method: every reader is a later call from somewhere else
      * ({@code getSphereAtomMap()} at the overlap and fluctuation sites). So a
@@ -19865,8 +19907,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * <p>The zero-displacement pass behind {@code refR} is exactly such a
      * caller. Passing {@code false} is what lets that pass run in a production
      * log without an ordering argument, without a save/restore read-modify-write
-     * on shared state, and without joining the pre-existing SNMV write race on
-     * those same maps.</p>
+     * on shared state, and without writing the maps that the SNMV, CNMV and
+     * overlay callers read back.</p>
      *
      * @param recordSphereMaps {@code true} for the historical behaviour, which
      * every existing caller keeps; {@code false} to leave the three maps alone
@@ -19994,6 +20036,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // Preserve the original sphere — the deformation hasn't moved atoms enough
                     // to associate with this sphere, so the best approximation is the undeformed position
                     newSphereList.add(new Vector4f(sphere.x, sphere.y, sphere.z, sphere.w));
+                    // There is no put for this sphere below. An entry left in sphereAtomMap by an
+                    // earlier call would be read back as THIS call's selection, so leave the sphere
+                    // with no entry: the state a first call finds, which the overlap reads give ZERO for.
+                    if (recordSphereMaps) {
+                        sphereAtomMap.remove(sphere);
+                    }
                     continue;
                 }
 
@@ -20083,6 +20131,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + newCenter.x + ", " + newCenter.y + ", " + newCenter.z
                             + "). Preserving original sphere geometry.");
                     newSphereList.add(new Vector4f(sphere.x, sphere.y, sphere.z, sphere.w));
+                    // Same as the empty-shell branch above: no put for this sphere, so no stale entry.
+                    if (recordSphereMaps) {
+                        sphereAtomMap.remove(sphere);
+                    }
                     continue;
                 }
 
@@ -29479,8 +29531,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Clears transient sphere computation maps. Call before each independent
-     * sphere computation to prevent stale data. NOT safe to call during
-     * parallel SNMV computation.
+     * sphere computation to prevent stale data. NOT safe to call while an
+     * SNMV or CNMV computation is running: its tasks read these maps back.
      */
     public void clearSphereComputationMaps() {
         sphereAtomMap.clear();
@@ -29503,7 +29555,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return sphereResidueMapByStruct.get(struct);
     }
 
-    public HashMap<Atom, Vector3f> getSphereDispMap() {
+    public Map<Atom, Vector3f> getSphereDispMap() {
         return sphereDispMap;
 
     }
