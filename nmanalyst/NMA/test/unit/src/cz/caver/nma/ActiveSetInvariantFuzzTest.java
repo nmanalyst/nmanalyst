@@ -11,11 +11,8 @@ import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
-import cz.caver.renderer.RenderManager;
-import cz.caver.renderer.RenderingType;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.awt.Color;
-import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -42,22 +39,14 @@ import org.openide.util.Lookup;
  * through {@link #quietly}, which swallows only a NullPointerException thrown from a fire* or changed* method. Every
  * event ends in NMAController.changedRenderManager, which asks the render manager; without the platform there is
  * none, and the NullPointerException would end a setter before its own mark refresh (removeActiveCombination fires
- * before it refreshes), leaving marks no application run leaves. The controller is given {@link NoRenderManager}.
+ * before it refreshes), leaving marks no application run leaves. The controller is given the shared stand-in,
+ * {@link NoRenderManager}.
  */
 public class ActiveSetInvariantFuzzTest {
 
     private static final int MODE_COUNT = 40;
     private static NMAController controller;
     private static int nextStructureId = 9700;
-
-    /** A render manager with nothing to draw, allocated without its constructor (which needs the OpenGL display). */
-    static class NoRenderManager extends RenderManager {
-
-        @Override
-        public boolean isStructureRenderingTypePresent(RenderingType type) {
-            return false;
-        }
-    }
 
     @BeforeClass
     public static void install() throws Exception {
@@ -66,13 +55,7 @@ public class ActiveSetInvariantFuzzTest {
         Lookup.getDefault().lookup(Configuration.class).setParameter(Configuration.PARAM_CAVER_HOME_DIR,
                 Files.createTempDirectory("nma-active-set-fuzz").toString());
         controller = new NMAController();
-
-        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        theUnsafe.setAccessible(true);
-        Object noRenderManager = ((sun.misc.Unsafe) theUnsafe.get(null)).allocateInstance(NoRenderManager.class);
-        Field renderManager = NMAController.class.getDeclaredField("renderManager");
-        renderManager.setAccessible(true);
-        renderManager.set(controller, noRenderManager);
+        NoRenderManager.installOn(controller);
     }
 
     private static void quietly(Runnable action) {

@@ -37849,6 +37849,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.warn("Active combination not fully available in result for chains "
                         + resultChains + " (found " + newModes.size() + " of " + modeNumbers.size()
                         + " modes) - cleared");
+                // The active set is now empty. Announce it, as the dropped single mode above is
+                // announced, so the list, the slider and the charts follow it.
+                fireActiveNMACombinationsChangedEvent(structure, null, false);
             }
             return;
         }

@@ -290,7 +290,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     @Override
     public void nmaBatchProcessingComplete() {
-
+        // A workspace's NMA results have just been added. When this window was open before the
+        // load began, structureAdded and onWorkspaceLoadFinished asked for the slider maximum
+        // before the results existed, so it stayed at the form default and its label at "max".
+        // Raise both now, as the SNMV does on this event.
+        Structure structure = nmaController.getSelectedStructure();
+        if (structure != null) {
+            setMaxModeValueToSliderAndLabel(structure);
+        }
     }
 
     /**
@@ -3904,6 +3911,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 nmaController.updateModeRangeSliderWithSync(
                         structure, lowerValue, upperValue,
                         SynchronizationManager.UpdateSource.MAIN_SLIDER);
+                // The drag has applied lower..upper: that is the range a spinner edit is compared
+                // with from here on (handleSliderInteractionFinished). The drag START values written
+                // above are stale after the release, and an edit landing on them was taken for "nothing
+                // changed": the spinners showed the typed range, the active set kept the dragged one.
+                nmaController.getInitialLowerSliderValueMapByStruct().put(structure, lowerValue);
+                nmaController.getInitialUpperSliderValueMapByStruct().put(structure, upperValue);
             }
 
             wasAdjusting = isAdjusting;
@@ -4545,8 +4558,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         try {
             // 1. Update the slider and spinner values directly
             withSliderStateChangeDisabled(() -> {
-                modeRangeSlider.setLowerValue(lowerValue);
-                modeRangeSlider.setUpperValue(upperValue);
+                // Both thumbs in one write: lower then upper leaves the wrong lower thumb when the
+                // new range lies wholly to the right of the old one (see ModeRangeSliderWriter).
+                ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
             });
 
             withLowerSpinnerListenerDisabled(() -> {
@@ -4903,34 +4917,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             updateDiscontinuousComparativeFeedback(ModeSelectionMarks.NON_CONTIGUOUS_WARNING, true);
         } else {
             collapseDiscontinuousFeedbackLabel();
-        }
-    }
-
-    public void syncComparativeSliderFromFluctuationTopComp(Structure structure, int mainLower, int mainUpper) {
-        if (!nmaController.isComparativeModeFlucts()) {
-            return;
-        }
-        isUpdatingFromSlider = true;
-        isUpdatingFromOtherComponent = true;
-        try {
-            modeRangeSlider.setLowerValue(mainLower);
-            modeRangeSlider.setUpperValue(mainUpper);
-            modeRangeLowerSpinner.setValue(mainLower);
-            modeRangeUpperSpinner.setValue(mainUpper);
-
-            // Find the global combination - this is key to maintaining consistency
-            NMACombination globalCombination = nmaController.findGlobalComparativeCombination();
-
-            if (globalCombination != null) {
-                // Apply the standard finalization logic using the global combination
-                handleSliderInteractionFinished(structure, mainLower, mainUpper, globalCombination);
-            } else {
-                // Fallback to standard behavior
-                handleSliderInteractionFinished(structure, mainLower, mainUpper);
-            }
-        } finally {
-            isUpdatingFromSlider = false;
-            isUpdatingFromOtherComponent = false;
         }
     }
 
@@ -6276,14 +6262,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         return isTrajMinimized;
     }
 
-    public ListSelectionListener getTestListSelSelectionListener() {
-        return testListSelSelectionListener;
-    }
-
-    public void setIsUpdatingTestList(boolean isUpdatingTestList) {
-        this.isUpdatingTestList = isUpdatingTestList;
-    }
-
     /**
      * Resets all container panels and disables all GUI components.
      */
@@ -7112,7 +7090,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // before, so each spinner write reached its listener, which called
             // handleSliderInteractionFinished for a range the controller had just set: with the
             // other spinner still on its old value, that made a wrong intermediate active set.
-            writeModeRange(lowerValue, upperValue);
+            int[] shown = writeModeRange(lowerValue, upperValue);
+            // The range the widgets show now is the one a spinner edit is compared with
+            // (handleSliderInteractionFinished): record it, or an edit back to the old value is ignored.
+            if (structure != null) {
+                nmaController.getInitialLowerSliderValueMapByStruct().put(structure, shown[0]);
+                nmaController.getInitialUpperSliderValueMapByStruct().put(structure, shown[1]);
+            }
         } finally {
             isUpdatingFromOtherComponent = false;
         }
@@ -7211,8 +7195,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             if (valuesAdjusted) {
                 isUpdatingFromSlider = true;
                 isUpdatingFromSpinner = true;
-                modeRangeSlider.setLowerValue(lowerValue);
-                modeRangeSlider.setUpperValue(upperValue);
+                ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
                 isUpdatingFromSlider = false;
                 isUpdatingFromSpinner = false;
             }

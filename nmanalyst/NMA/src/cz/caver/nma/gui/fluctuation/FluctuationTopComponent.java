@@ -22,6 +22,7 @@ import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAFluctuationResult;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.gui.GUIState;
+import cz.caver.nma.gui.ModeRangeSliderWriter;
 import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.gui.fluctuation.FluctuationPanel.MyXYPlot;
 import cz.caver.nma.model.NMA;
@@ -504,8 +505,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         try {
             // Update slider bounds and values
             modeRangeSlider.setMaximum(maxModeValue);
-            modeRangeSlider.setLowerValue(lowerValue);
-            modeRangeSlider.setUpperValue(upperValue);
+            ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
 
             // Update spinner models
             SpinnerNumberModel lowerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
@@ -565,60 +565,6 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         } else {
             // New comparative mode logic
             setComparativeModeMaxMode();
-        }
-    }
-
-    // Helper method to update slider and spinners based on a new maximum mode value.
-    private void updateSliderForStructure(Structure structure, int newMax) {
-        // Get the fixed minimum value (pre-set to 7)
-        int minValue = modeRangeSlider.getMinimum();
-
-        // Update the slider maximum
-        modeRangeSlider.setMaximum(newMax);
-
-        // Update spinner models for lower and upper values
-        SpinnerNumberModel lowerModel = (SpinnerNumberModel) modeRangeLowerSpinner.getModel();
-        SpinnerNumberModel upperModel = (SpinnerNumberModel) modeRangeUpperSpinner.getModel();
-        lowerModel.setMinimum(minValue);
-        lowerModel.setMaximum(newMax);
-        upperModel.setMinimum(minValue);
-        upperModel.setMaximum(newMax);
-
-        // Clamp current values if they fall out of the new bounds
-        int currentLower = (Integer) modeRangeLowerSpinner.getValue();
-        int currentUpper = (Integer) modeRangeUpperSpinner.getValue();
-        //boolean adjusted = false;
-
-        if (currentLower < minValue) {
-            currentLower = minValue;
-            //adjusted = true;
-        } else if (currentLower > newMax) {
-            currentLower = newMax;
-            //adjusted = true;
-        }
-        if (currentUpper < minValue) {
-            currentUpper = minValue;
-            //adjusted = true;
-        } else if (currentUpper > newMax) {
-            currentUpper = newMax;
-            //adjusted = true;
-        }
-
-        //if (adjusted) {
-        // Prevent feedback loops if these components are bound
-        isUpdatingFromSlider = true;
-        isUpdatingFromSpinner = true;
-
-        modeRangeSlider.setLowerValue(currentLower);
-        modeRangeSlider.setUpperValue(currentUpper);
-        isUpdatingFromSlider = false;
-        isUpdatingFromSpinner = false;
-        //}
-
-        // Optionally store the updated values for later retrieval per structure
-        if (structure != null) {
-            initialLowerSliderValueMapByStruct.put(structure, currentLower);
-            initialUpperSliderValueMapByStruct.put(structure, currentUpper);
         }
     }
 
@@ -844,30 +790,18 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 int lowerValue = sortedList.get(0).getNumber() + 1;
                 int upperValue = sortedList.get(sortedList.size() - 1).getNumber() + 1;
 
+                // Both thumbs in one write, and BOTH guards for the spinners too: with only the slider
+                // guard set, the lower spinner's listener saw the new lower value against the old upper
+                // one and wrote the old upper value back (comparative mode).
                 isUpdatingFromSlider = true;
+                isUpdatingFromSpinner = true;
                 try {
-                    modeRangeSlider.setLowerValue(lowerValue);
-                } finally {
-                    isUpdatingFromSlider = false;
-                }
-                isUpdatingFromSlider = true;
-                try {
-                    modeRangeSlider.setUpperValue(upperValue);
-                } finally {
-                    isUpdatingFromSlider = false;
-                }
-
-                isUpdatingFromSlider = true;
-                try {
+                    ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
                     modeRangeLowerSpinner.setValue(lowerValue);
-                } finally {
-                    isUpdatingFromSlider = false;
-                }
-                isUpdatingFromSlider = true;
-                try {
                     modeRangeUpperSpinner.setValue(upperValue);
                 } finally {
                     isUpdatingFromSlider = false;
+                    isUpdatingFromSpinner = false;
                 }
             }
         });
@@ -1041,8 +975,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         // Set the slider to the correct values first
         withModeRangeSliderListenerDisabled(() -> {
-            modeRangeSlider.setLowerValue(lowerValue);
-            modeRangeSlider.setUpperValue(upperValue);
+            ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
         });
 
         withLowerSpinnerListenerDisabled(() -> modeRangeLowerSpinner.setValue(lowerValue));
@@ -1553,8 +1486,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
             isUpdatingFromSlider = true;
             try {
-                modeRangeSlider.setLowerValue(oldLower);
-                modeRangeSlider.setUpperValue(oldUpper);
+                ModeRangeSliderWriter.setRange(modeRangeSlider, oldLower, oldUpper);
 
                 nmaController.setModeRangeSliderComparativeFluctsValue(activeStructure,
                         oldLower, oldUpper);
@@ -1858,8 +1790,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                         // Just update the local UI to match without triggering propagation
                         isUpdatingFromOtherComponent = true;
                         try {
-                            modeRangeSlider.setLowerValue(localMin);
-                            modeRangeSlider.setUpperValue(localMax);
+                            ModeRangeSliderWriter.setRange(modeRangeSlider, localMin, localMax);
                             modeRangeLowerSpinner.setValue(localMin);
                             modeRangeUpperSpinner.setValue(localMax);
                         } finally {
@@ -1873,8 +1804,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     // Just update the local UI to match without triggering propagation
                     isUpdatingFromOtherComponent = true;
                     try {
-                        modeRangeSlider.setLowerValue(modeNumber);
-                        modeRangeSlider.setUpperValue(modeNumber);
+                        ModeRangeSliderWriter.setRange(modeRangeSlider, modeNumber, modeNumber);
                         modeRangeLowerSpinner.setValue(modeNumber);
                         modeRangeUpperSpinner.setValue(modeNumber);
                     } finally {
@@ -1889,8 +1819,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                         // Use an alternative method that doesn't trigger handleComparativeModeSliderFinished
                         isUpdatingFromOtherComponent = true;
                         try {
-                            modeRangeSlider.setLowerValue(lowerValue);
-                            modeRangeSlider.setUpperValue(upperValue);
+                            ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
                             modeRangeLowerSpinner.setValue(lowerValue);
                             modeRangeUpperSpinner.setValue(upperValue);
                         } finally {
@@ -1978,8 +1907,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         isUpdatingFromSlider = true;
         isUpdatingFromSpinner = true;
         try {
-            modeRangeSlider.setLowerValue(mainLower);
-            modeRangeSlider.setUpperValue(mainUpper);
+            ModeRangeSliderWriter.setRange(modeRangeSlider, mainLower, mainUpper);
             modeRangeLowerSpinner.setValue(mainLower);
             modeRangeUpperSpinner.setValue(mainUpper);
         } finally {
@@ -2066,8 +1994,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     int upperValue = nmaController.getModeRangeSliderValue(structure).getValue();
 
                     SwingUtilities.invokeLater(() -> {
-                        modeRangeSlider.setLowerValue(lowerValue);
-                        modeRangeSlider.setUpperValue(upperValue);
+                        ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
                     });
                 }
             }
@@ -2109,8 +2036,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                     int upperValue = nmaController.getModeRangeSliderValue(structure).getValue();
 
                     SwingUtilities.invokeLater(() -> {
-                        modeRangeSlider.setLowerValue(lowerValue);
-                        modeRangeSlider.setUpperValue(upperValue);
+                        ModeRangeSliderWriter.setRange(modeRangeSlider, lowerValue, upperValue);
                     });
                 }
             }
@@ -2502,34 +2428,22 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             // 5. Temporarily disable local slider events so we don't push changes upstream
             // 6. Set the local slider/spinners to reflect this single mode
             //    If getModeNumber() is already 1-based, we can use it directly.
+            // Both thumbs in one write, and BOTH guards for the spinners too: with only the slider
+            // guard set, the lower spinner's listener saw the new mode against the old upper spinner
+            // value and dragged the slider back to it.
             isUpdatingFromSlider = true;
+            isUpdatingFromSpinner = true;
             try {
-                modeRangeSlider.setLowerValue(modeNumber);
+                ModeRangeSliderWriter.setRange(modeRangeSlider, modeNumber, modeNumber);
+                modeRangeLowerSpinner.setValue(modeNumber);
+                modeRangeUpperSpinner.setValue(modeNumber);
             } finally {
                 isUpdatingFromSlider = false;
-            }
-            isUpdatingFromSlider = true;
-            try {
-                modeRangeSlider.setUpperValue(modeNumber);
-            } finally {
-                isUpdatingFromSlider = false;
+                isUpdatingFromSpinner = false;
             }
 
             nmaController.setModeRangeSliderComparativeFluctsValue(struct,
                     modeNumber, modeNumber);
-
-            isUpdatingFromSlider = true;
-            try {
-                modeRangeLowerSpinner.setValue(modeNumber);
-            } finally {
-                isUpdatingFromSlider = false;
-            }
-            isUpdatingFromSlider = true;
-            try {
-                modeRangeUpperSpinner.setValue(modeNumber);
-            } finally {
-                isUpdatingFromSlider = false;
-            }
 
             // 7. Update the fluctuation chart
             //    a) Single-structure mode => re-plot just the active structure
@@ -2626,8 +2540,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             isUpdatingFromSlider = true;
             isUpdatingFromSpinner = true;
             try {
-                modeRangeSlider.setLowerValue(localMin);
-                modeRangeSlider.setUpperValue(localMax);
+                ModeRangeSliderWriter.setRange(modeRangeSlider, localMin, localMax);
                 modeRangeLowerSpinner.setValue(localMin);
                 modeRangeUpperSpinner.setValue(localMax);
             } finally {

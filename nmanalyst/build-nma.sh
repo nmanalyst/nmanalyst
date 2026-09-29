@@ -157,14 +157,15 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   done
   CP="${CP}${CPSEP}$(topath "$JUNIT")${CPSEP}$(topath "$HAMCREST")"
 
-  #    nbjunit, for MockServices. Tests that touch Lookup.getDefault() otherwise
-  #    boot the whole NetBeans module system, which pops a modal "could not
-  #    install some modules" dialog (JavaFX, Windows/Linux masterfs, HTML UI,
-  #    Welcome Screen -- none of them relevant here) and blocks the run until
-  #    someone clicks it. That makes the suite unusable unattended. MockServices
-  #    installs a Lookup WITHOUT starting the module system, which is its real
-  #    value here; the stubbing is incidental. Lives under the harness, not the
-  #    platform, so it is not picked up by the cluster wildcards above.
+  #    nbjunit, for MockServices. Without it the first Lookup.getDefault() creates
+  #    the platform's Lookup, and the first lookup of Modules under it (in these
+  #    tests, Chemistry's static initializer) boots the whole NetBeans module
+  #    system, which pops a modal "could not install some modules" dialog (JavaFX,
+  #    Windows/Linux masterfs, HTML UI, Welcome Screen -- none of them relevant
+  #    here) and blocks the run until someone clicks it. MockServices installs a
+  #    Lookup that never starts the module system; SuiteBootstrapTest installs it
+  #    before any test runs, so the suite never boots it. Lives under the harness,
+  #    not the platform, so it is not picked up by the cluster wildcards above.
   NBJUNIT="$HARNESS/modules/org-netbeans-modules-nbjunit.jar"
   if [ -f "$NBJUNIT" ]; then
     CP="${CP}${CPSEP}$(topath "$NBJUNIT")"
@@ -221,10 +222,11 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   #    with java.io.File, which cannot resolve a /c/... POSIX path on Windows.
   TEST_JVM_ARGS=()
   # Keep the NetBeans module system out of the UI. With the platform cluster on
-  # the classpath, org.netbeans.core.startup provides Lookup and boots modules on
-  # the first Lookup.getDefault(); it then raises a modal "could not install some
-  # modules" dialog and waits for a click, which makes the suite unusable
-  # unattended. This is the platform's own unit-test flag for exactly that.
+  # the classpath, org.netbeans.core.startup provides Lookup at the first
+  # Lookup.getDefault() and boots the module system at the first lookup of
+  # Modules; a boot raises a modal "could not install some modules" dialog and
+  # waits for a click. SuiteBootstrapTest keeps the suite from booting it; this
+  # is the platform's own unit-test flag for the dialog, should a boot happen.
   TEST_JVM_ARGS+=("-Dnetbeans.full.hack=true")
   if [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.workspace=$(topath "$CANDIDATE_WORKSPACE")")
@@ -255,9 +257,11 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   echo
   # EXPECTED NOISE, so it does not teach anyone to stop reading this output:
   # 'MetaInfServicesLookup ... INFO: Cannot create class ...' NullPointerException
-  # traces appear below, forty to fifty per run. SuiteBootstrapTest installs a plain
-  # MockServices Lookup before any test runs, so the NetBeans module system never
-  # starts in this JVM, and services that need the platform cannot be built here:
+  # traces appear below: a group of them for each test class that builds an
+  # NMAController, so their number grows with the suite. SuiteBootstrapTest
+  # installs a plain MockServices Lookup before any test runs, so the NetBeans
+  # module system never starts in this JVM, and services that need the platform
+  # cannot be built here:
   # com.caversoft.log.LogController (LogController.getCaverInfo has no platform
   # context), and the render and colour services a test reaches when it builds an
   # NMAController (RenderManager, ColorSchemeManager, StructureColorController,
@@ -265,7 +269,8 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # and answers null, and no test asserts on those services. None of these traces
   # is a test failure, and each is unrelated to whichever test appears in it.
   echo "NOTE: 'Cannot create class' NPE traces below are expected (platform services"
-  echo "      looked up outside the NetBeans platform). They are not failures."
+  echo "      looked up outside the NetBeans platform, a group for each test class that"
+  echo "      builds an NMAController). They are not failures."
   echo
   TEST_LOG="$SUITE_DIR/NMA/build/test-standalone/junit-output.txt"
   set +e
