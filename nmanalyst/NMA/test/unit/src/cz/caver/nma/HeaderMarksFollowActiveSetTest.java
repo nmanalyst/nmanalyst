@@ -55,11 +55,6 @@ public class HeaderMarksFollowActiveSetTest {
 
     @BeforeClass
     public static void installControllersWithoutBootingTheModuleSystem() throws Exception {
-        // This class can run before any class that builds atoms. Chemistry's static initializer asks
-        // the module system which module owns it and fails once the controllers below are installed,
-        // and a failed initializer fails every later class that builds an atom. Initialize it first.
-        Class.forName("com.caversoft.structure.chemistry.Chemistry");
-
         MockServices.setServices(
                 Configuration.class,
                 LogController.class,

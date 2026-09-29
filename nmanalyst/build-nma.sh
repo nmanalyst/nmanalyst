@@ -253,15 +253,19 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     | sed 's|^\./||; s|\.java$||; s|/|.|g')
   echo "Running: $TEST_CLASSES"
   echo
-  # EXPECTED NOISE, so it does not teach anyone to stop reading this output: one
-  # 'MetaInfServicesLookup ... Cannot create class com.caversoft.log.LogController'
-  # NullPointerException trace appears below. It is the platform Log bootstrap
-  # firing once per JVM the first time any NMA domain class is loaded outside the
-  # IDE (LogController.getCaverInfo has no platform context here). The lookup
-  # swallows it and the run continues. It is not a test failure, and it is
-  # unrelated to whichever test happens to appear in the trace.
-  echo "NOTE: one MetaInfServicesLookup/LogController NPE trace below is expected"
-  echo "      (platform Log bootstrap outside the IDE). It is not a failure."
+  # EXPECTED NOISE, so it does not teach anyone to stop reading this output:
+  # 'MetaInfServicesLookup ... INFO: Cannot create class ...' NullPointerException
+  # traces appear below, forty to fifty per run. SuiteBootstrapTest installs a plain
+  # MockServices Lookup before any test runs, so the NetBeans module system never
+  # starts in this JVM, and services that need the platform cannot be built here:
+  # com.caversoft.log.LogController (LogController.getCaverInfo has no platform
+  # context), and the render and colour services a test reaches when it builds an
+  # NMAController (RenderManager, ColorSchemeManager, StructureColorController,
+  # TunnelColorController, StructureColorCache). Each lookup swallows its exception
+  # and answers null, and no test asserts on those services. None of these traces
+  # is a test failure, and each is unrelated to whichever test appears in it.
+  echo "NOTE: 'Cannot create class' NPE traces below are expected (platform services"
+  echo "      looked up outside the NetBeans platform). They are not failures."
   echo
   TEST_LOG="$SUITE_DIR/NMA/build/test-standalone/junit-output.txt"
   set +e
