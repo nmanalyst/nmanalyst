@@ -1016,6 +1016,11 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
         
         updateBindingSiteSettings();
 
+        // The run reads caverParams, not the spinner: push the spinner's committed value in now
+        // so that what the panel shows is what runs, and log it (config.txt stays the record).
+        caverParams.setClusteringThreshold(((Number) clusteringThresholdSpinner.getValue()).doubleValue());
+        log.info("compute: clustering threshold for this run = " + caverParams.getClusteringThreshold());
+
         boolean canReload = false;
         try {
             // check if last computation found something

@@ -409,7 +409,7 @@ public class Caver3Params {
     }
     
     public void setClusteringThreshold(double clusteringThreshold) {
-        double oldValue = clusteringThreshold;
+        double oldValue = this.clusteringThreshold;
         this.clusteringThreshold = clusteringThreshold;
         pcs.firePropertyChange(Property.clusteringThreshold, oldValue, clusteringThreshold);
     }
