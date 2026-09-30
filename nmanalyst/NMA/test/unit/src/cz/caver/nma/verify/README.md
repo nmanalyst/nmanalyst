@@ -251,11 +251,23 @@ several.
 
 ## Re-verify at any time
 
-1. On the shipping build, load the manifest's `source.workspace`,
+1. On a build that contains `712e3a930`, load the manifest's `source.workspace`,
    `NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_6.cws`.
+   `712e3a930` makes a load that restores a stored mode trajectory read one C-alpha
+   base from the loaded positions and restore the structure reference to the
+   zero-coefficient frame; on an older build a chart recomputed after this load
+   depends on thread timing and is measured from frame 0, so it cannot reproduce
+   the golden. The preferred way to run steps 1 to 4 is the verification session's
+   plan G1, a fresh start with the NMA and Tunnel windows set closed:
+   `MODULE=NMA bash build-nma.sh "-Drun.args=-J-Dnma.verification.session=<new folder>" "-Drun.args.ide=-J-Dnma.verification.plan=G1" run`.
+   It loads a copy of `source.workspace`, computes the CNMV at 7 then 6, records the
+   C-alpha base (`all loaded positions`) and both reference snapshots (4) before
+   each compute, and saves `<new folder>/workspaces/..._fixed-sphere-radius_6_BZ12.cws`
+   for step 5.
 
-   Since the **2026-09-28 re-baseline** this IS the save the golden came from: it
-   reproduces the golden `IDENTICAL`, CRC32 and phase floats included. The manifest
+   Since the **2026-09-30 re-baseline** the golden is a fresh compute from a copy of
+   this workspace (plan G1); the chart stored in the workspace itself is the
+   2026-09-28 value, computed after a racing load, and no longer matches. The manifest
    keeps two earlier values for recognition only: `source.workspace.superseded`
    (`..._fixed-sphere-radius_4.cws`, the pre-rebaseline byte source, IDENTICAL at
    `f05b38a9c`) and `source.workspace.superseded.original`
