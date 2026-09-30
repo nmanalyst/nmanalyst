@@ -263,8 +263,25 @@ public class VerificationSessionPartsTest {
     @Test
     public void aLoadWithoutTrajectoryOrWithoutFillSaysSo() {
         assertEquals("no trajectory store swap at this load", LoadTiming.describe(1000L, null));
-        assertEquals("no base fill logged at this load", LoadTiming.describe(null, 1000L));
         assertEquals("no base fill logged at this load", LoadTiming.describe(null, null));
+    }
+
+    @Test
+    public void aTrajectoryLoadWithoutAnSnmvFileSaysTheLoaderFilledTheBase() {
+        // since 712e3a930 the loader fills the base before the swap without a log line (round BZ apply 18)
+        assertEquals("no SNMV file: the loader filled the base before the store swap, without a log line",
+                LoadTiming.describe(null, 1000L));
+    }
+
+    @Test
+    public void onlyAStaticStructuresFingerprintCarriesTheFrameZeroNote() {
+        assertEquals("a static structure's frame 0 is its only one", VerificationSession.fingerprintNote(
+                "static structure: atoms 3173, at frame 0 3173, structure snapshots 1"));
+        assertNull(VerificationSession.fingerprintNote(
+                "all loaded positions: atoms 3173, at frame 0 0, structure snapshots 17"));
+        assertNull(VerificationSession.fingerprintNote(
+                "mixed: atoms 3173, at frame 0 100 (serials 3074-3173), structure snapshots 17"));
+        assertNull(VerificationSession.fingerprintNote("no base for the structure"));
     }
 
     // ---- the log observer skips the script's own lines -------------------------------------------------------------

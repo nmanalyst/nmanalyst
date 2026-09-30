@@ -1809,7 +1809,12 @@ final class VerificationSession implements Runnable {
                     + ", structure snapshots " + structure.getSnapshotCount();
         });
         rec.check(new SessionCheck(step, prefix + "base_positions_at_frame_0", "(recorded)", fingerprint,
-                SessionCheck.Verdict.RECORDED, "a static structure's frame 0 is its only one"));
+                SessionCheck.Verdict.RECORDED, fingerprintNote(fingerprint)));
+    }
+
+    /** The note of a base fingerprint: only a static structure's needs one (its frame 0 is its only frame). */
+    static String fingerprintNote(String fingerprint) {
+        return fingerprint.startsWith("static structure") ? "a static structure's frame 0 is its only one" : null;
     }
 
     /**

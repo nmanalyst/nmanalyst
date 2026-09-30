@@ -25696,6 +25696,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     }
 
+    /** ModeTrajectory's suffix to the input file's path for a coefficient: the coefficient, after "_2_" if mirrored. */
+    private static final Pattern COEFFICIENT_NAME_SUFFIX = Pattern.compile("(_2_)?-?\\d+\\.\\d+(E-?\\d+)?");
+
+    /**
+     * The file Mustang aligns for a structure with these sources, at this structure reference (round BZ apply 18;
+     * Pierre's decision of 30 Sep 2026: Mustang aligns the input structure). A mode sweep appends to the sources, for
+     * each coefficient, a name built from the input file (source 0) that is not a file (compTrajectoryUnified); such a
+     * name gives the input file. Any other source is a frame's own file (a multi-file structure, MD or imported, whose
+     * source i is snapshot i) and is aligned as it is.
+     */
+    static File alignmentFile(List<File> sources, int referenceSnapshotId) {
+        File input = sources.get(0);
+        File picked = sources.get(referenceSnapshotId);
+        String inputPath = input.getAbsolutePath();
+        String pickedPath = picked.getAbsolutePath();
+        if (pickedPath.length() > inputPath.length() && pickedPath.startsWith(inputPath)
+                && COEFFICIENT_NAME_SUFFIX.matcher(pickedPath.substring(inputPath.length())).matches()) {
+            return input;
+        }
+        return picked;
+    }
+
     public Map<Structure, List<String>> compAlign(List<Structure> inputStructList) throws IOException, InterruptedException {
 
         String[] absPathStructArray = inputStructList.stream()
@@ -25705,16 +25727,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (sizeSources == 1) {
                         absolutePath = inputStruct.getSources().get(0).getAbsolutePath();
                     } else if (sizeSources > 1) {
-                        String absPathTemp = inputStruct.getSources()
-                                .get(getActiveInitialStructureSnapshotIdByStruct(inputStruct)).getAbsolutePath();
-
-                        // Check if path ends with "0.0" or similar pattern
-                        if (absPathTemp.matches(".*\\d+\\.\\d+$")) {
-                            // Remove the trailing decimal number
-                            absolutePath = absPathTemp.replaceAll("\\d+\\.\\d+$", "");
-                        } else {
-                            absolutePath = absPathTemp;
-                        }
+                        absolutePath = alignmentFile(inputStruct.getSources(),
+                                getActiveInitialStructureSnapshotIdByStruct(inputStruct)).getAbsolutePath();
                     }
                     return absolutePath;
                 })
@@ -25751,8 +25765,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         setMustangWrapperMapByStructList(inputStructList, mustangWrapper);
 
+        Map<Structure, List<String>> runAlignment = null;
         try {
-            returnAlignment = mustangWrapper.runAlignmentReloaded();
+            runAlignment = mustangWrapper.runAlignmentReloaded();
+            returnAlignment = runAlignment;
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
         }
@@ -25763,6 +25779,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Map<Structure, double[][]> rotationMatrices = mustangParser.getRotations();
         Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
+
+        // A structure Mustang returned no alignment for is not moved: stop here rather than read its missing rotation
+        // (round BZ apply 18). A run the wrapper abandoned (null) has already shown its own message.
+        List<String> unaligned = inputStructList.stream()
+                .filter(s -> !s.equals(inputStructList.get(0)))
+                .filter(s -> rotationMatrices.get(s) == null || translationMatrices.get(s) == null)
+                .map(Structure::getName)
+                .collect(Collectors.toList());
+        if (!unaligned.isEmpty()) {
+            LOG_NMA.error("Mustang returned no alignment for " + unaligned + "; no structure was moved.");
+            StatusDisplayer.getDefault().setStatusText("Structural alignment stopped: no Mustang alignment for "
+                    + unaligned + ".");
+            if (runAlignment != null) {
+                Dialogs.showMessageDialog("<html><body>Mustang returned no alignment for " + unaligned
+                        + ".<br />No structure was moved.</body></html>",
+                        "NMA Mustang Computation",
+                        NotifyDescriptor.ERROR_MESSAGE);
+            }
+            return returnAlignment;
+        }
 
         // align visualized molecules
         int structCpt = 0;
