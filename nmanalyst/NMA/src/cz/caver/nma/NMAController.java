@@ -8277,6 +8277,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Tunnel and computation time of the suggestion result whose display was last logged by
+     * {@link #getReturnSortedMapByStruct}. That accessor is called about a thousand times per chart render
+     * (once per comparison when the columns are sorted), so it logs when the result changes, not on every call.
+     */
+    private int lastLoggedSuggestionTunnelId = -1;
+    private long lastLoggedSuggestionTimestamp = -1L;
+
+    /**
      * Returns the ranked mode overlap map for the given structure.
      * Backward-compatible method for chart rendering and property computation.
      *
@@ -8289,8 +8297,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (suggestionResult == null) {
             return null;
         }
-        // Optional: Log if showing cached vs fresh results
-        if (suggestionResult != null) {
+        // Optional: Log if showing cached vs fresh results (once per result, see lastLoggedSuggestionTunnelId)
+        if (suggestionResult != null
+                && (suggestionResult.getTunnelInternalId() != lastLoggedSuggestionTunnelId
+                || suggestionResult.getComputationTimestamp() != lastLoggedSuggestionTimestamp)) {
+            lastLoggedSuggestionTunnelId = suggestionResult.getTunnelInternalId();
+            lastLoggedSuggestionTimestamp = suggestionResult.getComputationTimestamp();
             LOG_NMA.debug("Displaying suggestion results for tunnel: " + suggestionResult.getTunnelName()
                     + " (computed " + (System.currentTimeMillis() - suggestionResult.getComputationTimestamp()) + "ms ago)");
         }
@@ -15681,7 +15693,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * giving each mode task its own sphere-atom selection: see compSphereVecLocal.</p>
      */
     private ExecutorService createAdaptiveThreadPool(MemoryMonitor memoryMonitor, int initialThreadCount) {
-        // Create a thread pool that can adapt based on memory conditions
+        // A pool with one worker: core size 1 and an unbounded work queue, so the mode tasks of a batch
+        // run one at a time (see the javadoc and the "Creating thread pool with 1 worker thread" log line)
         int finalThreadCount = Math.max(1, initialThreadCount);
 
         // Custom ThreadFactory that creates daemon threads with useful names
@@ -15699,9 +15712,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // The memory monitor's scheduler. The pool shuts it down when the pool terminates.
         ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
 
-        // Create executor service with memory-sensing capabilities
+        // The batch pool: its one worker runs every mode task of the batch
         ThreadPoolExecutor executor = new BatchPoolWithMonitor(
-                1, finalThreadCount, // Min/max thread count
+                1, finalThreadCount, // Core 1; the maximum is never reached, the work queue is unbounded
                 30, TimeUnit.SECONDS, // Thread keep-alive time
                 new LinkedBlockingQueue<>(), // Work queue
                 threadFactory, // Use our custom thread factory
@@ -15709,10 +15722,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 scheduler
         );
 
-        // Add periodic memory monitor task to adjust thread count
+        // Periodic memory check. It can only lower the maximum, which the one-worker pool never reaches,
+        // so it does not change how many tasks run at once
         scheduler.scheduleAtFixedRate(() -> {
             if (memoryMonitor.isMemoryLow()) {
-                // Reduce max threads if memory is low
+                // Lower the (unreached) maximum when memory is low; the one worker keeps running
                 int currentMaxThreads = executor.getMaximumPoolSize();
                 if (currentMaxThreads > 1) {
                     int newMaxThreads = Math.max(1, currentMaxThreads / 2);
@@ -32330,73 +32344,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Example: correlation map is non-null & non-empty
         return getFluctMapRawByMode(structure) != null
                 && !getFluctMapRawByMode(structure).isEmpty();
-    }
-
-    /**
-     * Find the current global combination that's being applied to all
-     * structures in comparative mode.
-     *
-     * @return The NMACombination being applied globally, or null if none exists
-     */
-    public NMACombination findGlobalComparativeCombination() {
-        if (!isComparativeModeFlucts()) {
-            return null;
-        }
-
-        // Get all structures with fluctuation data
-        List<Structure> structuresWithData = structureController.getStructures().stream()
-                .filter(this::hasFluctuationData)
-                .collect(Collectors.toList());
-
-        if (structuresWithData.isEmpty()) {
-            return null;
-        }
-
-        // If the structures don't have the same combination, we need to determine the "most representative" one
-        Map<String, Integer> combinationCounts = new HashMap<>();
-        Map<String, NMACombination> combinationMap = new HashMap<>();
-
-        // Count occurrences of each unique combination signature
-        for (Structure struct : structuresWithData) {
-            NMACombination combination = getActiveCombinationByStruct(struct);
-            if (combination != null && !combination.getNmaSet().isEmpty()) {
-                // Create a signature string that uniquely identifies the mode numbers in this combination
-                List<Integer> modeNumbers = combination.getNmaSet().stream()
-                        .map(NMA::getNumber)
-                        .sorted()
-                        .collect(Collectors.toList());
-                String signature = modeNumbers.toString();
-
-                // Count this signature
-                combinationCounts.put(signature, combinationCounts.getOrDefault(signature, 0) + 1);
-                combinationMap.put(signature, combination);
-            }
-        }
-
-        // No combinations found
-        if (combinationMap.isEmpty()) {
-            return null;
-        }
-
-        // Find the most common combination
-        String mostCommonSignature = combinationCounts.entrySet().stream()
-                .max(Map.Entry.comparingByValue())
-                .map(Map.Entry::getKey)
-                .orElse(null);
-
-        if (mostCommonSignature != null) {
-            return combinationMap.get(mostCommonSignature);
-        }
-
-        // Fallback: Just use the first valid combination we find
-        for (Structure struct : structuresWithData) {
-            NMACombination combination = getActiveCombinationByStruct(struct);
-            if (combination != null && !combination.getNmaSet().isEmpty()) {
-                return combination;
-            }
-        }
-
-        return null;
     }
 
     public void propagateDiscontinuousCombination(Structure sourceStruct) {

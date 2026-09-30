@@ -365,6 +365,18 @@ public abstract class AbstractDataPanel<T extends IData> extends JPanel {
     }
 
     /**
+     * Unregisters the color action buttons of this panel from the color controllers they listen to. A panel that is
+     * being discarded has to call this, because the controllers never release their listeners by themselves.
+     */
+    protected void disposeColorActionButtons() {
+        for (ActionButton button : buttons) {
+            if (button instanceof ColorActionButton) {
+                ((ColorActionButton) button).dispose();
+            }
+        }
+    }
+
+    /**
      * Updates a specified button action such that it looks like a real button.
      *
      * @param size   the size of the button

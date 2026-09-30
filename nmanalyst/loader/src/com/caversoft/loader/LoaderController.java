@@ -2503,8 +2503,8 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             }
         }
 
-        // Priority 2: Fallback using StorableStructure.sources (less reliable)
-        if (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null) {
+        // Priority 2: Fallback using StorableStructure.sources (less reliable), only if Priority 1 found nothing
+        if (originalPdbFile == null && ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null) {
             File firstSource = ss.sources.get(0);
             // We need the *original* PDB, not the placeholder file itself.
             // This fallback is difficult without the manager. Can we derive the expected PDB name?

@@ -628,19 +628,25 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * {@inheritDoc}
      * <p>
-     * There is no action mapped to this event yet.
+     * When invoked and the removed tunnel result is the one of this panel, the color swatch is unregistered.
      */
     @Override
     public void tunnelResultRemoved(TunnelEvent e) {
+        if (controlledDataItem.getTunnelResult() == e.getTunnelResult()) {
+            disposeColorActionButtons();
+        }
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * There is no action mapped to this event yet.
+     * When invoked and the removed tunnel is the one of this panel, the color swatch is unregistered.
      */
     @Override
     public void tunnelRemoved(TunnelEvent e) {
+        if (controlledDataItem == e.getTunnel()) {
+            disposeColorActionButtons();
+        }
     }
 
     /**

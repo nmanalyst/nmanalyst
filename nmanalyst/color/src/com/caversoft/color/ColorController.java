@@ -636,6 +636,15 @@ public abstract class ColorController {
         colorListeners.add(listener);
     }
 
+    /**
+     * Unregisters a color event listener.
+     *
+     * @param listener color event listener to be unregistered
+     */
+    public void removeColorListener(ColorListener listener) {
+        colorListeners.remove(listener);
+    }
+
     private void fireColorableAdded(Colorable colorable) {
         colorListeners.forEach(l -> l.colorableAdded(colorable));
     }

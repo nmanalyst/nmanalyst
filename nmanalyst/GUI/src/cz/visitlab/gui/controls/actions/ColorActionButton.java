@@ -31,6 +31,10 @@ public class ColorActionButton extends ActionButton implements ColorListener, Co
      * The color consumer that can be used to customize how the selected color is applied.
      */
     private final Consumer<Color> consumer;
+    /**
+     * The controller this button is registered with as a color listener.
+     */
+    private final ColorController controller;
 
 //==============================================================================
 // Constructors
@@ -49,6 +53,7 @@ public class ColorActionButton extends ActionButton implements ColorListener, Co
         super("", tooltip, null, panel);
 
         controller.addColorListener(this);
+        this.controller = controller;
         this.supplier = supplier;
         this.consumer = consumer;
 
@@ -68,6 +73,15 @@ public class ColorActionButton extends ActionButton implements ColorListener, Co
                 applyColor(dialog.getColor());
             }
         });
+    }
+
+    /**
+     * Unregisters this button from the controller it listens to. The controller keeps every registered listener for
+     * good, so a button whose panel has been discarded has to call this, otherwise it (and everything it references)
+     * stays reachable and is still asked for a color.
+     */
+    public void dispose() {
+        controller.removeColorListener(this);
     }
 
 //==============================================================================
