@@ -127,6 +127,9 @@ final class VerificationSession implements Runnable {
     static final String TUNNEL_GRAPH_CONTROLLER = "cz.caver.tunnelgraph.tunnels.TunnelGraphController";
     static final String TUNNEL_PANEL = "cz.visitlab.gui.molecule.tunnel.TunnelPanel";
 
+    // Checked against the session logs (round BZ apply 14, 2(a)): each timeout is at least three times the longest
+    // logged duration of its task (load 31 s + 19 s, save 13 s, SNMV at range 106 8 s, Suggest 2 s, CNMV 7 s, tunnel
+    // run 15 s). No log times the watcher; it polls every 10 s, so its timeout is three polls.
     private static final long LOAD_TIMEOUT = 150_000L;
     private static final long SAVE_TIMEOUT = 120_000L;
     private static final long WATCHER_TIMEOUT = 30_000L;
@@ -422,11 +425,17 @@ final class VerificationSession implements Runnable {
     private void cnmvHeaderClick(CombineNMATopComponent cnmv, Tunnel tunnel) throws Exception {
         String step = "4";
         AtomicReference<DefaultStringDataItem> clicked = new AtomicReference<>();
+        AtomicReference<String> gesture = new AtomicReference<>();
         String problem = SessionUi.onEdt(() -> {
             CombineNMAPanel panel = cnmv.getCombineNMAPanel1();
             if (panel == null || panel.getChart() == null || !(panel.getChart().getPlot() instanceof CombineNMAPlot)) {
                 return "no CNMV chart";
             }
+            SessionUi.Read mask = SessionUi.read(panel, "selectionMask");
+            if (!mask.found() || !(mask.value instanceof Integer)) {
+                return "NOT_READ " + (mask.found() ? "selectionMask is not an int" : mask.missing);
+            }
+            gesture.set(gestureName((Integer) mask.value));
             Map<DefaultStringDataItem, Rectangle2D> rows = ((CombineNMAPlot) panel.getChart().getPlot()).getRowHeaderBounds();
             synchronized (rows) {
                 for (Map.Entry<DefaultStringDataItem, Rectangle2D> e : rows.entrySet()) {
@@ -440,13 +449,13 @@ final class VerificationSession implements Runnable {
                         continue;
                     }
                     clicked.set(e.getKey());
-                    click(panel, x, y, InputEvent.ALT_DOWN_MASK);
+                    click(panel, x, y, SessionUi.downMaskOf((Integer) mask.value));
                     return null;
                 }
             }
             return "no unselected sphere row header with bounds (the chart was not drawn)";
         });
-        afterHeaderClick(step, "cnmv", problem, clicked.get(), tunnel, cnmv);
+        afterHeaderClick(step, "cnmv", problem, clicked.get(), gesture.get(), tunnel, cnmv);
     }
 
     // ---- step 5 ----------------------------------------------------------------------------------------------------
@@ -613,8 +622,14 @@ final class VerificationSession implements Runnable {
     private void snmvHeaderClick(SingleNMATopComponent snmv, Tunnel tunnel) throws Exception {
         String step = "5";
         AtomicReference<DefaultStringDataItem> clicked = new AtomicReference<>();
+        AtomicReference<String> gesture = new AtomicReference<>();
         String problem = SessionUi.onEdt(() -> {
             SingleNMAPanel panel = snmv.getSingleNMAPanel2();
+            SessionUi.Read mask = SessionUi.read(panel, "selectionMask");
+            if (!mask.found() || !(mask.value instanceof Integer)) {
+                return "NOT_READ " + (mask.found() ? "selectionMask is not an int" : mask.missing);
+            }
+            gesture.set(gestureName((Integer) mask.value));
             SessionUi.Read index = SessionUi.read(panel, "sphereHeaderIndex");
             if (!index.found()) {
                 return "NOT_READ " + index.missing;
@@ -648,16 +663,27 @@ final class VerificationSession implements Runnable {
                     continue;
                 }
                 clicked.set(it);
-                click(panel, x, y, InputEvent.ALT_DOWN_MASK);
+                click(panel, x, y, SessionUi.downMaskOf((Integer) mask.value));
                 return null;
             }
             return "no unselected sphere header found";
         });
-        afterHeaderClick(step, "snmv", problem, clicked.get(), tunnel, snmv);
+        afterHeaderClick(step, "snmv", problem, clicked.get(), gesture.get(), tunnel, snmv);
     }
 
-    private void afterHeaderClick(String step, String chart, String problem, DefaultStringDataItem item, Tunnel tunnel,
-            TopComponent window) throws Exception {
+    /**
+     * The key of a chart panel's selection mask ({@code AbstractVisPanel.selectionMask}, which its mouse listener
+     * tests): Alt on macOS, Ctrl elsewhere.
+     */
+    private static String gestureName(int selectionMask) {
+        if (selectionMask == InputEvent.ALT_MASK) {
+            return "Alt";
+        }
+        return selectionMask == InputEvent.CTRL_MASK ? "Ctrl" : "mask " + selectionMask;
+    }
+
+    private void afterHeaderClick(String step, String chart, String problem, DefaultStringDataItem item, String gesture,
+            Tunnel tunnel, TopComponent window) throws Exception {
         if (problem != null) {
             if (problem.startsWith("NOT_READ")) {
                 rec.check(SessionCheck.notRead(step, chart + "_header_click", "selected", problem));
@@ -666,7 +692,7 @@ final class VerificationSession implements Runnable {
             }
             return;
         }
-        rec.note(chart + ": Option-click on the sphere row header " + item.getName());
+        rec.note(chart + ": " + gesture + "-click (the chart panel's own selection mask) on the sphere row header " + item.getName());
         SessionUi.waitFor(item::isSelected, 5_000L);
         rec.check(SessionCheck.compare(step, chart + "_header_selected", true, SessionUi.onEdt(item::isSelected)));
         String name = "Residues of " + (tunnel == null ? "?" : tunnel.getName()) + ", Sphere " + Double.parseDouble(item.getName());
@@ -919,7 +945,6 @@ final class VerificationSession implements Runnable {
         answerer.interrupt();
         SessionUi.onEdt(() -> tc.removeTunnelEventListener(observer));
         rec.check(SessionCheck.compare(step, "reload_results_flag_after_run", false, caverParams().getReloadResults()));
-        rec.check(SessionCheck.compare(step, "reload_results_answered_yes", 0, 0));
         rec.note("\"Reload results?\" shown and answered No " + answered.get() + " time(s)");
         rec.check(SessionCheck.compare(step, "tunnel_run_finished", true, done));
         recordLogLines(step, "log_compute_threshold_line", "compute: clustering threshold for this run", mark);
@@ -1512,7 +1537,7 @@ final class VerificationSession implements Runnable {
     // ================================================================================================================
 
     /** A press, a release and a click, dispatched to the component (on the event thread). */
-    private static void click(Component c, int x, int y, int modifiers) {
+    static void click(Component c, int x, int y, int modifiers) {
         long t = System.currentTimeMillis();
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, t, modifiers | InputEvent.BUTTON1_DOWN_MASK, x, y, 1, false, MouseEvent.BUTTON1));
         c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_RELEASED, t + 1, modifiers, x, y, 1, false, MouseEvent.BUTTON1));

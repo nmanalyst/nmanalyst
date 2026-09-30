@@ -2,6 +2,7 @@ package cz.caver.nma.verification;
 
 import java.awt.Component;
 import java.awt.Graphics2D;
+import java.awt.event.InputEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.lang.reflect.Field;
@@ -114,6 +115,31 @@ final class SessionUi {
             field.commitEdit();
             return null;
         });
+    }
+
+    /**
+     * The extended (down) modifiers of a key mask of the old style, such as a chart panel's {@code selectionMask}
+     * ({@code ALT_MASK} on macOS, {@code CTRL_MASK} elsewhere). A mouse event made with them has the old-style bits
+     * again in {@code getModifiers()}, which is what the panel's listener tests.
+     */
+    static int downMaskOf(int keyMask) {
+        int down = 0;
+        if ((keyMask & InputEvent.SHIFT_MASK) != 0) {
+            down |= InputEvent.SHIFT_DOWN_MASK;
+        }
+        if ((keyMask & InputEvent.CTRL_MASK) != 0) {
+            down |= InputEvent.CTRL_DOWN_MASK;
+        }
+        if ((keyMask & InputEvent.META_MASK) != 0) {
+            down |= InputEvent.META_DOWN_MASK;
+        }
+        if ((keyMask & InputEvent.ALT_MASK) != 0) {
+            down |= InputEvent.ALT_DOWN_MASK;
+        }
+        if ((keyMask & InputEvent.ALT_GRAPH_MASK) != 0) {
+            down |= InputEvent.ALT_GRAPH_DOWN_MASK;
+        }
+        return down;
     }
 
     /** The result of a read by reflection: the value, or why it could not be read. */

@@ -1,5 +1,8 @@
 package cz.caver.nma.verification;
 
+import java.awt.event.InputEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -8,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -145,6 +149,52 @@ public class VerificationSessionPartsTest {
         assertEquals(SessionCheck.Verdict.NOT_READ, check.getVerdict());
         assertEquals("SESSION_CHECK 2 tunnelGraphListeners expected=717 read=NOT_READ NOT_READ", check.line());
         assertEquals(6, check.line().split(" ").length);
+    }
+
+    // ---- the header clicks' selection gesture --------------------------------------------------------------------
+
+    /** What the chart panel's mouse listener receives from the session's click made with the given selection mask. */
+    private static MouseEvent clickWith(int selectionMask) {
+        JPanel panel = new JPanel();
+        List<MouseEvent> clicked = new ArrayList<>();
+        panel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                clicked.add(e);
+            }
+        });
+        VerificationSession.click(panel, 5, 7, SessionUi.downMaskOf(selectionMask));
+        assertEquals("one click reaches the listener", 1, clicked.size());
+        return clicked.get(0);
+    }
+
+    @Test
+    public void aSelectionClickPassesThePanelsOwnTestOnEveryPlatform() {
+        // AbstractVisPanel's selectionMask is ALT_MASK on macOS and CTRL_MASK elsewhere; SingleNMAPanel and
+        // CombineNMAPanel test (event.getModifiers() & selectionMask) == selectionMask
+        for (int mask : new int[]{InputEvent.ALT_MASK, InputEvent.CTRL_MASK}) {
+            MouseEvent e = clickWith(mask);
+            assertEquals("mask " + mask, mask, e.getModifiers() & mask);
+            assertEquals(MouseEvent.BUTTON1, e.getButton());
+            assertEquals(5, e.getX());
+            assertEquals(7, e.getY());
+        }
+    }
+
+    @Test
+    public void aCtrlClickIsNoAltClickAndTheReverse() {
+        assertEquals(0, clickWith(InputEvent.CTRL_MASK).getModifiers() & InputEvent.ALT_MASK);
+        assertEquals(0, clickWith(InputEvent.ALT_MASK).getModifiers() & InputEvent.CTRL_MASK);
+    }
+
+    @Test
+    public void eachKeyMaskHasItsDownMask() {
+        assertEquals(InputEvent.ALT_DOWN_MASK, SessionUi.downMaskOf(InputEvent.ALT_MASK));
+        assertEquals(InputEvent.CTRL_DOWN_MASK, SessionUi.downMaskOf(InputEvent.CTRL_MASK));
+        assertEquals(InputEvent.META_DOWN_MASK, SessionUi.downMaskOf(InputEvent.META_MASK));
+        assertEquals(InputEvent.SHIFT_DOWN_MASK, SessionUi.downMaskOf(InputEvent.SHIFT_MASK));
+        assertEquals(InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK,
+                SessionUi.downMaskOf(InputEvent.CTRL_MASK | InputEvent.SHIFT_MASK));
     }
 
     // ---- the start-up hook ---------------------------------------------------------------------------------------
