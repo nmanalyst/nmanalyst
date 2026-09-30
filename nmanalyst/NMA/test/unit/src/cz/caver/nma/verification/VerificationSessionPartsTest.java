@@ -1,0 +1,184 @@
+package cz.caver.nma.verification;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import javax.swing.JDialog;
+import javax.swing.JOptionPane;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import org.junit.Before;
+import org.junit.Test;
+
+/**
+ * The parts of the verification session that run without the window system: the save guard, the answer to
+ * "Reload results?", the SESSION_CHECK line, and the start-up hook, which must do nothing without its property.
+ * Every file is made in a temporary directory, never under user.home.
+ */
+public class VerificationSessionPartsTest {
+
+    private File output;
+    private File original;
+
+    @Before
+    public void folders() throws Exception {
+        File root = Files.createTempDirectory("verification-session").toFile();
+        output = new File(root, "session");
+        assertTrue(output.mkdirs());
+        File workspaces = new File(root, "workspace");
+        assertTrue(workspaces.mkdirs());
+        original = new File(workspaces, "NMAnalyst_study_H.cws");
+        Files.write(original.toPath(), "original".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private SessionGuard guard() {
+        return new SessionGuard(output, Arrays.asList(original));
+    }
+
+    // ---- saves ---------------------------------------------------------------------------------------------------
+
+    @Test
+    public void aSaveInsideTheOutputFolderUnderABz12NameIsAllowed() {
+        assertNull(guard().refusalFor(new File(output, "NMAnalyst_study_H_BZ12.cws")));
+    }
+
+    @Test
+    public void aSaveOutsideTheOutputFolderIsRefused() {
+        String refusal = guard().refusalFor(new File(original.getParentFile(), "NMAnalyst_study_H_BZ12.cws"));
+        assertNotNull("a save next to the originals must be refused", refusal);
+        assertTrue(refusal, refusal.contains("outside the output folder"));
+    }
+
+    @Test
+    public void aSaveOverAnOriginalIsRefusedHoweverItsPathIsWritten() {
+        assertNotNull(guard().refusalFor(original));
+        File roundabout = new File(new File(original.getParentFile(), "../workspace"), original.getName());
+        String refusal = guard().refusalFor(roundabout);
+        assertNotNull("the original written with '..' is still the original", refusal);
+        assertTrue(refusal, refusal.contains("original"));
+    }
+
+    @Test
+    public void anOriginalInsideTheOutputFolderIsStillRefused() throws Exception {
+        File inside = new File(output, "NMAnalyst_study_6_BZ12.cws");
+        Files.write(inside.toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        SessionGuard guard = new SessionGuard(output, Arrays.asList(original, inside));
+        assertNotNull(guard.refusalFor(inside));
+    }
+
+    @Test
+    public void aSaveWithoutTheBz12MarkIsRefused() {
+        assertNotNull(guard().refusalFor(new File(output, "NMAnalyst_study_H.cws")));
+        assertNotNull(guard().refusalFor(output));
+        assertNotNull(guard().refusalFor(null));
+    }
+
+    @Test
+    public void sha256OfAKnownText() throws Exception {
+        assertEquals("sha256 of \"original\"",
+                "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5", SessionGuard.sha256(original));
+        assertEquals("absent", SessionGuard.sha256(new File(output, "none")));
+    }
+
+    // ---- "Reload results?" ---------------------------------------------------------------------------------------
+
+    private static JDialog dialog(String title, JOptionPane pane) {
+        return pane.createDialog(null, title);
+    }
+
+    @Test
+    public void reloadResultsIsAnsweredNo() {
+        JOptionPane pane = new JOptionPane("Do you want to use last computed results and avoid repetitive recomputation?",
+                JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_OPTION);
+        JDialog d = dialog(ReloadResultsAnswerer.TITLE, pane);
+        try {
+            assertTrue(ReloadResultsAnswerer.answerNo(d));
+            assertEquals("the value the No button sets", JOptionPane.NO_OPTION, pane.getValue());
+        } finally {
+            d.dispose();
+        }
+    }
+
+    @Test
+    public void anyOtherDialogIsLeftAlone() {
+        JOptionPane pane = new JOptionPane("Save changes?", JOptionPane.QUESTION_MESSAGE, JOptionPane.YES_NO_OPTION);
+        JDialog d = dialog("Save workspace", pane);
+        try {
+            assertFalse(ReloadResultsAnswerer.answerNo(d));
+            assertEquals(JOptionPane.UNINITIALIZED_VALUE, pane.getValue());
+        } finally {
+            d.dispose();
+        }
+    }
+
+    // ---- SESSION_CHECK lines -------------------------------------------------------------------------------------
+
+    @Test
+    public void theSessionCheckLineHasSixFields() {
+        String line = SessionCheck.compare("2", "clusteringThresholdSpinner", 2.5, 2.5).line();
+        assertEquals("SESSION_CHECK 2 clusteringThresholdSpinner expected=2.5 read=2.5 PASS", line);
+        assertEquals(6, line.split(" ").length);
+    }
+
+    @Test
+    public void aDifferentValueFailsAndWhiteSpaceNeverSplitsAField() {
+        String line = SessionCheck.compare("8d", "residues included", "[LYS 67 unticked]", null).line();
+        assertEquals("SESSION_CHECK 8d residues_included expected=[LYS_67_unticked] read=null FAIL", line);
+        assertEquals(6, line.split(" ").length);
+    }
+
+    @Test
+    public void aRecordedReadingIsNeitherPassNorFail() {
+        SessionCheck check = new SessionCheck("5", "snmv.dat", "run H", "saved", SessionCheck.Verdict.RECORDED, null);
+        assertTrue(check.line().endsWith(" RECORDED"));
+    }
+
+    @Test
+    public void aReadingThatCouldNotBeMadeIsNotReadAndNeverPass() {
+        SessionCheck check = SessionCheck.notRead("2", "tunnelGraphListeners", 717, "class not found");
+        assertEquals(SessionCheck.Verdict.NOT_READ, check.getVerdict());
+        assertEquals("SESSION_CHECK 2 tunnelGraphListeners expected=717 read=NOT_READ NOT_READ", check.line());
+        assertEquals(6, check.line().split(" ").length);
+    }
+
+    // ---- the start-up hook ---------------------------------------------------------------------------------------
+
+    @Test
+    public void withoutThePropertyTheHookDoesNothing() {
+        List<File> started = new ArrayList<>();
+        assertFalse(VerificationSessionHook.start(null, started::add));
+        assertFalse(VerificationSessionHook.start("", started::add));
+        assertFalse(VerificationSessionHook.start("   ", started::add));
+        assertTrue("nothing may be started without the property", started.isEmpty());
+    }
+
+    @Test
+    public void theHooksRunDoesNothingWhenThePropertyIsNotSet() throws Exception {
+        String before = System.getProperty(VerificationSessionHook.PROPERTY);
+        System.clearProperty(VerificationSessionHook.PROPERTY);
+        try {
+            new VerificationSessionHook().run();
+            Thread.sleep(50);
+            for (Thread t : Thread.getAllStackTraces().keySet()) {
+                assertFalse("the session thread must not start", "NMA-VerificationSession".equals(t.getName()));
+            }
+        } finally {
+            if (before != null) {
+                System.setProperty(VerificationSessionHook.PROPERTY, before);
+            }
+        }
+    }
+
+    @Test
+    public void withThePropertyTheHookHandsOverTheOutputFolder() {
+        List<File> started = new ArrayList<>();
+        assertTrue(VerificationSessionHook.start(" " + output.getPath() + " ", started::add));
+        assertEquals(Arrays.asList(output), started);
+    }
+}
