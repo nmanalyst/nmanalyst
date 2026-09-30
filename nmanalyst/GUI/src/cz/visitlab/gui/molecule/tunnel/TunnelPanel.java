@@ -628,24 +628,41 @@ public class TunnelPanel extends VisibilityDataPanel<Tunnel> implements /*GraphL
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked and the removed tunnel result is the one of this panel, the color swatch is unregistered.
+     * When invoked and the removed tunnel result is the one of this panel, the panel is released from the controllers.
      */
     @Override
     public void tunnelResultRemoved(TunnelEvent e) {
         if (controlledDataItem.getTunnelResult() == e.getTunnelResult()) {
-            disposeColorActionButtons();
+            releaseFromControllers();
         }
     }
 
     /**
      * {@inheritDoc}
      * <p>
-     * When invoked and the removed tunnel is the one of this panel, the color swatch is unregistered.
+     * When invoked and the removed tunnel is the one of this panel, the panel is released from the controllers.
      */
     @Override
     public void tunnelRemoved(TunnelEvent e) {
         if (controlledDataItem == e.getTunnel()) {
-            disposeColorActionButtons();
+            releaseFromControllers();
+        }
+    }
+
+    /**
+     * Releases this panel from the controllers it registered with in its constructor: its color swatch, and the panel
+     * itself as a tunnel listener and as a tunnel graph listener. The controllers never release a listener by
+     * themselves, so otherwise they keep every removed panel, and through it its tunnel and its structure, for the
+     * whole session. TunnelController tolerates a listener that unregisters itself while it is being notified. A panel
+     * built without its constructor (as in the unit tests) may have no controllers to leave.
+     */
+    private void releaseFromControllers() {
+        disposeColorActionButtons();
+        if (tunnelController != null) {
+            tunnelController.removeTunnelEventListener(this);
+        }
+        if (tunnelGraphController != null) {
+            tunnelGraphController.removeListener(this);
         }
     }
 

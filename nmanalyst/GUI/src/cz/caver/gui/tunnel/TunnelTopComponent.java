@@ -2,6 +2,7 @@ package cz.caver.gui.tunnel;
 
 import caver.CalculationSettings;
 import caver.ui.SettingsException;
+import chemistry.ResidueStringRange;
 import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.caverapi.caver3.api.Caver3CalculationSettingsBuilder;
 import com.caversoft.caverapi.caver3.api.Caver3Params;
@@ -914,6 +915,31 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
 
         approximationNumberCombo.setSelectedItem(cs.getNumberOfSpheres());
 
+        // included and excluded residues and atoms: a run uses the parameters, not the file (Caver3.compute), so the
+        // ones the file states go into the parameters, included types first as in loadCaverParams (the parameters
+        // hold either included types or excluded ones). The panel shows them through caverParamsPropertyChanged while
+        // the window is open, and through loadCaverParams when it opens. A run writes the file without these keys, so
+        // a key the file does not state changes nothing.
+        if (!cs.getIncludeResiduesNamed().isEmpty()) {
+            caverParams.setIncludedResidueTypes(residueTypesOf(cs.getIncludeResiduesNamed()));
+        } else {
+            if (!cs.getExcludeResiduesNamed().isEmpty()) {
+                caverParams.setExcludedResidueTypes(residueTypesOf(cs.getExcludeResiduesNamed()));
+            }
+            if (!cs.getExcludeResiduesIded().isEmpty()) {
+                caverParams.setExcludedResidues(residueIdefsOf(cs.getExcludeResiduesIded()));
+            }
+        }
+        if (!cs.getExcludeAtomsNumbered().isEmpty()) {
+            Set<Integer> atoms = new TreeSet<>();
+            cs.getExcludeAtomsNumbered().forEach(range -> {
+                for (int atom = range.getA(); atom <= range.getB(); atom++) {
+                    atoms.add(atom);
+                }
+            });
+            caverParams.setExcludedAtoms(atoms);
+        }
+
         // set residues
         Set<String> residues = cs.getStartingResidues();
         Set<Integer> atoms = cs.getStartingAtoms();
@@ -924,7 +950,52 @@ public final class TunnelTopComponent extends TopComponent implements StructureL
             updateActiveSite(residues, atoms, point, cs);
         }
     }
-    
+
+    /**
+     * Residue names of config.txt as the panel's residue types. CAVER reads 20_AA as the 20 standard amino acids,
+     * which the panel calls AA (Caver3CalculationSettingsBuilder.residueName writes AA as 20_AA).
+     */
+    private static Set<String> residueTypesOf(Set<String> residueNames) {
+        Set<String> types = new TreeSet<>();
+        residueNames.forEach(name -> types.add(name.toUpperCase()));
+        if (types.containsAll(CalculationSettings.SHORT_NAMES)) {
+            types.removeAll(CalculationSettings.SHORT_NAMES);
+            types.add("AA");
+        }
+        return types;
+    }
+
+    /**
+     * Residue identifiers of config.txt (A:117, or a range A:10-A:12 within one chain) as the panel's residue
+     * identifiers. A range the panel cannot list (across chains, or not numbered) is left out, with a warning.
+     */
+    private Set<String> residueIdefsOf(Set<ResidueStringRange> ranges) {
+        Set<String> idefs = new TreeSet<>();
+        for (ResidueStringRange range : ranges) {
+            if (range.getA().equals(range.getB())) {
+                idefs.add(range.getA());
+                continue;
+            }
+            int a = range.getA().lastIndexOf(':');
+            int b = range.getB().lastIndexOf(':');
+            String chain = a < 0 ? null : range.getA().substring(0, a);
+            try {
+                if (chain == null || b < 0 || !chain.equals(range.getB().substring(0, b))) {
+                    throw new NumberFormatException();
+                }
+                int from = Integer.parseInt(range.getA().substring(a + 1));
+                int to = Integer.parseInt(range.getB().substring(b + 1));
+                for (int number = from; number <= to; number++) {
+                    idefs.add(chain + ":" + number);
+                }
+            } catch (NumberFormatException ex) {
+                log.warn("reloadCaver3Config: excluded residue range " + range.getA() + "-" + range.getB()
+                        + " of config.txt cannot be listed in the panel; left out");
+            }
+        }
+        return idefs;
+    }
+
     /**
      *
      * @param residueIdefs

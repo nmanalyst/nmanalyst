@@ -1060,7 +1060,13 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
         if (!tunnelEventListeners.isEmpty()) {
             TunnelEvent event = new TunnelEvent(this, structure, result, tunnel, null);
             for (int i = 0; i < tunnelEventListeners.size(); i++) {
-                tunnelEventListeners.get(i).tunnelResultRemoved(event);
+                TunnelListener listener = tunnelEventListeners.get(i);
+                listener.tunnelResultRemoved(event);
+                // a listener may unregister itself here (a TunnelPanel of the removed tunnel or result does): the
+                // next listener has then moved to index i and must not be skipped
+                if (i < tunnelEventListeners.size() && tunnelEventListeners.get(i) != listener) {
+                    i--;
+                }
             }
         }
     }
@@ -1076,7 +1082,13 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
         if (!tunnelEventListeners.isEmpty()) {
             TunnelEvent event = new TunnelEvent(this, structure, result, tunnel, null);
             for (int i = 0; i < tunnelEventListeners.size(); i++) {
-                tunnelEventListeners.get(i).tunnelRemoved(event);
+                TunnelListener listener = tunnelEventListeners.get(i);
+                listener.tunnelRemoved(event);
+                // a listener may unregister itself here (a TunnelPanel of the removed tunnel or result does): the
+                // next listener has then moved to index i and must not be skipped
+                if (i < tunnelEventListeners.size() && tunnelEventListeners.get(i) != listener) {
+                    i--;
+                }
             }
         }
     }
