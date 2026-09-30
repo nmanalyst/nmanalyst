@@ -130,12 +130,11 @@ final class VerificationSession implements Runnable {
     static final String WS_4
             = "NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_4.cws";
 
-    // Tunnels by their result's output folder and their name (round BZ apply 15, 3(a)): every set of the study holds a
-    // tun_cl_025_1; the study's is the frozen run's. The golden's result folder is the one each workspace names (a load
-    // resolves it under ~/nmanalyst/caver3).
+    // Tunnels by their result and their name (round BZ apply 15, 3(a); apply 16, 2): every set of the study holds a
+    // tun_cl_025_1; the study's is the frozen run's, named by its output folder. The golden's tunnel belongs to the set of
+    // separated tunnels of _6 and _4, loaded from a PDB, whose result has no output folder.
     static final TunnelChoice STUDY_TUNNEL = new TunnelChoice("out_20260815230618_outp", "tun_cl_025_1");
-    static final TunnelChoice GOLDEN_TUNNEL_OF_6 = new TunnelChoice("outp_20260927181756", "outp_tun_cl_002_1");
-    static final TunnelChoice GOLDEN_TUNNEL_OF_4 = new TunnelChoice("outp_20260731233247", "outp_tun_cl_002_1");
+    static final TunnelChoice GOLDEN_TUNNEL = TunnelChoice.separated("outp_tun_cl_002_1");
 
     /** The frozen run's starting point (its config.txt, typed on 15 August), X, Y, Z. */
     static final String[] FROZEN_STARTING_POINT = {"50.137", "20.023", "71.007"};
@@ -187,7 +186,8 @@ final class VerificationSession implements Runnable {
             "compute: clustering threshold for this run", "clusters using clustering_threshold",
             "Sphere header found via spatial index", "CNMV selection click", "RANK_DUMP rank=",
             "Creating thread pool with", "Cached SNMV dataset", "CNMV amplitude scaling", "propertyName=clusteringThreshold",
-            "propertyName=includedResidueTypes", "propertyName=excludedResidues", "propertyName=excludedAtoms");
+            "propertyName=includedResidueTypes", "propertyName=excludedResidues", "propertyName=excludedAtoms",
+            "Starting to load Single NMA file", "Successfully applied trajectory data");
 
     /**
      * @param planValue the value of {@link SessionPlan#PROPERTY}: which plan to run (the full one when null)
@@ -224,13 +224,13 @@ final class VerificationSession implements Runnable {
             waitForWorkspaceModule();
             switch (plan) {
                 case G1:
-                    planGolden(WS_6, GOLDEN_TUNNEL_OF_6, false);
+                    planGolden(WS_6, GOLDEN_TUNNEL, false);
                     break;
                 case G1B:
-                    planGolden(WS_6, GOLDEN_TUNNEL_OF_6, true);
+                    planGolden(WS_6, GOLDEN_TUNNEL, true);
                     break;
                 case G2:
-                    planGolden(WS_4, GOLDEN_TUNNEL_OF_4, false);
+                    planGolden(WS_4, GOLDEN_TUNNEL, false);
                     break;
                 case S1:
                     planStudySnmv();
@@ -423,7 +423,7 @@ final class VerificationSession implements Runnable {
             rec.skip("4", "the golden candidate on _6", "the _6 load failed");
             return;
         }
-        goldenCandidate(WS_6, GOLDEN_TUNNEL_OF_6, false, true);
+        goldenCandidate(WS_6, GOLDEN_TUNNEL, false, true);
     }
 
     /**
@@ -1189,6 +1189,7 @@ final class VerificationSession implements Runnable {
             rec.check(SessionCheck.compare(step, "load:" + name, "loaded", loadFinished && nmaFinished && loaded
                     ? "loaded" : ("finished=" + loadFinished + ",nma=" + nmaFinished + ",success_line=" + loaded)));
             recordLogCount(step, "log_default_gray_since_session_start", "Default (gray)", 0);
+            recordLoadTiming(step, mark);
             return loadFinished && loaded;
         } finally {
             api.removeWorkspaceStateListener(listener);
@@ -1801,7 +1802,9 @@ final class VerificationSession implements Runnable {
                     maxSerial = Math.max(maxSerial, atom.getSerialNumber());
                 }
             }
-            return "atoms " + total + ", at frame 0 " + atFrame0
+            String kind = structure.getSnapshotCount() <= 1 ? "static structure"
+                    : atFrame0 == 0 ? "all loaded positions" : atFrame0 == total ? "all frame 0" : "mixed";
+            return kind + ": atoms " + total + ", at frame 0 " + atFrame0
                     + (atFrame0 > 0 ? " (serials " + minSerial + "-" + maxSerial + ")" : "")
                     + ", structure snapshots " + structure.getSnapshotCount();
         });
@@ -1985,7 +1988,9 @@ final class VerificationSession implements Runnable {
             }
             for (String marker : LOG_MARKERS) {
                 if (message.contains(marker)) {
-                    logLines.add(new String[]{Long.toString(logSeq.incrementAndGet()), message});
+                    // with the time the observer received it: it is called as the line is logged (round BZ apply 16)
+                    logLines.add(new String[]{Long.toString(logSeq.incrementAndGet()), message,
+                        Long.toString(System.currentTimeMillis())});
                     return;
                 }
             }
@@ -2008,6 +2013,34 @@ final class VerificationSession implements Runnable {
     private void recordLogCount(String step, String name, String marker, long since) {
         rec.check(new SessionCheck(step, name, "(decided_by_the_next_round)", logCount(marker, since),
                 SessionCheck.Verdict.RECORDED, "log lines containing '" + marker + "'"));
+    }
+
+    /**
+     * After a load: when its C-alpha base fill started against the trajectory's store swap, from the times the log
+     * observer received the two lines (round BZ apply 16). The base fingerprint recorded before a compute says what the
+     * fill read.
+     */
+    private void recordLoadTiming(String step, long since) {
+        String[] fill = firstLogLine("Starting to load Single NMA file", since);
+        String[] swap = firstLogLine("Successfully applied trajectory data", since);
+        Long fillMillis = fill == null ? null : Long.parseLong(fill[2]);
+        Long swapMillis = swap == null ? null : Long.parseLong(swap[2]);
+        rec.check(new SessionCheck(step, "load_base_fill_vs_store_swap", "(recorded)",
+                LoadTiming.describe(fillMillis, swapMillis), SessionCheck.Verdict.RECORDED,
+                "fill " + clock(fillMillis) + ", swap " + clock(swapMillis) + (swap == null ? "" : " " + swap[1].trim())));
+    }
+
+    private String[] firstLogLine(String marker, long since) {
+        for (String[] line : logLines) {
+            if (Long.parseLong(line[0]) > since && line[1].contains(marker)) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    private static String clock(Long millis) {
+        return millis == null ? "none" : new SimpleDateFormat("HH:mm:ss.SSS").format(new Date(millis));
     }
 
     private void recordLogLines(String step, String name, String marker, long since) {

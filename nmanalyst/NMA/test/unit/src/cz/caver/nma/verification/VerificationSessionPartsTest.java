@@ -239,6 +239,34 @@ public class VerificationSessionPartsTest {
         assertFalse(study.matches("out_20260815230618_outp_x", "tun_cl_025_1"));
     }
 
+    @Test
+    public void aTunnelOfASeparatedSetIsChosenByThatSetNotByAFolder() {
+        // round BZ apply 15: the golden tunnel belongs to a set of separated tunnels loaded from a PDB, whose result has
+        // no computation directory
+        TunnelChoice golden = TunnelChoice.separated("outp_tun_cl_002_1");
+        assertTrue(golden.matches(null, "outp_tun_cl_002_1"));
+        assertFalse("a CAVER result's tunnel of the same name", golden.matches("out_20260815224118_outp", "outp_tun_cl_002_1"));
+        assertFalse(golden.matches(null, "outp_tun_cl_003_1"));
+        assertFalse("a folder choice never takes a separated set's tunnel",
+                new TunnelChoice("outp_20260927181756", "outp_tun_cl_002_1").matches(null, "outp_tun_cl_002_1"));
+    }
+
+    // ---- when the load's base fill ran against the trajectory's store swap -------------------------------------------
+
+    @Test
+    public void theLoadTimingSaysWhichCameFirst() {
+        assertEquals("base fill started 12 ms before the store swap", LoadTiming.describe(1000L, 1012L));
+        assertEquals("base fill started 5 ms after the store swap", LoadTiming.describe(2005L, 2000L));
+        assertEquals("base fill started 0 ms before the store swap", LoadTiming.describe(3000L, 3000L));
+    }
+
+    @Test
+    public void aLoadWithoutTrajectoryOrWithoutFillSaysSo() {
+        assertEquals("no trajectory store swap at this load", LoadTiming.describe(1000L, null));
+        assertEquals("no base fill logged at this load", LoadTiming.describe(null, 1000L));
+        assertEquals("no base fill logged at this load", LoadTiming.describe(null, null));
+    }
+
     // ---- the log observer skips the script's own lines -------------------------------------------------------------
 
     @Test
