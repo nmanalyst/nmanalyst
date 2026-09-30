@@ -197,6 +197,61 @@ public class VerificationSessionPartsTest {
                 SessionUi.downMaskOf(InputEvent.CTRL_MASK | InputEvent.SHIFT_MASK));
     }
 
+    // ---- the plan -------------------------------------------------------------------------------------------------
+
+    @Test
+    public void withoutThePlanPropertyTheFullPlanRuns() {
+        assertEquals(SessionPlan.F, SessionPlan.from(null));
+        assertEquals(SessionPlan.F, SessionPlan.from("  "));
+    }
+
+    @Test
+    public void eachPlanIsSelectedByItsName() {
+        assertEquals(SessionPlan.G1, SessionPlan.from("G1"));
+        assertEquals(SessionPlan.G2, SessionPlan.from("g2"));
+        assertEquals(SessionPlan.G1B, SessionPlan.from(" G1b "));
+        assertEquals(SessionPlan.S1, SessionPlan.from("S1"));
+        assertEquals(SessionPlan.F, SessionPlan.from("F"));
+    }
+
+    @Test
+    public void anUnknownPlanIsRefusedNotRunAsTheFullOne() {
+        assertNull(SessionPlan.from("G3"));
+        assertNull(SessionPlan.from("full"));
+    }
+
+    // ---- the tunnel, chosen by its result's folder and its name ---------------------------------------------------
+
+    @Test
+    public void theStudysTunnelIsTheOneOfItsFolder() {
+        TunnelChoice study = new TunnelChoice("out_20260815230618_outp", "tun_cl_025_1");
+        assertTrue(study.matches("out_20260815230618_outp", "tun_cl_025_1"));
+        assertFalse("another set's tunnel of the same name", study.matches("out_20260815224329_outp", "tun_cl_025_1"));
+        assertFalse(study.matches("out_20260815230618_outp", "tun_cl_002_1"));
+        assertFalse(study.matches(null, "tun_cl_025_1"));
+    }
+
+    @Test
+    public void aLoadsCopyOfTheFolderStillMatchesButNoOtherSuffix() {
+        TunnelChoice study = new TunnelChoice("out_20260815230618_outp", "tun_cl_025_1");
+        assertTrue(study.matches("out_20260815230618_outp_20260930152732", "tun_cl_025_1"));
+        assertFalse(study.matches("out_20260815230618_outp_2026093015273", "tun_cl_025_1"));
+        assertFalse(study.matches("out_20260815230618_outp_x", "tun_cl_025_1"));
+    }
+
+    // ---- the log observer skips the script's own lines -------------------------------------------------------------
+
+    @Test
+    public void theScriptsOwnLinesAreNotCounted() {
+        assertTrue(SessionRecorder.isOwnLogLine(
+                "[15:27:57][INFO][NMAnalyst.VerificationSession]: SESSION_CHECK 2 x expected=0 read=0 RECORDED  # 'Default (gray)'"));
+        assertFalse(SessionRecorder.isOwnLogLine(
+                "[15:28:01][WARN][com.caversoft.tunnel.util.TunnelUtils]: Default (gray) color returned for tunnel t"));
+        assertFalse("a line that only quotes the logger's name in its message",
+                SessionRecorder.isOwnLogLine("[15:28:01][INFO][cz.caver.nma.NMAController]: see [NMAnalyst.VerificationSession]"));
+        assertFalse(SessionRecorder.isOwnLogLine("no header at all"));
+    }
+
     // ---- the start-up hook ---------------------------------------------------------------------------------------
 
     @Test

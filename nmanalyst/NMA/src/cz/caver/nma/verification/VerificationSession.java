@@ -4,8 +4,12 @@ import com.caversoft.caverapi.caver3.api.Caver3Params;
 import com.caversoft.color.gui.ColorableComponent;
 import com.caversoft.log.LogController;
 import com.caversoft.log.LogListener;
+import com.caversoft.sites.Site;
+import com.caversoft.sites.SiteController;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.color.TunnelColorController;
 import com.caversoft.tunnel.color.TunnelColoringGroup;
 import com.caversoft.tunnel.controller.TunnelController;
@@ -13,6 +17,7 @@ import com.caversoft.tunnel.controller.TunnelEvent;
 import com.caversoft.tunnel.controller.TunnelListener;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelResult;
+import com.caversoft.tunnel.model.TunnelSnapshot;
 import com.caversoft.tunnel.util.TunnelUtils;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
@@ -60,6 +65,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -83,6 +89,8 @@ import javax.swing.JSlider;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+import javax.vecmath.Vector3f;
+import javax.vecmath.Vector4f;
 import org.openide.LifecycleManager;
 import org.openide.awt.StatusDisplayer;
 import org.openide.util.Lookup;
@@ -118,6 +126,19 @@ final class VerificationSession implements Runnable {
             = "NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_6.cws";
     static final String WS_NOSNMV = "NMAnalyst_4tpo()_Tunnels_tun-cl-0025_MODES_SNMV_rankingAvgOv_1_noSNMV.cws";
     static final String WS_1CQW = "1cqw_roundtrip.cws";
+    /** The workspace loaded fresh on 27 September, whose CNMV at 7 then 6 was saved as _6 (the golden's source). */
+    static final String WS_4
+            = "NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_4.cws";
+
+    // Tunnels by their result's output folder and their name (round BZ apply 15, 3(a)): every set of the study holds a
+    // tun_cl_025_1; the study's is the frozen run's. The golden's result folder is the one each workspace names (a load
+    // resolves it under ~/nmanalyst/caver3).
+    static final TunnelChoice STUDY_TUNNEL = new TunnelChoice("out_20260815230618_outp", "tun_cl_025_1");
+    static final TunnelChoice GOLDEN_TUNNEL_OF_6 = new TunnelChoice("outp_20260927181756", "outp_tun_cl_002_1");
+    static final TunnelChoice GOLDEN_TUNNEL_OF_4 = new TunnelChoice("outp_20260731233247", "outp_tun_cl_002_1");
+
+    /** The frozen run's starting point (its config.txt, typed on 15 August), X, Y, Z. */
+    static final String[] FROZEN_STARTING_POINT = {"50.137", "20.023", "71.007"};
 
     static final String NMA_TC = "NMATopComponent";
     static final String SNMV_TC = "SingleNMATopComponent";
@@ -126,6 +147,8 @@ final class VerificationSession implements Runnable {
     static final String TUNNEL_ACTION = "cz.caver.gui.tunnel.TunnelComputationToggleAction";
     static final String TUNNEL_GRAPH_CONTROLLER = "cz.caver.tunnelgraph.tunnels.TunnelGraphController";
     static final String TUNNEL_PANEL = "cz.visitlab.gui.molecule.tunnel.TunnelPanel";
+    static final String DYNAMICS_TC = "DynamicsTopComponent";
+    static final String DYNAMICS_ACTION = "cz.caver.gui.structure.dynamics.DynamicsTopComponent";
 
     // Checked against the session logs (round BZ apply 14, 2(a)): each timeout is at least three times the longest
     // logged duration of its task (load 31 s + 19 s, save 13 s, SNMV at range 106 8 s, Suggest 2 s, CNMV 7 s, tunnel
@@ -140,6 +163,8 @@ final class VerificationSession implements Runnable {
     private static final long TUNNEL_RUN_TIMEOUT = 180_000L;
 
     private final File out;
+    private final String planValue;
+    private final SessionPlan plan;
     private final File home = new File(System.getProperty("user.home"));
     private final File workspaceDir = new File(home, "nmanalyst/workspace");
     private final File caverConfig = new File(home, "nmanalyst/caver3/config.txt");
@@ -164,8 +189,13 @@ final class VerificationSession implements Runnable {
             "Creating thread pool with", "Cached SNMV dataset", "CNMV amplitude scaling", "propertyName=clusteringThreshold",
             "propertyName=includedResidueTypes", "propertyName=excludedResidues", "propertyName=excludedAtoms");
 
-    VerificationSession(File out) {
+    /**
+     * @param planValue the value of {@link SessionPlan#PROPERTY}: which plan to run (the full one when null)
+     */
+    VerificationSession(File out, String planValue) {
         this.out = out;
+        this.planValue = planValue;
+        this.plan = SessionPlan.from(planValue);
     }
 
     // ================================================================================================================
@@ -181,20 +211,34 @@ final class VerificationSession implements Runnable {
             }
             rec = new SessionRecorder(out);
             header.add("Output folder: " + out.getAbsolutePath());
+            header.add("Plan: " + (plan == null ? "none (" + SessionPlan.PROPERTY + "=" + planValue + " names no plan)" : plan.label()));
             header.add("Started: " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date()));
             rec.step("0", "preparation");
+            if (plan == null) {
+                rec.note(SessionPlan.PROPERTY + "=" + planValue + " names no plan: nothing is run");
+                return;
+            }
+            rec.note("plan " + plan.label());
             prepare(header);
             watchLog();
             waitForWorkspaceModule();
-
-            boolean tunnel = step1Start();
-            boolean h = step2LoadH(tunnel);
-            boolean six = step3Load6(tunnel);
-            step4Cnmv(six);
-            boolean noSnmv = step5NoSnmv();
-            step6Load1cqw();
-            step7Optional();
-            step8TunnelRuns(tunnel, h);
+            switch (plan) {
+                case G1:
+                    planGolden(WS_6, GOLDEN_TUNNEL_OF_6, false);
+                    break;
+                case G1B:
+                    planGolden(WS_6, GOLDEN_TUNNEL_OF_6, true);
+                    break;
+                case G2:
+                    planGolden(WS_4, GOLDEN_TUNNEL_OF_4, false);
+                    break;
+                case S1:
+                    planStudySnmv();
+                    break;
+                default:
+                    runFullPlan();
+                    break;
+            }
         } catch (Throwable t) {
             if (rec != null) {
                 rec.note("the session stopped on an unexpected error: " + t);
@@ -204,6 +248,39 @@ final class VerificationSession implements Runnable {
         }
     }
 
+    /** The full plan (plan F): round BZ apply 12's session, steps 1 to 8. */
+    private void runFullPlan() throws Exception {
+        boolean tunnel = step1Start();
+        boolean h = step2LoadH(tunnel);
+        boolean six = step3Load6(tunnel);
+        step4Cnmv(six);
+        step5NoSnmv();
+        step6Load1cqw();
+        step7Optional();
+        step8TunnelRuns(tunnel, h);
+    }
+
+    /** Plans G1, G1b and G2: one workspace loaded alone, its golden candidate computed and saved. */
+    private void planGolden(String workspace, TunnelChoice golden, boolean frameToReference) throws Exception {
+        rec.step("4", "the golden candidate from the copy of " + workspace + " loaded alone"
+                + (frameToReference ? ", the displayed frame first set to the reference snapshot" : ""));
+        if (!load("4", workspace)) {
+            rec.skip("4-after", "the golden candidate", "the load failed");
+            return;
+        }
+        goldenCandidate(workspace, golden, frameToReference, false);
+    }
+
+    /** Plan S1: the copy of _noSNMV loaded alone, the study's SNMV computed and saved, then Suggest. */
+    private void planStudySnmv() throws Exception {
+        rec.step("5", "the study's SNMV from the copy of _noSNMV loaded alone, saved, then Suggest");
+        if (!load("5", WS_NOSNMV)) {
+            rec.skip("5-after", "the SNMV and Suggest", "the _noSNMV load failed");
+            return;
+        }
+        studySnmv(false);
+    }
+
     // ---- preparation -------------------------------------------------------------------------------------------------
 
     private void prepare(List<String> header) throws Exception {
@@ -211,7 +288,7 @@ final class VerificationSession implements Runnable {
         if (!copyDir.isDirectory() && !copyDir.mkdirs()) {
             throw new IllegalStateException("cannot create " + copyDir);
         }
-        for (String name : Arrays.asList(WS_H, WS_6, WS_NOSNMV, WS_1CQW)) {
+        for (String name : Arrays.asList(WS_H, WS_6, WS_NOSNMV, WS_1CQW, WS_4)) {
             File original = new File(workspaceDir, name);
             originals.put(name, original);
             String sha = SessionGuard.sha256(original);
@@ -346,6 +423,16 @@ final class VerificationSession implements Runnable {
             rec.skip("4", "the golden candidate on _6", "the _6 load failed");
             return;
         }
+        goldenCandidate(WS_6, GOLDEN_TUNNEL_OF_6, false, true);
+    }
+
+    /**
+     * The golden candidate on a loaded workspace: the CNMV at 7 then 6 on its golden tunnel (chosen by folder and name),
+     * each compute preceded by the record of what the chart will read, then saved under a _BZ12 name. With
+     * frameToReference the displayed frame is first set to the reference snapshot; with full (plan F) the CNMV header
+     * click and a swatch recolour follow.
+     */
+    private void goldenCandidate(String workspace, TunnelChoice golden, boolean frameToReference, boolean full) throws Exception {
         Structure outp = selectedStructure();
         if (outp == null) {
             rec.check(new SessionCheck("4", "one_active_structure", "outp", null, SessionCheck.Verdict.FAIL, null));
@@ -365,8 +452,11 @@ final class VerificationSession implements Runnable {
             return n;
         });
         rec.check(SessionCheck.compare("4", "cnmv_active_modes", "[10,_21,_22,_29,_48,_73]", modes));
-        Tunnel active = SessionUi.onEdt(() -> nmac.getActiveTunnelByStruct(outp));
-        rec.check(SessionCheck.compare("4", "cnmv_active_tunnel", "outp_tun_cl_002_1", active == null ? null : active.getName()));
+        Tunnel active = activateTunnel("4", outp, golden);
+        if (active == null) {
+            rec.skip("4-cnmv", "CNMV computes", "the golden tunnel " + golden + " is not the active one");
+            return;
+        }
         if (!openWindowByName("Combine Normal Mode Analysis", CNMV_TC)) {
             rec.check(new SessionCheck("4", "cnmv_window_opened", true, false, SessionCheck.Verdict.FAIL, null));
             rec.skip("4-cnmv", "CNMV computes", "the CNMV window did not open");
@@ -383,19 +473,41 @@ final class VerificationSession implements Runnable {
         }
         rec.check(SessionCheck.compare("4", "wall_sway_in_controller", false,
                 SessionUi.onEdt(nmac::isOverlapIncludeRigidWallMotion)));
-        boolean ok = cnmvCompute(cnmv, 14, "7.0") && cnmvCompute(cnmv, 12, "6.0");
+        if (frameToReference && !displayedFrameToReference("4", outp, active)) {
+            rec.skip("4-cnmv", "CNMV computes", "the displayed frame could not be set to the reference snapshot");
+            return;
+        }
+        boolean ok;
+        if (WS_4.equals(workspace)) {
+            // as on 27 September (round BZ apply 15, 2(a)): the SNMV window opened and its screening amplitude set to
+            // 7.0 before the CNMV at 7, then to 6.0 before the CNMV at 6
+            ok = setScreeningAmplitude(14, "7.00") && showAndCompute(cnmv, 14, "7.0", outp, active)
+                    && setScreeningAmplitude(12, "6.00") && showAndCompute(cnmv, 12, "6.0", outp, active);
+        } else {
+            ok = cnmvCompute(cnmv, 14, "7.0", outp, active) && cnmvCompute(cnmv, 12, "6.0", outp, active);
+        }
         png("4", "cnmv_window", cnmv);
         if (!ok) {
-            rec.skip("4-save", "save _6_BZ12", "a CNMV compute failed");
+            rec.skip("4-save", "save " + stripCws(workspace) + "_BZ12", "a CNMV compute failed");
         } else {
-            save("4", new File(out, stripCws(WS_6) + "_BZ12.cws"), "the golden candidate (apply 9 check 3)");
+            save("4", new File(out, stripCws(workspace) + "_BZ12.cws"), "the golden candidate (apply 9 check 3)");
         }
-        cnmvHeaderClick(cnmv, active);
-        // a swatch of a tunnel that is not active: on an active one the colour goes to every active tunnel
-        swatchRecolour("4", outp, t -> !TunnelController.getDefault().isActive(t), new com.caversoft.color.Color(1f, 0.5f, 0f));
+        if (full) {
+            cnmvHeaderClick(cnmv, active);
+            // a swatch of a tunnel that is not active: on an active one the colour goes to every active tunnel
+            swatchRecolour("4", outp, t -> !TunnelController.getDefault().isActive(t), new com.caversoft.color.Color(1f, 0.5f, 0f));
+        }
     }
 
-    private boolean cnmvCompute(CombineNMATopComponent cnmv, int sliderValue, String label) throws Exception {
+    /** Brings the CNMV window's tab to the front, as a click on the tab does, then computes. */
+    private boolean showAndCompute(CombineNMATopComponent cnmv, int sliderValue, String label, Structure structure,
+            Tunnel tunnel) throws Exception {
+        SessionUi.onEdt(cnmv::requestVisible);
+        return cnmvCompute(cnmv, sliderValue, label, structure, tunnel);
+    }
+
+    private boolean cnmvCompute(CombineNMATopComponent cnmv, int sliderValue, String label, Structure structure, Tunnel tunnel)
+            throws Exception {
         String step = "4";
         SessionUi.Read slider = SessionUi.onEdt(() -> SessionUi.read(cnmv, "chartAmplitudeSlider"));
         SessionUi.Read valueLabel = SessionUi.onEdt(() -> SessionUi.read(cnmv, "chartAmplitudeValueLabel"));
@@ -412,14 +524,16 @@ final class VerificationSession implements Runnable {
         Object before = SessionUi.onEdt(() -> nmac.getIDataset(NMADataType.COMBINE));
         AbstractButton compute = (AbstractButton) button.value;
         SessionUi.waitFor(compute::isEnabled, WINDOW_TIMEOUT);
+        recordChartInputs(step, "cnmv_" + label, structure, tunnel);
         SwingUtilities.invokeLater(compute::doClick);
+        // done when a new dataset is shown, whatever its size: a wrong size reads as its value, not as a timeout
         boolean done = SessionUi.waitFor(() -> {
             Object now = nmac.getIDataset(NMADataType.COMBINE);
-            return now != null && now != before && datasetSize(now) == 4096 && compute.isEnabled();
+            return now != null && now != before && datasetSize(now) > 0 && compute.isEnabled();
         }, CNMV_TIMEOUT);
         Object now = SessionUi.onEdt(() -> nmac.getIDataset(NMADataType.COMBINE));
         rec.check(SessionCheck.compare(step, "cnmv_dataset_items_amplitude_" + label, 4096, done ? datasetSize(now) : "timeout"));
-        return done;
+        return done && datasetSize(now) == 4096;
     }
 
     private void cnmvHeaderClick(CombineNMATopComponent cnmv, Tunnel tunnel) throws Exception {
@@ -467,6 +581,15 @@ final class VerificationSession implements Runnable {
             return false;
         }
         panelCounts("5");
+        return studySnmv(true);
+    }
+
+    /**
+     * The study's SNMV on the loaded _noSNMV: its tunnel (tun_cl_025_1 of the frozen run's folder) made active if it is
+     * not, the SNMV at mode range 106 and amplitude 5.0, saved under a _BZ12 name, then Suggest in Full side-chain mode;
+     * with full (plan F) the SNMV header click and the mode-list click follow.
+     */
+    private boolean studySnmv(boolean full) throws Exception {
         Structure outp = selectedStructure();
         if (outp == null) {
             rec.skip("5-after", "SNMV, Suggest and clicks", "no single active structure");
@@ -479,21 +602,25 @@ final class VerificationSession implements Runnable {
         }
         SingleNMATopComponent snmv = (SingleNMATopComponent) openedTc(SNMV_TC);
         SessionUi.onEdt(snmv::requestVisible);
-        Tunnel tunnel = activateTunnel("5", outp, "tun_cl_025_1");
-        boolean snmvOk = tunnel != null && snmvCompute(snmv, outp);
+        Tunnel tunnel = activateTunnel("5", outp, STUDY_TUNNEL);
+        boolean snmvOk = tunnel != null && snmvCompute(snmv, outp, tunnel);
         png("5", "snmv_window", snmv);
         if (snmvOk) {
             save("5", new File(out, stripCws(WS_NOSNMV) + "_BZ12.cws"), "run H's SNMV recomputed (apply 9 check 1)");
             suggest(snmv, outp);
-            snmvHeaderClick(snmv, tunnel);
+            if (full) {
+                snmvHeaderClick(snmv, tunnel);
+            }
         } else {
             rec.skip("5-dependent", "save, Suggest and the SNMV header click", "the SNMV compute failed");
         }
-        modeListClick(outp);
+        if (full) {
+            modeListClick(outp);
+        }
         return true;
     }
 
-    private boolean snmvCompute(SingleNMATopComponent snmv, Structure outp) throws Exception {
+    private boolean snmvCompute(SingleNMATopComponent snmv, Structure outp, Tunnel tunnel) throws Exception {
         String step = "5";
         NMAController nmac = NMAController.getDefault();
         SessionUi.Read spinner = SessionUi.onEdt(() -> SessionUi.read(snmv, "modeRangeSpinner"));
@@ -524,14 +651,17 @@ final class VerificationSession implements Runnable {
         SessionUi.waitFor(compute::isEnabled, WINDOW_TIMEOUT);
         Object before = SessionUi.onEdt(() -> nmac.getIDataset(NMADataType.NMA));
         long mark = logSeq.get();
+        recordChartInputs(step, "snmv", outp, tunnel);
         SwingUtilities.invokeLater(compute::doClick);
+        // done when a new dataset is shown, whatever its size: a wrong size reads as its value, not as a timeout
         boolean done = SessionUi.waitFor(() -> {
             Object now = nmac.getIDataset(NMADataType.NMA);
-            return now != null && now != before && datasetSize(now) == 5600 && !nmac.isChartDisplayInProgress()
+            return now != null && now != before && datasetSize(now) > 0 && !nmac.isChartDisplayInProgress()
                     && compute.isEnabled();
         }, SNMV_TIMEOUT);
         Object now = SessionUi.onEdt(() -> nmac.getIDataset(NMADataType.NMA));
         rec.check(SessionCheck.compare(step, "snmv_dataset_items", 5600, done ? datasetSize(now) : "timeout"));
+        done = done && datasetSize(now) == 5600;
         if (forLabel.found()) {
             String text = SessionUi.onEdt(() -> ((JLabel) forLabel.value).getText());
             rec.check(new SessionCheck(step, "snmv_computed_for", "contains_tun_cl_025_1", text,
@@ -803,6 +933,7 @@ final class VerificationSession implements Runnable {
         }
         panelCounts("8a");
         rec.check(SessionCheck.compare("8a", "tunnel_window_open", true, setTunnelWindowOpen(true)));
+        showTunnelWindow();
         waitForTunnelSpinner("8a", "2.5");
         readTunnelSpinner("8a", "2.5");
 
@@ -877,6 +1008,7 @@ final class VerificationSession implements Runnable {
         rec.check(SessionCheck.compare(step, "reload_results_flag_before_run", false, caverParams().getReloadResults()));
         SessionUi.typeIntoSpinner((JSpinner) spinner.value, "2.7");
         readTunnelSpinner(step, "2.7");
+        typeStartingPoint(step);
         TunnelController tc = TunnelController.getDefault();
         CountDownLatch added = new CountDownLatch(1);
         AtomicReference<TunnelResult> result = new AtomicReference<>();
@@ -956,14 +1088,17 @@ final class VerificationSession implements Runnable {
             List<String> wanted = new ArrayList<>();
             if (config.isFile()) {
                 for (String line : Files.readAllLines(config.toPath(), StandardCharsets.UTF_8)) {
-                    if (line.startsWith("clustering_threshold") || line.startsWith("exclude_residue_ids")
-                            || line.startsWith("exclude_atom_numbers") || line.startsWith("include_residue_names")) {
+                    if (line.startsWith("starting_point_coordinates") || line.startsWith("clustering_threshold")
+                            || line.startsWith("exclude_residue_ids") || line.startsWith("exclude_atom_numbers")
+                            || line.startsWith("include_residue_names")) {
                         wanted.add(line.trim());
                     }
                 }
             }
-            rec.check(new SessionCheck(step, "run_config_lines", "clustering_threshold_2.7;exclude_residue_ids_A:67_A:176;exclude_atom_numbers_535;no_include",
-                    String.join(";", wanted), SessionCheck.Verdict.RECORDED, config.getAbsolutePath()));
+            rec.check(new SessionCheck(step, "run_config_lines",
+                    "starting_point_coordinates_50.137_20.023_71.007;exclude_atom_numbers_535;exclude_residue_ids_A:176_A:67;"
+                    + "clustering_threshold_2.7;no_include", String.join(";", wanted), SessionCheck.Verdict.RECORDED,
+                    config.getAbsolutePath()));
         }
         png(step, "tunnel_window_after_run", openedTc(TUNNEL_TC));
         return done ? r : null;
@@ -1324,9 +1459,88 @@ final class VerificationSession implements Runnable {
     private void pngIncludedItems(String step) throws Exception {
         TopComponent ttc = openedTc(TUNNEL_TC);
         SessionUi.Read panel = SessionUi.onEdt(() -> SessionUi.read(ttc, "computationIncludedItemsPanel", "includedResidueTypesPanel"));
-        if (panel.found()) {
-            png(step, "residues_included", (Component) panel.value);
+        if (!panel.found()) {
+            return;
         }
+        // round BZ apply 15, 3(c): a list rebuilt while its window's tab was hidden kept children of no size and painted
+        // blank; the window is brought to the front and the list painted only once it is laid out
+        showTunnelWindow();
+        Container list = (Container) panel.value;
+        boolean laidOut = SessionUi.waitFor(() -> {
+            if (!list.isShowing() || !list.isValid()) {
+                return false;
+            }
+            for (Component c : list.getComponents()) {
+                if (c.getWidth() <= 0 || c.getHeight() <= 0) {
+                    return false;
+                }
+            }
+            return true;
+        }, WINDOW_TIMEOUT);
+        if (laidOut) {
+            png(step, "residues_included", list);
+        } else {
+            rec.note("PNG residues_included not written at " + step + ": the list was not laid out within "
+                    + WINDOW_TIMEOUT / 1000 + " s");
+        }
+    }
+
+    /** Brings the Tunnel window's tab to the front, as a click on the tab does (it shares its mode with other windows). */
+    private void showTunnelWindow() throws Exception {
+        TopComponent ttc = openedTc(TUNNEL_TC);
+        if (ttc != null) {
+            SessionUi.onEdt(ttc::requestVisible);
+        }
+    }
+
+    /**
+     * Types the frozen run's starting point into the Tunnel window's Absolute position fields, as a user does: the
+     * "Absolute position:" radio first (the fields are enabled only with it), then X, Y and Z. Read back from the
+     * fields and from the current site, read only (round BZ apply 15, 3(b)).
+     */
+    private void typeStartingPoint(String step) throws Exception {
+        showTunnelWindow();
+        TopComponent ttc = openedTc(TUNNEL_TC);
+        SessionUi.Read radio = SessionUi.onEdt(() -> SessionUi.read(ttc, "absoluteRadioButton"));
+        SessionUi.Read[] fields = {
+            SessionUi.onEdt(() -> SessionUi.read(ttc, "xCoordSpinner")),
+            SessionUi.onEdt(() -> SessionUi.read(ttc, "yCoordSpinner")),
+            SessionUi.onEdt(() -> SessionUi.read(ttc, "zCoordSpinner"))};
+        for (SessionUi.Read r : Arrays.asList(radio, fields[0], fields[1], fields[2])) {
+            if (!r.found()) {
+                rec.check(SessionCheck.notRead(step, "starting_point", String.join(",", FROZEN_STARTING_POINT), r.missing));
+                return;
+            }
+        }
+        SessionUi.onEdt(() -> {
+            JRadioButton absolute = (JRadioButton) radio.value;
+            if (!absolute.isSelected()) {
+                absolute.doClick();
+            }
+        });
+        rec.check(SessionCheck.compare(step, "absolute_position_selected", true,
+                SessionUi.onEdt(() -> ((JRadioButton) radio.value).isSelected())));
+        for (int i = 0; i < 3; i++) {
+            SessionUi.typeIntoSpinner((JSpinner) fields[i].value, FROZEN_STARTING_POINT[i]);
+        }
+        rec.note("typed the frozen run's starting point " + String.join(", ", FROZEN_STARTING_POINT)
+                + " into Absolute position X, Y, Z");
+        String typed = SessionUi.onEdt(() -> {
+            List<String> values = new ArrayList<>();
+            for (SessionUi.Read r : fields) {
+                Object v = ((JSpinner) r.value).getValue();
+                values.add(v instanceof Number ? String.format(Locale.US, "%.3f", ((Number) v).doubleValue()) : String.valueOf(v));
+            }
+            return String.join(",", values);
+        });
+        rec.check(SessionCheck.compare(step, "starting_point_fields", String.join(",", FROZEN_STARTING_POINT), typed));
+        SiteController sites = Lookup.getDefault().lookup(SiteController.class);
+        String site = SessionUi.onEdt(() -> {
+            Site current = sites == null ? null : sites.getCurrentSite();
+            return current == null ? null : current.getPositionDescription();
+        });
+        rec.check(SessionCheck.compare(step, "starting_point_current_site",
+                "[" + String.join(", ", FROZEN_STARTING_POINT) + "]", site));
     }
 
     /**
@@ -1444,45 +1658,224 @@ final class VerificationSession implements Runnable {
     }
 
     /**
-     * Makes the named tunnel the active one the way a click on its row in the structure window does (a mouse press on
-     * the panel's row), unless it is already active: a plain click on the sole active tunnel would deactivate it.
+     * Makes the chosen tunnel (its result's output folder and its name, never its name alone) the active one the way a
+     * click on its row in the structure window does (a mouse press on the panel's row), only when it is not already
+     * the sole active tunnel: a plain click on the sole active tunnel would deactivate it. Records the tunnel's IDs,
+     * folder and the tunnels of the same name (round BZ apply 15, 3(a)).
      */
-    private Tunnel activateTunnel(String step, Structure structure, String tunnelName) throws Exception {
+    private Tunnel activateTunnel(String step, Structure structure, TunnelChoice choice) throws Exception {
         TunnelController tc = TunnelController.getDefault();
+        NMAController nmac = NMAController.getDefault();
         AtomicReference<Tunnel> tunnel = new AtomicReference<>();
+        List<String> sameName = new ArrayList<>();
         String problem = SessionUi.onEdt(() -> {
+            Object chosenPanel = null;
             for (Object panel : tunnelPanels(structure)) {
                 Tunnel t = tunnelOf(panel);
-                if (t == null || !tunnelName.equals(t.getName())) {
+                if (t == null || !choice.name.equals(t.getName())) {
                     continue;
                 }
-                tunnel.set(t);
-                if (tc.isActive(t)) {
-                    return null;
+                String folder = resultFolderName(t);
+                sameName.add(folder);
+                if (choice.matches(folder, t.getName())) {
+                    if (tunnel.get() != null) {
+                        return "two tunnels match " + choice;
+                    }
+                    tunnel.set(t);
+                    chosenPanel = panel;
                 }
-                SessionUi.Read row = SessionUi.read(panel, "wrapperPanel");
-                if (!row.found()) {
-                    return "NOT_READ " + row.missing;
-                }
-                Component c = (Component) row.value;
-                c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
-                        InputEvent.BUTTON1_DOWN_MASK, 5, 5, 1, false, MouseEvent.BUTTON1));
-                rec.note("pressed the row of " + tunnelName + " in the structure window");
+            }
+            if (tunnel.get() == null) {
+                return "no tunnel " + choice + " (tunnels of that name in " + sameName + ")";
+            }
+            if (tc.isActive(tunnel.get()) && tc.getActiveDataItemsCount() == 1) {
                 return null;
             }
-            return "no panel for " + tunnelName;
+            SessionUi.Read row = SessionUi.read(chosenPanel, "wrapperPanel");
+            if (!row.found()) {
+                return "NOT_READ " + row.missing;
+            }
+            Component c = (Component) row.value;
+            c.dispatchEvent(new MouseEvent(c, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(),
+                    InputEvent.BUTTON1_DOWN_MASK, 5, 5, 1, false, MouseEvent.BUTTON1));
+            rec.note("pressed the row of " + choice + " in the structure window");
+            return null;
         });
+        rec.note("tunnels named " + choice.name + ": " + sameName.size() + ", in the folders " + sameName);
         if (problem != null) {
             rec.check(problem.startsWith("NOT_READ")
-                    ? SessionCheck.notRead(step, "active_tunnel", tunnelName, problem)
-                    : new SessionCheck(step, "active_tunnel", tunnelName, problem, SessionCheck.Verdict.FAIL, null));
+                    ? SessionCheck.notRead(step, "active_tunnel", choice, problem)
+                    : new SessionCheck(step, "active_tunnel", choice, problem, SessionCheck.Verdict.FAIL, null));
             return null;
         }
-        SessionUi.waitFor(() -> tc.isActive(tunnel.get()) && NMAController.getDefault().canResolveActiveTunnelForStructure(structure),
-                WINDOW_TIMEOUT);
-        boolean active = SessionUi.onEdt(() -> tc.isActive(tunnel.get()));
-        rec.check(SessionCheck.compare(step, "active_tunnel", tunnelName, active ? tunnelName : "inactive"));
-        return active ? tunnel.get() : null;
+        Tunnel t = tunnel.get();
+        SessionUi.waitFor(() -> nmac.getActiveTunnelByStruct(structure) == t, WINDOW_TIMEOUT);
+        boolean active = SessionUi.onEdt(() -> nmac.getActiveTunnelByStruct(structure) == t);
+        rec.check(SessionCheck.compare(step, "active_tunnel", choice, active ? choice : "another_tunnel"));
+        rec.check(new SessionCheck(step, "tunnel_identity", "(recorded)", SessionUi.onEdt(() -> describe(t)),
+                SessionCheck.Verdict.RECORDED, null));
+        return active ? t : null;
+    }
+
+    /** The name of the output folder of a tunnel's result, or null. */
+    private static String resultFolderName(Tunnel t) {
+        TunnelResult r = t.getTunnelResult();
+        File folder = r == null ? null : r.getComputationDirectory();
+        return folder == null ? null : folder.getName();
+    }
+
+    /** A tunnel's identity, read only: its name, internal and CAVER IDs, its result and the result's folder. */
+    private static String describe(Tunnel t) {
+        TunnelResult r = t.getTunnelResult();
+        File folder = r == null ? null : r.getComputationDirectory();
+        return t.getName() + " internalId=" + t.getInternalId() + " caverId=" + t.getId() + " result="
+                + (r == null ? null : r.getName()) + " folder=" + (folder == null ? null : folder.getAbsolutePath());
+    }
+
+    /**
+     * Before an SNMV or CNMV compute, what the chart will read, read only (round BZ apply 15, 3(d)): the tunnel's
+     * identity, the reference snapshot and its sphere count, the structure's reference snapshot and displayed frame, and
+     * each sphere's reference radius (written with its centre to a file of the output folder).
+     */
+    private void recordChartInputs(String step, String label, Structure structure, Tunnel tunnel) throws Exception {
+        NMAController nmac = NMAController.getDefault();
+        String[] inputs = SessionUi.onEdt(() -> {
+            int reference = nmac.getActiveInitialTunnelSnapshotIdByTunnel(tunnel);
+            TunnelSnapshot snapshot = tunnel.getTunnelSnapshotById(reference);
+            StringBuilder spheres = new StringBuilder("# sphere x y z reference_radius; " + describe(tunnel)
+                    + "; reference snapshot " + reference + "\n");
+            int count = -1;
+            if (snapshot != null) {
+                List<Vector4f> list = snapshot.getSpheres();
+                count = list.size();
+                for (int i = 0; i < list.size(); i++) {
+                    Vector4f s = list.get(i);
+                    spheres.append(i).append(' ').append(s.x).append(' ').append(s.y).append(' ').append(s.z)
+                            .append(' ').append(s.w).append('\n');
+                }
+            }
+            return new String[]{describe(tunnel), Integer.toString(reference), Integer.toString(count),
+                Integer.toString(nmac.getActiveInitialStructureSnapshotIdByStruct(structure)),
+                Float.toString(structure.getCurrentFrame()), spheres.toString()};
+        });
+        String prefix = "inputs_" + label + "_";
+        rec.check(new SessionCheck(step, prefix + "tunnel", "(recorded)", inputs[0], SessionCheck.Verdict.RECORDED, null));
+        rec.check(new SessionCheck(step, prefix + "reference_tunnel_snapshot", "(recorded)", inputs[1],
+                SessionCheck.Verdict.RECORDED, null));
+        rec.check(new SessionCheck(step, prefix + "sphere_count", "(recorded)", inputs[2], SessionCheck.Verdict.RECORDED, null));
+        rec.check(new SessionCheck(step, prefix + "reference_structure_snapshot", "(recorded)", inputs[3],
+                SessionCheck.Verdict.RECORDED, null));
+        rec.check(new SessionCheck(step, prefix + "displayed_frame", "(recorded)", inputs[4], SessionCheck.Verdict.RECORDED, null));
+        File file = new File(out, "chart_inputs_step" + step + "_" + label + ".txt");
+        Files.write(file.toPath(), inputs[5].getBytes(StandardCharsets.UTF_8));
+        rec.check(new SessionCheck(step, prefix + "reference_radii_sha256", "(recorded)", SessionGuard.sha256(file),
+                SessionCheck.Verdict.RECORDED, file.getName()));
+        rec.output(file, "each sphere's centre and reference radius before the " + label + " compute");
+        // the C-alpha base the deformations start from (NMAController.posInitMapByStruct, read only): how many of its
+        // atoms hold the structure's current frame 0 rather than the positions the load started from (round BZ apply
+        // 15, 2(a): a fill that overlaps the trajectory's store swap mixes the two)
+        SessionUi.Read base = SessionUi.onEdt(() -> SessionUi.read(nmac, "posInitMapByStruct"));
+        if (!base.found() || !(base.value instanceof Map)) {
+            rec.check(SessionCheck.notRead(step, prefix + "base_positions_at_frame_0", "(recorded)",
+                    base.found() ? "not a map" : base.missing));
+            return;
+        }
+        String fingerprint = SessionUi.onEdt(() -> {
+            Object forStructure = ((Map<?, ?>) base.value).get(structure);
+            if (!(forStructure instanceof Map)) {
+                return "no base for the structure";
+            }
+            int total = 0;
+            int atFrame0 = 0;
+            int minSerial = Integer.MAX_VALUE;
+            int maxSerial = Integer.MIN_VALUE;
+            for (Map.Entry<?, ?> e : new ArrayList<>(((Map<?, ?>) forStructure).entrySet())) {
+                if (!(e.getKey() instanceof Atom) || !(e.getValue() instanceof Vector3f)) {
+                    continue;
+                }
+                Atom atom = (Atom) e.getKey();
+                total++;
+                if (e.getValue().equals(atom.getPosition(0))) {
+                    atFrame0++;
+                    minSerial = Math.min(minSerial, atom.getSerialNumber());
+                    maxSerial = Math.max(maxSerial, atom.getSerialNumber());
+                }
+            }
+            return "atoms " + total + ", at frame 0 " + atFrame0
+                    + (atFrame0 > 0 ? " (serials " + minSerial + "-" + maxSerial + ")" : "")
+                    + ", structure snapshots " + structure.getSnapshotCount();
+        });
+        rec.check(new SessionCheck(step, prefix + "base_positions_at_frame_0", "(recorded)", fingerprint,
+                SessionCheck.Verdict.RECORDED, "a static structure's frame 0 is its only one"));
+    }
+
+    /**
+     * Sets the SNMV window's screening amplitude through its slider (the slider's own setter, which a drag ends in), as
+     * on 27 September between the CNMV computes of _4 (plan G2), and reads its label.
+     */
+    private boolean setScreeningAmplitude(int sliderValue, String label) throws Exception {
+        if (!openWindowByName("Single Normal Mode Analysis", SNMV_TC)) {
+            rec.check(new SessionCheck("4", "snmv_window_opened", true, false, SessionCheck.Verdict.FAIL, null));
+            return false;
+        }
+        SingleNMATopComponent snmv = (SingleNMATopComponent) openedTc(SNMV_TC);
+        SessionUi.onEdt(snmv::requestVisible);
+        SessionUi.Read slider = SessionUi.onEdt(() -> SessionUi.read(snmv, "amplitudeSlider2"));
+        SessionUi.Read ampLabel = SessionUi.onEdt(() -> SessionUi.read(snmv, "amplitudeLabel2"));
+        if (!slider.found() || !ampLabel.found()) {
+            rec.check(SessionCheck.notRead("4", "screening_amplitude", label, slider.found() ? ampLabel.missing : slider.missing));
+            return false;
+        }
+        SessionUi.onEdt(() -> ((JSlider) slider.value).setValue(sliderValue));
+        String shown = SessionUi.onEdt(() -> ((JLabel) ampLabel.value).getText());
+        rec.check(SessionCheck.compare("4", "screening_amplitude_label", label, shown));
+        return label.equals(shown);
+    }
+
+    /**
+     * Sets the structure's displayed frame to the tunnel's reference snapshot through the Dynamics window's current
+     * frame field (1-based), as a user types it (plan G1b). Reads the frame back from the structure.
+     */
+    private boolean displayedFrameToReference(String step, Structure structure, Tunnel tunnel) throws Exception {
+        NMAController nmac = NMAController.getDefault();
+        int reference = SessionUi.onEdt(() -> nmac.getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
+        if (openedTc(DYNAMICS_TC) == null) {
+            Action open = SessionUi.onEdt(() -> org.openide.awt.Actions.forID("Window", DYNAMICS_ACTION));
+            if (open == null) {
+                rec.check(SessionCheck.notRead(step, "displayed_frame_set", reference, "no Dynamics window action"));
+                return false;
+            }
+            SessionUi.onEdt(() -> open.actionPerformed(
+                    new ActionEvent(WindowManager.getDefault().getMainWindow(), ActionEvent.ACTION_PERFORMED, null)));
+            SessionUi.waitFor(() -> {
+                try {
+                    return openedTc(DYNAMICS_TC) != null;
+                } catch (Exception ex) {
+                    return false;
+                }
+            }, WINDOW_TIMEOUT);
+        }
+        TopComponent dynamics = openedTc(DYNAMICS_TC);
+        if (dynamics == null) {
+            rec.check(new SessionCheck(step, "dynamics_window_opened", true, false, SessionCheck.Verdict.FAIL, null));
+            return false;
+        }
+        SessionUi.onEdt(dynamics::requestVisible);
+        SessionUi.Read frame = SessionUi.onEdt(() -> SessionUi.read(dynamics, "currentFrameSpinner"));
+        if (!frame.found()) {
+            rec.check(SessionCheck.notRead(step, "displayed_frame_set", reference, frame.missing));
+            return false;
+        }
+        DynamicsController dc = DynamicsController.getDefault();
+        rec.check(SessionCheck.compare(step, "dynamics_not_playing", true, SessionUi.onEdt(() -> dc == null || !dc.isRunning())));
+        rec.check(new SessionCheck(step, "displayed_frame_before", "(recorded)",
+                SessionUi.onEdt(structure::getCurrentFrame), SessionCheck.Verdict.RECORDED, null));
+        SessionUi.typeIntoSpinner((JSpinner) frame.value, Integer.toString(reference + 1));
+        rec.note("typed frame " + (reference + 1) + " (1-based) into the Dynamics window: the reference snapshot " + reference);
+        SessionUi.waitFor(() -> structure.getCurrentFrame() == reference, WINDOW_TIMEOUT);
+        float now = SessionUi.onEdt(structure::getCurrentFrame);
+        rec.check(SessionCheck.compare(step, "displayed_frame_set", (float) reference, now));
+        return now == reference;
     }
 
     /**
@@ -1586,7 +1979,8 @@ final class VerificationSession implements Runnable {
             if (replay.getAndSet(false)) {
                 return;
             }
-            if (message == null) {
+            // the session's own lines quote the markers (round BZ apply 14 counted them): they are not the application's
+            if (message == null || SessionRecorder.isOwnLogLine(message)) {
                 return;
             }
             for (String marker : LOG_MARKERS) {

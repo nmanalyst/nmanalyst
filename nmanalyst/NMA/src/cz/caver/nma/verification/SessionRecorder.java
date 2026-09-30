@@ -63,6 +63,18 @@ final class SessionRecorder {
         return folder;
     }
 
+    /**
+     * Whether a line of the application log is one of the session's own ("[HH:mm:ss][LEVEL][logger]: message"): its
+     * header, up to the first "]: ", names the session's logger. A line that only quotes the name in its message is not.
+     */
+    static boolean isOwnLogLine(String line) {
+        if (line == null) {
+            return false;
+        }
+        int end = line.indexOf("]: ");
+        return end >= 0 && line.substring(0, end + 1).endsWith("[" + LOGGER + "]");
+    }
+
     /** Starts a step of the plan; the checks and notes that follow belong to it. */
     synchronized void step(String id, String title) {
         current = steps.computeIfAbsent(id, k -> new Step(id, title));
