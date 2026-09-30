@@ -11125,22 +11125,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public Map<Structure, Map<Atom, Vector3f>> getInitialPositionMapByStruct(Structure struct, int referenceSnapshotCount) {
-        if (posInitMapByStruct.get(struct) == null) {
+        // Filled once per structure, atomically, from ONE position store: a workspace load fills the base on one thread
+        // while the trajectory it restores replaces the structure's store on another (applyTrajectoryDataBatchedOptimized);
+        // read atom by atom through the structure, the base mixed the two stores (round BZ apply 15).
+        posInitMapByStruct.computeIfAbsent(struct, s -> {
+            AtomPositions store = s.getAtomPositions();
             HashMap<Atom, Vector3f> newInitialPositions = new HashMap<>();
             List<Atom> allAtoms = null;
-            if (getIsStructAlternateMap().get(struct) != null && getIsStructAlternateMap().get(struct)) {
-                allAtoms = new ArrayList<>(struct.getAllAtoms());
+            if (getIsStructAlternateMap().get(s) != null && getIsStructAlternateMap().get(s)) {
+                allAtoms = new ArrayList<>(s.getAllAtoms());
             } else {
-                allAtoms = new ArrayList<>(struct.getAtoms());
+                allAtoms = new ArrayList<>(s.getAtoms());
             }
             // 09082020 Note: No chain filtering here as tunnel might spread over multiple chains 
             allAtoms.stream().filter(a -> a.getResidue().isAminoAcid()
                     && !a.getResidue().isSolvent()
                     && getAtomIsAlternateLocationMatching(a)).forEach((ato) -> {
-                newInitialPositions.put(ato, ato.getPosition(referenceSnapshotCount));
+                newInitialPositions.put(ato, store.getPosition(ato.getId(), referenceSnapshotCount));
             });
-            posInitMapByStruct.put(struct, newInitialPositions);
-        }
+            return newInitialPositions;
+        });
         return posInitMapByStruct;
     }
 
@@ -26834,6 +26838,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return getActiveInitialStructureSnapshotIdByStruct(struct) == snapId;
     }
 
+    /**
+     * After a workspace load has replaced the structure's positions by its stored mode trajectory: the structure
+     * reference is the trajectory's zero-coefficient frame, by the rule setActiveInitialStructureSnapshotIdFromModeTraj
+     * applies after an in-session compute (ceil(trajRange / 4) when the structure holds trajRange + 1 snapshots, else
+     * 0). Round BZ apply 16: the load never set it, so it read 0, the sweep's most negative conformer.
+     */
+    void restoreStructureReferenceAfterTrajectoryLoad(Structure structure, int snapshotCount, int trajRangeNegPos) {
+        int trajRange = 2 * trajRangeNegPos;
+        activeInitialStructureSnapshotIdMapByStruct.put(structure,
+                snapshotCount == trajRange + 1 ? (int) Math.ceil((double) trajRange / 4) : 0);
+    }
+
     public void setActiveInitialStructureSnapshotIdFromModeTraj(Structure struct) {
         ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
         if (modeTraj != null) {
@@ -36069,10 +36085,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + String.format("%.1f%%", memoryMonitor.getCurrentMemoryUsage() * 100));
             }
 
+            // The C-alpha base is the structure as loaded: fill it before the trajectory replaces its positions, so a
+            // concurrent fill (the SNMV file load) always reads the loaded store (round BZ apply 15)
+            getInitialPositionMapByStruct(structure, getActiveInitialStructureSnapshotIdByStruct(structure));
             // Update structure with loaded positions
             structure.setAtomPositions(positions);
             structure.setLastFrame(positions.getSnapshotCount() - 1);
             structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
+            // The structure reference is the stored sweep's zero-coefficient frame, as after an in-session compute;
+            // left unset it read 0, the sweep's most negative conformer (round BZ apply 16)
+            restoreStructureReferenceAfterTrajectoryLoad(structure, positions.getSnapshotCount(),
+                    storableTrajectory.trajRangeNegPos);
 
             LOG_NMA.info("Successfully applied trajectory data (" + positions.getSnapshotCount()
                     + " snapshots) to: " + structureName);

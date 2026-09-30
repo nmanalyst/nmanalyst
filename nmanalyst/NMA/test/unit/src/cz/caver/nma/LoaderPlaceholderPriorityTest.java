@@ -12,10 +12,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -42,7 +42,10 @@ import org.junit.Test;
  */
 public class LoaderPlaceholderPriorityTest {
 
-    /** Keeps every message; built without its constructor (it needs the platform). */
+    /**
+     * Keeps every message; built without its constructor (it needs the platform). It replaces the JVM-wide log
+     * controller, so threads left running by other test classes write to it while a test reads it: copy-on-write.
+     */
     public static class CapturingLog extends LogController {
 
         public List<String> lines;
@@ -69,7 +72,7 @@ public class LoaderPlaceholderPriorityTest {
         uf.setAccessible(true);
         unsafe = (sun.misc.Unsafe) uf.get(null);
         capture = (CapturingLog) unsafe.allocateInstance(CapturingLog.class);
-        capture.lines = new ArrayList<>();
+        capture.lines = new CopyOnWriteArrayList<>();
         logControllerField = Log.class.getDeclaredField("logController");
         logControllerField.setAccessible(true);
         previousLogController = logControllerField.get(null);
