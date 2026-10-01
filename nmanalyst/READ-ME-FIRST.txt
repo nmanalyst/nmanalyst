@@ -190,7 +190,7 @@ Bundled third-party software: MUSTANG
 
 Comparative alignment is computed by MUSTANG v3.2.4, which is bundled with
 this distribution at  lib/mustang/  and redistributed under the BSD 3-clause
-licence reproduced below.
+licence reproduced below and shipped beside it as  lib/mustang/COPYING.
 
 If you use a comparative alignment in published work, please cite:
 
@@ -202,8 +202,10 @@ Homepage: https://lcb.infotech.monash.edu/mustang/
 
 --- Licence, reproduced in full as the licence requires ---
 
-Copyright: 2005-2009 Arun S Konagurthu <arun@bx.psu.edu>
-                     The University of Melbourne.
+Copyright (c) 2005-, Arun Konagurthu, Monash University.
+<first name>.<last name>@monash.edu
+http://lcb.infotech.monash.edu.au/mustang
+All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -233,6 +235,8 @@ POSSIBILITY OF SUCH DAMAGE.
 
 NOTE ON THE macOS BINARY: the bundled macOS build is a universal (x86_64 +
 arm64) binary compiled from the unmodified MUSTANG 3.2.4 sources for this
-distribution; it is not an upstream release artefact. Build provenance is
-recorded in RELEASING.md. The Windows binary is an upstream-derived build
-shipped with its cygwin runtime DLLs, which carry their own licences.
+distribution; it is not an upstream release artefact. The Linux binary
+(lib/mustang/linux/, x86_64) is compiled from the same unmodified sources.
+Build provenance of both is recorded in RELEASING.md. The Windows binary is
+an upstream-derived build shipped with its cygwin runtime DLLs, which carry
+their own licences.

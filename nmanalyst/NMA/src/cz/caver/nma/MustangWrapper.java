@@ -82,8 +82,9 @@ public class MustangWrapper {
      * file whose name contains {@code mustang}, so a platform gate applied only to the
      * {@code InstalledFileLocator} branch would leak the macOS binary to a Linux developer.
      * <p>
-     * Adding a Linux build later is a one-line change here plus the matching
-     * {@code NMA/release/lib/mustang/linux/} directory.
+     * Linux has its own {@code linux/} sub-directory, as Windows has {@code windows/}: the top-level
+     * file is the macOS Mach-O, which a Linux run must never be handed. The Linux binary is an
+     * x86_64 ELF built from the same sources (RELEASING section 4.2).
      *
      * @param osName {@code os.name}, in any case; {@code null} is tolerated
      * @return the anchor path, or {@code null} if this platform ships no Mustang
@@ -103,7 +104,10 @@ public class MustangWrapper {
         if (os.startsWith("windows")) {
             return "lib/mustang/windows/" + MUSTANG_BINARY;
         }
-        return null; // e.g. Linux — no native ELF binary is shipped.
+        if (os.startsWith("linux")) {
+            return "lib/mustang/linux/" + MUSTANG_BINARY;
+        }
+        return null; // any other platform: no binary is shipped.
     }
 
     /**
@@ -130,7 +134,8 @@ public class MustangWrapper {
      * {@link cz.caver.nma.model.NMAs#resolveResiduesDir()}.
      * <p>
      * On Windows the binary lives in the {@code windows/} sub-directory alongside its cygwin runtime DLLs;
-     * on macOS/Linux it lives at the top level and needs no DLLs. Because files shipped through
+     * on macOS it lives at the top level and on Linux in the {@code linux/} sub-directory, neither
+     * needing DLLs. Because files shipped through
      * {@code release/} + zip can lose their executable bit, the +x bit is restored on non-Windows
      * platforms before the path is returned.
      *
@@ -175,10 +180,11 @@ public class MustangWrapper {
             myPathList.add("cz.caver.nma");
             myPath = String.join(File.separator, myPathList);
             File base = new File(myPath + File.separator + "lib" + File.separator + "mustang");
-            File mustangDir = isWindows ? new File(base, "windows") : base;
+            // The anchor's own directory under lib/mustang: the top level for macOS, windows/ or linux/.
+            File mustangDir = new File(base, anchor.substring("lib/mustang/".length())).getParentFile();
 
             // Pick the executable in the resolved directory (the file whose name contains "mustang").
-            // On macOS/Linux this directory also holds the "windows" sub-dir, which the isFile() test skips.
+            // On macOS this directory also holds the windows/ and linux/ sub-dirs, which the isFile() test skips.
             File found = null;
             File[] directoryListing = mustangDir.listFiles();
             if (directoryListing != null) {

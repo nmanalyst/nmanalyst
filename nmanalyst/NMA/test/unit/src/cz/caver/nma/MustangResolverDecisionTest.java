@@ -17,7 +17,8 @@ import org.junit.Test;
 public class MustangResolverDecisionTest {
 
     private static final String WINDOWS_ANCHOR = "lib/mustang/windows/mustang-3.2.4";
-    private static final String UNIX_ANCHOR = "lib/mustang/mustang-3.2.4";
+    private static final String MAC_ANCHOR = "lib/mustang/mustang-3.2.4";
+    private static final String LINUX_ANCHOR = "lib/mustang/linux/mustang-3.2.4";
 
     // --- mustangAnchor: which binary, if any, is bundled for this platform -----
 
@@ -29,15 +30,31 @@ public class MustangResolverDecisionTest {
 
     @Test
     public void macResolvesToTheTopLevel() {
-        assertEquals(UNIX_ANCHOR, MustangWrapper.mustangAnchor("mac os x"));
+        assertEquals(MAC_ANCHOR, MustangWrapper.mustangAnchor("mac os x"));
     }
 
     @Test
-    public void linuxHasNoBundledBinary() {
-        // No native ELF is shipped. Returning null here is what stops the resolver handing a
-        // Linux developer the macOS Mach-O, which used to fail only at exec time — after the
-        // user's PDB files had already been rewritten in place.
-        assertNull(MustangWrapper.mustangAnchor("linux"));
+    public void linuxResolvesToTheLinuxSubdirectory() {
+        // The Linux ELF has its own sub-directory, as the Windows binary does: the top-level file
+        // is the macOS Mach-O, which a Linux run must never be handed.
+        assertEquals(LINUX_ANCHOR, MustangWrapper.mustangAnchor("linux"));
+    }
+
+    @Test
+    public void everyPlatformNameMapsToItsOwnBinary() {
+        // The whole mapping in one place: each platform with a bundled binary gets its own path,
+        // and every other platform gets null, which is what keeps the "could not be located"
+        // message and its log line for them. No binary is run.
+        String[][] mapping = {
+            {"windows 10", WINDOWS_ANCHOR}, {"Windows 11", WINDOWS_ANCHOR},
+            {"mac os x", MAC_ANCHOR}, {"Mac OS X", MAC_ANCHOR}, {"darwin", MAC_ANCHOR},
+            {"linux", LINUX_ANCHOR}, {"Linux", LINUX_ANCHOR},
+            {"sunos", null}, {"freebsd", null}, {null, null},
+        };
+        for (String[] row : mapping) {
+            assertEquals("os.name " + row[0], row[1], MustangWrapper.mustangAnchor(row[0]));
+        }
+        assertFalse(WINDOWS_ANCHOR.equals(LINUX_ANCHOR) || MAC_ANCHOR.equals(LINUX_ANCHOR));
     }
 
     @Test
@@ -55,12 +72,12 @@ public class MustangResolverDecisionTest {
     public void matchingIsCaseInsensitive() {
         // os.name is lower-cased by the caller today, but the helper must not depend on that.
         assertEquals(WINDOWS_ANCHOR, MustangWrapper.mustangAnchor("Windows 11"));
-        assertEquals(UNIX_ANCHOR, MustangWrapper.mustangAnchor("Mac OS X"));
+        assertEquals(MAC_ANCHOR, MustangWrapper.mustangAnchor("Mac OS X"));
     }
 
     @Test
     public void darwinIsRecognisedAsMac() {
-        assertEquals(UNIX_ANCHOR, MustangWrapper.mustangAnchor("darwin"));
+        assertEquals(MAC_ANCHOR, MustangWrapper.mustangAnchor("darwin"));
     }
 
     // --- needsExecutableBitRestore: the +x call the frozen build depends on ----
