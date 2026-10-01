@@ -7,7 +7,6 @@ import cz.caver.gui.command.PoreCommand;
 import cz.caver.gui.command.RemoveCommand;
 import cz.caver.gui.command.RenumberCommand;
 import cz.caver.gui.command.ScreenshotCommand;
-import cz.caver.gui.command.TunnelsCommand;
 import cz.caver.gui.pick.StructureElementPickManager;
 import cz.caver.gui.utilities.LookAndFeelUtils;
 import cz.caver.gui.utilities.UnhandledExceptionsHandler;
@@ -59,10 +58,10 @@ public class Installer extends ModuleInstall {
         // install StructureElementPickManager
         Lookup.getDefault().lookup(StructureElementPickManager.class);
         
-        // register console commands
+        // register console commands; no "tunnels" command (TunnelsCommand): NMAnalyst computes no tunnels, and a
+        // --script file reaches every registered command
         Console console = Lookup.getDefault().lookup(Console.class);
         console.addCommand(new RenumberCommand());
-        console.addCommand(new TunnelsCommand());
         console.addCommand(new ScreenshotCommand());
         console.addCommand(new RemoveCommand());
         console.addCommand(new PoreCommand());

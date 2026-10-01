@@ -157,15 +157,16 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   done
   CP="${CP}${CPSEP}$(topath "$JUNIT")${CPSEP}$(topath "$HAMCREST")"
 
-  #    nbjunit, for MockServices. Without it the first Lookup.getDefault() creates
-  #    the platform's Lookup, and the first lookup of Modules under it (in these
-  #    tests, Chemistry's static initializer) boots the whole NetBeans module
-  #    system, which pops a modal "could not install some modules" dialog (JavaFX,
-  #    Windows/Linux masterfs, HTML UI, Welcome Screen -- none of them relevant
-  #    here) and blocks the run until someone clicks it. MockServices installs a
-  #    Lookup that never starts the module system; SuiteBootstrapTest installs it
-  #    before any test runs, so the suite never boots it. Lives under the harness,
-  #    not the platform, so it is not picked up by the cluster wildcards above.
+  #    nbjunit, for MockServices. SuiteBootstrapTest, named on the JUnitCore line
+  #    like every *Test class, calls MockServices.setServices(StandInModules) in
+  #    its static initializer, before anything touches the default Lookup: the
+  #    platform's Lookup is never created, the NetBeans module system never boots,
+  #    and StandInModules answers Chemistry's Modules.ownerOf from the manifest.
+  #    Were the platform's Lookup created first, the first lookup of Modules
+  #    (Chemistry's static initializer) would boot the module system, whose
+  #    Installers write to user.home (the tunnel Installer replaces
+  #    nmanalyst/caver3/config.txt and bin/*). Lives under the harness, not the
+  #    platform, so it is not picked up by the cluster wildcards above.
   NBJUNIT="$HARNESS/modules/org-netbeans-modules-nbjunit.jar"
   if [ -f "$NBJUNIT" ]; then
     CP="${CP}${CPSEP}$(topath "$NBJUNIT")"
@@ -221,12 +222,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   #    Paths handed to the test JVM are converted too: the test code opens them
   #    with java.io.File, which cannot resolve a /c/... POSIX path on Windows.
   TEST_JVM_ARGS=()
-  # Keep the NetBeans module system out of the UI. With the platform cluster on
-  # the classpath, org.netbeans.core.startup provides Lookup at the first
-  # Lookup.getDefault() and boots the module system at the first lookup of
-  # Modules; a boot raises a modal "could not install some modules" dialog and
-  # waits for a click. SuiteBootstrapTest keeps the suite from booting it; this
-  # is the platform's own unit-test flag for the dialog, should a boot happen.
+  # The platform's own unit-test flag: should the module system boot anyway, it
+  # suppresses the modal "could not install some modules" dialog that would wait
+  # for a click. It does not prevent the boot or the Installers' writes to
+  # user.home; SuiteBootstrapTest prevents the boot (see the nbjunit note above).
   TEST_JVM_ARGS+=("-Dnetbeans.full.hack=true")
   if [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.workspace=$(topath "$CANDIDATE_WORKSPACE")")
