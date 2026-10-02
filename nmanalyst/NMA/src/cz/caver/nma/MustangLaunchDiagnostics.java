@@ -65,7 +65,9 @@ public final class MustangLaunchDiagnostics {
                     + "Binary: " + binaryPath;
         }
 
-        // Wrong operating system for this binary (e.g. no native Linux build is shipped).
+        // The file is not an executable of this system. MustangWrapper.mustangAnchor() returns null
+        // for every platform without a binary (any Linux that is not x86_64 among them), so this is
+        // reached only when the resolved file itself is of the wrong kind.
         if (lower.contains("exec format error") || lower.contains("error=8,")) {
             return "The bundled Mustang binary was not built for this operating system (" + osName
                     + "), so a NEW comparative alignment cannot be computed here.\n"

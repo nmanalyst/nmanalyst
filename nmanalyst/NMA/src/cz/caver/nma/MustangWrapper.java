@@ -84,12 +84,14 @@ public class MustangWrapper {
      * <p>
      * Linux has its own {@code linux/} sub-directory, as Windows has {@code windows/}: the top-level
      * file is the macOS Mach-O, which a Linux run must never be handed. The Linux binary is an
-     * x86_64 ELF built from the same sources (RELEASING section 4.2).
+     * x86_64 ELF built from the same sources (RELEASING section 4.2), so it is offered to a 64-bit
+     * Intel JVM only; every other Linux architecture gets {@code null}.
      *
      * @param osName {@code os.name}, in any case; {@code null} is tolerated
+     * @param osArch {@code os.arch}, in any case; {@code null} is tolerated. Consulted on Linux only
      * @return the anchor path, or {@code null} if this platform ships no Mustang
      */
-    static String mustangAnchor(String osName) {
+    static String mustangAnchor(String osName, String osArch) {
         if (osName == null) {
             return null;
         }
@@ -105,9 +107,27 @@ public class MustangWrapper {
             return "lib/mustang/windows/" + MUSTANG_BINARY;
         }
         if (os.startsWith("linux")) {
-            return "lib/mustang/linux/" + MUSTANG_BINARY;
+            // The one Linux binary is an x86_64 ELF. Handed to any other architecture (aarch64, 32-bit
+            // x86, ...) it fails only at exec time, so those hosts get null here and the "No Mustang
+            // binary is bundled" report, which is the true one for a host with no binary.
+            return isX86_64(osArch) ? "lib/mustang/linux/" + MUSTANG_BINARY : null;
         }
         return null; // any other platform: no binary is shipped.
+    }
+
+    /**
+     * Whether {@code os.arch} names the 64-bit Intel architecture. A JVM spells it {@code amd64}
+     * (OpenJDK on Linux) or {@code x86_64}; {@code java.nio.Bits} and JNA's {@code Platform} accept
+     * both, and so does this.
+     *
+     * @param osArch {@code os.arch}, in any case; {@code null} is tolerated
+     */
+    static boolean isX86_64(String osArch) {
+        if (osArch == null) {
+            return false;
+        }
+        String arch = osArch.trim().toLowerCase();
+        return arch.equals("amd64") || arch.equals("x86_64");
     }
 
     /**
@@ -147,10 +167,11 @@ public class MustangWrapper {
         // file whose name contains "mustang", so without this gate a Linux developer is handed the
         // macOS Mach-O and only fails at exec time — by which point constructCommand() has already
         // rewritten the user's PDB files in place. Failing here leaves the inputs untouched.
-        String anchor = mustangAnchor(osName);
+        String osArch = System.getProperty("os.arch");
+        String anchor = mustangAnchor(osName, osArch);
         if (anchor == null) {
             LOG_NMA.error("No Mustang binary is bundled for this platform (os.name=" + osName
-                    + "); a NEW comparative alignment cannot be computed here."
+                    + ", os.arch=" + osArch + "); a NEW comparative alignment cannot be computed here."
                     + " Loading a saved alignment is unaffected.");
             return null;
         }
