@@ -16,6 +16,15 @@
     -->
     
     <property name="boot.dir" value="${basedir}/boot"/>
+
+    <!-- The development windows are masked in every distributable, and only there.
+         release-config/ holds one empty NAME_hidden file per registration of a development
+         window. build-zip and build-mac copy it into the application cluster's config/
+         directory, which the platform reads as a layer above the module layers, so each file
+         hides its entry from Actions, Menu and Windows2. build/cluster, which a development
+         build runs from, never receives it. RELEASING.md 3.5 holds the gate, and
+         ReleaseSystemFilesystemTest (NMA) reads both this file and the built cluster. -->
+    <property name="release.config.dir" value="${basedir}/release-config"/>
     <!-- <property name="ext.dir" value="${basedir}/../ext"/> -->
     
     <!--
@@ -138,6 +147,8 @@
             <zipfileset dir="${cluster}" prefix="${app.name}/${app.name}">
                 <exclude name="config/Modules/*.xml_hidden"/>
             </zipfileset>
+            <!-- The masks of the development windows (see release.config.dir above). -->
+            <zipfileset dir="${release.config.dir}" prefix="${app.name}/${app.name}/config"/>
         </zip>
     </target>
     
@@ -196,6 +207,11 @@
                 <replacestring from="$${app.version}" to="${app.version}"/>
                 <replacestring from="$${app.title}" to="${app.title}"/>
             </filterchain>
+        </copy>
+
+        <!-- The masks of the development windows (see release.config.dir above). -->
+        <copy todir="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/${app.name}/config">
+            <fileset dir="${release.config.dir}"/>
         </copy>
     </target>
     
