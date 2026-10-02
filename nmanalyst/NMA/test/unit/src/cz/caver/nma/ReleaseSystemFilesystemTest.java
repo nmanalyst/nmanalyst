@@ -29,11 +29,22 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 /**
- * The release registers no development window; a development build keeps them all (round BZ apply 22, Pierre's
- * requirement: while the work is being finished everything may be available, in the release nothing
+ * The release registers no development action or window; a development build keeps them all (rounds BZ apply 22 and
+ * 23, Pierre's requirement: while the work is being finished everything may be available, in the release nothing
  * development-related is registered or findable).
  * <p>
- * The six windows stay in the code and in the module jars' layers. What differs is the system filesystem: the release
+ * What is development follows a rule, computed here and not listed, so that a development action added later is
+ * caught without editing this test. In the development composition, that is what the module jars of the cluster
+ * declare, an {@code Actions} entry is development when
+ * <ol>
+ * <li>it has menu shadows and every one of them is under {@code Menu/Development} or {@code Menu/3DM}, or</li>
+ * <li>it has no menu shadow at all and its instance class sits in a package named {@code devel},
+ * {@code pdbdbtester} or {@code bioprodict}, the 3DM vendor's.</li>
+ * </ol>
+ * The six windows of round BZ apply 22 are development by name, whatever the rule says about them. With each
+ * selected entry go its shadows and the {@code Windows2} entries of the window it opens.
+ * <p>
+ * All of them stay in the code and in the module jars' layers. What differs is the system filesystem: the release
  * targets of the suite's build.xml, build-zip and build-mac, copy {@code release-config/} into the application
  * cluster's {@code config/} directory, and each empty {@code NAME_hidden} file there hides its entry. The platform
  * reads a cluster's {@code config/} directory as a layer above the module layers (SystemFileSystem.create and
@@ -43,15 +54,21 @@ import org.xml.sax.InputSource;
  * <p>
  * The test reads what is built rather than running it: every module jar of the cluster (the layer its manifest
  * names and its generated layer) and the files of the {@code config/} directory, with the platform's rule that
- * {@code NAME_hidden} in any layer hides {@code NAME}, a folder with its content. Round BZ apply 22 checked that rule
- * against the platform's own SessionManager on this cluster: the same 17 entries present without the masks, absent
- * with them. By default the release is the built cluster with {@code release-config/} laid over it, as the two
- * targets lay it out; with {@code -Dnma.release.cluster=<dir>} (RELEASE_CLUSTER in build-nma.sh) it is a packaged
- * artifact's own cluster, which is the gate of RELEASING.md 3.5.
+ * {@code NAME_hidden} in any layer hides {@code NAME}, a folder with its content. Rounds BZ apply 22 and 23 checked
+ * that rule against the platform's own SessionManager on the packaged clusters. By default the release is the built
+ * cluster with {@code release-config/} laid over it, as the two targets lay it out; with
+ * {@code -Dnma.release.cluster=<dir>} (RELEASE_CLUSTER in build-nma.sh) it is a packaged artifact's own cluster,
+ * which is the gate of RELEASING.md 3.5.
  */
 public class ReleaseSystemFilesystemTest {
 
-    /** The development windows, each by the name its registrations carry. */
+    /** Menus that hold development entries only. */
+    private static final String[] DEVELOPMENT_MENUS = {"Menu/Development/", "Menu/3DM/"};
+
+    /** Packages that hold development classes only; bioprodict is the 3DM vendor's. */
+    private static final List<String> DEVELOPMENT_PACKAGES = Arrays.asList("devel", "pdbdbtester", "bioprodict");
+
+    /** Development by name, whatever the rule says: the six windows of round BZ apply 22. */
     private static final String[] DEVELOPMENT_WINDOWS = {
         "Caver2TopComponent",
         "DevelTestTopComponent",
@@ -73,42 +90,49 @@ public class ReleaseSystemFilesystemTest {
     private static final String RELEASE_CONFIG = "release-config";
 
     @Test
-    public void releaseRegistersNoDevelopmentWindow() throws Exception {
+    public void releaseRegistersNoDevelopmentEntry() throws Exception {
         String artifact = System.getProperty("nma.release.cluster");
         File cluster = artifact != null ? new File(artifact) : builtCluster();
         File overlay = artifact != null ? null : new File(suiteRoot(), RELEASE_CONFIG);
         String what = artifact != null ? "the artifact's cluster " + cluster
                 : cluster + " with " + RELEASE_CONFIG + "/ laid over its config/";
-        SystemFilesystem release = SystemFilesystem.read(cluster, overlay);
+        SystemFilesystem development = SystemFilesystem.modules(cluster);
+        SystemFilesystem release = SystemFilesystem.packaged(cluster, overlay);
 
-        assertTrue("no NMA window in " + what + ": this is not a built cluster",
-                release.registered(NMA_WINDOW));
-        List<String> registered = new ArrayList<>();
+        assertTrue("no NMA window in " + what + ": this is not a built cluster", release.registered(NMA_WINDOW));
+        Map<String, String> selected = development.developmentEntries();
         for (String window : DEVELOPMENT_WINDOWS) {
-            assertFalse(window + " is declared by no module layer of " + cluster
-                    + ": the window list is out of date", release.declaredEntriesNaming(window).isEmpty());
-            for (String entry : release.registeredEntriesNaming(window)) {
-                registered.add(window + " at " + entry);
+            boolean found = false;
+            for (String entry : selected.keySet()) {
+                found |= entry.contains(window);
+            }
+            assertTrue(window + " is declared by no module layer of " + cluster
+                    + ": the list of the six is out of date", found);
+        }
+        List<String> shown = new ArrayList<>();
+        for (Map.Entry<String, String> entry : selected.entrySet()) {
+            for (String path : development.exposureOf(entry.getKey())) {
+                if (release.registered(path)) {
+                    shown.add(path + "    [" + entry.getValue() + "]");
+                }
             }
         }
-        assertTrue("development windows registered in " + what + ":\n  " + join(registered), registered.isEmpty());
+        assertTrue(shown.size() + " development entries registered in " + what + ":\n  " + join(shown),
+                shown.isEmpty());
     }
 
     @Test
     public void developmentBuildKeepsEveryDevelopmentWindow() throws Exception {
-        SystemFilesystem development = SystemFilesystem.read(builtCluster(), null);
+        File cluster = builtCluster();
+        SystemFilesystem declared = SystemFilesystem.modules(cluster);
+        SystemFilesystem development = SystemFilesystem.packaged(cluster, null);
         List<String> missing = new ArrayList<>();
-        for (String window : DEVELOPMENT_WINDOWS) {
-            boolean action = false;
-            for (String entry : development.registeredEntriesNaming(window)) {
-                action |= entry.startsWith("Actions/");
-            }
-            if (!action) {
-                missing.add(window);
+        for (String entry : declared.developmentEntries().keySet()) {
+            if (!development.registered(entry)) {
+                missing.add(entry);
             }
         }
-        assertTrue("not registered under Actions in the development build " + builtCluster() + ": " + missing,
-                missing.isEmpty());
+        assertTrue("not registered in the development build " + cluster + ":\n  " + join(missing), missing.isEmpty());
     }
 
     @Test
@@ -117,15 +141,24 @@ public class ReleaseSystemFilesystemTest {
         List<String> files = new ArrayList<>();
         list(dir, "", files);
         assertFalse(dir + " holds no mask", files.isEmpty());
-        SystemFilesystem development = SystemFilesystem.read(builtCluster(), null);
+        SystemFilesystem development = SystemFilesystem.modules(builtCluster());
+        Set<String> exposure = new TreeSet<>();
+        for (String entry : development.developmentEntries().keySet()) {
+            exposure.addAll(development.exposureOf(entry));
+        }
         List<String> stale = new ArrayList<>();
+        List<String> notDevelopment = new ArrayList<>();
         for (String file : files) {
-            if (!file.endsWith(MASK)
-                    || !development.entries.containsKey(file.substring(0, file.length() - MASK.length()))) {
+            String hidden = file.endsWith(MASK) ? file.substring(0, file.length() - MASK.length()) : null;
+            if (hidden == null || !development.entries.containsKey(hidden)) {
                 stale.add(file);
+            } else if (!exposure.contains(hidden)) {
+                notDevelopment.add(file);
             }
         }
         assertTrue("files of " + dir + " that hide no entry of the built cluster:\n  " + join(stale), stale.isEmpty());
+        assertTrue("masks of " + dir + " for entries the rule does not select:\n  " + join(notDevelopment),
+                notDevelopment.isEmpty());
     }
 
     @Test
@@ -223,15 +256,25 @@ public class ReleaseSystemFilesystemTest {
         return sb.toString();
     }
 
-    /** The layers of one cluster, flattened: every declared entry, and every mask. */
+    private static boolean inRegistrationFolder(String path) {
+        for (String folder : REGISTRATION_FOLDERS) {
+            if (path.startsWith(folder)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The layers of one cluster, flattened: every declared entry with its attributes, and every mask. */
     private static final class SystemFilesystem {
 
-        /** Path of each declared file or folder, with the text of its attributes. */
-        final Map<String, String> entries = new TreeMap<>();
+        /** Path of each declared file or folder, with its attributes by name. */
+        final Map<String, Map<String, String>> entries = new TreeMap<>();
         /** Path each {@code NAME_hidden} entry hides. */
         final Set<String> masks = new TreeSet<>();
 
-        static SystemFilesystem read(File cluster, File overlay) throws Exception {
+        /** The development composition: what the module jars of the cluster declare, and nothing else. */
+        static SystemFilesystem modules(File cluster) throws Exception {
             SystemFilesystem fs = new SystemFilesystem();
             File[] jars = new File(cluster, "modules").listFiles((dir, name) -> name.endsWith(".jar"));
             assertTrue(cluster + " has no modules directory", jars != null && jars.length > 0);
@@ -251,13 +294,19 @@ public class ReleaseSystemFilesystemTest {
                     }
                 }
             }
+            return fs;
+        }
+
+        /** A cluster as it runs: the module layers under its config directory, and under an overlay if given. */
+        static SystemFilesystem packaged(File cluster, File overlay) throws Exception {
+            SystemFilesystem fs = modules(cluster);
             for (File dir : new File[] {new File(cluster, "config"), overlay}) {
                 List<String> files = new ArrayList<>();
                 if (dir != null) {
                     list(dir, "", files);
                 }
                 for (String file : files) {
-                    fs.declare(file, "");
+                    fs.declare(file, new TreeMap<String, String>());
                 }
             }
             return fs;
@@ -283,27 +332,32 @@ public class ReleaseSystemFilesystemTest {
             }
         }
 
-        private void declare(String path, String attributes) {
+        private void declare(String path, Map<String, String> attributes) {
             if (path.endsWith(MASK)) {
                 masks.add(path.substring(0, path.length() - MASK.length()));
+            } else if (entries.containsKey(path)) {
+                entries.get(path).putAll(attributes);
             } else {
-                String before = entries.get(path);
-                entries.put(path, before == null ? attributes : before + attributes);
+                entries.put(path, attributes);
             }
         }
 
-        private static String attributes(Element entry) {
-            StringBuilder sb = new StringBuilder();
+        /** The attributes of an entry: name to value, whichever value attribute the layer uses. */
+        private static Map<String, String> attributes(Element entry) {
+            Map<String, String> found = new TreeMap<>();
             NodeList children = entry.getChildNodes();
             for (int i = 0; i < children.getLength(); i++) {
                 if (children.item(i) instanceof Element && ((Element) children.item(i)).getTagName().equals("attr")) {
                     NamedNodeMap values = children.item(i).getAttributes();
+                    String name = ((Element) children.item(i)).getAttribute("name");
                     for (int j = 0; j < values.getLength(); j++) {
-                        sb.append(values.item(j).getNodeValue()).append(' ');
+                        if (!values.item(j).getNodeName().equals("name")) {
+                            found.put(name, values.item(j).getNodeValue());
+                        }
                     }
                 }
             }
-            return sb.toString();
+            return found;
         }
 
         /** Declared, and neither it nor a folder above it is hidden. */
@@ -319,29 +373,106 @@ public class ReleaseSystemFilesystemTest {
             return true;
         }
 
-        /** Every entry of a registration folder whose name or attributes carry the window's name. */
-        List<String> declaredEntriesNaming(String window) {
+        /** The shadows of an entry under a folder, by their originalFile attribute. */
+        private List<String> shadowsOf(String entry, String folder) {
             List<String> found = new ArrayList<>();
-            for (Map.Entry<String, String> entry : entries.entrySet()) {
-                boolean inFolder = false;
-                for (String folder : REGISTRATION_FOLDERS) {
-                    inFolder |= entry.getKey().startsWith(folder);
-                }
-                if (inFolder && (entry.getKey().contains(window) || entry.getValue().contains(window))) {
-                    found.add(entry.getKey());
+            for (Map.Entry<String, Map<String, String>> e : entries.entrySet()) {
+                if (e.getKey().startsWith(folder) && e.getKey().endsWith(".shadow")
+                        && entry.equals(e.getValue().get("originalFile"))) {
+                    found.add(e.getKey());
                 }
             }
             return found;
         }
 
-        List<String> registeredEntriesNaming(String window) {
-            List<String> found = new ArrayList<>();
-            for (String path : declaredEntriesNaming(window)) {
-                if (registered(path)) {
-                    found.add(path);
+        /** Whether the entry's name or an attribute of it names a class of a development package. */
+        private boolean inDevelopmentPackage(String entry) {
+            List<String> names = new ArrayList<>(entries.get(entry).values());
+            String file = entry.substring(entry.lastIndexOf('/') + 1);
+            names.add(file.replace(".instance", "").replace('-', '.'));
+            for (String name : names) {
+                for (String token : name.split("[^A-Za-z0-9_.]+")) {
+                    String[] segments = token.split("\\.");
+                    for (int i = 0; i < segments.length - 1; i++) {
+                        if (DEVELOPMENT_PACKAGES.contains(segments[i])) {
+                            return true;
+                        }
+                    }
                 }
             }
-            return found;
+            return false;
+        }
+
+        private boolean names(String entry, String window) {
+            if (entry.contains(window)) {
+                return true;
+            }
+            for (String value : entries.get(entry).values()) {
+                if (value.contains(window)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * The rule: every registered Actions entry that is development, with the reason. An entry of a registration
+         * folder that carries the name of one of the six is development too.
+         */
+        Map<String, String> developmentEntries() {
+            Map<String, String> selected = new TreeMap<>();
+            for (String entry : entries.keySet()) {
+                if (!inRegistrationFolder(entry) || !registered(entry)) {
+                    continue;
+                }
+                String reason = null;
+                if (entry.startsWith("Actions/") && entry.endsWith(".instance")) {
+                    List<String> menu = shadowsOf(entry, "Menu/");
+                    boolean onlyDevelopmentMenus = !menu.isEmpty();
+                    for (String shadow : menu) {
+                        boolean development = false;
+                        for (String folder : DEVELOPMENT_MENUS) {
+                            development |= shadow.startsWith(folder);
+                        }
+                        onlyDevelopmentMenus &= development;
+                    }
+                    if (onlyDevelopmentMenus) {
+                        reason = "its only menu shadow is under a development menu";
+                    } else if (menu.isEmpty() && inDevelopmentPackage(entry)) {
+                        reason = "no menu shadow, and a class of a development package";
+                    }
+                }
+                if (reason == null) {
+                    for (String window : DEVELOPMENT_WINDOWS) {
+                        if (names(entry, window)) {
+                            reason = "one of the six, by name";
+                        }
+                    }
+                }
+                if (reason != null) {
+                    selected.put(entry, reason);
+                }
+            }
+            return selected;
+        }
+
+        /** What a selected entry exposes: itself, its shadows, and the Windows2 entries of the window it opens. */
+        Set<String> exposureOf(String entry) {
+            Set<String> exposure = new TreeSet<>();
+            exposure.add(entry);
+            for (String folder : REGISTRATION_FOLDERS) {
+                exposure.addAll(shadowsOf(entry, folder));
+            }
+            String window = entries.get(entry).get("preferredID");
+            if (window != null) {
+                for (String path : entries.keySet()) {
+                    if (path.startsWith("Windows2/")
+                            && (path.endsWith("/" + window + ".settings") || path.endsWith("/" + window + ".wstcref"))) {
+                        exposure.add(path);
+                    }
+                }
+            }
+            return exposure;
         }
     }
 }
