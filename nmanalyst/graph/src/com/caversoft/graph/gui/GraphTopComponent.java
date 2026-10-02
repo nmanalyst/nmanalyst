@@ -27,7 +27,7 @@ import org.openide.windows.TopComponent;
 @TopComponent.Description(preferredID = GraphTopComponent.ID, iconBase = "resources/graph.png", persistenceType = TopComponent.PERSISTENCE_ALWAYS)
 @TopComponent.Registration(mode = "visualization", openAtStartup = false, position = 22)
 @ActionID(category = "Window", id = "com.caversoft.graph.gui.GraphTopComponent")
-@ActionReference(path = "Menu/Development", position = 32)
+@ActionReference(path = "Menu/View", position = 25)
 @TopComponent.OpenActionRegistration(displayName = "#CTL_GraphAction", preferredID = "GraphTopComponent")
 @Messages({
     "CTL_GraphAction=Graph",

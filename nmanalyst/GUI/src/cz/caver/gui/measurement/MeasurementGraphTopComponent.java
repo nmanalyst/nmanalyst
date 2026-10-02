@@ -40,7 +40,7 @@ import org.openide.util.NbBundle.Messages;
 )
 @TopComponent.Registration(mode = "visualization", openAtStartup = false)
 @ActionID(category = "Window", id = "cz.caver.gui.measurement.MeasurementGraphTopComponent")
-@ActionReference(path = "Menu/Window" /*, position = 333 */)
+@ActionReference(path = "Menu/Structure", position = 3334)
 @TopComponent.OpenActionRegistration(
         displayName = "#CTL_MeasurementGraphAction",
         preferredID = MeasurementGraphTopComponent.ID

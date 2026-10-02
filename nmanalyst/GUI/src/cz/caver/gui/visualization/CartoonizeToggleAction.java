@@ -16,7 +16,7 @@ import org.openide.util.actions.BooleanStateAction;
 @ActionID(category = "Visualization", id = "cz.caver.gui.visualization.CartoonizeToggleAction")
 @ActionRegistration(displayName = "#CTL_CartoonizeToggleAction", lazy=false)
 @ActionReferences({
-    @ActionReference(path = "Menu/Development", position = 15)
+    @ActionReference(path = "Menu/View", position = 45)
 })
 @Messages("CTL_CartoonizeToggleAction=Toon (VDW, Balls & Sticks, Surface)")
 public final class CartoonizeToggleAction extends BooleanStateAction implements SettingsListener {
