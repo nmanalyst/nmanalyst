@@ -1,10 +1,12 @@
 package cz.caver.gui.structure.sequence;
 
 import com.caversoft.color.Color;
+import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.structure.chemistry.Chemistry;
 import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.color.StructureColorController;
 import com.caversoft.structure.color.StructureColorProfile;
+import com.caversoft.structure.color.strategy.AtomColoringStrategy;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.SelectionController;
@@ -159,7 +161,14 @@ public final class FastResidueSymbol extends FastSymbol {
                 || (colorProfile.getColoringType() == StructureColorController.getDefault().RESIDUE_COLORING_TYPE)) {
             Color labelColor;
 
-            labelColor = colorProfile.getColor(StructureColorController.getDefault().RESIDUE_COLORING_TYPE, residue.getTypeId());
+            // The residue's own colour under the current residue strategy. Only "Amino acid" keys its colour
+            // table by residue type id; Hydrophobicity and Charge compute the colour from the residue.
+            ColoringStrategy residueStrategy = colorProfile.getColoringStrategy(StructureColorController.getDefault().RESIDUE_COLORING_TYPE);
+            if (residueStrategy instanceof AtomColoringStrategy) {
+                labelColor = ((AtomColoringStrategy) residueStrategy).getColor(residue.getAtoms().get(0), colorProfile);
+            } else {
+                labelColor = colorProfile.getColor(StructureColorController.getDefault().RESIDUE_COLORING_TYPE, residue.getTypeId());
+            }
 
             if ((Color.pythDist(labelColor, Color.BLACK) < 280) && (labelColor.getGreen() < 180)) {
                 setForeground(labelColor);

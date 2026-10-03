@@ -1,7 +1,11 @@
 package cz.caver.gui.structure.sequence;
 
+import com.caversoft.color.ColorListener;
+import com.caversoft.color.Colorable;
+import com.caversoft.color.ColoringGlobalType;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.StructureElement;
+import com.caversoft.structure.color.StructureColorController;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.controller.StructureListener;
@@ -60,7 +64,8 @@ import cz.visitlab.renderer.events.IStructureRenderingListener;
     "HINT_SequenceTopComponent=Displays sequence of loaded structures' residues"
 })
 public final class SequenceTopComponent extends TopComponent implements StructureListener, StructureModificationListener,
-        SelectionChangeListener, SelectionActivityListener, IStructureRenderingListener, StructuresOrderListener {
+        SelectionChangeListener, SelectionActivityListener, IStructureRenderingListener, StructuresOrderListener,
+        ColorListener {
 
     public static final String ID = "SequenceTopComponent";
 
@@ -116,6 +121,7 @@ public final class SequenceTopComponent extends TopComponent implements Structur
         selectionController.addSelectionActivityListener(this);
         selectionController.addSelectionChangeListener(this);
         renderManager.registerListener(this);
+        StructureColorController.getDefault().addColorListener(this);
     }
 
     /**
@@ -438,6 +444,43 @@ public final class SequenceTopComponent extends TopComponent implements Structur
 
     @Override
     public void structureLockStateChanged(StructureRenderingEvent e) {
+        // nothing
+    }
+
+    /**
+     * A letter is colored when its symbol is built, so a change of the structure coloring has to recolor the
+     * letters that exist.
+     */
+    @Override
+    public void coloringChanged(ColoringGlobalType type) {
+        if (type != ColoringGlobalType.STRUCTURE) {
+            return;
+        }
+        EventQueue.invokeLater(() -> {
+            for (FastSequencePanel panel : sequencePanels.values()) {
+                panel.refreshColors();
+                panel.repaint();
+            }
+        });
+    }
+
+    @Override
+    public void colorableAdded(Colorable colorable) {
+        // nothing
+    }
+
+    @Override
+    public void colorableRemoved(Colorable colorable) {
+        // nothing
+    }
+
+    @Override
+    public void activeColorableChanged(Colorable colorable) {
+        // nothing
+    }
+
+    @Override
+    public void coloringGroupRegistered() {
         // nothing
     }
 
