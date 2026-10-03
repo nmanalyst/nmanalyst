@@ -40,8 +40,11 @@ import org.openide.util.RequestProcessor;
  * Batch tool: sweep every distinct sign combination of the active mode set and
  * export one conformer trajectory per combination, in a single session.
  *
- * <p><b>THIS IS A BATCH TOOL, NOT A PRODUCTION PATH.</b> Nothing in the shipped
- * UI reaches it; it is invoked only from its own clearly-labelled action. It
+ * <p><b>THE EXPORT SWEEP IS A BATCH TOOL, NOT A PRODUCTION PATH.</b> The
+ * export sweep ({@code submit}, {@code runBatch}) is invoked only from this
+ * package's own menu actions. The gate ranking ({@code submitRanking}) is
+ * called by the CNMV's "Rank by Gate Opening" button and lives here to share
+ * the sweep, the guards and the estimator call. This class
  * modifies no existing method — {@code computeCombineFromChart},
  * {@code computeCombine} and {@code compTrajectoryUnified} are untouched.</p>
  *
