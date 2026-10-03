@@ -453,14 +453,10 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             }
 
             double dist = Math.abs(VecmathUtils.distance(refPosition, struct.getCurrentAtomPositions().get(atom.getId())));
-            if (Math.abs(dist - distanceThreshold) <= getEpsilon(dist, distanceThreshold)) {
+            if (dist <= distanceThreshold) {
                 resSet.add(atom.getResidue());
             }
         }
-    }
-
-    private double getEpsilon(double distance, double distanceThreshold) {
-        return distance <= distanceThreshold ? 2.8 : 1e-30 * distance;
     }
 
     private GlobalSelection createNewSelection(SelectionController ssc, Set<Residue> resSet, Structure struct) {
