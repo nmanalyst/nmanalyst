@@ -18,16 +18,19 @@ import cz.caver.nma.NMACombinationDataset;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.SuggestRangeNotice;
 import cz.caver.nma.SuggestionComputationManager;
 import cz.caver.nma.SuggestionResult;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.SuggestionSettingsManager;
 import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
 import cz.caver.nma.renderer.NMAActiveChainListener;
@@ -53,6 +56,7 @@ import org.openide.windows.WindowManager;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.Frame;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Optional;
@@ -999,13 +1003,57 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                         tierInfo = " [" + suggestionResult.getComputationTier().getDisplayName() + "]";
                     }
 
+                    // The first ranked modes the chart does not display, if any: named in the
+                    // status text and in the log, with the Mode range value that shows them.
+                    String rangeNotice = suggestRangeNotice(suggestionResult, dataset).text();
+                    if (!rangeNotice.isEmpty()) {
+                        LOG_NMA.info(rangeNotice);
+                    }
+
                     StatusDisplayer.getDefault().setStatusText(
                             "Composition suggestions completed for " + selectedStructure.getName()
-                            + tierInfo);
+                            + tierInfo + (rangeNotice.isEmpty() ? "" : ". " + rangeNotice));
                 }
             });
         });
     }//GEN-LAST:event_computeSuggestButtonActionPerformed
+
+    /**
+     * What a finished Suggest computation has to say about the chart's range:
+     * which of its first modes, as many as the Combine Normal Mode chart takes
+     * ({@link NMAController#CNMV_MAX_MODES}), lie beyond the range the Single
+     * Mode Chart displays.
+     *
+     * <p>The displayed range is the largest mode number among the chart's
+     * columns; with no chart displayed it is the Mode range control's value,
+     * the range the next chart would be computed with.</p>
+     *
+     * @param suggestionResult the result just computed, or null
+     * @param dataset the displayed Single Mode Chart, or null
+     */
+    private SuggestRangeNotice suggestRangeNotice(SuggestionResult suggestionResult, NMADataset dataset) {
+        List<Integer> ranked = new ArrayList<>();
+        if (suggestionResult != null && suggestionResult.getRankedModes() != null) {
+            for (NMA mode : suggestionResult.getRankedModes().keySet()) {
+                if (mode != null) {
+                    ranked.add(mode.getNumber() + 1);
+                }
+            }
+            // The map is ascending by |score|: the first place is its last entry.
+            Collections.reverse(ranked);
+        }
+        List<Integer> displayed = new ArrayList<>();
+        if (dataset != null) {
+            for (NMADataItem item : dataset.getVisibleItems()) {
+                if (item != null && item.getMode() != null) {
+                    displayed.add(item.getMode().getNumber() + 1);
+                }
+            }
+        }
+        int displayedRange = SuggestRangeNotice.largestModeNumber(displayed);
+        return SuggestRangeNotice.of(ranked, NMAController.CNMV_MAX_MODES,
+                displayedRange > 0 ? displayedRange : getModeSliderValue());
+    }
 
     private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
         Structure selectedStructure = getSelectedStructure();

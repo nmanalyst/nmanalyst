@@ -10449,6 +10449,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @throws IllegalArgumentException
      */
     /**
+     * The largest number of modes the Combine Normal Mode chart takes. A
+     * deliberate limit against the doubling of sign combinations with every
+     * further mode, not a physical one; {@link #computeCompositionChart_2}
+     * refuses a larger set.
+     */
+    public static final int CNMV_MAX_MODES = 6;
+
+    /**
      * Computes combination chart with unified workspace-aware infrastructure.
      */
     public Promise<Object> computeCompositionChart_2(@NonNull NMAResult nmaRes, Tunnel tunnel)
@@ -10601,7 +10609,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // Stop computation for more than 6 modes
                     if (getActiveCombinationByStruct(struct) != null) {
                         int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
-                        if (modeSize > 6 || modeSize < 2) {
+                        if (modeSize > CNMV_MAX_MODES || modeSize < 2) {
                             LOG_NMA.error("Loading Normal Modes failed");
                             Dialogs.showMessageDialog("<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of 6 normal modes are supported<br />Please, try again.</body></html>",
                                     "NMA Computation",
