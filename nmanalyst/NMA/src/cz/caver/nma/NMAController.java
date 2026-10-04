@@ -442,6 +442,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private static final Logger RANK_DUMP_LOG = Logger.getLogger("NMAnalyst.RankDump");
 
     /**
+     * Benchmark instrumentation: for the structure whose Full side-chain
+     * ranking was last computed, each mode's score at plus and at minus the
+     * amplitude, kept between the computation and the RANK_DUMP that prints
+     * them. Filled only when the taps are on; emptied by the dump. Never stored
+     * in a workspace.
+     */
+    private final Map<Structure, Map<NMA, double[]>> rankDumpDirectionalScores = new ConcurrentHashMap<>();
+
+    /**
      * Ungated logger for the throwaway per-frame trajectory measurement used by
      * the DhaA benchmark, on the same out-of-subtree pattern as
      * {@link #RANK_DUMP_LOG}. Benchmark instrumentation, remove when done.
@@ -6290,6 +6299,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Thread safety: This method primes all lazy-initialized caches before
      * entering parallel execution to ensure thread-safe access.</p>
      *
+     * <p>
+     * Both directions: each mode is scored at plus and at minus the amplitude
+     * ({@link #scoreModeAtSignedAmplitude}) and the stored score is half the
+     * difference of the two ({@link #bothDirectionsScore}), with its sign. The
+     * side-chain rebuild makes the two directions unequal in size, so a score
+     * taken in one direction would depend on the sign the eigensolver gave the
+     * mode; half the difference does not.</p>
+     *
      * @param allModes List of normal modes to evaluate
      * @param calphaTunnelAtomList List of Cα atoms for SC rebuild
      * @param floatList Amplitude coefficients
@@ -6355,6 +6372,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         int modeCount = allModes.size();
 
         final double[] modeScores = new double[modeCount]; // per-sphere-equalized radial opening per mode
+        final double[] plusScores = new double[modeCount];  // the same at plus the amplitude
+        final double[] minusScores = new double[modeCount]; // the same at minus the amplitude
 
         final ConcurrentLinkedQueue<Exception> errors = new ConcurrentLinkedQueue<>();
 
@@ -6379,59 +6398,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             NMA mode = allModes.get(modeIdx);
 
                             List<NMA> singleModeList = Collections.singletonList(mode);
-                            HashMap<Atom, Vector3f> displacedPositions
-                            = modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, singleModeList, floatList);
+                            WallRebuild rebuild = coefficients
+                                    -> modeTraj.localCompSnapshotRebuildSC(calphaTunnelAtomList, singleModeList, coefficients);
 
-                            double sphereScoreSum = 0.0;
-                            int nonEmptySpheres = 0;
-
-                            for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
-                                int atomCount = context.getSphereAtomCount(sphereIdx);
-                                if (atomCount == 0) {
-                                    continue;
-                                }
-
-                                int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
-                                double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
-                                double[] originalPos = context.getOriginalPositions();
-
-                                double sphereRadialSum = 0.0;
-                                int sphereContribCount = 0;
-
-                                for (int localIdx = 0; localIdx < atomCount; localIdx++) {
-                                    int globalIdx = atomGlobalIndices[localIdx];
-                                    Atom atom = context.getAtom(globalIdx);
-
-                                    int dirBase = localIdx * 3;
-                                    double radialX = radialDirs[dirBase];
-                                    double radialY = radialDirs[dirBase + 1];
-                                    double radialZ = radialDirs[dirBase + 2];
-
-                                    // AMPLITUDE-CONSISTENT: every wall atom (Cα included) uses the
-                                    // snapshot displacement, so backbone and side chain share one scale.
-                                    Vector3f displaced = displacedPositions.get(atom);
-                                    if (displaced == null) {
-                                        continue;
-                                    }
-
-                                    int posBase = globalIdx * 3;
-                                    double dx = displaced.x - originalPos[posBase];
-                                    double dy = displaced.y - originalPos[posBase + 1];
-                                    double dz = displaced.z - originalPos[posBase + 2];
-
-                                    sphereRadialSum += radialX * dx + radialY * dy + radialZ * dz;
-                                    sphereContribCount++;
-                                }
-
-                                // EQUALIZE WITHIN SPHERE
-                                if (sphereContribCount > 0) {
-                                    sphereScoreSum += sphereRadialSum / sphereContribCount;
-                                    nonEmptySpheres++;
-                                }
-                            }
-
-                            // EQUALIZE ACROSS SPHERES
-                            modeScores[modeIdx] = nonEmptySpheres > 0 ? sphereScoreSum / nonEmptySpheres : 0.0;
+                            // BOTH DIRECTIONS: half the difference does not depend on the mode's sign.
+                            plusScores[modeIdx] = scoreModeAtSignedAmplitude(context, rebuild, floatList, DIRECTION_PLUS);
+                            minusScores[modeIdx] = scoreModeAtSignedAmplitude(context, rebuild, floatList, DIRECTION_MINUS);
+                            modeScores[modeIdx] = bothDirectionsScore(plusScores[modeIdx], minusScores[modeIdx]);
 
                         } catch (Exception e) {
                             LOG_NMA.error("Error computing overlap for mode " + modeIdx, e);
@@ -6473,7 +6446,133 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("computeSuggestOverlapTunnel completed: " + modeCount + " modes, "
                 + sphereCount + " spheres, " + parallel.getParallelism() + " threads in " + elapsed + "ms");
 
+        keepDirectionalScoresForRankDump(structure, allModes, plusScores, minusScores);
+
         return sortedResultMap;
+    }
+
+    /** The direction of a score taken at plus the amplitude. */
+    static final float DIRECTION_PLUS = 1f;
+
+    /** The direction of a score taken at minus the amplitude. */
+    static final float DIRECTION_MINUS = -1f;
+
+    /**
+     * One mode's wall atoms rebuilt at the given amplitude coefficients: the
+     * side-chain rebuild of the routine that scores the mode.
+     */
+    @FunctionalInterface
+    interface WallRebuild {
+
+        Map<Atom, Vector3f> at(List<Float> coefficients) throws IOException, IncompleteDataException;
+    }
+
+    /**
+     * Scores one mode at a signed amplitude: the wall atoms are rebuilt at
+     * {@code direction} times the amplitude coefficients, and the score is the
+     * mean over the non-empty spheres of the mean, over a sphere's wall atoms,
+     * of the atom's displacement along the sphere's outward radial direction.
+     *
+     * <p>
+     * This is the per-sphere loop the Full side-chain ranking
+     * ({@link #computeSuggestOverlapTunnel}) and the Tier 2 refinement
+     * ({@link #computeTier2Overlap}) each carried; both now call it once per
+     * direction. At {@link #DIRECTION_PLUS} it computes what that loop
+     * computed.</p>
+     *
+     * @param context spheres, their wall atoms, radial directions and the
+     * atoms' reference positions
+     * @param rebuild the calling routine's side-chain rebuild of this mode
+     * @param floatList the amplitude coefficients, as the caller holds them
+     * @param direction {@link #DIRECTION_PLUS} or {@link #DIRECTION_MINUS}
+     * @return the per-sphere-equalized radial opening at that signed amplitude
+     */
+    static double scoreModeAtSignedAmplitude(
+            OverlapComputationContext context,
+            WallRebuild rebuild,
+            List<Float> floatList,
+            float direction) throws IOException, IncompleteDataException {
+
+        List<Float> signedCoefficients = new ArrayList<>(floatList.size());
+        for (Float coefficient : floatList) {
+            signedCoefficients.add(direction * coefficient);
+        }
+        Map<Atom, Vector3f> displacedPositions = rebuild.at(signedCoefficients);
+
+        int sphereCount = context.getSphereCount();
+
+        double sphereScoreSum = 0.0;
+        int nonEmptySpheres = 0;
+
+        for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
+            int atomCount = context.getSphereAtomCount(sphereIdx);
+            if (atomCount == 0) {
+                continue;
+            }
+
+            int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
+            double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
+            double[] originalPos = context.getOriginalPositions();
+
+            double sphereRadialSum = 0.0;
+            int sphereContribCount = 0;
+
+            for (int localIdx = 0; localIdx < atomCount; localIdx++) {
+                int globalIdx = atomGlobalIndices[localIdx];
+                Atom atom = context.getAtom(globalIdx);
+
+                int dirBase = localIdx * 3;
+                double radialX = radialDirs[dirBase];
+                double radialY = radialDirs[dirBase + 1];
+                double radialZ = radialDirs[dirBase + 2];
+
+                // AMPLITUDE-CONSISTENT: every wall atom (Cα included) uses the
+                // snapshot displacement, so backbone and side chain share one scale.
+                Vector3f displaced = displacedPositions.get(atom);
+                if (displaced == null) {
+                    continue;
+                }
+
+                int posBase = globalIdx * 3;
+                double dx = displaced.x - originalPos[posBase];
+                double dy = displaced.y - originalPos[posBase + 1];
+                double dz = displaced.z - originalPos[posBase + 2];
+
+                sphereRadialSum += radialX * dx + radialY * dy + radialZ * dz;
+                sphereContribCount++;
+            }
+
+            // EQUALIZE WITHIN SPHERE
+            if (sphereContribCount > 0) {
+                sphereScoreSum += sphereRadialSum / sphereContribCount;
+                nonEmptySpheres++;
+            }
+        }
+
+        // EQUALIZE ACROSS SPHERES
+        return nonEmptySpheres > 0 ? sphereScoreSum / nonEmptySpheres : 0.0;
+    }
+
+    /**
+     * The score the ranking stores for a mode: half the difference of its
+     * scores at plus and at minus the amplitude, with its sign.
+     *
+     * <p>
+     * The side-chain rebuild adds to a mode's score a part that is even in the
+     * amplitude, so the two directions are not opposite numbers and a score
+     * taken in one direction depends on the sign the eigensolver gave the
+     * eigenvector. Half the difference cancels every even part and keeps the
+     * part that changes sign with the mode: reversing a mode reverses the
+     * stored score and keeps its size, so the order does not depend on the
+     * eigensolver. Where the two directions are already opposite it is the
+     * score at plus the amplitude.</p>
+     *
+     * @param plusScore the mode's score at plus the amplitude
+     * @param minusScore the mode's score at minus the amplitude
+     * @return {@code (plusScore - minusScore) / 2}
+     */
+    static double bothDirectionsScore(double plusScore, double minusScore) {
+        return (plusScore - minusScore) / 2.0;
     }
 
     /**
@@ -7073,6 +7172,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Kabsch-based alignment instead of CombinatorialExtensions. This is faster
      * than Tier 3 while capturing rotational effects.</p>
      *
+     * <p>
+     * Both directions, as in Tier 3: each mode is scored at plus and at minus
+     * the amplitude ({@link #scoreModeAtSignedAmplitude}) and its score is half
+     * the difference of the two ({@link #bothDirectionsScore}).</p>
+     *
      * @param modeIndices Indices of modes to compute (in the original mode
      * list)
      * @param allModes Full list of modes
@@ -7098,7 +7202,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Structure structure = modeTraj.getStructure();
         int snapshotId = context.getSnapshotId();
-        int sphereCount = context.getSphereCount();
 
         List<Atom> cAlphaAtomList = structure.getCAlphaAtoms();
         Map<Atom, Integer> cAlphaIndexMap = new HashMap<>(cAlphaAtomList.size() * 2);
@@ -7120,60 +7223,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             NMA mode = allModes.get(modeIdx);
 
-            Map<Atom, Vector3f> displacedPositions = computeKabschSCRebuild(
+            WallRebuild rebuild = coefficients -> computeKabschSCRebuild(
                     mode, calphaTunnelAtomList, cAlphaAtomList, cAlphaIndexMap,
-                    modeTraj, snapshotId, floatList);
+                    modeTraj, snapshotId, coefficients);
 
-            double sphereScoreSum = 0.0;
-            int nonEmptySpheres = 0;
-
-            for (int sphereIdx = 0; sphereIdx < sphereCount; sphereIdx++) {
-                int atomCount = context.getSphereAtomCount(sphereIdx);
-                if (atomCount == 0) {
-                    continue;
-                }
-
-                int[] atomGlobalIndices = context.getSphereAtomGlobalIndices(sphereIdx);
-                double[] radialDirs = context.getSphereRadialDirections(sphereIdx);
-                double[] originalPos = context.getOriginalPositions();
-
-                double sphereRadialSum = 0.0;
-                int sphereContribCount = 0;
-
-                for (int localIdx = 0; localIdx < atomCount; localIdx++) {
-                    int globalIdx = atomGlobalIndices[localIdx];
-                    Atom atom = context.getAtom(globalIdx);
-
-                    int dirBase = localIdx * 3;
-                    double radialX = radialDirs[dirBase];
-                    double radialY = radialDirs[dirBase + 1];
-                    double radialZ = radialDirs[dirBase + 2];
-
-                    // AMPLITUDE-CONSISTENT: every wall atom (Cα included) uses the
-                    // snapshot displacement, so backbone and side chain share one scale.
-                    Vector3f displaced = displacedPositions.get(atom);
-                    if (displaced == null) {
-                        continue;
-                    }
-                    int posBase = globalIdx * 3;
-                    double dx = displaced.x - originalPos[posBase];
-                    double dy = displaced.y - originalPos[posBase + 1];
-                    double dz = displaced.z - originalPos[posBase + 2];
-
-                    sphereRadialSum += radialX * dx + radialY * dy + radialZ * dz;
-                    sphereContribCount++;
-                }
-
-                // EQUALIZE WITHIN SPHERE
-                if (sphereContribCount > 0) {
-                    sphereScoreSum += sphereRadialSum / sphereContribCount;
-                    nonEmptySpheres++;
-                }
-            }
-
-            // EQUALIZE ACROSS SPHERES
-            double score = nonEmptySpheres > 0 ? sphereScoreSum / nonEmptySpheres : 0.0;
-            results.put(mode, score);
+            // BOTH DIRECTIONS: half the difference does not depend on the mode's sign.
+            double plusScore = scoreModeAtSignedAmplitude(context, rebuild, floatList, DIRECTION_PLUS);
+            double minusScore = scoreModeAtSignedAmplitude(context, rebuild, floatList, DIRECTION_MINUS);
+            results.put(mode, bothDirectionsScore(plusScore, minusScore));
         }
 
         long elapsed = System.currentTimeMillis() - startTime;
@@ -9272,7 +9329,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             RANK_DUMP_LOG.info(String.format(
                     "RANK_DUMP header | structure=%s | tunnel=%s | tunnelId=%d | tier=%s"
                     + " | amplitude=%.6e | structInitSnapshotId=%d | tunnelInitSnapshotId=%d"
-                    + " | modes=%d | modeNumbering=1-based (matches SNMV \"Mode#N\" column headers)",
+                    + " | modes=%d | modeNumbering=1-based (matches SNMV \"Mode#N\" column headers)"
+                    + " | scoreRule=%s",
                     structure != null ? structure.getName() : "null",
                     tunnel != null ? tunnel.getName() : "null",
                     tunnel != null ? tunnel.getInternalId() : -1,
@@ -9280,7 +9338,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     amplitude,
                     structure != null ? getActiveInitialStructureSnapshotIdByStruct(structure) : -1,
                     tunnelSnapshotId,
-                    sortedOverlapMap.size()));
+                    sortedOverlapMap.size(),
+                    rankDumpScoreRule(tier)));
+
+            // The two directional scores of a Full side-chain ranking, taken once: a
+            // C-alpha ranking is not scored in two directions and prints none.
+            Map<NMA, double[]> held = structure != null ? rankDumpDirectionalScores.remove(structure) : null;
+            Map<NMA, double[]> directional = tier == SuggestionResult.Tier.FULL_SC ? held : null;
 
             // The map is ascending by |score|, so walk it backwards to rank the
             // most impactful mode first.
@@ -9290,16 +9354,66 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 Map.Entry<NMA, Double> entry = entries.get(i);
                 NMA mode = entry.getKey();
                 Double score = entry.getValue();
-                RANK_DUMP_LOG.info(String.format("RANK_DUMP rank=%d mode=%d score=%.6e",
+                RANK_DUMP_LOG.info(rankDumpRow(
                         rank,
                         mode != null ? mode.getNumber() + 1 : -1,
-                        score != null ? score : Double.NaN));
+                        score != null ? score : Double.NaN,
+                        directional != null && mode != null ? directional.get(mode) : null));
                 rank++;
             }
         } catch (Exception ex) {
             // Instrumentation must never break the computation it observes.
             RANK_DUMP_LOG.log(Level.WARNING, "RANK_DUMP failed", ex);
         }
+    }
+
+    /**
+     * Benchmark instrumentation: hands the two directional scores of a finished
+     * Full side-chain ranking to the RANK_DUMP that follows it. Does nothing
+     * unless the taps are on.
+     */
+    private void keepDirectionalScoresForRankDump(Structure structure, List<NMA> modes,
+            double[] plusScores, double[] minusScores) {
+        if (!BENCHMARK_TAPS_ENABLED || structure == null) {
+            return;
+        }
+        Map<NMA, double[]> directional = new HashMap<>(modes.size() * 2);
+        for (int i = 0; i < modes.size(); i++) {
+            directional.put(modes.get(i), new double[]{plusScores[i], minusScores[i]});
+        }
+        rankDumpDirectionalScores.put(structure, directional);
+    }
+
+    /**
+     * One RANK_DUMP row. A row with directional scores carries them after the
+     * stored score, as {@code plusA} (the score at plus the amplitude) and
+     * {@code minusA} (at minus the amplitude), so that a reader of
+     * {@code rank=}, {@code mode=} and {@code score=} reads it as before.
+     *
+     * @param directional the scores at plus and at minus the amplitude, or null
+     * when the ranking was not scored in two directions
+     */
+    static String rankDumpRow(int rank, int modeNumber, double score, double[] directional) {
+        String row = String.format("RANK_DUMP rank=%d mode=%d score=%.6e", rank, modeNumber, score);
+        if (directional == null) {
+            return row;
+        }
+        return row + String.format(" plusA=%.6e minusA=%.6e", directional[0], directional[1]);
+    }
+
+    /**
+     * The rule behind the scores of a RANK_DUMP, for its header. It holds no
+     * bar, since a reader splits the header on bars.
+     */
+    static String rankDumpScoreRule(SuggestionResult.Tier tier) {
+        if (tier == SuggestionResult.Tier.FULL_SC) {
+            return "(s(+A)-s(-A))/2 with s the Full side-chain score at plus and minus the amplitude A; "
+                    + "plusA and minusA are s(+A) and s(-A)";
+        }
+        if (tier == SuggestionResult.Tier.CALPHA_ONLY) {
+            return "C-alpha projection, linear in the mode";
+        }
+        return "not stated for tier " + tier;
     }
 
     // ==================== Suggestion Result Access (Tunnel-Aware) ====================
