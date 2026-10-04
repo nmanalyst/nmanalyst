@@ -39,10 +39,14 @@ import org.xml.sax.InputSource;
  * <ol>
  * <li>it has menu shadows and every one of them is under {@code Menu/Development} or {@code Menu/3DM}, or</li>
  * <li>it has no menu shadow at all and its instance class sits in a package named {@code devel},
- * {@code pdbdbtester} or {@code bioprodict}, the 3DM vendor's.</li>
+ * {@code pdbdbtester} or {@code bioprodict}, the 3DM vendor's, or</li>
+ * <li>its instance class sits in a package named {@code batch}, whatever menu it is on: the batch tools, the
+ * "Phase scan batch" entries of the NMA menu, are kept for work on the application and are not shipped (Pierre's
+ * decision of 3 October 2026).</li>
  * </ol>
  * The six windows of round BZ apply 22 are development by name, whatever the rule says about them. With each
- * selected entry go its shadows and the {@code Windows2} entries of the window it opens.
+ * selected entry go its shadows, the separators its registration put beside them, and the {@code Windows2}
+ * entries of the window it opens.
  * <p>
  * All of them stay in the code and in the module jars' layers. What differs is the system filesystem: the release
  * targets of the suite's build.xml, build-zip and build-mac, copy {@code release-config/} into the application
@@ -67,6 +71,12 @@ public class ReleaseSystemFilesystemTest {
 
     /** Packages that hold development classes only; bioprodict is the 3DM vendor's. */
     private static final List<String> DEVELOPMENT_PACKAGES = Arrays.asList("devel", "pdbdbtester", "bioprodict");
+
+    /** Packages whose actions are development whatever menu they are on: the batch tools. */
+    private static final List<String> BATCH_PACKAGES = Arrays.asList("batch");
+
+    /** What {@code @ActionReference(separatorBefore/separatorAfter)} names the separator it puts beside a shadow. */
+    private static final String[] SEPARATOR_SUFFIXES = {"-separatorBefore.instance", "-separatorAfter.instance"};
 
     /** Development by name, whatever the rule says: the six windows of round BZ apply 22. */
     private static final String[] DEVELOPMENT_WINDOWS = {
@@ -385,8 +395,8 @@ public class ReleaseSystemFilesystemTest {
             return found;
         }
 
-        /** Whether the entry's name or an attribute of it names a class of a development package. */
-        private boolean inDevelopmentPackage(String entry) {
+        /** Whether the entry's name or an attribute of it names a class of one of the packages. */
+        private boolean inPackage(String entry, List<String> packages) {
             List<String> names = new ArrayList<>(entries.get(entry).values());
             String file = entry.substring(entry.lastIndexOf('/') + 1);
             names.add(file.replace(".instance", "").replace('-', '.'));
@@ -394,7 +404,7 @@ public class ReleaseSystemFilesystemTest {
                 for (String token : name.split("[^A-Za-z0-9_.]+")) {
                     String[] segments = token.split("\\.");
                     for (int i = 0; i < segments.length - 1; i++) {
-                        if (DEVELOPMENT_PACKAGES.contains(segments[i])) {
+                        if (packages.contains(segments[i])) {
                             return true;
                         }
                     }
@@ -438,8 +448,10 @@ public class ReleaseSystemFilesystemTest {
                     }
                     if (onlyDevelopmentMenus) {
                         reason = "its only menu shadow is under a development menu";
-                    } else if (menu.isEmpty() && inDevelopmentPackage(entry)) {
+                    } else if (menu.isEmpty() && inPackage(entry, DEVELOPMENT_PACKAGES)) {
                         reason = "no menu shadow, and a class of a development package";
+                    } else if (inPackage(entry, BATCH_PACKAGES)) {
+                        reason = "a class of a batch package, development whatever its menu";
                     }
                 }
                 if (reason == null) {
@@ -456,12 +468,23 @@ public class ReleaseSystemFilesystemTest {
             return selected;
         }
 
-        /** What a selected entry exposes: itself, its shadows, and the Windows2 entries of the window it opens. */
+        /**
+         * What a selected entry exposes: itself, its shadows, the separators its registration put beside them, and
+         * the Windows2 entries of the window it opens.
+         */
         Set<String> exposureOf(String entry) {
             Set<String> exposure = new TreeSet<>();
             exposure.add(entry);
             for (String folder : REGISTRATION_FOLDERS) {
-                exposure.addAll(shadowsOf(entry, folder));
+                for (String shadow : shadowsOf(entry, folder)) {
+                    exposure.add(shadow);
+                    String stem = shadow.substring(0, shadow.length() - ".shadow".length());
+                    for (String suffix : SEPARATOR_SUFFIXES) {
+                        if (entries.containsKey(stem + suffix)) {
+                            exposure.add(stem + suffix);
+                        }
+                    }
+                }
             }
             String window = entries.get(entry).get("preferredID");
             if (window != null) {
