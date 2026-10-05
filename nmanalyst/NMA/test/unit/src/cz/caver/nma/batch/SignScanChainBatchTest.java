@@ -510,6 +510,50 @@ public class SignScanChainBatchTest {
         assertTrue(entry.contains("A_headline"));
     }
 
+    // ------------------------------------------------ the matching window: every mode
+
+    /** The window runs from the first non-trivial mode to the last mode, one number per mode, for any spectrum. */
+    @Test
+    public void theMatchingWindowRunsFromTheFirstNonTrivialModeToTheLast() {
+        for (int modes : new int[]{20, 200, 1000}) {
+            int[] window = SignScanChainBatch.windowNumbers(modes);
+            assertEquals("a spectrum of " + modes + " modes", modes - SignScanChainBatch.CAND_LO + 1, window.length);
+            assertEquals(SignScanChainBatch.CAND_LO, window[0]);
+            assertEquals("the last candidate of " + modes + " modes", modes, window[window.length - 1]);
+            for (int i = 1; i < window.length; i++) {
+                assertEquals(window[i - 1] + 1, window[i]);
+            }
+        }
+    }
+
+    /**
+     * An original whose counterpart sits high in the recomputed spectrum is found there. A made-up spectrum of 300
+     * modes on two atoms: every candidate is perpendicular to the original but the one numbered 250, which is the
+     * original reversed. The matcher is given the window as the chain builds it and must name mode 250, with the
+     * sign turned; a window that stopped below it would hand the matcher only perpendicular candidates.
+     */
+    @Test
+    public void aCounterpartHighInTheSpectrumIsInsideTheWindow() {
+        int modes = 300;
+        int counterpart = 250;
+        double[][] original = {{1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
+        int[] window = SignScanChainBatch.windowNumbers(modes);
+        double[][][] candidates = new double[window.length][][];
+        for (int i = 0; i < window.length; i++) {
+            candidates[i] = window[i] == counterpart
+                    ? new double[][]{{-1.0, 0.0, 0.0}, {0.0, 0.0, 0.0}}
+                    : new double[][]{{0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}};
+        }
+
+        ModeMatcher.Result result = ModeMatcher.match(new double[][][]{original}, new int[]{+1}, candidates, window);
+
+        assertEquals(1, result.matched.size());
+        ModeMatcher.Matched found = result.matched.get(0);
+        assertEquals(counterpart, found.candidateModeNumber);
+        assertEquals(-1.0, found.signedCosine, 1e-12);
+        assertEquals(-1, found.step2Sign);
+    }
+
     /** k trivial (N,3) all-zero-but-one modes so match() runs without real data. */
     private static double[][][] trivial(int count) {
         double[][][] m = new double[count][3][3];

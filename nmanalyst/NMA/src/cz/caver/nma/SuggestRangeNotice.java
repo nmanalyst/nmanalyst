@@ -57,6 +57,27 @@ public final class SuggestRangeNotice {
     }
 
     /**
+     * The notice for a chart given by the columns it holds.
+     *
+     * <p>The range a chart displays is the largest mode number among the columns it was computed with. The chart's
+     * filter panel changes which columns are shown, not which were computed: a hidden column is neither a mode the
+     * chart lacks nor a smaller range. So the caller passes every column the chart holds, shown or not. With no chart
+     * computed, the range is the Mode range control's value, the one the next chart would be computed with.</p>
+     *
+     * @param rankedModeNumbers the ranked modes' numbers as the chart shows them, first place first; may be null
+     * @param topCount how many of the first places to look at
+     * @param chartModeNumbers the mode number of every column the computed chart holds, whether its filter panel
+     * shows the column or not; null or empty when no chart is computed
+     * @param modeRangeControl the Mode range control's value, used only when no chart is computed
+     * @return the modes among the first {@code topCount} whose number is beyond the chart's range, in ranked order
+     */
+    public static SuggestRangeNotice ofChart(List<Integer> rankedModeNumbers, int topCount,
+            Collection<Integer> chartModeNumbers, int modeRangeControl) {
+        int chartRange = largestModeNumber(chartModeNumbers);
+        return of(rankedModeNumbers, topCount, chartRange > 0 ? chartRange : modeRangeControl);
+    }
+
+    /**
      * @param modeNumbers the mode numbers of a chart's columns; may be null
      * @return the largest of them, which is the range the chart displays, or 0 when there is none
      */

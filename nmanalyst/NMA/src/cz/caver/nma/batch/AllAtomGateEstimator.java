@@ -77,10 +77,12 @@ import javax.vecmath.Vector4f;
 public final class AllAtomGateEstimator {
 
     /**
-     * Harmonic-validity window on the Calpha displacement RMSD, Angstrom.
-     * Matches {@code rederive.RMSD_WINDOW}. Frames beyond this are outside the
-     * regime the linear normal-mode model describes; they are computed but never
-     * selected as a peak.
+     * The range of Calpha displacement RMSD the gate scan reads, Angstrom: a
+     * frame can be selected as a peak only when its RMSD from the reference is
+     * at most this. Matches {@code rederive.RMSD_WINDOW}. It is a fixed reading
+     * range, not a limit of the harmonic approximation: nothing here measures
+     * where the linear normal-mode model stops describing the motion. Frames
+     * beyond it are computed but never selected as a peak.
      */
     public static final double RMSD_WINDOW = 1.5;
 

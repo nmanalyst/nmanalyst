@@ -74,9 +74,13 @@ public final class SignScanChainBatch {
     static final String WP6
             = System.getProperty("user.home") + "/nmanalyst/wp6_verify/wp6_verify";
 
-    /** A candidate window of the deformed spectrum to search for each original. */
+    /**
+     * The window of the deformed spectrum searched for each original: every
+     * non-trivial mode, from this one to the last. An original's counterpart can
+     * lie anywhere in the recomputed spectrum, and an upper bound hides the ones
+     * beyond it, so none is set.
+     */
     static final int CAND_LO = 7;       // display; first non-trivial
-    static final int CAND_HI = 130;
 
     /**
      * Round 27 additivity control: the FIXED step-1 amplitude (A_0.5 = 0.5/K), NOT a
@@ -1014,9 +1018,15 @@ public final class SignScanChainBatch {
 
     // ---- helpers whose bodies read structure geometry; kept small and named
 
+    /**
+     * The display numbers of the candidate modes: {@link #CAND_LO} to the last
+     * mode.
+     *
+     * @param nModes the number of modes of the recomputed spectrum, the six
+     * trivial ones included, which is also the display number of its last mode
+     */
     static int[] windowNumbers(int nModes) {
-        int hi = Math.min(CAND_HI, nModes);
-        int[] w = new int[hi - CAND_LO + 1];
+        int[] w = new int[nModes - CAND_LO + 1];
         for (int i = 0; i < w.length; i++) {
             w[i] = CAND_LO + i;
         }

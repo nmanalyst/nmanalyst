@@ -10457,6 +10457,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public static final int CNMV_MAX_MODES = 6;
 
     /**
+     * What {@link #computeCompositionChart_2} tells the user when it refuses a
+     * set of modes for its size. The largest number the sentence names is
+     * {@link #CNMV_MAX_MODES}, the number the check compares with.
+     */
+    static String cnmvModeCountMessage() {
+        return "<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of "
+                + CNMV_MAX_MODES + " normal modes are supported<br />Please, try again.</body></html>";
+    }
+
+    /**
      * Computes combination chart with unified workspace-aware infrastructure.
      */
     public Promise<Object> computeCompositionChart_2(@NonNull NMAResult nmaRes, Tunnel tunnel)
@@ -10611,7 +10621,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
                         if (modeSize > CNMV_MAX_MODES || modeSize < 2) {
                             LOG_NMA.error("Loading Normal Modes failed");
-                            Dialogs.showMessageDialog("<html><body>Too many or too few selected normal modes:<br />   - So far, combinations from 2 to a maximum of 6 normal modes are supported<br />Please, try again.</body></html>",
+                            Dialogs.showMessageDialog(cnmvModeCountMessage(),
                                     "NMA Computation",
                                     NotifyDescriptor.ERROR_MESSAGE);
                             return;

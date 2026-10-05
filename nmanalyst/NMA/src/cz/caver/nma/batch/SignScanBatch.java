@@ -1121,20 +1121,25 @@ public final class SignScanBatch {
      * The cutoffs re-read after the scan. {@link AllAtomGateEstimator#RMSD_WINDOW}
      * is the production one and the baseline the others are compared against.
      *
-     * <p>WHY 2.18 IS IN THIS LIST. On a 9-frame sweep at amplitude 25 the Ca-RMSD
-     * lands on a coarse ladder -- 0.72, 1.45, 2.17, 2.90 A on 4TPO -- so a cutoff
-     * only changes the answer when it crosses a rung. 1.5 and 2.0 sit in the SAME
-     * gap between 1.45 and 2.17, which means the 2.00 line can only ever restate
-     * the 1.50 line, and its "rank stable" would be true because nothing was
-     * admitted rather than because the ranking is robust. 2.18 clears the 2.17
-     * rung with margin against float noise while staying well below 2.90, so it
-     * admits exactly one more frame per direction and is the first widening that
-     * can actually move the answer.</p>
+     * <p>WHY 2.18 IS IN THIS LIST. A frame's Ca-RMSD is the size of its
+     * coefficient times the K of its own combination, so on a 9-frame sweep at
+     * amplitude 25 each combination's frames land on a coarse ladder of its
+     * own: 0.72, 1.45, 2.17, 2.90 A for a 4TPO combination with K = 0.1159. A
+     * cutoff only changes a combination's answer when it crosses one of that
+     * combination's rungs. Where 1.5 and 2.0 sit in the same gap, the 2.00 line
+     * can only restate the 1.50 line, and its "rank stable" is then true because
+     * nothing was admitted rather than because the ranking is robust. 2.18 was
+     * set just above the third rung of the ladder quoted and well below its
+     * fourth, as the first widening that can move the answer. It does not lie
+     * above the third rung of every combination: K differs from one sign
+     * combination to the next, so which frames 2.18 admits beyond those of 1.5
+     * is decided combination by combination, by the same test as at every other
+     * cutoff (RMSD at most the cutoff).</p>
      *
-     * <p>The ladder is structure- and amplitude-dependent; {@code GATESCAN_RMSD_REACH}
-     * and {@code GATESCAN_FRAME_DUMP} report where the rungs actually fell, so a
-     * reader can see whether 2.18 landed between them on THIS run rather than
-     * assuming it did.</p>
+     * <p>The ladder is structure-, combination- and amplitude-dependent;
+     * {@code GATESCAN_RMSD_REACH} and {@code GATESCAN_FRAME_DUMP} report where
+     * the rungs actually fell, so a reader can see where 2.18 landed among them
+     * on THIS run rather than assuming it.</p>
      */
     private static final double[] SENSITIVITY_WINDOWS
             = {1.0, AllAtomGateEstimator.RMSD_WINDOW, 2.0, WIDENED_WINDOW};

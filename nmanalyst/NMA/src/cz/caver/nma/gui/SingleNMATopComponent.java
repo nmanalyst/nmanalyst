@@ -1024,12 +1024,13 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
      * ({@link NMAController#CNMV_MAX_MODES}), lie beyond the range the Single
      * Mode Chart displays.
      *
-     * <p>The displayed range is the largest mode number among the chart's
-     * columns; with no chart displayed it is the Mode range control's value,
-     * the range the next chart would be computed with.</p>
+     * <p>The displayed range is the largest mode number among the columns the
+     * computed chart holds, whether its filter panel shows them or not; with no
+     * chart computed it is the Mode range control's value, the range the next
+     * chart would be computed with.</p>
      *
      * @param suggestionResult the result just computed, or null
-     * @param dataset the displayed Single Mode Chart, or null
+     * @param dataset the computed Single Mode Chart, or null
      */
     private SuggestRangeNotice suggestRangeNotice(SuggestionResult suggestionResult, NMADataset dataset) {
         List<Integer> ranked = new ArrayList<>();
@@ -1042,17 +1043,17 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             // The map is ascending by |score|: the first place is its last entry.
             Collections.reverse(ranked);
         }
-        List<Integer> displayed = new ArrayList<>();
+        // Every item the chart holds, not the visible ones only: a filter hides
+        // columns of the chart without changing the range it was computed with.
+        List<Integer> computed = new ArrayList<>();
         if (dataset != null) {
-            for (NMADataItem item : dataset.getVisibleItems()) {
+            for (NMADataItem item : dataset.getDataItems()) {
                 if (item != null && item.getMode() != null) {
-                    displayed.add(item.getMode().getNumber() + 1);
+                    computed.add(item.getMode().getNumber() + 1);
                 }
             }
         }
-        int displayedRange = SuggestRangeNotice.largestModeNumber(displayed);
-        return SuggestRangeNotice.of(ranked, NMAController.CNMV_MAX_MODES,
-                displayedRange > 0 ? displayedRange : getModeSliderValue());
+        return SuggestRangeNotice.ofChart(ranked, NMAController.CNMV_MAX_MODES, computed, getModeSliderValue());
     }
 
     private void computeSuggestEnhanceButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_computeSuggestEnhanceButtonActionPerformed
