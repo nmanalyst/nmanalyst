@@ -131,8 +131,9 @@ public abstract class ActivatableDataPanel<T extends IData> extends AbstractData
 
         // left mouse button activates or deactivates the panel
         if (evt.getButton() == MouseEvent.BUTTON1) {
+            boolean keepsTheRest = keepsOtherItemsActive(evt);
             if (!controller.isActive(controlledDataItem)) {
-                if (evt.isControlDown()) {
+                if (keepsTheRest) {
                     activate(ActivationRules.ACTIVATE_THIS_AND_KEEP_REST);
                 } else if (evt.isShiftDown()) {
                     activate(ActivationRules.ACTIVATE_ALL_FROM_LAST_TO_THIS);
@@ -140,13 +141,25 @@ public abstract class ActivatableDataPanel<T extends IData> extends AbstractData
                     activate(ActivationRules.ACTIVATE_THIS_AND_DEACTIVATE_REST);
                 }
             } else {
-                if (isMultipleDataItemsActive() && !evt.isControlDown()) {
+                if (isMultipleDataItemsActive() && !keepsTheRest) {
                     deactivate(DeactivationRules.KEEP_THIS_DEACTIVATE_REST);
                 } else {
                     deactivate(DeactivationRules.DEACTIVATE_THIS_AND_KEEP_REST);
                 }
             }
         }
+    }
+
+    /**
+     * Whether a left-button press keeps the other active data items as they are: it then adds this panel's item to
+     * them, or takes it out of them. Here the Control key, as it always was; a panel may read the press otherwise.
+     *
+     * @param evt the press
+     *
+     * @return {@code true} if the press leaves the other active data items active; {@code false} otherwise
+     */
+    protected boolean keepsOtherItemsActive(@NonNull MouseEvent evt) {
+        return evt.isControlDown();
     }
 
     /**

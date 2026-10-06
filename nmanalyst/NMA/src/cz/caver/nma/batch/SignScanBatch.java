@@ -290,6 +290,18 @@ public final class SignScanBatch {
         void markStamped() {
             stamped.set(true);
         }
+
+        private volatile String stopMessage;
+
+        /** Records why the worker stopped before computing anything. */
+        void stop(String message) {
+            stopMessage = message;
+        }
+
+        /** @return what to tell the user when the worker stopped before computing anything; null otherwise */
+        public String getStopMessage() {
+            return stopMessage;
+        }
     }
 
     /**
@@ -344,10 +356,20 @@ public final class SignScanBatch {
             LOG.severe("GATERANK: no mode trajectory for " + structure.getName());
             return;
         }
-        // The trajectory's own structure, never the selected one: if the
-        // selection drifts mid-run the phases would land on a different
-        // structure's combination than the one being swept.
-        structure = modeTraj.getStructure();
+        // The window builds the trajectory from the structures active NOW, so if
+        // the selection changed since the button was pressed it can belong to
+        // another structure than the one the ranking was started for. That
+        // structure was swept in its place; the ranking now stops instead, before
+        // anything is computed, and the caller is handed the reason.
+        GateRankingGuard.Decision<Structure> sweep = GateRankingGuard.beforeSweep(
+                structure, modeTraj.getStructure(), Structure::getName);
+        if (!sweep.runs()) {
+            LOG.warning("GATERANK_STOPPED " + sweep.getMessage().replace('\n', ' '));
+            if (run != null) {
+                run.stop(sweep.getMessage());
+            }
+            return;
+        }
 
         if (comb.getNmaSet() == null) {
             LOG.severe("GATERANK: the active combination carries no modes"

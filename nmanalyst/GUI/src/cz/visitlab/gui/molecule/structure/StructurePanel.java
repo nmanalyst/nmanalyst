@@ -38,12 +38,14 @@ import cz.caver.renderer.filter.StructureFilterManager;
 import cz.caver.renderer.util.CenteringUtils;
 import cz.visitlab.core.events.IDisposableListenerTarget;
 import cz.visitlab.gui.controls.ActivatableDataPanel;
+import cz.visitlab.gui.controls.RowPressGesture;
 import cz.visitlab.gui.controls.VisibilityDataPanel;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.CHECKBOX_MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.MENU_ITEM;
 import static cz.visitlab.gui.controls.actions.AdvancedPopupMenu.MenuItemType.SUB_MENU;
 import cz.visitlab.gui.controls.actions.SwitchableActionButton;
 import cz.visitlab.renderer.events.IDisposableStructureRenderingListener;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -58,6 +60,7 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import lombok.NonNull;
 import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
+import org.openide.util.Utilities;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
@@ -363,6 +366,17 @@ public final class StructurePanel extends VisibilityDataPanel<Structure> impleme
 //==============================================================================
 // ActivatableDataPanel
 //==============================================================================
+    /**
+     * {@inheritDoc}
+     * <p>
+     * For a structure the press is read by {@link RowPressGesture}: Control, and on macOS, where a press with
+     * Control never arrives as a left-button press, also Command or Option.
+     */
+    @Override
+    protected boolean keepsOtherItemsActive(MouseEvent evt) {
+        return RowPressGesture.keepsTheRest(evt.getModifiersEx(), Utilities.isMac());
+    }
+
     /**
      * {@inheritDoc}
      * <p>

@@ -22,6 +22,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.batch.GateRankingGuard;
 import cz.caver.nma.batch.SignScanBatch;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.properties.NMAPropertyID;
@@ -255,10 +256,6 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      * user-visible marshalled back to the EDT on completion.</p>
      */
     private void rankByGateOpeningButtonActionPerformed(java.awt.event.ActionEvent evt) {
-        Structure structure = nmaController.getSelectedStructure();
-        if (structure == null) {
-            return;
-        }
         // The button is disabled during a load, but a click can land in the gap
         // before enablement is re-evaluated. Caught here so the rejection never
         // reaches the user as a stack trace.
@@ -266,6 +263,17 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             LOG.info("Gate ranking skipped: workspace load in progress");
             return;
         }
+        // One active structure, and the one whose modes are combined for the
+        // chart: the ranking sweeps no other. A press that cannot rank says what
+        // to do, where it used to return in silence with several active.
+        GateRankingGuard.Decision<Structure> guard = GateRankingGuard.beforeStart(
+                activeStructuresInListOrder(), structuresHoldingACombination(), Structure::getName);
+        if (!guard.runs()) {
+            LOG.info("GATERANK_STOPPED " + guard.getMessage().replace('\n', ' '));
+            warn(guard.getMessage());
+            return;
+        }
+        Structure structure = guard.getStructure();
 
         Tunnel tunnel = nmaController.resolveActiveTunnelForStructure(structure);
         if (tunnel == null) {
@@ -314,6 +322,11 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         task.addTaskListener(t -> WindowManager.getDefault().invokeWhenUIReady(() -> {
             handle.finish();
             rankByGateOpeningButton.setEnabled(true);
+            // The worker found the trajectory on another structure than the one
+            // the ranking was started for, and stopped before computing anything.
+            if (run.getStopMessage() != null) {
+                warn(run.getStopMessage());
+            }
             // Only a run that actually stamped a table may move the chart.
             // Cancellation, a halted guard, or no measurable rows all leave the
             // controller holding the PREVIOUS table, and switching to it would
@@ -355,6 +368,29 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     private void warn(String message) {
         JOptionPane.showMessageDialog(this, message, "Gate ranking",
                 JOptionPane.WARNING_MESSAGE);
+    }
+
+    /** The active structures in the order of the structure list, so that a message always names them alike. */
+    private List<Structure> activeStructuresInListOrder() {
+        List<Structure> active = new ArrayList<>();
+        for (Structure candidate : structureController.getStructures()) {
+            if (structureController.isActive(candidate)) {
+                active.add(candidate);
+            }
+        }
+        return active;
+    }
+
+    /** The structures that hold a combination of modes: the ones a combined chart can show. */
+    private List<Structure> structuresHoldingACombination() {
+        List<Structure> holding = new ArrayList<>();
+        for (Structure candidate : structureController.getStructures()) {
+            NMACombination comb = nmaController.getActiveCombinationByStruct(candidate);
+            if (comb != null && comb.getNmaSet() != null && !comb.getNmaSet().isEmpty()) {
+                holding.add(candidate);
+            }
+        }
+        return holding;
     }
 
     private void init() {

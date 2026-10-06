@@ -2218,9 +2218,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 nmaController.setTempComputedForChainListByStruct(structure, computationChains);
                                 nmaController.setActiveChainFluctuationsListByStruct(structure, correctChains, false);
 
-                                // ============ CRITICAL: Only update UI if this is the ACTIVE structure ============
-                                final Structure currentActiveStructure = nmaController.getSelectedStructure();
-                                final boolean isActiveStructure = structure.equals(currentActiveStructure);
+                                // ============ CRITICAL: Only update UI if this is an ACTIVE structure ============
+                                // Every structure still active, not only a sole active one: with two
+                                // active none passed the test, and none was coloured.
+                                final HashSet<Structure> stillActive = getSelectedStructuresFromFirst();
+                                final boolean isActiveStructure = FluctuationColouringScope.covers(stillActive, structure);
 
                                 if (isActiveStructure) {
                                     SwingUtilities.invokeLater(() -> {
@@ -2243,8 +2245,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     });
                                 } else {
                                     log.info("Fluctuations computed for background structure: " + structure.getName()
-                                            + " - NOT updating UI (active structure is: "
-                                            + (currentActiveStructure != null ? currentActiveStructure.getName() : "none") + ")");
+                                            + " - NOT updating UI (active structures: "
+                                            + (stillActive == null || stillActive.isEmpty() ? "none"
+                                                    : stillActive.stream().map(Structure::getName).sorted()
+                                                            .collect(Collectors.joining(", "))) + ")");
 
                                     if (progressHandle != null) {
                                         progressHandle.progress(
@@ -2369,7 +2373,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
                                 "NormalModeColoringStrategy");
 
-                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                // Set so that the structure's sticks take it up as its cartoon does, also
+                // when it is not the Coloring panel's structure (several structures active).
+                StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
                 nmaController.colorChangeForStructuresAndRefresh();
 
                 // Update state maps
