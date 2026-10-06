@@ -140,6 +140,19 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
         }
     }
 
+    /**
+     * The colouring of one structure once the fluctuations the action had to compute first are there. Called on the
+     * event thread, by actionPerformed.
+     */
+    static void colourAfterComputation(StructureColorController structureColorController,
+            ColoringStrategy nmaColoringStrategy, Structure structure) {
+        // Set on every profile through the change that also reaches the
+        // sticks of a structure that is not the Coloring panel's.
+        if (structureColorController.getColorProfiles(structure) != null) {
+            StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
+        }
+    }
+
     @Override
     public void actionPerformed(ActionEvent e) {
         // Get all selected structures
@@ -244,11 +257,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                                         // Apply coloring to each structure sequentially
                                         for (Structure structure : structuresNeedingComputation) {
                                             try {
-                                                // Set on every profile through the change that also reaches the
-                                                // sticks of a structure that is not the Coloring panel's.
-                                                if (structureColorController.getColorProfiles(structure) != null) {
-                                                    StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
-                                                }
+                                                colourAfterComputation(structureColorController, nmaColoringStrategy, structure);
 
                                                 // Update state
                                                 nmaController.setActionFluctuationBooleanStructMap(structure, true);

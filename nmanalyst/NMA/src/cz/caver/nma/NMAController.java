@@ -21348,6 +21348,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         LOG_NMA.info("=== nmaResultAdded called for structure: " + structure.getName() + " ===");
 
+        // A result that arrives while a workspace loads changes no colouring: the load decides it at its end.
+        final boolean arrivedDuringWorkspaceLoad = isGlobalLoadingFromWorkspace();
+
         // ============================================================================
         // PART 1: FLUCTUATION HANDLING
         // 
@@ -21438,8 +21441,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                                     structureColorController.RESIDUE_COLORING_TYPE,
                                                                     "NormalModeColoringStrategy");
                                                     try {
-                                                        structureColorController.applyColoringStrategy(
-                                                                nmaColoringStrategy);
+                                                        // The structure the result belongs to, not the
+                                                        // Coloring panel's.
+                                                        if (!arrivedDuringWorkspaceLoad
+                                                                && structureColorController.getColorProfiles(structure) != null) {
+                                                            StructureColouringChange.apply(structureColorController,
+                                                                    nmaColoringStrategy, structure);
+                                                        }
                                                         setIsColorStrategyFluctWanted(true);
                                                         colorChangeForStructuresAndRefresh();
                                                     } catch (Exception ex) {
@@ -43342,6 +43350,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return live;
     }
 
+    /**
+     * The end of a workspace load, for a structure the load decided to colour by fluctuation and that does not
+     * carry that colouring yet. Called on the event thread, by updateUIAndActiveModes.
+     */
+    private void colourByFluctuationAtLoadEnd(Structure structure) {
+        LOG_NMA.info("Final: Applying fluctuation coloring to structure: " + structure.getName());
+        ColoringStrategy nmaColoringStrategy = structureColorController
+                .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
+                        "NormalModeColoringStrategy");
+        structureController.lockStructureWrite(structure);
+        try {
+            StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
+            setFluctuationBooleanStructMap(structure, true);
+        } finally {
+            structureController.unlockStructureWrite(structure);
+        }
+    }
+
     private void updateUIAndActiveModes(StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes,
             Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult,
             Set<Structure> structuresWithFluctuations) {
@@ -43532,17 +43558,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             setFluctuationBooleanStructMap(structure, true);
                         } else {
                             // Need to apply fluctuation coloring
-                            LOG_NMA.info("Final: Applying fluctuation coloring to structure: " + structure.getName());
-                            ColoringStrategy nmaColoringStrategy = structureColorController
-                                    .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE,
-                                            "NormalModeColoringStrategy");
-                            structureController.lockStructureWrite(structure);
-                            try {
-                                StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
-                                setFluctuationBooleanStructMap(structure, true);
-                            } finally {
-                                structureController.unlockStructureWrite(structure);
-                            }
+                            colourByFluctuationAtLoadEnd(structure);
                         }
                     } else {
                         // Preserve non-fluctuation coloring
@@ -43801,76 +43817,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } else {
             LOG_NMA.info("No active mode or combination to restore for structure: " + structure.getName());
         }
-    }
-
-    /**
-     * Apply coloring to structures with fluctuations. This is the most
-     * expensive operation and is deferred to run last.
-     */
-    private void applyDeferredColoring(Set<Structure> structuresWithFluctuations) {
-        LOG_NMA.info("Starting deferred coloring for " + structuresWithFluctuations.size() + " structures");
-
-        long startTime = System.currentTimeMillis();
-
-        // Get the coloring strategy once
-        ColoringStrategy nmaColoringStrategy = structureColorController
-                .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
-
-        if (nmaColoringStrategy == null) {
-            LOG_NMA.error("NormalModeColoringStrategy not found, skipping coloring");
-            return;
-        }
-
-        // Track progress
-        int processed = 0;
-        int total = structuresWithFluctuations.size();
-
-        // Apply coloring to each structure
-        for (Structure structure : structuresWithFluctuations) {
-            try {
-                // Lock structure for writing
-                structureController.lockStructureWrite(structure);
-
-                // Mark that we want fluctuation coloring
-                setIsColorStrategyFluctWanted(true);
-
-                // Apply the coloring strategy
-                structureColorController.applyColoringStrategy(nmaColoringStrategy);
-
-                processed++;
-                LOG_NMA.info("Applied coloring strategy to structure " + processed + "/" + total
-                        + ": " + structure.getName());
-
-            } catch (Exception ex) {
-                LOG_NMA.error("Failed to apply coloring strategy for structure: " + structure.getName(), ex);
-            } finally {
-                // Always unlock
-                structureController.unlockStructureWrite(structure);
-            }
-
-            // Allow UI to breathe between structures if there are many
-            if (processed % 10 == 0 && processed < total) {
-                try {
-                    Thread.sleep(10); // Brief pause to allow UI updates
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    LOG_NMA.warn("Coloring interrupted");
-                    break;
-                }
-            }
-        }
-
-        // Only fire coloring changed if we have valid structures
-        if (structureController.getStructures() != null && !structureController.getStructures().isEmpty()) {
-            try {
-                structureColorController.fireColoringChanged();
-            } catch (NullPointerException e) {
-                LOG_NMA.warn("Skipping fireColoringChanged due to incomplete structure state: " + e.getMessage());
-            }
-        }
-
-        long duration = System.currentTimeMillis() - startTime;
-        LOG_NMA.info("Completed deferred coloring for " + processed + " structures in " + duration + " ms");
     }
 
     private Promise<Object> processNMAChart(Structure structure,

@@ -154,6 +154,35 @@ public class FluctuationsToggleColouringTest {
         assertSame("the Coloring panel stays on its structure", panels.structure, colors.getActiveColorable());
     }
 
+    @Test
+    public void afterTheTogglesOwnComputationTheColouringReachesTheKeptAtomColoursOfAStructureThatIsNotTheColoringPanels()
+            throws Exception {
+        // the 3D view has drawn the structure's sticks by element: those atom colours are kept
+        assertEquals(colourOf(byElement, other.structure), kept(other.structure));
+
+        // the step the toggle runs for a structure once the fluctuations it had to compute first are there, on the
+        // event thread as the toggle runs it
+        Exception[] thrown = {null};
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                panels.invoke("colourAfterComputation", new Class<?>[]{ColoringStrategy.class, Structure.class},
+                        fluctuation, other.structure);
+            } catch (Exception ex) {
+                thrown[0] = ex;
+            }
+        });
+        if (thrown[0] != null) {
+            throw thrown[0];
+        }
+        NMATopComponentFixture.flush();
+
+        assertSame("the structure's profile carries the fluctuation colouring", fluctuation,
+                colors.getColorProfile(StructureColoringGroup.ATOMS_AND_BONDS, other.structure).getColoringStrategy());
+        assertEquals("kept atom colour of the structure that is not the Coloring panel's",
+                colourOf(fluctuation, other.structure), kept(other.structure));
+        assertSame("the Coloring panel stays on its structure", panels.structure, colors.getActiveColorable());
+    }
+
     /**
      * The user's press: the button takes its new state, then its action runs the window's handler, on the event
      * thread as a click does.

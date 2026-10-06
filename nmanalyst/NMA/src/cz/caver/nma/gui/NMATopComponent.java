@@ -2417,6 +2417,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
+     * The colouring of one structure once the fluctuations the toggle had to compute first are there. Called on the
+     * event thread, by jToggleFluctuationAction.
+     */
+    private void colourAfterComputation(ColoringStrategy nmaColoringStrategy, Structure structure) {
+        StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
+    }
+
+    /**
      * Modified jToggleFluctuationAction to handle auto-computation conflict
      */
     private void jToggleFluctuationAction() {
@@ -2527,7 +2535,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                         for (Structure structure : structuresNeedingComputation) {
                                             try {
                                                 // Apply coloring strategy for this structure
-                                                StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
+                                                colourAfterComputation(nmaColoringStrategy, structure);
 
                                                 // Update state before firing color change
                                                 nmaController.setActionFluctuationBooleanStructMap(structure, true);
