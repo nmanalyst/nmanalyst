@@ -929,6 +929,10 @@ public class SiteController implements StructureListener, WorkspaceListener {
         sites.forEach((s, sSites) -> {
             // get storable structure previously saved by LoaderController
             StorableStructure storableStructure = context.getStorable(s, StorableStructure.class);
+            if (storableStructure == null) {
+                // the workspace does not hold this structure (it was removed): nothing is written for it
+                return;
+            }
             List<StorableSite> storableSites = sSites.stream()
                     .map(StorableSite::new)
                     .collect(Collectors.toList());
@@ -944,12 +948,18 @@ public class SiteController implements StructureListener, WorkspaceListener {
         lastUsedSites.forEach((s, site) -> {
             // get storable structure previously saved by LoaderController
             StorableStructure structure = context.getStorable(s, StorableStructure.class);
+            if (structure == null) {
+                // the workspace does not hold this structure (it was removed): nothing is written for it
+                return;
+            }
             storableSitesData.lastUsedSites.put(structure, new StorableSite(site));
         });
         
         // save sites loaded flags
         storableSitesData.sitesLoaded = EntryStream.of(sitesLoaded)
                 .mapKeys(s -> context.getStorable(s, StorableStructure.class))
+                // no flag for a structure the workspace does not hold
+                .filterKeys(storableStructure -> storableStructure != null)
                 .toMap();
         
         return storableSitesData;
@@ -976,7 +986,7 @@ public class SiteController implements StructureListener, WorkspaceListener {
                     Structure structure = context.getObject(storableStructure, Structure.class);
                     if (structure == null) {
                         // structure may not have been loaded, missing sources or error
-                        log.info("Sites not loaded. Structure missing " + storableStructure.name);
+                        log.info("Sites not loaded. Structure missing " + nameOf(storableStructure));
                         return;
                     }
                     
@@ -1010,7 +1020,7 @@ public class SiteController implements StructureListener, WorkspaceListener {
                     Structure structure = context.getObject(lastUsedSite.getKey(), Structure.class);
                     if (structure == null) {
                         // structure may not have been loaded, missing sources or error
-                        log.info("Last used sites not loaded. Structure missing " + lastUsedSite.getKey().name);
+                        log.info("Last used sites not loaded. Structure missing " + nameOf(lastUsedSite.getKey()));
                         continue;
                     }
                     
@@ -1031,12 +1041,25 @@ public class SiteController implements StructureListener, WorkspaceListener {
                 storableSitesObj.sitesLoaded.forEach((ss, loaded) -> {
                     // get structure previously loaded by LoaderController
                     Structure structure = context.getObject(ss, Structure.class);
+                    if (structure == null) {
+                        // structure may not have been loaded, missing sources or error
+                        log.info("Sites loaded flag not loaded. Structure missing " + nameOf(ss));
+                        return;
+                    }
                     sitesLoaded.put(structure, loaded);
                 });
             }
         });
     }
     
+    /**
+     * The name of the structure a saved entry belongs to, for the log. A file saved after a structure was removed may
+     * hold an entry with no structure at all.
+     */
+    private static String nameOf(StorableStructure storableStructure) {
+        return storableStructure == null ? "(entry saved without a structure)" : storableStructure.name;
+    }
+
     public void addSiteProvider(SiteProvider provider) {
         providers.add(provider);
     }

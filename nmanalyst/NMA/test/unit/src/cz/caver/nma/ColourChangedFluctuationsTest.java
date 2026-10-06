@@ -25,7 +25,6 @@ import cz.caver.renderer.util.StructureColorCache;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.io.File;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.util.Collections;
 import javax.swing.SwingUtilities;
@@ -121,43 +120,6 @@ public class ColourChangedFluctuationsTest {
         assertSame("the structure's profile carries the fluctuation colouring", fluctuation, profileOf(coloured).getColoringStrategy());
         assertEquals("the atom colour the 3D view keeps for the structure's sticks",
                 wanted, cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom));
-        assertSame("the Coloring panel is put back on the structure it was on", panels, colors.getActiveColorable());
-        colors.setActiveColorable(null);
-    }
-
-    @Test
-    public void theColouringAtTheEndOfAWorkspaceLoadReachesTheKeptAtomColoursOfAStructureThatIsNotTheColoringPanels()
-            throws Exception {
-        Structure loaded = structureWithFluctuations();
-        Structure panels = structureWithFluctuations();
-        Atom atom = loaded.getAtoms().get(0);
-        colors.setActiveColorable(panels);
-        // the 3D view has drawn the structure's sticks by element: its atom colours are kept
-        Color drawnBefore = cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom);
-        Color wanted = ((AtomColoringStrategy) fluctuation).getColor(atom, profileOf(loaded));
-        assertNotEquals("the fixture is vacuous: both colourings give the atom one colour", drawnBefore, wanted);
-
-        // the step the load runs at its end for a structure it decided to colour by fluctuation, on the event thread
-        // as the load runs it
-        Method atLoadEnd = NMAController.class.getDeclaredMethod("colourByFluctuationAtLoadEnd", Structure.class);
-        atLoadEnd.setAccessible(true);
-        Throwable[] thrown = {null};
-        SwingUtilities.invokeAndWait(() -> {
-            try {
-                atLoadEnd.invoke(controller, loaded);
-            } catch (ReflectiveOperationException ex) {
-                thrown[0] = ex.getCause() != null ? ex.getCause() : ex;
-            }
-        });
-        if (thrown[0] != null) {
-            throw new AssertionError("the step threw", thrown[0]);
-        }
-
-        assertSame("the structure's profile carries the fluctuation colouring", fluctuation, profileOf(loaded).getColoringStrategy());
-        assertEquals("the atom colour the 3D view keeps for the structure's sticks",
-                wanted, cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom));
-        assertEquals("the structure is held as coloured by fluctuation", Boolean.TRUE,
-                controller.getFluctuationBooleanStructMap().get(loaded));
         assertSame("the Coloring panel is put back on the structure it was on", panels, colors.getActiveColorable());
         colors.setActiveColorable(null);
     }
