@@ -29,6 +29,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.util.Collections;
+import java.util.Map;
 import javax.swing.SwingUtilities;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -175,6 +176,64 @@ public class LoadColouringTest {
     @Test
     public void aStructureThatIsNotTheColoringPanelsIsDrawnInTheOtherColouringItWasSavedOn() throws Exception {
         assertTheSticksEndInTheColouringSaved(notTheDefaultOf(colors.RESIDUE_COLORING_TYPE));
+    }
+
+    /**
+     * The load's last restore: a colouring decision deferred while the load restored the active modes is applied when
+     * the load leaves its loading context, after the step at the load's end. It reaches the kept atom colours of a
+     * structure that is not the Coloring panel's as that step does.
+     */
+    @Test
+    public void aDeferredDecisionForAStructureThatIsNotTheColoringPanelsReachesTheAtomColoursKeptForItsSticks() throws Exception {
+        ColoringStrategy saved = notTheDefaultOf(colors.RESIDUE_COLORING_TYPE);
+        Structure panels = structureSavedOn(saved, false);
+        Structure other = structureSavedOn(byElement, false);
+        Atom atom = other.getAtoms().get(0);
+        // opened: the 3D view draws the structure's sticks by element and keeps those atom colours
+        Color opened = cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom);
+        // then the workspace's colouring is put on its profiles
+        for (StructureColoringGroup group : StructureColoringGroup.values()) {
+            colors.getColorProfile(group, other).setColoringStrategy(saved);
+        }
+        Color wanted = ((AtomColoringStrategy) saved).getColor(atom,
+                (StructureColorProfile) colors.getColorProfile(StructureColoringGroup.ATOMS_AND_BONDS, other));
+        assertNotEquals("the fixture is vacuous: both colourings give the atom one colour", opened, wanted);
+        Method note = NMAController.class.getDeclaredMethod("noteColouringSavedWith", Structure.class, StructureColorController.class);
+        note.setAccessible(true);
+        Field deferredField = NMAController.class.getDeclaredField("deferredColoringDecisions");
+        deferredField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<Structure, Boolean> deferred = (Map<Structure, Boolean>) deferredField.get(controller);
+        colors.setActiveColorable(panels);
+        Throwable[] thrown = {null};
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    controller.setWorkspaceLoadingContext(true);
+                    note.invoke(controller, other, colors);
+                    // what a change of the structure's single active mode leaves while the load restores the modes
+                    deferred.put(other, Boolean.TRUE);
+                    controller.setWorkspaceLoadingContext(false);
+                } catch (ReflectiveOperationException ex) {
+                    thrown[0] = ex.getCause() != null ? ex.getCause() : ex;
+                }
+            });
+            if (thrown[0] != null) {
+                throw new AssertionError("a step of the load threw", thrown[0]);
+            }
+            // the deferred decisions are queued behind the step that left the loading context: let them run
+            SwingUtilities.invokeAndWait(() -> {
+            });
+
+            assertTrue("the deferred decisions were not applied", deferred.isEmpty());
+            assertOnEveryProfile(saved, other);
+            assertEquals("the atom colour the 3D view keeps for the structure's sticks",
+                    wanted, cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom));
+            assertSame("the Coloring panel stays on its structure", panels, colors.getActiveColorable());
+        } finally {
+            deferred.clear();
+            colors.setActiveColorable(null);
+        }
     }
 
     private static void assertTheSticksEndInTheColouringSaved(ColoringStrategy saved) throws Exception {

@@ -931,6 +931,7 @@ public class SiteController implements StructureListener, WorkspaceListener {
             StorableStructure storableStructure = context.getStorable(s, StorableStructure.class);
             if (storableStructure == null) {
                 // the workspace does not hold this structure (it was removed): nothing is written for it
+                log.info("Sites not saved. Structure missing " + nameOf(s));
                 return;
             }
             List<StorableSite> storableSites = sSites.stream()
@@ -950,6 +951,7 @@ public class SiteController implements StructureListener, WorkspaceListener {
             StorableStructure structure = context.getStorable(s, StorableStructure.class);
             if (structure == null) {
                 // the workspace does not hold this structure (it was removed): nothing is written for it
+                log.info("Last used site not saved. Structure missing " + nameOf(s));
                 return;
             }
             storableSitesData.lastUsedSites.put(structure, new StorableSite(site));
@@ -957,9 +959,15 @@ public class SiteController implements StructureListener, WorkspaceListener {
         
         // save sites loaded flags
         storableSitesData.sitesLoaded = EntryStream.of(sitesLoaded)
-                .mapKeys(s -> context.getStorable(s, StorableStructure.class))
                 // no flag for a structure the workspace does not hold
-                .filterKeys(storableStructure -> storableStructure != null)
+                .filterKeys(s -> {
+                    boolean held = context.getStorable(s, StorableStructure.class) != null;
+                    if (!held) {
+                        log.info("Sites loaded flag not saved. Structure missing " + nameOf(s));
+                    }
+                    return held;
+                })
+                .mapKeys(s -> context.getStorable(s, StorableStructure.class))
                 .toMap();
         
         return storableSitesData;
@@ -1058,6 +1066,11 @@ public class SiteController implements StructureListener, WorkspaceListener {
      */
     private static String nameOf(StorableStructure storableStructure) {
         return storableStructure == null ? "(entry saved without a structure)" : storableStructure.name;
+    }
+
+    /** The name of the structure an entry held in memory belongs to, for the log of a save. */
+    private static String nameOf(Structure structure) {
+        return structure == null ? "(entry held without a structure)" : structure.getName();
     }
 
     public void addSiteProvider(SiteProvider provider) {

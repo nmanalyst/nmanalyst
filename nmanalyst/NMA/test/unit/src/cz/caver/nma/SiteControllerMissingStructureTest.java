@@ -1,6 +1,7 @@
 package cz.caver.nma;
 
 import com.caversoft.configuration.Configuration;
+import com.caversoft.log.Log;
 import com.caversoft.log.LogController;
 import com.caversoft.sites.Site;
 import com.caversoft.sites.SiteController;
@@ -20,6 +21,7 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +30,8 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
@@ -43,6 +47,10 @@ import org.openide.util.Lookup;
  * workspace load, so that nothing saved after the sites was loaded either. The real controller, with the real save
  * and load contexts; the Sites module is another module of the suite, reached here as the loader is by
  * {@link LoaderPlaceholderPriorityTest}.</p>
+ *
+ * <p>Each entry that is skipped ends by itself: the entries of the structures still present are written and
+ * restored whatever the order in which the maps are visited, and a save names in the log each structure it writes
+ * nothing for, as a load does.</p>
  */
 public class SiteControllerMissingStructureTest {
 
@@ -177,6 +185,132 @@ public class SiteControllerMissingStructureTest {
         assertFalse("a sites-loaded flag entered the map without a structure", map("sitesLoaded").containsKey(null));
         assertEquals("structures with a sites-loaded flag", new HashSet<>(Collections.singletonList(present)), map("sitesLoaded").keySet());
         assertTrue("sites-loaded flag of the present structure", sites.wereSitesLoaded(present));
+    }
+
+    @Test
+    public void aSaveWritesEveryEntryOfTwoPresentStructuresAndNoneOfTheOneNoLongerHeldThoughItIsVisitedFirst() throws Exception {
+        List<Structure> three = threeStructuresWithAnEntryInEachMap();
+        Structure removed = firstVisitedInEveryMap();
+        List<Structure> present = new ArrayList<>(three);
+        present.remove(removed);
+        flags().put(present.get(0), Boolean.TRUE);
+        flags().put(present.get(1), Boolean.FALSE);
+        SaveContext context = new SaveContext();
+        StorableStructure first = storableOf(present.get(0), context);
+        StorableStructure second = storableOf(present.get(1), context);
+
+        StorableSites saved = (StorableSites) sites.save(context);
+
+        assertEquals("structures with sites", new HashSet<>(Arrays.asList(first, second)), saved.sites.keySet());
+        assertEquals("sites of the first present structure", 1, saved.sites.get(first).size());
+        assertEquals("sites of the second present structure", 1, saved.sites.get(second).size());
+        assertEquals("structures with a last used site", new HashSet<>(Arrays.asList(first, second)), saved.lastUsedSites.keySet());
+        Map<StorableStructure, Boolean> expectedFlags = new HashMap<>();
+        expectedFlags.put(first, Boolean.TRUE);
+        expectedFlags.put(second, Boolean.FALSE);
+        assertEquals("the sites-loaded flags", expectedFlags, saved.sitesLoaded);
+    }
+
+    @Test
+    public void aSaveNamesInTheLogTheStructureItWritesNothingForOnceForEachMap() throws Exception {
+        List<Structure> three = threeStructuresWithAnEntryInEachMap();
+        Structure removed = firstVisitedInEveryMap();
+        SaveContext context = new SaveContext();
+        for (Structure structure : three) {
+            if (structure != removed) {
+                storableOf(structure, context);
+            }
+        }
+        List<String> logged = theControllersLogLines();
+
+        sites.save(context);
+
+        List<String> naming = new ArrayList<>();
+        for (String line : logged) {
+            if (line.contains(removed.getName())) {
+                naming.add(line);
+            }
+        }
+        assertEquals("log lines that name the structure nothing was written for: " + logged, 3, naming.size());
+        assertEquals("log lines of the save: " + logged, 3, logged.size());
+    }
+
+    @Test
+    public void aLoadOfFlagsWithAnEntryWithoutAStructureVisitedFirstRestoresTheFlagsOfBothPresentStructures() throws Exception {
+        Structure first = structure();
+        Structure second = structure();
+        StorableStructure firstStorable = new StorableStructure();
+        StorableStructure secondStorable = new StorableStructure();
+        LoadContext context = new LoadContext();
+        context.addObject(firstStorable, first);
+        context.addObject(secondStorable, second);
+        StorableSites state = new StorableSites();
+        state.sites = new HashMap<>();
+        state.lastUsedSites = new HashMap<>();
+        state.sitesLoaded = new HashMap<>();
+        state.sitesLoaded.put(null, Boolean.TRUE);
+        state.sitesLoaded.put(firstStorable, Boolean.TRUE);
+        state.sitesLoaded.put(secondStorable, Boolean.TRUE);
+        assertNull("the fixture: the entry without a structure is the one visited first",
+                state.sitesLoaded.keySet().iterator().next());
+        // a structure gets its flag, not yet loaded, when it is added; the load then puts the file's
+        sites.structureAdded(new StructureEvent(this, first));
+        sites.structureAdded(new StructureEvent(this, second));
+
+        sites.load(state, context);
+
+        assertTrue("sites-loaded flag of the first present structure", sites.wereSitesLoaded(first));
+        assertTrue("sites-loaded flag of the second present structure", sites.wereSitesLoaded(second));
+        assertEquals("structures with a sites-loaded flag", new HashSet<>(Arrays.asList(first, second)), map("sitesLoaded").keySet());
+    }
+
+    /** Three structures, each with sites, a last used site and a flag in the controller's maps. */
+    private List<Structure> threeStructuresWithAnEntryInEachMap() {
+        List<Structure> three = Arrays.asList(structure(), structure(), structure());
+        for (Structure structure : three) {
+            structure.setName("structure-" + structure.getId());
+            sites.structureAdded(new StructureEvent(this, structure));
+            sites.addSite(structure, siteOf(structure));
+            sites.setLastUsedSite(structure, siteOf(structure));
+        }
+        return three;
+    }
+
+    /** The structure each of the three maps visits first; the test takes it for the one the workspace no longer holds. */
+    private Structure firstVisitedInEveryMap() throws ReflectiveOperationException {
+        Structure first = (Structure) map("sites").keySet().iterator().next();
+        assertSame("the fixture: the map of the last used sites is visited from the same structure on",
+                first, map("lastUsedSites").keySet().iterator().next());
+        assertSame("the fixture: the map of the flags is visited from the same structure on",
+                first, map("sitesLoaded").keySet().iterator().next());
+        return first;
+    }
+
+    /** The storable the loader gives the save context for a structure the workspace holds. */
+    private static StorableStructure storableOf(Structure structure, SaveContext context) {
+        StorableStructure storable = new StorableStructure();
+        storable.name = structure.getName();
+        context.addStorable(structure, storable);
+        return storable;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<Structure, Boolean> flags() throws ReflectiveOperationException {
+        return (Map<Structure, Boolean>) map("sitesLoaded");
+    }
+
+    /** The lines the controller logs from here on, read in place of its log. */
+    private List<String> theControllersLogLines() throws ReflectiveOperationException {
+        List<String> lines = new ArrayList<>();
+        Field field = SiteController.class.getDeclaredField("log");
+        field.setAccessible(true);
+        field.set(sites, new Log(SiteController.class) {
+            @Override
+            public void info(String msg) {
+                lines.add(msg);
+            }
+        });
+        return lines;
     }
 
     /** One of the controller's three maps, read as it is in memory. */

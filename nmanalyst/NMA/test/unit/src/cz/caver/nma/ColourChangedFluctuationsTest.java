@@ -39,12 +39,12 @@ import org.openide.util.Lookup;
 
 /**
  * The controller's own colouring step, {@code colorChangedFluctuations}, which sets the fluctuation colouring again
- * on a structure of a loaded workspace when its active modes change: the colouring reaches the atom colours the 3D
- * view keeps for the structure's sticks, also when the structure is not the Coloring panel's.
+ * on a structure that carries it when its active modes change: the colouring reaches the atom colours the 3D view
+ * keeps for the structure's sticks, also when the structure is not the Coloring panel's.
  *
  * <p>A real controller (built as in the other controller tests), the real colouring controller and the renderer's
- * own colour cache. The structure is flagged as one that uses the fluctuation colouring, as a workspace load flags
- * it, and holds fluctuations.</p>
+ * own colour cache. The structure carries the fluctuation colouring and holds fluctuations; what a workspace load
+ * decided for it plays no part (see {@link ModeChangeColouringTest}).</p>
  */
 public class ColourChangedFluctuationsTest {
 
@@ -108,9 +108,10 @@ public class ColourChangedFluctuationsTest {
         Structure panels = structureWithFluctuations();
         Atom atom = coloured.getAtoms().get(0);
         colors.setActiveColorable(panels);
-        controller.setStructureFluctuationColoring(coloured, true);
         // the 3D view has drawn the structure's sticks by element: its atom colours are kept
         Color drawnBefore = cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom);
+        // the structure's profile is then put on the fluctuation colouring without the view being told
+        profileOf(coloured).setColoringStrategy(fluctuation);
         Color wanted = ((AtomColoringStrategy) fluctuation).getColor(atom, profileOf(coloured));
         assertNotEquals("the fixture is vacuous: both colourings give the atom one colour", drawnBefore, wanted);
 
