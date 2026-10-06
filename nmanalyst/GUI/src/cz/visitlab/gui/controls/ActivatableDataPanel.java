@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import lombok.NonNull;
+import org.openide.util.Utilities;
 
 /**
  * An extension of {@link AbstractDataPanel} panel providing the common functionality allowing to activate and
@@ -152,14 +153,15 @@ public abstract class ActivatableDataPanel<T extends IData> extends AbstractData
 
     /**
      * Whether a left-button press keeps the other active data items as they are: it then adds this panel's item to
-     * them, or takes it out of them. Here the Control key, as it always was; a panel may read the press otherwise.
+     * them, or takes it out of them. {@link RowPressGesture} reads the press for every list: Control, and on macOS,
+     * where a press with Control never arrives as a left-button press, also Command or Option.
      *
      * @param evt the press
      *
      * @return {@code true} if the press leaves the other active data items active; {@code false} otherwise
      */
     protected boolean keepsOtherItemsActive(@NonNull MouseEvent evt) {
-        return evt.isControlDown();
+        return RowPressGesture.keepsTheRest(evt.getModifiersEx(), Utilities.isMac());
     }
 
     /**

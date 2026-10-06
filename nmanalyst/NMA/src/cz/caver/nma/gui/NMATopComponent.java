@@ -2458,7 +2458,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                 structuresWithCachedResults.forEach(structure -> {
                     try {
-                        structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                        StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
                         nmaController.colorChangeForStructuresAndRefresh();
 
                         // Update state
@@ -2527,7 +2527,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                         for (Structure structure : structuresNeedingComputation) {
                                             try {
                                                 // Apply coloring strategy for this structure
-                                                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                                                StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
 
                                                 // Update state before firing color change
                                                 nmaController.setActionFluctuationBooleanStructMap(structure, true);
@@ -2595,7 +2595,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
     private void handleStructureToggleOff(Structure structure, ColoringStrategy atomColoringStrategy) {
         try {
-            structureColorController.setColoringStrategy(atomColoringStrategy, structure);
+            // Through the same change as switching it on, so that the sticks of a structure that is not the
+            // Coloring panel's lose the fluctuation colours too.
+            StructureColouringChange.apply(structureColorController, atomColoringStrategy, structure);
             nmaController.setActionFluctuationBooleanStructMap(structure, false);
             nmaController.colorChangeForStructuresAndRefresh();
             updateFluctuationStructureState(structure, false);

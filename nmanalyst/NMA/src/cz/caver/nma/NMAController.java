@@ -63,6 +63,7 @@ import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.gui.AsyncStateHandler;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.NMATopComponent;
+import cz.caver.nma.gui.StructureColouringChange;
 import cz.caver.nma.gui.correlation.CorrelationBufferPolicy;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
@@ -26457,7 +26458,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             ColoringStrategy nmaColoringStrategy = structureColorController
                     .getColoringStrategy(structureColorController.RESIDUE_COLORING_TYPE, "NormalModeColoringStrategy");
             try {
-                structureColorController.setColoringStrategy(nmaColoringStrategy, struct);
+                StructureColouringChange.apply(structureColorController, nmaColoringStrategy, struct);
             } catch (NullPointerException ex) {
                 LOG_NMA.error(ex.getMessage());
             }
@@ -43537,7 +43538,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             "NormalModeColoringStrategy");
                             structureController.lockStructureWrite(structure);
                             try {
-                                structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                                StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
                                 setFluctuationBooleanStructMap(structure, true);
                             } finally {
                                 structureController.unlockStructureWrite(structure);

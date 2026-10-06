@@ -1,6 +1,9 @@
 package cz.caver.nma.gui;
 
 import com.caversoft.color.Color;
+import com.caversoft.color.ColorListener;
+import com.caversoft.color.Colorable;
+import com.caversoft.color.ColoringGlobalType;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.LogController;
@@ -16,10 +19,15 @@ import com.caversoft.structure.primary.Residue;
 import cz.caver.renderer.util.StructureColorCache;
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.SwingUtilities;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.netbeans.junit.MockServices;
@@ -59,7 +67,7 @@ public class StructureColouringChangeTest {
     }
 
     @Test
-    public void aColouringSetOnAStructureThatIsNotTheColoringPanelsReachesItsKeptAtomColours() {
+    public void aColouringSetOnAStructureThatIsNotTheColoringPanelsReachesItsKeptAtomColours() throws Exception {
         Structure coloured = structure();
         Structure panels = structure();
         Atom atom = coloured.getAtoms().get(0);
@@ -68,7 +76,7 @@ public class StructureColouringChangeTest {
         Color drawnBefore = cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom);
         ColoringStrategy hydrophobicity = residueStrategy("Hydrophobicity");
 
-        StructureColouringChange.apply(colors, hydrophobicity, coloured);
+        applyOnTheEventThread(hydrophobicity, coloured);
 
         Color wanted = ((AtomColoringStrategy) hydrophobicity).getColor(atom, profileOf(coloured));
         assertNotEquals("the fixture is vacuous: both colourings give the atom one colour", drawnBefore, wanted);
@@ -78,18 +86,110 @@ public class StructureColouringChangeTest {
     }
 
     @Test
-    public void theColoringPanelsOwnStructureIsColouredAndStaysThePanels() {
+    public void theColoringPanelsOwnStructureIsColouredAndStaysThePanels() throws Exception {
         Structure coloured = structure();
         Atom atom = coloured.getAtoms().get(0);
         colors.setActiveColorable(coloured);
         cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom);
         ColoringStrategy hydrophobicity = residueStrategy("Hydrophobicity");
 
-        StructureColouringChange.apply(colors, hydrophobicity, coloured);
+        applyOnTheEventThread(hydrophobicity, coloured);
 
         assertEquals(((AtomColoringStrategy) hydrophobicity).getColor(atom, profileOf(coloured)),
                 cache.getColor(StructureColoringGroup.ATOMS_AND_BONDS, atom));
         assertSame(coloured, colors.getActiveColorable());
+    }
+
+    /**
+     * A structure the controller holds no colour profiles for, as one removed while its fluctuations were computed:
+     * setting a colouring on it fails as it always did, and it is never made the Coloring panel's structure on the way.
+     */
+    @Test
+    public void aStructureTheControllerHoldsNoProfilesForIsNeverMadeTheColoringPanels() throws Exception {
+        Structure panels = structure();
+        Structure gone = new Structure();
+        gone.setId(++nextStructureId);
+        colors.setActiveColorable(panels);
+        List<Colorable> madeActive = new ArrayList<>();
+        ColorListener watch = watchOfTheColoringPanelsStructure(madeActive);
+        colors.addColorListener(watch);
+        try {
+            applyOnTheEventThread(residueStrategy("Hydrophobicity"), gone);
+            fail("a colouring was set on a structure the controller holds no profiles for");
+        } catch (NullPointerException asWithoutTheChange) {
+            // the failure the callers catch
+        } finally {
+            colors.removeColorListener(watch);
+        }
+
+        assertEquals("structures made the Coloring panel's during the change", new ArrayList<Colorable>(), madeActive);
+        assertSame("the Coloring panel stays on its structure", panels, colors.getActiveColorable());
+    }
+
+    /**
+     * Called off the event thread, as the toggle's handler is by the workspace thread at the end of a load, the change
+     * sets the colouring and leaves the Coloring panel's structure alone: the panel's listeners are Swing components.
+     */
+    @Test
+    public void offTheEventThreadTheColouringIsSetAndNoStructureIsMadeTheColoringPanels() {
+        Structure coloured = structure();
+        Structure panels = structure();
+        colors.setActiveColorable(panels);
+        ColoringStrategy hydrophobicity = residueStrategy("Hydrophobicity");
+        List<Colorable> madeActive = new ArrayList<>();
+        ColorListener watch = watchOfTheColoringPanelsStructure(madeActive);
+        colors.addColorListener(watch);
+        assertTrue("this test has to call the change off the event thread", !SwingUtilities.isEventDispatchThread());
+        try {
+            StructureColouringChange.apply(colors, hydrophobicity, coloured);
+        } finally {
+            colors.removeColorListener(watch);
+        }
+
+        assertSame("the colouring of the structure's profile", hydrophobicity, profileOf(coloured).getColoringStrategy());
+        assertEquals("structures made the Coloring panel's during the change", new ArrayList<Colorable>(), madeActive);
+        assertSame("the Coloring panel stays on its structure", panels, colors.getActiveColorable());
+    }
+
+    /** The change as the application makes it: on the event thread. What it throws there is thrown here. */
+    private static void applyOnTheEventThread(ColoringStrategy strategy, Structure structure) throws Exception {
+        RuntimeException[] thrown = {null};
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                StructureColouringChange.apply(colors, strategy, structure);
+            } catch (RuntimeException ex) {
+                thrown[0] = ex;
+            }
+        });
+        if (thrown[0] != null) {
+            throw thrown[0];
+        }
+    }
+
+    /** Writes down every structure the controller makes its active one, which is the Coloring panel's. */
+    private static ColorListener watchOfTheColoringPanelsStructure(List<Colorable> madeActive) {
+        return new ColorListener() {
+            @Override
+            public void colorableAdded(Colorable colorable) {
+            }
+
+            @Override
+            public void colorableRemoved(Colorable colorable) {
+            }
+
+            @Override
+            public void activeColorableChanged(Colorable colorable) {
+                madeActive.add(colorable);
+            }
+
+            @Override
+            public void coloringChanged(ColoringGlobalType type) {
+            }
+
+            @Override
+            public void coloringGroupRegistered() {
+            }
+        };
     }
 
     /** A structure of one isoleucine with an id of its own, coloured by residue type as a loaded structure may be. */

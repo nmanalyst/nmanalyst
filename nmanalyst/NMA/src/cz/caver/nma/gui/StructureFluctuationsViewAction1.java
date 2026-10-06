@@ -1,6 +1,5 @@
 package cz.caver.nma.gui;
 
-import com.caversoft.color.ColorProfile;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -179,7 +178,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
 
                 structuresWithCachedResults.forEach(structure -> {
                     try {
-                        structureColorController.setColoringStrategy(nmaColoringStrategy, structure);
+                        StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
                         nmaController.colorChangeForStructuresAndRefresh();
 
                         // Update state
@@ -245,12 +244,10 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                                         // Apply coloring to each structure sequentially
                                         for (Structure structure : structuresNeedingComputation) {
                                             try {
-                                                // Update the profiles without firing events
-                                                Set<ColorProfile> structureProfiles = structureColorController.getColorProfiles(structure);
-                                                if (structureProfiles != null) {
-                                                    for (ColorProfile profile : structureProfiles) {
-                                                        profile.setColoringStrategy(nmaColoringStrategy);
-                                                    }
+                                                // Set on every profile through the change that also reaches the
+                                                // sticks of a structure that is not the Coloring panel's.
+                                                if (structureColorController.getColorProfiles(structure) != null) {
+                                                    StructureColouringChange.apply(structureColorController, nmaColoringStrategy, structure);
                                                 }
 
                                                 // Update state
@@ -289,7 +286,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
             selectedStructures.forEach(structure -> {
                 if (!nmaController.getFluctMapRawByMode(structure).isEmpty()) {
                     try {
-                        structureColorController.setColoringStrategy(atomColoringStrategy, structure);
+                        StructureColouringChange.apply(structureColorController, atomColoringStrategy, structure);
                         nmaController.setActionFluctuationBooleanStructMap(structure, false);
                         nmaController.colorChangeForStructuresAndRefresh();
                         updateStructureState(structure, false);
