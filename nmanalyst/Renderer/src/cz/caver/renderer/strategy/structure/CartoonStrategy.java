@@ -196,11 +196,10 @@ public final class CartoonStrategy extends StructureRenderingStrategy implements
             generateBuffers(gl);
         }
         
-        if (!modifiedStructures.isEmpty()) {
-            for (Structure s : modifiedStructures) {
-                updateBatches(s);
-            }
-            modifiedStructures.clear();
+        // Only the structure being drawn is built. Another marked structure keeps its mark and is built when its own
+        // cartoon is first drawn, from its own atoms and from the colouring its cartoon profile carries then.
+        if (modifiedStructures.remove(structure)) {
+            updateBatches(structure);
         }
         
         // TODO why disabling GL_CULL_FACE?
