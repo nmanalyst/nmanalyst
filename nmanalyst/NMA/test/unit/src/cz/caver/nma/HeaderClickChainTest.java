@@ -44,7 +44,7 @@ import org.openide.util.Lookup;
  * What a click on an SNMV mode-column header does (round BZ check 10, B1; option 1 chosen on 29 Sep 2026: the selection
  * click (Option-click on macOS) adds or removes a mode, a plain click changes nothing and says so in the status bar),
  * through the REAL classes: the real SingleNMAPanel.mouseClicked (a header registered in its spatial index, a
- * MouseEvent with the modifiers a macOS click carries), the real NMA.toggleSelect / onSelectionChanged, the real
+ * MouseEvent with the modifiers a click carries), the real NMA.toggleSelect / onSelectionChanged, the real
  * NMAController.synchronizeListSelectionForNMA on a real JList, and the real controller entry points behind the list
  * listener.
  * <p>
@@ -53,6 +53,11 @@ import org.openide.util.Lookup;
  * ends in updateSharedListSelection and syncSliderFromActiveSelection, which need the whole widget tree). The NMAListener
  * that makes the list follow the active set after setActiveModeByStruct(..., true) (NMATopComponent.activeNMAsChanged
  * 6983-7005 to updateTestListSel) is mirrored as {@link #listFollowsTheActiveSet}.
+ * <p>
+ * The selection key is the host's: Option on macOS, Ctrl elsewhere (AbstractVisPanel installs its mask by that rule,
+ * SelectionGesture names it). The tests were written on macOS and are named after its gesture; on another host the
+ * same tests make that host's selection click, and the key that selects on the other platform is the one that must
+ * change nothing.
  */
 public class HeaderClickChainTest {
 
@@ -262,12 +267,21 @@ public class HeaderClickChainTest {
     }
 
     // ---- gestures ----------------------------------------------------------------------------------------------
+    /** The host the suite runs on, by the rule AbstractVisPanel chooses its selection mask with. */
+    static final boolean MAC = cz.caver.nma.gui.SelectionGesture.isMac();
+    /** The key of the selection click on this host: Option on macOS, Ctrl elsewhere. */
+    static final int SELECTION_KEY = MAC ? InputEvent.ALT_DOWN_MASK : InputEvent.CTRL_DOWN_MASK;
+    /** The key of the selection click on the OTHER platform: on this host it selects nothing. */
+    static final int OTHER_PLATFORMS_KEY = MAC ? InputEvent.CTRL_DOWN_MASK : InputEvent.ALT_DOWN_MASK;
+
     static final int PLAIN = InputEvent.BUTTON1_DOWN_MASK;
-    static final int OPTION = InputEvent.BUTTON1_DOWN_MASK | InputEvent.ALT_DOWN_MASK;
+    /** The selection click of this host: the Option-click of macOS, the Ctrl-click elsewhere. */
+    static final int OPTION = InputEvent.BUTTON1_DOWN_MASK | SELECTION_KEY;
     static final int SHIFT = InputEvent.BUTTON1_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK;
-    static final int OPTION_SHIFT = InputEvent.BUTTON1_DOWN_MASK | InputEvent.ALT_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK;
+    static final int OPTION_SHIFT = InputEvent.BUTTON1_DOWN_MASK | SELECTION_KEY | InputEvent.SHIFT_DOWN_MASK;
     static final int CMD = InputEvent.BUTTON1_DOWN_MASK | InputEvent.META_DOWN_MASK;
-    static final int CTRL = InputEvent.BUTTON1_DOWN_MASK | InputEvent.CTRL_DOWN_MASK;
+    /** The other platform's selection click: the Ctrl-click on macOS, the Alt-click elsewhere. */
+    static final int CTRL = InputEvent.BUTTON1_DOWN_MASK | OTHER_PLATFORMS_KEY;
 
     /** One MOUSE_CLICKED on the header of the mode with the given NMA.getNumber(). */
     private void click(int modifiersEx, int modeNumber, int clickCount) throws Exception {
@@ -504,14 +518,19 @@ public class HeaderClickChainTest {
         selection.setAccessible(true);
         Field pan = org.jfree.chart.ChartPanel.class.getDeclaredField("panMask");
         pan.setAccessible(true);
-        assertEquals("selectionMask is ALT_MASK on macOS", InputEvent.ALT_MASK, selection.getInt(panel));
+        int selectionMask = selection.getInt(panel);
+        assertEquals("selectionMask is ALT_MASK on macOS and CTRL_MASK elsewhere (AbstractVisPanel:132-137)",
+                MAC ? InputEvent.ALT_MASK : InputEvent.CTRL_MASK, selectionMask);
+        assertEquals("SelectionGesture names the mask the panel holds",
+                cz.caver.nma.gui.SelectionGesture.selectionMask(), selectionMask);
         assertEquals("panMask is SHIFT_MASK (AbstractVisPanel:138)", InputEvent.SHIFT_MASK, pan.getInt(panel));
         StringBuilder sb = new StringBuilder("getModifiers() of the synthetic clicks:");
-        for (Object[] g : new Object[][]{{"plain", PLAIN}, {"Option", OPTION}, {"Shift", SHIFT}, {"Option+Shift", OPTION_SHIFT},
-        {"Cmd", CMD}, {"Ctrl", CTRL}}) {
+        String key = cz.caver.nma.gui.SelectionGesture.modifierName();
+        for (Object[] g : new Object[][]{{"plain", PLAIN}, {key, OPTION}, {"Shift", SHIFT}, {key + "+Shift", OPTION_SHIFT},
+        {"Cmd", CMD}, {MAC ? "Ctrl" : "Alt", CTRL}}) {
             MouseEvent e = new MouseEvent(panel, MouseEvent.MOUSE_CLICKED, 0L, (Integer) g[1], 1, 1, 1, false, MouseEvent.BUTTON1);
             sb.append(" ").append(g[0]).append("=").append(e.getModifiers())
-                    .append(" (selectionClick=").append((e.getModifiers() & InputEvent.ALT_MASK) == InputEvent.ALT_MASK).append(")");
+                    .append(" (selectionClick=").append((e.getModifiers() & selectionMask) == selectionMask).append(")");
         }
         System.out.println("PROBE " + sb);
         System.out.println("PROBE ALT_MASK=" + InputEvent.ALT_MASK + " BUTTON2_MASK=" + InputEvent.BUTTON2_MASK
@@ -520,7 +539,7 @@ public class HeaderClickChainTest {
                 + " BUTTON1_MASK=" + InputEvent.BUTTON1_MASK);
         MouseEvent middle = new MouseEvent(panel, MouseEvent.MOUSE_CLICKED, 0L, InputEvent.BUTTON2_DOWN_MASK, 1, 1, 1, false, MouseEvent.BUTTON2);
         System.out.println("PROBE middle-button click getModifiers()=" + middle.getModifiers()
-                + " selectionClick=" + ((middle.getModifiers() & InputEvent.ALT_MASK) == InputEvent.ALT_MASK));
+                + " selectionClick=" + ((middle.getModifiers() & selectionMask) == selectionMask));
     }
 
     // =========================================================================================================
