@@ -2214,62 +2214,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                 nmaController.setTempComputedForChainListByStruct(structure, computationChains);
                                 nmaController.setActiveChainFluctuationsListByStruct(structure, correctChains, false);
 
-                                // ============ CRITICAL: Only update UI if this is an ACTIVE structure ============
-                                // Every structure still active, not only a sole active one: with two
-                                // active none passed the test, and none was coloured.
-                                final HashSet<Structure> stillActive = getSelectedStructuresFromFirst();
-                                final boolean isActiveStructure = FluctuationColouringScope.covers(stillActive, structure);
-
-                                if (isActiveStructure) {
-                                    SwingUtilities.invokeLater(() -> {
-                                        nmaController.fireFluctuationsComputed(Collections.singletonList(structure));
-
-                                        if (shouldApplyColoring) {
-                                            applyFluctuationColoring(structure, true);
-                                            updateFluctuationToggleState(structure, true);
-                                        }
-
-                                        if (progressHandle != null) {
-                                            progressHandle.progress(
-                                                    "Fluctuations computed for " + structure.getName(),
-                                                    progressStep
-                                            );
-                                        }
-
-                                        log.info("Updated UI for active structure: " + structure.getName()
-                                                + " with chains: " + computationChains);
-                                    });
-                                } else {
-                                    // A structure deactivated while its fluctuations were computed
-                                    // still takes its OWN colouring: the colouring is the sign that
-                                    // the fluctuations of that structure are there, whatever is active
-                                    // or selected by then. Everything applyFluctuationColoring does is
-                                    // keyed by this structure -- its colouring, the fluctuation-on
-                                    // flag, its chain list -- so none of it is a property of which
-                                    // structures are active. The cache-hit path above already applies
-                                    // it unconditionally. Only the window is left alone for it:
-                                    // updateFluctuationToggleState self-gates on the selected
-                                    // structure, so calling it here is a no-op for the others.
-                                    if (shouldApplyColoring) {
-                                        SwingUtilities.invokeLater(() -> {
-                                            applyFluctuationColoring(structure, true);
-                                            updateFluctuationToggleState(structure, true);
-                                        });
-                                    }
-
-                                    log.info("Fluctuations computed for background structure: " + structure.getName()
-                                            + " - coloured, but NOT updating UI (active structures: "
-                                            + (stillActive == null || stillActive.isEmpty() ? "none"
-                                                    : stillActive.stream().map(Structure::getName).sorted()
-                                                            .collect(Collectors.joining(", "))) + ")");
-
-                                    if (progressHandle != null) {
-                                        progressHandle.progress(
-                                                "Fluctuations computed for " + structure.getName() + " (background)",
-                                                progressStep
-                                        );
-                                    }
-                                }
+                                afterFluctuationsComputed(structure, computationChains, shouldApplyColoring,
+                                        progressHandle, progressStep);
                             }
                         } finally {
                             // Release lock after computation
@@ -2368,6 +2314,73 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         if (fluctComp != null && fluctComp.isOpened()) {
             fluctComp.refresh();
+        }
+    }
+
+    /**
+     * The window's step for one structure once its fluctuations are computed and stored: the window is updated
+     * for it when it is still active, and it is coloured by fluctuation either way. Called by the completion of
+     * the computation, on that thread; what touches the window or the colouring is posted to the event thread.
+     * Its own method so that a test can reach it (ComputedFluctuationsColouringTest): the statements sat three
+     * callbacks deep in computeFluctuationForStructureAsync, and are moved here unchanged.
+     */
+    private void afterFluctuationsComputed(final Structure structure, final List<String> computationChains,
+            final boolean shouldApplyColoring, final ProgressHandle progressHandle, final int progressStep) {
+        // ============ CRITICAL: Only update UI if this is an ACTIVE structure ============
+        // Every structure still active, not only a sole active one: with two
+        // active none passed the test, and none was coloured.
+        final HashSet<Structure> stillActive = getSelectedStructuresFromFirst();
+        final boolean isActiveStructure = FluctuationColouringScope.covers(stillActive, structure);
+
+        if (isActiveStructure) {
+            SwingUtilities.invokeLater(() -> {
+                nmaController.fireFluctuationsComputed(Collections.singletonList(structure));
+
+                if (shouldApplyColoring) {
+                    applyFluctuationColoring(structure, true);
+                    updateFluctuationToggleState(structure, true);
+                }
+
+                if (progressHandle != null) {
+                    progressHandle.progress(
+                            "Fluctuations computed for " + structure.getName(),
+                            progressStep
+                    );
+                }
+
+                log.info("Updated UI for active structure: " + structure.getName()
+                        + " with chains: " + computationChains);
+            });
+        } else {
+            // A structure deactivated while its fluctuations were computed
+            // still takes its OWN colouring: the colouring is the sign that
+            // the fluctuations of that structure are there, whatever is active
+            // or selected by then. Everything applyFluctuationColoring does is
+            // keyed by this structure -- its colouring, the fluctuation-on
+            // flag, its chain list -- so none of it is a property of which
+            // structures are active. The cache-hit path above already applies
+            // it unconditionally. Only the window is left alone for it:
+            // updateFluctuationToggleState self-gates on the selected
+            // structure, so calling it here is a no-op for the others.
+            if (shouldApplyColoring) {
+                SwingUtilities.invokeLater(() -> {
+                    applyFluctuationColoring(structure, true);
+                    updateFluctuationToggleState(structure, true);
+                });
+            }
+
+            log.info("Fluctuations computed for background structure: " + structure.getName()
+                    + " - coloured, but NOT updating UI (active structures: "
+                    + (stillActive == null || stillActive.isEmpty() ? "none"
+                            : stillActive.stream().map(Structure::getName).sorted()
+                                    .collect(Collectors.joining(", "))) + ")");
+
+            if (progressHandle != null) {
+                progressHandle.progress(
+                        "Fluctuations computed for " + structure.getName() + " (background)",
+                        progressStep
+                );
+            }
         }
     }
 
