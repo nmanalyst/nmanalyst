@@ -5951,6 +5951,16 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         Structure structure = getSelectedStructure();
         if (structure == null) {
             setGUIEnabled(false, true, false);
+            // Not ONE structure: none, or several. The line above switches the visualisation controls off with
+            // the rest of the window, which is right with none. With several active they act on every one of
+            // them, so they take back the state every change of the active modes gives them. Left off, the
+            // Fluctuations toggle showed on and did nothing after any refresh with two structures active
+            // (ticking "Advanced" is one) until the structures were selected again.
+            HashSet<Structure> activeStructures = getSelectedStructuresFromFirst();
+            if (VisualisationControlsScope.stayAvailable(
+                    activeStructures == null ? 0 : activeStructures.size(), panelBusy)) {
+                setModeVisualizationGUIEnabled(true);
+            }
             return;
         }
 
