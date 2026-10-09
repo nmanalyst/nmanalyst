@@ -3,6 +3,7 @@ package cz.caver.nma.gui;
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorController;
 import com.caversoft.color.ColorProfile;
+import com.caversoft.color.Colorable;
 import com.caversoft.color.ColoringGroup;
 import com.caversoft.color.ColoringType;
 import com.caversoft.color.strategy.ColoringStrategy;
@@ -80,6 +81,8 @@ public class LoadFinishedColouringTest {
     private NMATopComponentFixture onFluctuation;
     private NMATopComponentFixture onAnother;
     private JToggleButton toggle;
+    /** The colouring controller's active colourable as the set-up found it: the clean-up puts it back. */
+    private Colorable activeColorableFound;
 
     @BeforeClass
     public static void installTheColourControllerAndTheWindowsFixture() throws Exception {
@@ -130,6 +133,7 @@ public class LoadFinishedColouringTest {
      */
     @Before
     public void twoActiveStructuresAsTheLoadLeavesThem() throws Exception {
+        activeColorableFound = colors.getActiveColorable();
         onFluctuation = new NMATopComponentFixture();
         onAnother = new NMATopComponentFixture();
         asTheLoadLeavesIt(onFluctuation, fluctuation, true);
@@ -154,7 +158,9 @@ public class LoadFinishedColouringTest {
 
     @After
     public void dispose() {
-        colors.setActiveColorable(null);
+        // The controller is the one every test class of the run shares. Leaving it on no structure made a later
+        // class's colouring change meet a listener of the application that reads the active colourable's profiles.
+        colors.setActiveColorable(activeColorableFound);
         onFluctuation.dispose();
         onAnother.dispose();
     }
