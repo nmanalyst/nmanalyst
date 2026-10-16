@@ -2,6 +2,7 @@ package cz.caver.nma.gui;
 
 import com.caversoft.color.Color;
 import com.caversoft.color.ColorListener;
+import com.caversoft.color.Colorable;
 import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.LogController;
@@ -29,6 +30,7 @@ import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -61,6 +63,8 @@ public class SequenceFollowsColoringChangeTest {
     private Map<String, Residue> residues;
     private Map<String, FastResidueSymbol> symbols;
     private Object window;
+    /** The colour controller's active colourable as the set-up found it, put back by the clean-up. */
+    private Colorable activeColorableFound;
 
     @BeforeClass
     public static void installTheColourControllerWithoutBootingTheModuleSystem() throws Exception {
@@ -107,6 +111,10 @@ public class SequenceFollowsColoringChangeTest {
         profile = new StructureColorProfile(colors, StructureColoringGroup.ATOMS_AND_BONDS);
         profile.setColoringStrategy(residueStrategy("Amino acid"));
         colors.assignColoringProfile(structure, profile);
+        // the structure is the Coloring panel's one, as when a user changes its scheme; the test sets this itself
+        // rather than taking whatever an earlier test class left in the shared controller
+        activeColorableFound = colors.getActiveColorable();
+        colors.setActiveColorable(structure);
 
         // its sequence panel, with every letter coloured when it was built
         symbols = new LinkedHashMap<>();
@@ -134,6 +142,11 @@ public class SequenceFollowsColoringChangeTest {
         if (window instanceof ColorListener) {
             colors.addColorListener((ColorListener) window);
         }
+    }
+
+    @After
+    public void putTheActiveColourableBack() {
+        colors.setActiveColorable(activeColorableFound);
     }
 
     @Test
