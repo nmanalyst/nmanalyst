@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -197,6 +198,60 @@ public class ReleaseSystemFilesystemTest {
             assertTrue("target " + name + " of " + buildXml + " does not copy ${release.config.dir} into the"
                     + " cluster's config directory", copiesTheMasks(target));
         }
+    }
+
+    /**
+     * No module's build folder keeps a moved shadow (round BZ apply 23's case). NetBeans' annotation processor merges
+     * into the {@code META-INF/generated-layer.xml} a module's build folder already holds, so after an
+     * {@code @ActionReference} changes its path an incremental build keeps the old shadow beside the new one, and the
+     * rule above then reads both. Which annotation a class carries now cannot be read from the build: the registration
+     * annotations are not kept in the compiled classes. What can be read is the trace the move leaves, one action
+     * shadowed from two folders of the menus, or of the toolbars, in the same module's generated layer; no
+     * registration of the suite does that. The message names both entries, one of which is stale, and the module to
+     * clean-build.
+     */
+    @Test
+    public void noModuleBuildFolderKeepsAMovedShadow() throws Exception {
+        File root = suiteRoot();
+        File[] modules = root.listFiles(File::isDirectory);
+        assertNotNull(root + " cannot be listed", modules);
+        Arrays.sort(modules);
+        List<String> found = new ArrayList<>();
+        for (File module : modules) {
+            File layer = new File(module, "build/classes/META-INF/generated-layer.xml");
+            if (!layer.isFile()) {
+                continue;
+            }
+            SystemFilesystem generated = new SystemFilesystem();
+            generated.declare(parse(new InputSource(layer.toURI().toString())).getDocumentElement(), "");
+            Map<String, Map<String, Set<String>>> shadows = new TreeMap<>();
+            for (Map.Entry<String, Map<String, String>> e : generated.entries.entrySet()) {
+                String path = e.getKey();
+                String target = e.getValue().get("originalFile");
+                int slash = path.indexOf('/');
+                if (!path.endsWith(".shadow") || target == null || slash < 0) {
+                    continue;
+                }
+                shadows.computeIfAbsent(target, t -> new TreeMap<>())
+                        .computeIfAbsent(path.substring(0, slash), top -> new TreeSet<>()).add(path);
+            }
+            for (Map.Entry<String, Map<String, Set<String>>> target : shadows.entrySet()) {
+                for (String top : new String[] {"Menu", "Toolbars"}) {
+                    Set<String> paths = target.getValue().getOrDefault(top, Collections.<String>emptySet());
+                    Set<String> folders = new TreeSet<>();
+                    for (String path : paths) {
+                        folders.add(path.substring(0, path.lastIndexOf('/')));
+                    }
+                    if (folders.size() > 1) {
+                        found.add(module.getName() + ": " + target.getKey() + " shadowed from " + paths);
+                    }
+                }
+            }
+        }
+        assertTrue(found.size() + " actions shadowed from two folders of the menus or of the toolbars in one module's"
+                + " generated layer, which an incremental build leaves when an @ActionReference moves; one entry of"
+                + " each is stale. Clean-build each module named (MODULE=<module> bash build-nma.sh clean, then bash"
+                + " build-nma.sh):\n  " + join(found), found.isEmpty());
     }
 
     // --- reading -----------------------------------------------------------------
