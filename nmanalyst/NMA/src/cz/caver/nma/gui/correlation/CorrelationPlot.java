@@ -30,7 +30,6 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.shapes.RectangularCrossDataItemShape;
 import cz.caver.visualization.shapes.SimpleDataItemShape;
 import cz.caver.visualization.shapes.selection.AbstractSelectionShape;
-import geometry.primitives.Point;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Font;
@@ -1631,28 +1630,6 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine((int) dataArea.getX(), (int) boundaryY,
                     (int) dataArea.getMaxX(), (int) boundaryY);
         }
-    }
-
-    /**
-     * Helper method to convert mouse position to residue indices
-     */
-    protected java.awt.Point convertMouseToResidueIndices(Point mousePos, Rectangle2D dataArea,
-            int numResidues) {
-        if (!dataArea.contains(mousePos.getX(), mousePos.getY())) {
-            return null;
-        }
-
-        double spaceX = dataArea.getWidth() / numResidues;
-        double spaceY = dataArea.getHeight() / numResidues;
-
-        int xIndex = (int) ((mousePos.getX() - dataArea.getX()) / spaceX);
-        int yIndex = (int) ((dataArea.getMaxY() - mousePos.getY()) / spaceY);
-
-        // Clamp to valid range
-        xIndex = Math.max(0, Math.min(numResidues - 1, xIndex));
-        yIndex = Math.max(0, Math.min(numResidues - 1, yIndex));
-
-        return new java.awt.Point(xIndex, yIndex);
     }
 
     // Add this method to CorrelationPlot to test coordinate alignment

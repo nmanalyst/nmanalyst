@@ -1,11 +1,11 @@
 package cz.caver.nma;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.LogController;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.controller.TunnelController;
+import cz.caver.nma.model.IncompleteDataException;
 import cz.caver.nma.model.NMA;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.io.IOException;

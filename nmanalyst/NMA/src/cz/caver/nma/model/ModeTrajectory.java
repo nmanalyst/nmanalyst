@@ -1,6 +1,5 @@
 package cz.caver.nma.model;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -54,7 +53,6 @@ import org.ojalgo.function.constant.PrimitiveMath;
 import org.ojalgo.matrix.decomposition.Eigenvalue;
 import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.Primitive64Store;
-import org.openide.util.Exceptions;
 import org.openide.util.Lookup;
 import org.openide.windows.WindowManager;
 
@@ -1497,90 +1495,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return resultMap;
     }
 
-    @Deprecated  // Kearsley quaternion path, retired in favour of rebuildSCKabsch. No live caller.
-    public List<Vector3f> compSnapshot(NMA mode, double coeff, Map<Atom, Vector3f> posAtomMap) throws IOException, NullPointerException, IncompleteDataException {
-        boolean isCATrace = true;
-        List<Vector3f> currSnap = new ArrayList<>();
-        List<Vector3f> currSnapCA = new ArrayList<>();
-        List<Vector3f> currSnapTrans;
-        List<Atom> atoms = null;
-        if (nmaController.getIsStructAlternateMap().get(this.structure)) {
-            atoms = this.structure.getAllAtoms();
-        } else {
-            atoms = this.structure.getAtoms();
-        }
-
-        if (Objects.equals(mode.getIsVibrational(), Boolean.FALSE) || !mode.isModeVibrationalMapCompForChain()) {
-            mode.rawModeToVibrational();
-        }
-
-        for (Atom atom : posAtomMap.keySet()) {
-            Vector3f p = posAtomMap.get(atom);
-
-            float x = 0;
-            float y = 0;
-            float z = 0;
-            if (!atom.getResidue().isSolvent() && atom.getResidue().isAminoAcid()
-                    && nmaController.getAtomIsAlternateLocationMatching(atom)) {
-                if (isCATrace) {
-                    if (!this.chains.isEmpty()) {
-                        if (atom.isAlphaCarbon()
-                                && this.chains.contains(atom.getChain())) {
-                            x = (float) (mode.getVibrationalAtomX(atom) * coeff);
-                            y = (float) (mode.getVibrationalAtomY(atom) * coeff);
-                            z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
-                            currSnapCA.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-                        }
-                    } else {
-                        if (atom.isAlphaCarbon()) {
-                            x = (float) (mode.getVibrationalAtomX(atom) * coeff);
-                            y = (float) (mode.getVibrationalAtomY(atom) * coeff);
-                            z = (float) (mode.getVibrationalAtomZ(atom) * coeff);
-                            currSnapCA.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-                        }
-                    }
-                } else {
-                    if (this.chains.contains(atom.getChain())) {
-                    }
-                }
-            }
-            currSnap.add(new Vector3f((p.x * 0.1f + x) / 0.1f, (p.y * 0.1f + y) / 0.1f, (p.z * 0.1f + z) / 0.1f));
-        }
-        if (this.structure.getSnapshotCount() > 1 && this.structure.getSnapshotCount() == (int) Math.ceil((double) this.trajRangeNegPos / 2) + 1 && coeff == 0.0) {
-            currSnapTrans = currSnap;
-        } else {
-            List<Atom> calphaAtoms = nmaController.getStructureCAlphaAtomsByChain(this.structure, this.chains, atoms);
-
-            List<Vector3f> minmizedCurrSnapCA = new ArrayList<>();
-            Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(this.structure);
-            if (nmaResult.isPresent()) {
-                Map<Integer, String> filenames = nmaResult.get().getFilenames();
-                if (nmaController.isTrajMinimized() && filenames.isEmpty()) {
-                    minmizedCurrSnapCA = nmaController.miniNormalModeCurrSnap(this.structure, currSnapCA, true);
-                } else {
-                    minmizedCurrSnapCA = currSnapCA;
-                }
-            }
-
-            Map<Atom, Vector3f> currSnapMap = zipToMap(calphaAtoms, minmizedCurrSnapCA);
-
-            Map<Atom, Vector3f> testMap;
-            try {
-                testMap = this.rebuildSCReloadedRMSReworked(currSnapMap, calphaAtoms, 1, 1);
-            } catch (NullPointerException npe) {
-                Exceptions.printStackTrace(npe);
-                log.error("NMA Trajectory Computation error");
-                throw new NullPointerException(npe.getMessage());
-            }
-
-            currSnapTrans = testMap.entrySet().stream()
-                    .sorted(Comparator.comparing(Map.Entry::getKey))
-                    .map(Map.Entry::getValue)
-                    .collect(Collectors.toList());
-        }
-        return currSnapTrans;
-    }
-
     @Deprecated
     public HashMap<Atom, Vector3f> localCompSnapshotRebuildSCOld(List<Atom> selCalphaTunnelList, List<NMA> nma1, List<Float> floatList) throws IOException, IncompleteDataException {
 
@@ -2837,48 +2751,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return rotationTransMtrx;
     }
 
-    @Deprecated
-    private void applyTransformationToResidue(Map<Atom, Vector3f> calphaModePosMap, Residue residue, int initialSnapId,
-            RotationTransformationMatrix rotationTransMtrx,
-            HashMap<Atom, Vector3f> returnVecMap, Atom referenceAlphaCarbon, char preferredAltLoc) {
-        List<Atom> allResidueAtoms = getAllResidueAtoms(residue);
-
-        Vector3f preferredAlphaCarbonPos = calphaModePosMap.get(referenceAlphaCarbon);
-        if (preferredAlphaCarbonPos == null) {
-            // This should never happen if processAlphaCarbon validated containsKey first,
-            // but if it does, it means the map was mutated concurrently
-            throw new IllegalStateException("applyTransformationToResidue: referenceAlphaCarbon " + referenceAlphaCarbon
-                    + " disappeared from calphaModePosMap for residue " + residue.getId()
-                    + ". Possible concurrent modification of displacement data.");
-        }
-
-        for (Atom atom : allResidueAtoms) {
-            Vector3f originalPos = atom.getPosition(initialSnapId);
-            Vector3f transformedPos;
-
-            if (atom.isAlphaCarbon()) {
-                transformedPos = preferredAlphaCarbonPos;
-            } else {
-                // For non-alpha atoms, apply the transformation
-                // If the atom has an alternate location different from the preferred one,
-                // use the position of the corresponding atom with the preferred location
-                if (atom.getAlternateLocation() != '\0' && atom.getAlternateLocation() != preferredAltLoc) {
-                    Atom preferredAtom = allResidueAtoms.stream()
-                            .filter(a -> a.getName().equals(atom.getName())
-                            && (a.getAlternateLocation() == preferredAltLoc || a.getAlternateLocation() == '\0'))
-                            .findFirst()
-                            .orElse(atom);
-                    originalPos = preferredAtom.getPosition(initialSnapId);
-                }
-                Vector3f[] tempVector = new Vector3f[]{originalPos};
-                double[][] returnedTransfo = applyTransformationSC(rotationTransMtrx.getCompRotVRotV(), rotationTransMtrx.getTranslationV(), tempVector);
-                transformedPos = new Vector3f((float) returnedTransfo[0][0], (float) returnedTransfo[0][1], (float) returnedTransfo[0][2]);
-            }
-
-            returnVecMap.put(atom, transformedPos);
-        }
-    }
-
     private void applyTransformationToResidueKabsch(Map<Atom, Vector3f> calphaModePosMap, Residue residue,
             int initialSnapId, KabschAlignment alignment, HashMap<Atom, Vector3f> returnVecMap,
             Atom referenceAlphaCarbon, char preferredAltLoc) {
@@ -2952,47 +2824,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return Residue.newInstance(lastAtom.getResidue(), lastAtom.getChain());
     }
 
-    @Deprecated  // Kearsley per-residue driver; only ever called by rebuildSCReloadedRMSReworked (now @Deprecated).
-    private void processAlphaCarbon(Atom alphaCarbon, Residue residue, Residue previousResidue, int initialSnapId,
-            Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList,
-            int atomSpanFromMiddle, int atomRepeat, HashMap<Atom, Vector3f> returnVecMap) throws IOException, IncompleteDataException {
-
-        if (isEligibleAlphaCarbon(alphaCarbon, residue, previousResidue)) {
-            char preferredAltLoc = residue.getPreferredAlternateLocation();
-            Atom preferredAlphaCarbon = (alphaCarbon.getAlternateLocation() == preferredAltLoc || alphaCarbon.getAlternateLocation() == '\0')
-                    ? alphaCarbon
-                    : residue.getAtoms().stream()
-                            .filter(a -> a.isAlphaCarbon() && (a.getAlternateLocation() == preferredAltLoc || a.getAlternateLocation() == '\0'))
-                            .findFirst()
-                            .orElse(alphaCarbon);
-
-            int id = cAlphaAtomsByChainList.indexOf(preferredAlphaCarbon);
-
-            // FIX: Fail the snapshot if data is inconsistent
-            if (id < 0) {
-                throw new IncompleteDataException("processAlphaCarbon: preferredAlphaCarbon " + preferredAlphaCarbon
-                        + " not found in cAlphaAtomsByChainList for residue " + residue.getId()
-                        + " in structure " + this.structure.getName()
-                        + ". This indicates a stale atom list or chain mismatch.");
-            }
-
-            if (!calphaModePosMap.containsKey(preferredAlphaCarbon)) {
-                throw new IncompleteDataException("processAlphaCarbon: preferredAlphaCarbon " + preferredAlphaCarbon
-                        + " not found in calphaModePosMap for residue " + residue.getId()
-                        + " in structure " + this.structure.getName()
-                        + ". The displacement computation did not produce a position for this atom.");
-            }
-
-            RotationTransformationMatrix rotationTransMtrx = computeLocalizedATraceTransformation(calphaModePosMap,
-                    cAlphaAtomsByChainList, id, initialSnapId,
-                    atomSpanFromMiddle, atomRepeat);
-
-            applyTransformationToResidue(calphaModePosMap, residue, initialSnapId, rotationTransMtrx, returnVecMap, preferredAlphaCarbon, preferredAltLoc);
-        } else {
-            addAlternateLocationAlphaCarbon(alphaCarbon, initialSnapId, returnVecMap);
-        }
-    }
-
     private boolean isEligibleAlphaCarbon(Atom alphaCarbon, Residue residue, Residue previousResidue) {
         boolean notSolvent = !residue.isSolvent();
         boolean isAminoAcid = residue.isAminoAcid();
@@ -3006,81 +2837,6 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         return notSolvent && isAminoAcid && inSelectedChain && notPreviousResidue && alternateLocationMatches;
-    }
-
-    @Deprecated  // Kearsley quaternion path, retired in favour of rebuildSCKabsch. No live caller.
-    public HashMap<Atom, Vector3f> rebuildSCReloadedRMSReworked(Map<Atom, Vector3f> calphaModePosMap, List<Atom> cAlphaAtomsByChainList, int atomSpanFromMiddle, int atomRepeat) throws IOException, IncompleteDataException {
-        HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
-        List<Atom> structureAllAtoms = nmaController.getStructureAllAtoms(this.structure);
-        Residue previousResidue = getPreviousResidue(structureAllAtoms);
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
-
-        Map<Residue, Integer> residueAtomCounts = new HashMap<>();
-
-        for (Atom atom : structureAllAtoms) {
-            Residue currentResidue = atom.getResidue();
-            residueAtomCounts.put(currentResidue, residueAtomCounts.getOrDefault(currentResidue, 0) + 1);
-
-            if (atom.isAlphaCarbon() && (atom.getAlternateLocation() == currentResidue.getPreferredAlternateLocation() || atom.getAlternateLocation() == '\0')) {
-                processAlphaCarbon(atom, currentResidue, previousResidue, initialSnapId, calphaModePosMap, cAlphaAtomsByChainList,
-                        atomSpanFromMiddle, atomRepeat, returnVecMap);
-                previousResidue = currentResidue;
-            } else if (shouldAddResidueAtoms(currentResidue, atom)) {
-                addResidueAtoms(currentResidue, initialSnapId, returnVecMap);
-            }
-        }
-
-        /*        // Check for residues with missing atoms
-        for (Map.Entry<Residue, Integer> entry : residueAtomCounts.entrySet()) {
-        Residue residue = entry.getKey();
-        int expectedAtomCount = entry.getValue();
-        int actualAtomCount = (int) returnVecMap.keySet().stream()
-        .filter(atom -> atom.getResidue().equals(residue))
-        .count();
-        
-        if (actualAtomCount < expectedAtomCount) {
-        log.error("Residue " + residue.getIdentifier() + " " + residue.getId() + " " + residue.getChain().getIdentifier()
-        + " is missing atoms. Expected: " + expectedAtomCount + ", Actual: " + actualAtomCount);
-        }
-        }
-        
-        // Compare allAtoms with returnVecMap keys
-        Set<Atom> missingAtoms = new HashSet<>(structureAllAtoms);
-        missingAtoms.removeAll(returnVecMap.keySet());
-        
-        log.debug("Total atoms in structure: " + structureAllAtoms.size());
-        log.debug("Total atoms in returnVecMap: " + returnVecMap.size());
-        log.debug("Number of missing atoms: " + missingAtoms.size());
-        
-        if (!missingAtoms.isEmpty()) {
-        log.error("The following atoms are missing from returnVecMap:");
-        for (Atom missingAtom : missingAtoms) {
-        Residue residue = missingAtom.getResidue();
-        log.error("Atom: " + missingAtom.getName()
-        + ", Alt Location: '" + (missingAtom.getAlternateLocation() == '\0' ? "none" : missingAtom.getAlternateLocation()) + "'"
-        + ", Residue preferred location: '" + (residue.getPreferredAlternateLocation() == '\0' ? "none" : residue.getPreferredAlternateLocation()) + "'"
-        + ", Residue: " + residue.getIdentifier()
-        + ", ResID: " + residue.getId()
-        + ", Chain: " + residue.getChain().getIdentifier());
-        }
-        }
-        
-        // Add a check for any extra atoms in returnVecMap that are not in structureAllAtoms
-        Set<Atom> extraAtoms = new HashSet<>(returnVecMap.keySet());
-        extraAtoms.removeAll(structureAllAtoms);
-        
-        if (!extraAtoms.isEmpty()) {
-        log.warn("The following atoms are in returnVecMap but not in structureAllAtoms:");
-        for (Atom extraAtom : extraAtoms) {
-        Residue residue = extraAtom.getResidue();
-        log.warn("Atom: " + extraAtom.getName()
-        + ", Alt Location: '" + (extraAtom.getAlternateLocation() == '\0' ? "none" : extraAtom.getAlternateLocation()) + "'"
-        + ", Residue: " + residue.getIdentifier()
-        + ", ResID: " + residue.getId()
-        + ", Chain: " + residue.getChain().getIdentifier());
-        }
-        }*/
-        return returnVecMap;
     }
 
     /**

@@ -1,6 +1,5 @@
 package cz.caver.nma.model;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import javax.vecmath.Vector3f;
 import java.util.ArrayList;
 import java.util.List;

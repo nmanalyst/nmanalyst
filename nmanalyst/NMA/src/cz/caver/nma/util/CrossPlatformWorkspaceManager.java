@@ -1,6 +1,5 @@
 package cz.caver.nma.util;
 
-import static com.caversoft.caverapi.caver3.api.Caver3.CAVER_3_DIR;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -45,6 +44,30 @@ import org.openide.util.lookup.ServiceProviders;
 public class CrossPlatformWorkspaceManager implements StructureDirectoryRegistry {
 
     private static final Log LOG = new Log(CrossPlatformWorkspaceManager.class);
+
+    /**
+     * The folder under the CAVER home folder that holds the CAVER 3 configuration and each structure's
+     * timestamped result folders, the name the tunnel module's Caver3 class gives it; NMA's own copy, so that
+     * NMA builds these paths without importing CAVER's class.
+     */
+    public static final String CAVER_3_DIR = "caver3";
+
+    /**
+     * The folder {@code name} inside {@code parent}, created with any folder missing on the way; the workspace save
+     * puts each structure's NMA result files in it. NMA's own replacement for CAVER's FileOperations.safeSub.
+     *
+     * @throws IllegalStateException when the folder is not there after the attempt (a name the file system refuses,
+     * a file of that name in the way, no permission), so that the save stops here and not at its first write into it
+     */
+    public static File subfolder(File parent, String name) {
+        File folder = new File(parent, name);
+        folder.mkdirs();
+        if (!folder.isDirectory()) {
+            throw new IllegalStateException("Could not make the folder " + folder + " for the NMA results of the workspace");
+        }
+        return folder;
+    }
+
     private static CrossPlatformWorkspaceManager instance;
 
     // Configuration options

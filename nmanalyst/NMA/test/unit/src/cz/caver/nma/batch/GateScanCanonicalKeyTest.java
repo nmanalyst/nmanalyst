@@ -2,9 +2,9 @@ package cz.caver.nma.batch;
 
 import com.caversoft.structure.Structure;
 import cz.caver.nma.GateScanTable;
+import cz.caver.nma.model.IncompleteDataException;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;

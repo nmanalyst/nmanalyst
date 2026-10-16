@@ -1,11 +1,11 @@
 package cz.caver.nma;
 
-import com.caversoft.caverapi.caver3.api.Caver3;
 import com.caversoft.configuration.Configuration;
 import com.caversoft.log.Log;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.gui.functions.Functions;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.util.CrossPlatformWorkspaceManager;
 import cz.caver.nma.util.PathSanitizer;
 import cz.caver.workspace.annotation.WorkspaceType;
 import org.openide.util.Lookup;
@@ -130,7 +130,7 @@ public class StorableNMAResult {
                 String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
                 if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
                     baseDirs.add(new File(caverHomeStr));
-                    baseDirs.add(new File(caverHomeStr, Caver3.CAVER_3_DIR));
+                    baseDirs.add(new File(caverHomeStr, CrossPlatformWorkspaceManager.CAVER_3_DIR));
                 }
             }
 
@@ -205,7 +205,7 @@ public class StorableNMAResult {
                 String caverHomeStr = (String) cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
                 if (caverHomeStr != null && !caverHomeStr.isEmpty()) {
                     baseDirs.add(new File(caverHomeStr));
-                    baseDirs.add(new File(caverHomeStr, Caver3.CAVER_3_DIR));
+                    baseDirs.add(new File(caverHomeStr, CrossPlatformWorkspaceManager.CAVER_3_DIR));
                 }
             }
 

@@ -12,7 +12,6 @@ import org.openide.modules.ModuleInstall;
 import org.openide.util.Lookup;
 import cz.caver.nma.renderer.NMARenderingType;
 import cz.caver.nma.renderer.TunnelNMAColoringStrategy;
-import cz.caver.nma.renderer.VoronoiStrategy;
 import cz.caver.nma.renderer.VoronoiVerticesStrategy;
 import cz.caver.nma.renderer.WaterArrowsCartoonStrategy;
 import cz.caver.nma.renderer.WaterArrowsRenderingType;
@@ -33,7 +32,6 @@ public class Installer extends ModuleInstall {
         rm.registerRenderingStrategy(NMARenderingType.NMA_ARROW_VECTORFIELD, new NMAArrowVectorfieldStrategy());
         rm.registerRenderingStrategy(NMARenderingType.NMA_CORRELATION, new CorrelationStrategy(3, 25));
         //rm.registerRenderingStrategy(StructureRenderingType.STRUCTURE_VORONOI, new AlignmentVectorDebugStrategy(3, 15));
-        rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI, new VoronoiStrategy());
         rm.registerRenderingStrategy(NMARenderingType.NMA_VORONOI_VERTICES, new VoronoiVerticesStrategy(5, 20));
         rm.registerRenderingStrategy(WaterArrowsRenderingType.WATER_ARROW_3D, new WaterArrowsCartoonStrategy(10));
         /*rm.registerRenderingStrategy(

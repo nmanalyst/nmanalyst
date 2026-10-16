@@ -1,10 +1,10 @@
 package cz.caver.nma.gui;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import cz.caver.nma.Loading;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.model.IncompleteDataException;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;

@@ -1,18 +1,13 @@
 package cz.caver.nma.model;
 
-import caver.Clock;
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.chemistry.ResidueType;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.NMAController;
-import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
-import java.io.ObjectInputStream;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -60,27 +55,6 @@ public class NMAs implements Comparable<NMAs> {
         this.type = modeType;
         this.universe = new Universe();
         this.nmaResult = nmaRes;
-    }
-
-    public static NMAs create(File file)
-            throws IOException {
-
-        Clock.start("loading NMAs");
-        ObjectInputStream ois = new ObjectInputStream(
-                new BufferedInputStream(
-                        new FileInputStream(file)));
-        Object o;
-        try {
-            o = ois.readObject();
-            ois.close();
-            NMAs ts = (NMAs) o;
-
-            Clock.stop("loading NMAs");
-
-            return ts;
-        } catch (ClassNotFoundException e) {
-            throw new RuntimeException(e);
-        }
     }
 
     public int filter(int n) {

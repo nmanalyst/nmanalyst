@@ -1,6 +1,6 @@
 package cz.caver.nma;
 
-import static com.caversoft.caverapi.caver3.api.Caver3.CAVER_3_DIR;
+import static cz.caver.nma.util.CrossPlatformWorkspaceManager.CAVER_3_DIR;
 import com.caversoft.log.Log;
 import cz.caver.nma.util.CrossPlatformPathResolver;
 import cz.caver.nma.util.CrossPlatformWorkspaceManager;

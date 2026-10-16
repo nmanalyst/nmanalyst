@@ -1,11 +1,11 @@
 package cz.caver.nma;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.gui.GUIState;
+import cz.caver.nma.model.IncompleteDataException;
 import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;

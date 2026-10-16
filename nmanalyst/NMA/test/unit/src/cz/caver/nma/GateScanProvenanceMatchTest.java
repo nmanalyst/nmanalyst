@@ -1,8 +1,8 @@
 package cz.caver.nma;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.Structure;
 import com.caversoft.tunnel.model.Tunnel;
+import cz.caver.nma.model.IncompleteDataException;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import java.util.ArrayList;

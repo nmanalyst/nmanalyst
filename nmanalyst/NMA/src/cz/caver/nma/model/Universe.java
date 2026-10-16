@@ -1,6 +1,5 @@
 package cz.caver.nma.model;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.tertiary.AtomPositions;

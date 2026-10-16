@@ -1,6 +1,5 @@
 package cz.caver.nma.model;
 
-import com.caversoft.caverapi.caver3.api.IncompleteDataException;
 import com.caversoft.log.Log;
 import com.caversoft.log.SeverityLevel;
 import com.caversoft.structure.Structure;
