@@ -84,7 +84,8 @@ public class WorkspaceCommand extends AbstractCommand {
 
         switch (params[0]) {
             case SAVE:
-                boolean success = workspaceController.save(file, false, true);
+                // with the input files, as the Save Workspace dialog's default
+                boolean success = workspaceController.save(file, true, true);
                 if (!success) {
                     setError("Error saving workspace");
                 }

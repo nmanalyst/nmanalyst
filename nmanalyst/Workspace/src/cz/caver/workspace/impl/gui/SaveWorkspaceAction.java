@@ -7,6 +7,7 @@ import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.JOptionPane;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
@@ -63,20 +64,29 @@ public final class SaveWorkspaceAction implements ActionListener {
         ProgressHandle ph = ProgressHandleFactory.createHandle(
                 "Saving workspace to file " + workspaceFile.getPath() + "...", this::cancelTask);
 
-        // create workspace saving work unit
+        // create workspace saving work unit; whether the save succeeded is read by the listener below
+        AtomicBoolean succeeded = new AtomicBoolean(false);
         Runnable r = () -> {
             ph.start();
-            if (!workspaceController.save(workspaceFile, dlg.includeFiles(), true)) {
-                JOptionPane.showMessageDialog(dlg, "Saving of workspace to file " + workspaceFile.getPath() + " failed.");
+            if (workspaceController.save(workspaceFile, dlg.includeFiles(), true)) {
+                succeeded.set(true);
+            } else {
+                JOptionPane.showMessageDialog(dlg, "Saving of workspace to file " + workspaceFile.getPath() + " failed."
+                        + (command.equals("terminate") ? " The application stays open." : ""));
             }
         };
 
         task = rp.create(r);
         task.addTaskListener(t -> {
-            StatusDisplayer.getDefault().setStatusText("Workspace saved to file " + workspaceFile.getPath() + ".");
-            workspaceController.setSaved(true);
-            if (command.equals("terminate")) {
-                LifecycleManager.getDefault().exit();
+            if (succeeded.get()) {
+                StatusDisplayer.getDefault().setStatusText("Workspace saved to file " + workspaceFile.getPath() + ".");
+                workspaceController.setSaved(true);
+                if (command.equals("terminate")) {
+                    LifecycleManager.getDefault().exit();
+                }
+            } else {
+                // a failed or cancelled save leaves the workspace unsaved, and the application open
+                StatusDisplayer.getDefault().setStatusText("Saving of workspace to file " + workspaceFile.getPath() + " failed.");
             }
             ph.finish();
         });

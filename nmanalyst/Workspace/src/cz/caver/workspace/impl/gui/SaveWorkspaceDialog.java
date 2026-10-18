@@ -30,8 +30,10 @@ public class SaveWorkspaceDialog extends AbstractDialog {
         destinationTextBox.setText(new File(currentDir, "myworkspace.cws").getPath());
 
         WorkspaceControllerImpl wc = Lookup.getDefault().lookup(WorkspaceControllerImpl.class);
+        // Input files are included by default, so that the workspace opened elsewhere holds its structures; the user
+        // can untick the box, unless a structure was modified, whose changes only the included files keep.
+        includeInputFilesCheckBox.setSelected(true);
         if (wc.structuresModified()) {
-            includeInputFilesCheckBox.setSelected(true);
             includeInputFilesCheckBox.setEnabled(false);
         } else {
             includeInputFilesExplanation.setVisible(false);
