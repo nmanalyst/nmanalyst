@@ -26502,16 +26502,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // Handle interruption
                     Thread.currentThread().interrupt();
                     LOG_NMA.error("Operation interrupted", e);
-                    Dialogs.showMessageDialog("<html><body>The operation was interrupted. Please, try again.</body></html>",
-                            "NMA Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
                 } catch (ExecutionException e) {
-                    // Handle execution exception
+                    // A failed load of the structure's normal modes was reported where it failed; every refresh of the
+                    // windows asks this getter, and a structure listener may hold the structure's read lock while it
+                    // does, so it shows no dialog
                     Throwable cause = e.getCause();
                     LOG_NMA.error("Error during operation", cause);
-                    Dialogs.showMessageDialog("<html><body>An error occurred during operation. Please, try again.</body></html>",
-                            "NMA Computation",
-                            NotifyDescriptor.ERROR_MESSAGE);
                 } catch (TimeoutException e) {
                     // Don't block if the result is not immediately available
                 }
@@ -40788,15 +40784,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (preservedStrategy != null && !preservedStrategy.getName().equals("NormalModeColoringStrategy")) {
                     LOG_NMA.info("Final: Restoring preserved coloring '" + preservedStrategy.getName()
                             + "' for structure: " + structure.getName());
-                    structureController.lockStructureWrite(structure);
-                    try {
-                        // Through the change that also reaches the sticks of a structure that is not the
-                        // Coloring panel's: the view drew them in the colouring the structure opened with.
-                        StructureColouringChange.apply(structureColorController, preservedStrategy, structure);
-                        setFluctuationBooleanStructMap(structure, false);
-                    } finally {
-                        structureController.unlockStructureWrite(structure);
-                    }
+                    // No structure write lock, as the deferred restore of the same colouring takes none: this runs on
+                    // the event thread, which may already hold the structure's read lock when a modal dialog's event
+                    // loop runs it inside a structure event, and a read lock never upgrades to the write lock.
+                    // Through the change that also reaches the sticks of a structure that is not the
+                    // Coloring panel's: the view drew them in the colouring the structure opened with.
+                    StructureColouringChange.apply(structureColorController, preservedStrategy, structure);
+                    setFluctuationBooleanStructMap(structure, false);
                 } else {
                     LOG_NMA.warn("Structure " + structure.getName()
                             + " marked to not use fluctuation but has no alternative strategy to restore");
@@ -41245,6 +41239,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
             if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
+                if (getComputationStatesByStruct(structure) == ComputationState.FAILED) {
+                    // its normal modes failed to load, which that load reported once: no second message
+                    LOG_NMA.warn("Skipping NMA Chart for " + structure.getName() + ": its normal modes failed to load.");
+                    return Promises.success(null);
+                }
                 LOG_NMA.error("Cannot process NMA Chart for " + structure.getName()
                         + ": NMAResult null or absent.");
                 throw new RuntimeException("NMAResult not available for " + structure.getName());
@@ -41692,6 +41691,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             Optional<NMAResult> nmaResultReturned = getLatestCompletedNMAResultByStructure(structure);
             if (nmaResultReturned == null || !nmaResultReturned.isPresent()) {
+                if (getComputationStatesByStruct(structure) == ComputationState.FAILED) {
+                    // its normal modes failed to load, which that load reported once: no second message
+                    LOG_NMA.warn("Skipping CNMV Chart for " + structure.getName() + ": its normal modes failed to load.");
+                    return Promises.success(null);
+                }
                 LOG_NMA.error("Cannot process CNMV Chart for " + structure.getName()
                         + ": NMAResult null or absent.");
                 throw new RuntimeException("NMAResult not available for " + structure.getName());
