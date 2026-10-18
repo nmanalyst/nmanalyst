@@ -139,7 +139,7 @@ import org.openide.windows.WindowManager;
 @TopComponent.Registration(mode = "settings", openAtStartup = false, position = 10)
 @ActionID(category = "Window", id = "#PACKAGE_NMATopComponent" + "." + NMATopComponent.UNIQUE_NAME)
 @ActionReferences({
-    @ActionReference(path = "Menu/NMA", position = 5, separatorAfter = 6),
+    @ActionReference(path = "Menu/NMA", position = 3, separatorAfter = 6),
     @ActionReference(path = "Toolbars/Computation", position = 5)})
 @TopComponent.OpenActionRegistration(displayName = "#CTL_NMATopComponent", preferredID = NMATopComponent.UNIQUE_NAME)
 @NbBundle.Messages({
