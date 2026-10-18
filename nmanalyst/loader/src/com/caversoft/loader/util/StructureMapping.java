@@ -25,6 +25,11 @@ public class StructureMapping implements Serializable {
     // Workspace-relative path (new field)
     private String workspaceRelativePath;
 
+    // The record of the structure's file (StructureRecord), absent from manifests saved before it was written
+    private Integer atomCount;
+    private String residueNamesSha256;
+    private String coordinatesSha256;
+
     /**
      * Default constructor required for Jackson deserialization
      */
@@ -132,6 +137,30 @@ public class StructureMapping implements Serializable {
 
     public void setWorkspaceRelativePath(String path) {
         this.workspaceRelativePath = path;
+    }
+
+    public Integer getAtomCount() {
+        return atomCount;
+    }
+
+    public void setAtomCount(Integer atomCount) {
+        this.atomCount = atomCount;
+    }
+
+    public String getResidueNamesSha256() {
+        return residueNamesSha256;
+    }
+
+    public void setResidueNamesSha256(String residueNamesSha256) {
+        this.residueNamesSha256 = residueNamesSha256;
+    }
+
+    public String getCoordinatesSha256() {
+        return coordinatesSha256;
+    }
+
+    public void setCoordinatesSha256(String coordinatesSha256) {
+        this.coordinatesSha256 = coordinatesSha256;
     }
 
     /**

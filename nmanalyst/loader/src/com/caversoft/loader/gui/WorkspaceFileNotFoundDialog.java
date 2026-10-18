@@ -23,6 +23,8 @@ public class WorkspaceFileNotFoundDialog extends AbstractDialog {
     private boolean enableMultiSel;
     private File[] files;
     private File file;
+    /** Where the picker opens; null for the CAVER home folder. */
+    private File pickerFolder;
 
     /**
      * Creates new {@code WorkspaceFileNotFoundDialog}.
@@ -69,6 +71,38 @@ public class WorkspaceFileNotFoundDialog extends AbstractDialog {
         pack();
         
         enableMultiSel = true;
+    }
+
+    /**
+     * Creates new {@code WorkspaceFileNotFoundDialog} for one structure of a workspace being loaded: the stored file's
+     * name and the folder it was saved from are listed, the reason a file found or picked was not loaded is given
+     * when there is one, and the picker opens in the given folder.
+     *
+     * @param structureName structure name
+     * @param storedFile the structure's file as the workspace stored it
+     * @param refusal why a file found or picked was not loaded, or null
+     * @param pickerFolder the folder the picker opens in (the workspace file's), or null for the CAVER home folder
+     */
+    public WorkspaceFileNotFoundDialog(String structureName, File storedFile, String refusal, File pickerFolder) {
+        initComponents();
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("<html>Could not find the file of structure ")
+                .append(structureName)
+                .append(" contained in the workspace.");
+        if (refusal != null) {
+            sb.append("<br><br>").append(refusal);
+        }
+        sb.append("<br><br>The file it was saved with, and the folder it was saved from:</html>");
+        missingLabel.setText(sb.toString());
+        missingTextArea.setText(storedFile.getName() + "\n" + storedFile.getParent());
+        // the area opens at its top, the file name first, not scrolled to the end of the folder
+        missingTextArea.setCaretPosition(0);
+
+        pack();
+
+        enableMultiSel = true;
+        this.pickerFolder = pickerFolder;
     }
 
     public File[] getFiles() {
@@ -156,7 +190,9 @@ public class WorkspaceFileNotFoundDialog extends AbstractDialog {
     }//GEN-LAST:event_cancelButtonActionPerformed
 
     private void chooseButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chooseButtonActionPerformed
-        JFileChooser chooser = new JFileChooser((String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR));
+        JFileChooser chooser = pickerFolder != null && pickerFolder.isDirectory()
+                ? new JFileChooser(pickerFolder)
+                : new JFileChooser((String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR));
         FileFilter defaultFilter = new PDBStructureFileFilter().asChooserFilter();
         chooser.addChoosableFileFilter(defaultFilter);
         chooser.addChoosableFileFilter(new PQRStructureFileFilter().asChooserFilter());

@@ -13,6 +13,7 @@ import com.thoughtworks.xstream.io.binary.BinaryStreamDriver;
 import com.thoughtworks.xstream.io.xml.DomDriver;
 import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
+import cz.caver.workspace.ExtraDataSourceRegistry;
 import cz.caver.workspace.WorkspaceController;
 import cz.caver.workspace.WorkspaceDataListener;
 import cz.caver.workspace.WorkspaceListener;
@@ -157,6 +158,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
      * closing() is not necessary.
      */
     private boolean saved = false;
+    /**
+     * The structures the last load could not restore (their files were neither found nor given).
+     */
+    private volatile List<String> lastLoadNotRestored = new ArrayList<>();
     private boolean includeInput;
     private boolean saveInProgress;
     /**
@@ -929,9 +934,12 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         // create loading task and run it
         task = rp.create(run);
         task.addTaskListener(t -> {
+            List<String> notRestored = lastLoadNotRestored;
             EventQueue.invokeLater(() -> {
                 StatusDisplayer.getDefault()
-                        .setStatusText("Workspace opened from file " + file.getPath() + ".");
+                        .setStatusText("Workspace opened from file " + file.getPath()
+                                + (notRestored.isEmpty() ? "." : " without " + notRestoredText(notRestored)
+                                        + ": its file was not given."));
             });
             ph.finish();
         });
@@ -950,6 +958,11 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     public boolean load(File file) {
         workspaceTempDir = null;
         File tempDirForCleanup = null; // Keep track for potential cleanup
+        lastLoadNotRestored = new ArrayList<>();
+        // What a previous load registered (its structures' archive copies and their folder) is not this workspace's
+        for (ExtraDataSourceRegistry registry : Lookup.getDefault().lookupAll(ExtraDataSourceRegistry.class)) {
+            registry.clearRegistry();
+        }
         try {
             // Create temp directory
             workspaceTempDir = Files.createTempDirectory(TEMPORARY_DIR_PREFIX).toFile();
@@ -1047,7 +1060,7 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
             // Load workspace state (using the deserialized state map)
             log.info("Loading workspace state into modules...");
-            loadState(state);
+            loadState(state, file, lastLoadNotRestored);
             log.info("Workspace state loading complete.");
 
             // *** NEW STEP: Trigger Post-Load Processing ***
@@ -1069,7 +1082,12 @@ public class WorkspaceControllerImpl implements WorkspaceController {
             }
 
             // Load successful
-            log.info("Workspace successfully loaded from " + file.getAbsolutePath());
+            if (lastLoadNotRestored.isEmpty()) {
+                log.info("Workspace successfully loaded from " + file.getAbsolutePath());
+            } else {
+                log.warn("Workspace loaded from " + file.getAbsolutePath() + " without "
+                        + notRestoredText(lastLoadNotRestored) + ": no file was given for it.");
+            }
             setSaved(true); // Mark workspace as 'saved' state initially after load
             return true;
         } catch (Exception ex) {
@@ -1329,8 +1347,13 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         }
     }
 
-    private void loadState(Map<String, Object> state) throws Exception {
+    private void loadState(Map<String, Object> state, File file, List<String> notRestored) throws Exception {
         LoadContext context = new LoadContext();
+        // Shared with the members through the context, keyed by workspace-api classes both sides know: the workspace
+        // file being loaded (the loader's missing-file picker opens in its folder) and the list into which the loader
+        // puts the name of each structure it could not restore (named in the status and the log at the end)
+        context.addObject(WorkspaceController.class, file);
+        context.addObject(ExtraDataSourceRegistry.class, notRestored);
         log.debug("Loading modules: ");
         for (WorkspaceListener listener : workspaceListeners) {
             printListener(listener);
@@ -1390,6 +1413,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     private void copyToDirectory(File file, File dir) throws IOException {
         Files.copy(file.toPath(), new File(dir, file.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static String notRestoredText(List<String> names) {
+        return (names.size() == 1 ? "structure " : "structures ") + String.join(", ", names);
     }
 
     @Override

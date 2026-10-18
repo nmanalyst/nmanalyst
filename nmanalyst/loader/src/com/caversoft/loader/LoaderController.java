@@ -44,6 +44,7 @@ import com.caversoft.loader.util.PathResolverFactory;
 import com.caversoft.loader.util.PathSanitizer;
 import com.caversoft.loader.util.StructureMapping;
 import com.caversoft.loader.util.StructureMappingManifest;
+import com.caversoft.loader.util.StructureRecord;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.color.StructureColorController;
@@ -172,6 +173,12 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
     private StructureMappingManifest pendingSaveManifest = null;
 
     private File lastExtraDataDirectory;
+
+    /**
+     * The manifest entries of the workspace being loaded, by structure name, each with the record of the structure's
+     * file when the workspace was saved with one (StructureRecord).
+     */
+    private final Map<String, StructureMapping> loadedStructureMappings = new ConcurrentHashMap<>();
 
     private final Map<String, CompletableFuture<Structure>> structureLoadCompletionSignals
             = new ConcurrentHashMap<>();
@@ -801,10 +808,19 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         }
     }
 
+    /**
+     * Called at the start of every workspace load: nothing a previous load registered (its archive copies, the folder
+     * of its extra data, its manifest, the path engine's resolved paths) may answer for this workspace's structures.
+     */
     @Override
     public void clearRegistry() {
-        log.info("Clearing LoaderController's extra data source registry.");
+        log.info("Clearing LoaderController's extra data source registry, the last extra data folder, the manifest"
+                + " entries and the path engine's cache.");
         extraDataSourceRegistry.clear();
+        fileNameSourceRegistry.clear();
+        lastExtraDataDirectory = null;
+        loadedStructureMappings.clear();
+        PathResolutionEngine.getInstance().clearAllCaches();
     }
 
     public LoaderController() {
@@ -1348,12 +1364,15 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
 
             File topologyFileToLoad = null;
             String fileTypeAttempted = "pdb";
+            // the registry holds this workspace's own copies only (cleared at the start of every load)
+            boolean fromOwnCopy = false;
 
             // --- ENHANCED: Find Topology File with Multiple Strategies ---
             // Priority 1: Check Extra Data Registry (with enhanced lookup)
             topologyFileToLoad = findInExtraDataRegistry(structureName, ss);
 
             if (topologyFileToLoad != null) {
+                fromOwnCopy = true;
                 log.info("LoaderController.load: Iteration #" + currentIteration + ": Using DEFINITIVE source file for [" + structureName + "] from EXTRA data registry: [" + topologyFileToLoad.getAbsolutePath() + "]");
             } else {
                 // Priority 2: Use Path Resolution Engine
@@ -1391,6 +1410,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                             topologyFileToLoad = tryAlternativeRegistryLookup(structureName, firstSource.getName());
 
                             if (topologyFileToLoad != null) {
+                                fromOwnCopy = true;
                                 log.info("LoaderController.load: Iteration #" + currentIteration + ": Found in registry using alternative lookup: " + topologyFileToLoad.getAbsolutePath());
                             } else {
                                 log.error("LoaderController.load: Iteration #" + currentIteration + ": All automated resolution attempts failed for [" + structureName + "]");
@@ -1400,24 +1420,54 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                 }
             }
 
-            // --- Priority 3: Prompt User if Still Not Found (UNCHANGED) ---
+            // The record saved with the workspace, when it has one: a file found anywhere but in the workspace's own
+            // copy must match it, or it is not loaded and the user is asked
+            StructureRecord savedRecord = StructureRecord.of(loadedStructureMappings.get(structureName));
+            String refusal = null;
+            if (topologyFileToLoad != null && !fromOwnCopy && savedRecord != null) {
+                String difference = differenceFromRecord(topologyFileToLoad, savedRecord);
+                if (difference != null) {
+                    refusal = "The file found at " + topologyFileToLoad.getAbsolutePath()
+                            + " differs from the one saved with the workspace: " + difference + ".";
+                    log.warn("LoaderController.load: Iteration #" + currentIteration + ": Not loading [" + structureName + "]: " + refusal);
+                    topologyFileToLoad = null;
+                }
+            }
+
+            // --- Priority 3: Prompt User if Still Not Found ---
             if (topologyFileToLoad == null) {
                 log.warn("LoaderController.load: Iteration #" + currentIteration + ": Automated checks failed to find topology file for [" + structureName + "]. Prompting user.");
 
-                Set<File> missingSet = new LinkedHashSet<>();
-                String expectedFilename = structureName + "." + fileTypeAttempted;
-                String hintPath = (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null)
-                        ? ss.sources.get(0).getParent()
-                        : workspaceController.getCaverHomeFolder().getAbsolutePath();
-                missingSet.add(new File(hintPath, expectedFilename));
+                // the stored file's own name and the folder it was saved from; the picker opens in the workspace's folder
+                File storedFile = storedFileOf(ss);
+                File workspaceFile = context == null ? null : context.getObject(WorkspaceController.class, File.class);
+                File pickerFolder = workspaceFile == null ? null : workspaceFile.getParentFile();
 
-                Optional<File> userProvidedFile = showMissingSourceDialogOnEDT(structureName, missingSet);
-
-                if (userProvidedFile.isPresent()) {
-                    topologyFileToLoad = userProvidedFile.get();
-                    log.info("LoaderController.load: Iteration #" + currentIteration + ": Using user-provided file for [" + structureName + "]: " + topologyFileToLoad.getAbsolutePath());
-                } else {
+                while (topologyFileToLoad == null) {
+                    Optional<File> userProvidedFile = showMissingSourceDialogOnEDT(structureName, storedFile, refusal, pickerFolder);
+                    if (!userProvidedFile.isPresent()) {
+                        break;
+                    }
+                    File picked = userProvidedFile.get();
+                    String difference = savedRecord == null ? null : differenceFromRecord(picked, savedRecord);
+                    if (difference == null) {
+                        topologyFileToLoad = picked;
+                        log.info("LoaderController.load: Iteration #" + currentIteration + ": Using user-provided file for [" + structureName + "]: " + topologyFileToLoad.getAbsolutePath());
+                    } else {
+                        refusal = "The file picked, " + picked.getAbsolutePath()
+                                + ", differs from the one saved with the workspace: " + difference + ".";
+                        log.warn("LoaderController.load: Iteration #" + currentIteration + ": Not loading [" + structureName + "]: " + refusal);
+                    }
+                }
+                if (topologyFileToLoad == null) {
                     log.error("LoaderController.load: Iteration #" + currentIteration + ": User cancelled or failed to provide missing topology file for [" + structureName + "]. Skipping this structure.");
+                    log.warn("LoaderController.load: The workspace opens without structure [" + structureName + "]: its file "
+                            + storedFile.getName() + ", saved from " + storedFile.getParent() + ", was not given.");
+                    // named in the workspace's status and log at the load's end
+                    List<String> notRestored = context == null ? null : context.getObject(ExtraDataSourceRegistry.class, List.class);
+                    if (notRestored != null) {
+                        notRestored.add(structureName);
+                    }
                     continue;
                 }
             }
@@ -1628,8 +1678,8 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
             return lastExtraDataDirectory.toPath();
         }
 
-        // Fallback to temp directory
-        return Paths.get(System.getProperty("java.io.tmpdir"));
+        // No extra data, no folder: the system temp folder holds other programs' and other workspaces' files
+        return null;
     }
 
     /**
@@ -1768,6 +1818,84 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         }
 
         return Optional.empty(); // Return empty if cancelled, error, or no file selected
+    }
+
+    /**
+     * The missing-file dialog for a structure of the workspace being loaded: it names the stored file and the folder
+     * it was saved from, says why a file found or picked was not loaded when one was, and opens its picker in the
+     * given folder (the workspace file's).
+     *
+     * @return the file the user picked, if any
+     */
+    private Optional<File> showMissingSourceDialogOnEDT(String structureName, File storedFile, String refusal, File pickerFolder) {
+        log.warn("Attempting to show missing file dialog for structure [" + structureName + "], stored file: " + storedFile
+                + (refusal != null ? ", " + refusal : ""));
+        AtomicReference<File[]> selectedFilesRef = new AtomicReference<>();
+        try {
+            EventQueueUtils.invokeAndWait(() -> {
+                WorkspaceFileNotFoundDialog dlg = new WorkspaceFileNotFoundDialog(structureName, storedFile, refusal, pickerFolder);
+                dlg.setVisible(true);
+                if (dlg.getReturnStatus() == AbstractDialog.RET_OK) {
+                    selectedFilesRef.set(dlg.getFiles());
+                } else {
+                    log.info("User cancelled missing file dialog for [" + structureName + "]");
+                }
+            });
+        } catch (InterruptedException e) {
+            log.error("Interrupted while waiting for missing file dialog for [" + structureName + "]", e);
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (InvocationTargetException e) {
+            log.error("Error while showing missing file dialog for [" + structureName + "]", e.getCause());
+            return Optional.empty();
+        }
+        File[] selectedFiles = selectedFilesRef.get();
+        if (selectedFiles == null || selectedFiles.length == 0) {
+            return Optional.empty();
+        }
+        File chosenFile = selectedFiles[0];
+        log.info("User provided missing file for [" + structureName + "]: " + chosenFile.getAbsolutePath());
+        if (!chosenFile.isFile()) {
+            log.error("User provided file does not exist or is not a file: " + chosenFile.getAbsolutePath());
+            final String errorMsg = "The file you selected does not exist or is not a valid file:\n" + chosenFile.getAbsolutePath();
+            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null, errorMsg, "Invalid File Selected", JOptionPane.ERROR_MESSAGE));
+            return Optional.empty();
+        }
+        return Optional.of(chosenFile);
+    }
+
+    /** The structure's stored file: the manifest's entry when the workspace has one, else the state's recorded source. */
+    private File storedFileOf(StorableStructure ss) {
+        StructureMapping mapping = loadedStructureMappings.get(ss.name);
+        if (mapping != null && mapping.getOriginalPath() != null) {
+            return new File(mapping.getOriginalPath());
+        }
+        if (ss.sources != null && !ss.sources.isEmpty() && ss.sources.get(0) != null) {
+            String path = ss.sources.get(0).getAbsolutePath();
+            return new File(PathSanitizer.containsConcatenatedPath(path) ? PathSanitizer.extractDominantPath(path) : path);
+        }
+        return new File(workspaceController.getCaverHomeFolder(), ss.name);
+    }
+
+    /** How a file differs from a structure's saved record, in words, or null when it does not. */
+    private String differenceFromRecord(File file, StructureRecord saved) {
+        try {
+            return StructureRecord.difference(file, determineFileFormat(file), saved);
+        } catch (UnknownStructureFormatException ex) {
+            return "it is not a structure file the loader reads";
+        }
+    }
+
+    /** Writes the record of a structure's file into its manifest entry, when the loader reads its format. */
+    private void writeRecord(File file, StructureMapping mapping) {
+        try {
+            StructureRecord record = StructureRecord.read(file, determineFileFormat(file));
+            if (record != null) {
+                record.writeTo(mapping);
+            }
+        } catch (UnknownStructureFormatException ex) {
+            log.debug("No record for " + file + ": " + ex.getMessage());
+        }
     }
 
     private void showGenericFileNotFoundDialog(String structureName, String fileDescription) {
@@ -2627,6 +2755,28 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         List<List<File>> dataFiles = new ArrayList<>();
 
         if (!saveInputData) {
+            // No input files, but this module's manifest with each structure's file and its record, so that a file
+            // found or picked for a structure at load can be checked: a list holding one empty list makes the
+            // workspace write this module's folder and call onExtraDataSaved, which writes the manifest.
+            pendingSaveManifest = new StructureMappingManifest();
+            int order = 0;
+            for (Structure s : structureController.getStructures()) {
+                File original = s.getSources() != null && !s.getSources().isEmpty() ? s.getSources().get(0) : null;
+                File source = s.getTopologySource() != null ? cleanTopologySource(s.getTopologySource())
+                        : original != null ? cleanTopologySource(original) : null;
+                if (source == null || !source.exists()) {
+                    continue;
+                }
+                StructureMapping mapping = new StructureMapping(s.getName(), source.getName(),
+                        (original != null ? original : source).getAbsolutePath(), order++);
+                writeRecord(source, mapping);
+                pendingSaveManifest.addMapping(mapping);
+            }
+            if (order > 0) {
+                dataFiles.add(new ArrayList<>());
+            } else {
+                pendingSaveManifest = null;
+            }
             return dataFiles;
         }
 
@@ -2693,6 +2843,7 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
                         originalSource.getAbsolutePath(), // Original path, not cleaned
                         index++
                 );
+                writeRecord(primarySource, mapping);
                 pendingSaveManifest.addMapping(mapping);
 
                 dataFiles.add(cleanedSources);
@@ -2923,6 +3074,9 @@ public class LoaderController implements StructureListener, WorkspaceListener, W
         } else {
             log.warn("No valid manifest found, will proceed with directory scanning");
         }
+        // kept for the structure lookup: the stored file and, when saved with one, its record
+        loadedStructureMappings.clear();
+        loadedStructureMappings.putAll(structureMappings);
 
         // Create target import directory
         String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());

@@ -164,6 +164,7 @@ public class PathResolutionEngine {
                 return Files.list(structureDir)
                         .filter(Files::isRegularFile)
                         .filter(p -> isStructureFile(p))
+                        .filter(p -> matchesStructure(p, structureName, originalPath))
                         .findFirst()
                         .orElse(null);
             } catch (IOException e) {
@@ -210,12 +211,7 @@ public class PathResolutionEngine {
             try {
                 Optional<Path> found = Files.walk(root, 3) // Max depth 3
                         .filter(Files::isRegularFile)
-                        .filter(p -> {
-                            String name = p.getFileName().toString();
-                            return name.equalsIgnoreCase(filename)
-                                    || name.equalsIgnoreCase(structureName + ".pdb")
-                                    || name.equalsIgnoreCase(structureName + ".PDB");
-                        })
+                        .filter(p -> p.getFileName().toString().equals(filename))
                         .findFirst();
 
                 if (found.isPresent()) {
@@ -246,25 +242,10 @@ public class PathResolutionEngine {
      * Check if path matches structure based on name or original path
      */
     private boolean matchesStructure(Path path, String structureName, String originalPath) {
-        String filename = path.getFileName().toString();
-        String filenameLower = filename.toLowerCase();
-        String structureNameLower = structureName.toLowerCase();
-
-        // Check if filename contains structure name
-        if (filenameLower.contains(structureNameLower)) {
-            return true;
-        }
-
-        // Check if filename matches original filename
-        if (originalPath != null) {
-            String originalFilename = extractFilename(originalPath);
-            if (originalFilename != null
-                    && filename.equalsIgnoreCase(originalFilename)) {
-                return true;
-            }
-        }
-
-        return false;
+        // Only a file of the stored file's own name: a name that merely holds the structure's name, or differs in
+        // case, may be another structure's file
+        String originalFilename = extractFilename(originalPath);
+        return originalFilename != null && path.getFileName().toString().equals(originalFilename);
     }
 
     /**
