@@ -72,7 +72,7 @@ public class CrossPlatformPathResolver implements PathResolver {
         WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
         if (wc != null) {
             File tempDir = wc.getTempDataFolder();
-            if (tempDir != null && tempDir.exists()) {
+            if (tempDir != null && NMAnalystPlaces.contains(tempDir) && tempDir.exists()) {
                 searchRoots.add(0, tempDir); // Add with high priority
             }
         }
@@ -81,7 +81,7 @@ public class CrossPlatformPathResolver implements PathResolver {
         long endTime = System.currentTimeMillis() + 15000; // 15 second timeout
         List<File> matches = new ArrayList<>();
 
-        for (File root : searchRoots) {
+        for (File root : NMAnalystPlaces.only(searchRoots)) {
             if (!root.exists() || !root.isDirectory()) {
                 continue;
             }
@@ -260,11 +260,11 @@ public class CrossPlatformPathResolver implements PathResolver {
                 if (timestamp != null) {
                     // First check if we have a directory component
                     File parentDir = originalPath;
-                    if (!parentDir.exists() || !parentDir.isDirectory()) {
+                    if (!NMAnalystPlaces.contains(parentDir) || !parentDir.exists() || !parentDir.isDirectory()) {
                         parentDir = originalPath.getParentFile();
                     }
 
-                    if (parentDir != null && parentDir.exists()) {
+                    if (parentDir != null && NMAnalystPlaces.contains(parentDir) && parentDir.exists()) {
                         File timestampDir = findStructureDirectoryWithTimestamp(
                                 parentDir, structureName, timestamp);
 
@@ -281,7 +281,7 @@ public class CrossPlatformPathResolver implements PathResolver {
             }
 
             // If we got a directory instead of a file, add the filename
-            if (originalPath.exists() && originalPath.isDirectory()) {
+            if (NMAnalystPlaces.contains(originalPath) && originalPath.exists() && originalPath.isDirectory()) {
                 File fileInDir = new File(originalPath, structureName + "_" + fileType + ".dat");
                 if (fileInDir.exists()) {
                     LOG.info("Found file in directory: " + fileInDir.getAbsolutePath());
@@ -295,14 +295,14 @@ public class CrossPlatformPathResolver implements PathResolver {
             LOG.info("Processed concatenated path to: " + originalPath.getAbsolutePath());
 
             // Check if this returned just a directory - if so, append the filename
-            if (originalPath.isDirectory() && fileType != null && structureName != null) {
+            if (NMAnalystPlaces.contains(originalPath) && originalPath.isDirectory() && fileType != null && structureName != null) {
                 originalPath = new File(originalPath, structureName + "_" + fileType + ".dat");
                 LOG.info("Added filename to path: " + originalPath.getAbsolutePath());
             }
         }
 
         // Check if the file exists directly
-        if (originalPath.exists() && originalPath.isFile()) {
+        if (NMAnalystPlaces.contains(originalPath) && originalPath.exists() && originalPath.isFile()) {
             LOG.info("Found file at processed path: " + originalPath.getAbsolutePath());
             return Optional.of(originalPath);
         }
@@ -396,7 +396,7 @@ public class CrossPlatformPathResolver implements PathResolver {
             }
         }
 
-        for (File baseDir : baseDirs) {
+        for (File baseDir : NMAnalystPlaces.only(baseDirs)) {
             if (!baseDir.exists() || !baseDir.isDirectory()) {
                 continue;
             }
@@ -489,7 +489,7 @@ public class CrossPlatformPathResolver implements PathResolver {
                     + restOfPath.replace('/', '\\');
             File winFile = new File(winPath);
             LOG.debug("Trying Windows user path: " + winPath);
-            if (winFile.exists()) {
+            if (NMAnalystPlaces.contains(winFile) && winFile.exists()) {
                 LOG.info("Successfully mapped to Windows user path: " + winFile.getAbsolutePath());
                 return Optional.of(winFile);
             }
@@ -509,7 +509,7 @@ public class CrossPlatformPathResolver implements PathResolver {
                             String relevantPath = restOfPath.substring(nmanalystPos).replace('/', '\\');
                             File caverFile = new File(caverHomeStr + relevantPath);
                             LOG.debug("Trying CAVER_HOME path: " + caverFile.getAbsolutePath());
-                            if (caverFile.exists()) {
+                            if (NMAnalystPlaces.contains(caverFile) && caverFile.exists()) {
                                 LOG.info("Successfully mapped to CAVER_HOME path: " + caverFile.getAbsolutePath());
                                 return Optional.of(caverFile);
                             }
@@ -523,7 +523,7 @@ public class CrossPlatformPathResolver implements PathResolver {
         String winPath = "C:\\nmanalyst" + macPath.replace('/', '\\');
         LOG.debug("Trying fallback Windows path: " + winPath);
         File winFile = new File(winPath);
-        if (winFile.exists()) {
+        if (NMAnalystPlaces.contains(winFile) && winFile.exists()) {
             LOG.info("Successfully mapped to fallback Windows path: " + winFile.getAbsolutePath());
             return Optional.of(winFile);
         }
@@ -533,7 +533,7 @@ public class CrossPlatformPathResolver implements PathResolver {
                 + "\\nmanalyst" + macPath.replace('/', '\\');
         LOG.debug("Trying user nmanalyst path: " + winPath);
         winFile = new File(winPath);
-        if (winFile.exists()) {
+        if (NMAnalystPlaces.contains(winFile) && winFile.exists()) {
             LOG.info("Successfully mapped to user nmanalyst path: " + winFile.getAbsolutePath());
             return Optional.of(winFile);
         }
@@ -560,10 +560,10 @@ public class CrossPlatformPathResolver implements PathResolver {
                 String pathAfterUsername = restOfPath.substring(nextSlash);
 
                 // Map to current macOS username
-                String macPath = "/Users/" + System.getProperty("user.name") + pathAfterUsername;
+                String macPath = System.getProperty("user.home") + pathAfterUsername;
                 LOG.debug("Trying macOS user path: " + macPath);
                 File macFile = new File(macPath);
-                if (macFile.exists()) {
+                if (NMAnalystPlaces.contains(macFile) && macFile.exists()) {
                     LOG.info("Successfully mapped to macOS user path: " + macFile.getAbsolutePath());
                     return Optional.of(macFile);
                 }
@@ -582,19 +582,19 @@ public class CrossPlatformPathResolver implements PathResolver {
                 String relevantPath = restOfPath.substring(nmanalystPos);
 
                 // Try in user home
-                String macPath = "/Users/" + System.getProperty("user.name") + "/" + relevantPath;
+                String macPath = System.getProperty("user.home") + "/" + relevantPath;
                 LOG.debug("Trying macOS nmanalyst path in user home: " + macPath);
                 File macFile = new File(macPath);
-                if (macFile.exists()) {
+                if (NMAnalystPlaces.contains(macFile) && macFile.exists()) {
                     LOG.info("Successfully mapped to macOS nmanalyst path: " + macFile.getAbsolutePath());
                     return Optional.of(macFile);
                 }
 
                 // Try in Documents
-                macPath = "/Users/" + System.getProperty("user.name") + "/Documents/" + relevantPath;
+                macPath = System.getProperty("user.home") + "/Documents/" + relevantPath;
                 LOG.debug("Trying macOS nmanalyst path in Documents: " + macPath);
                 macFile = new File(macPath);
-                if (macFile.exists()) {
+                if (NMAnalystPlaces.contains(macFile) && macFile.exists()) {
                     LOG.info("Successfully mapped to macOS Documents path: " + macFile.getAbsolutePath());
                     return Optional.of(macFile);
                 }
@@ -603,10 +603,10 @@ public class CrossPlatformPathResolver implements PathResolver {
 
         // Strategy 3: General fallback for C: drive mapping
         if ("c".equals(driveLetter)) {
-            String macPath = "/Users/" + System.getProperty("user.name") + "/nmanalyst/" + restOfPath;
+            String macPath = System.getProperty("user.home") + "/nmanalyst/" + restOfPath;
             LOG.debug("Trying fallback macOS path: " + macPath);
             File macFile = new File(macPath);
-            if (macFile.exists()) {
+            if (NMAnalystPlaces.contains(macFile) && macFile.exists()) {
                 LOG.info("Successfully mapped to fallback macOS path: " + macFile.getAbsolutePath());
                 return Optional.of(macFile);
             }
@@ -621,7 +621,7 @@ public class CrossPlatformPathResolver implements PathResolver {
         // Clean the structure name for consistent filename
         String cleanName = PathSanitizer.sanitizeWorkspaceFilename(structureName);
 
-        for (File baseDir : getStandardBaseDirectories()) {
+        for (File baseDir : NMAnalystPlaces.only(getStandardBaseDirectories())) {
             if (!baseDir.exists() || !baseDir.isDirectory()) {
                 continue;
             }
@@ -890,8 +890,8 @@ public class CrossPlatformPathResolver implements PathResolver {
             standardDirs.add(new File("C:\\nmanalyst"));
             standardDirs.add(new File("C:\\nmanalyst\\caver3"));
         } else {
-            standardDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
-            standardDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Library/Application Support/nmanalyst"));
+            standardDirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
+            standardDirs.add(new File(System.getProperty("user.home") + "/Library/Application Support/nmanalyst"));
         }
 
         // Look for exact filename match first
@@ -1518,9 +1518,9 @@ public class CrossPlatformPathResolver implements PathResolver {
             }
         } else {
             // macOS standard directories
-            baseDirs.add(new File("/Users/" + System.getProperty("user.name")));
-            baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/nmanalyst"));
-            baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            baseDirs.add(new File(System.getProperty("user.home")));
+            baseDirs.add(new File(System.getProperty("user.home") + "/nmanalyst"));
+            baseDirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
         }
 
         return baseDirs;
@@ -1538,9 +1538,9 @@ public class CrossPlatformPathResolver implements PathResolver {
         }
 
         // Add default mappings
-        rootDirs.add("/Users/" + System.getProperty("user.name"));
-        rootDirs.add("/Users/" + System.getProperty("user.name") + "/nmanalyst");
-        rootDirs.add("/Users/" + System.getProperty("user.name") + "/Documents");
+        rootDirs.add(System.getProperty("user.home"));
+        rootDirs.add(System.getProperty("user.home") + "/nmanalyst");
+        rootDirs.add(System.getProperty("user.home") + "/Documents");
 
         return rootDirs;
     }

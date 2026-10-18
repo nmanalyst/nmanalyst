@@ -470,9 +470,9 @@ public class CrossPlatformWorkspaceManager implements StructureDirectoryRegistry
             }
         } else {
             // macOS standard directories
-            baseDirs.add(new File("/Users/" + System.getProperty("user.name")));
-            baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/nmanalyst"));
-            baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            baseDirs.add(new File(System.getProperty("user.home")));
+            baseDirs.add(new File(System.getProperty("user.home") + "/nmanalyst"));
+            baseDirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
         }
 
         return baseDirs;
@@ -515,7 +515,7 @@ public class CrossPlatformWorkspaceManager implements StructureDirectoryRegistry
         if (PathSanitizer.isWindowsOS()) {
             searchDirectories.add(new File("C:\\nmanalyst\\caver3"));
         } else {
-            searchDirectories.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            searchDirectories.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
         }
 
         // 3. Add other potential locations

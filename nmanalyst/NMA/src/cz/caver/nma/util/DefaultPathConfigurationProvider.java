@@ -90,7 +90,7 @@ public class DefaultPathConfigurationProvider implements PathConfigurationProvid
         }
 
         // Add standard macOS roots if not already present
-        String userHome = "/Users/" + System.getProperty("user.name");
+        String userHome = System.getProperty("user.home");
         if (!rootDirs.contains(userHome)) {
             rootDirs.add(userHome);
         }
@@ -264,7 +264,9 @@ public class DefaultPathConfigurationProvider implements PathConfigurationProvid
                     } else if (propertyName.startsWith(BASE_DIR_PREFIX)) {
                         String baseDirPath = props.getProperty(propertyName);
                         File baseDir = new File(baseDirPath);
-                        if (baseDir.exists() && baseDir.isDirectory()) {
+                        // a base folder outside NMAnalyst's own places (NMAnalystPlaces) is kept as the settings give it,
+                        // so a later save writes it back, but not looked at here
+                        if (!NMAnalystPlaces.contains(baseDir) || (baseDir.exists() && baseDir.isDirectory())) {
                             customBaseDirectories.add(baseDir);
                         }
                     }
@@ -309,9 +311,9 @@ public class DefaultPathConfigurationProvider implements PathConfigurationProvid
             props.setProperty(BASE_DIR_PREFIX + "windows.2", "C:\\nmanalyst");
         } else {
             // macOS defaults for macOS to Windows mappings
-            props.setProperty(MACOS_TO_WINDOWS_PREFIX + "/Users/" + System.getProperty("user.name") + "/nmanalyst",
+            props.setProperty(MACOS_TO_WINDOWS_PREFIX + System.getProperty("user.home") + "/nmanalyst",
                     "C:\\Users\\<windows_username>\\nmanalyst");
-            props.setProperty(MACOS_TO_WINDOWS_PREFIX + "/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst",
+            props.setProperty(MACOS_TO_WINDOWS_PREFIX + System.getProperty("user.home") + "/Documents/nmanalyst",
                     "C:\\nmanalyst");
 
             // Get CAVER home from preferences if available

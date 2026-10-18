@@ -214,6 +214,7 @@ import cz.caver.nma.util.CorrelationPathCache;
 import cz.caver.nma.util.CrossPlatformWorkspaceManager;
 import cz.caver.nma.util.DataZipBundler;
 import cz.caver.nma.util.EDTStructureModifier;
+import cz.caver.nma.util.NMAnalystPlaces;
 import cz.caver.nma.util.PathResolver;
 import cz.caver.nma.util.PathResolverFactory;
 import cz.caver.nma.util.PathSanitizer;
@@ -39539,8 +39540,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             boolean isWorkspaceLoad = isGlobalLoadingFromWorkspace();
             List<String> chains = getComputedChainsForStructure(structure);
 
+            // A workspace being loaded: its own correlation file, in the folder this load moved its data to, comes
+            // before the cache, whose key does not hash a trajectory's coordinates
+            File ownFile = isWorkspaceLoad ? ownCorrelationFileOfThisLoad(structure) : null;
             // Try cache first - works for both runtime AND workspace load
-            String cachedPath = CorrelationPathCache.getCachedPath(structure, chains, false);
+            String cachedPath = ownFile != null ? null : CorrelationPathCache.getCachedPath(structure, chains, false);
             if (cachedPath != null) {
                 File cachedFile = new File(cachedPath);
                 if (cachedFile.exists()) {
@@ -39567,9 +39571,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 } else {
                     LOG_NMA.info("Cached path exists but file not found - will search and update cache");
                 }
-            } else {
+            } else if (ownFile == null) {
                 LOG_NMA.info("Cache MISS for structure " + structure.getName()
                         + (isWorkspaceLoad ? " (workspace load)" : " (runtime)"));
+            } else {
+                LOG_NMA.info("Workspace's own correlation file for structure " + structure.getName() + ": "
+                        + ownFile.getAbsolutePath());
             }
 
             // Use CrossPlatformPathResolver directly for more efficient path resolution
@@ -39579,7 +39586,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             progressHandle.progress("Resolving correlation file", currentStep + 1);
 
             // Try to resolve the correlation file
-            Optional<File> resolvedFile = pathResolver.resolveFilePath(
+            Optional<File> resolvedFile = ownFile != null ? Optional.of(ownFile) : pathResolver.resolveFilePath(
                     storableCorrelation.computationDirectory != null
                             ? new File(storableCorrelation.computationDirectory, structure.getName() + "_corr.dat")
                             : null,
@@ -39587,6 +39594,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     "corr",
                     structure.getName()
             );
+            // A file found by name elsewhere may be another workspace's: a workspace being loaded takes it only from
+            // its own places
+            if (isWorkspaceLoad && resolvedFile.isPresent() && !isThisLoadsOwnPlace(resolvedFile.get(), storableCorrelation)) {
+                LOG_NMA.warn("Not loading " + resolvedFile.get().getAbsolutePath() + " for structure " + structure.getName()
+                        + ": found outside the folders of the workspace being loaded");
+                resolvedFile = Optional.empty();
+            }
 
             if (resolvedFile.isPresent()) {
                 File correlationFile = resolvedFile.get();
@@ -39604,7 +39618,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // WORKSPACE LOAD MODE: Defer cache population
                         LoaderController loaderController = Lookup.getDefault().lookup(LoaderController.class);
                         if (loaderController != null) {
-                            File structureFile = loaderController.getRegisteredSourceForStructure(structure.getName());
+                            File structureFile = CorrelationPathCache.sourceFileOf(structure); // the file it was loaded from
                             if (structureFile != null) {
                                 LOG_NMA.info("Deferring cache entry for structure: " + structure.getName());
                                 CorrelationPathCache.deferCacheEntry(
@@ -39614,7 +39628,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                         structureFile
                                 );
                             } else {
-                                LOG_NMA.warn("Could not find registered source for structure: "
+                                LOG_NMA.warn("No source file for structure: "
                                         + structure.getName() + " - cache will not be populated");
                             }
                         } else {
@@ -39644,6 +39658,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 List<File> candidateFiles = findPotentialCorrelationFiles(structure, storableCorrelation);
+                if (isWorkspaceLoad) {
+                    candidateFiles.removeIf(f -> !isThisLoadsOwnPlace(f, storableCorrelation));
+                }
 
                 // If we have candidates, try loading the best one
                 if (!candidateFiles.isEmpty()) {
@@ -39662,7 +39679,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // WORKSPACE LOAD MODE: Defer cache population
                             LoaderController loaderController = Lookup.getDefault().lookup(LoaderController.class);
                             if (loaderController != null) {
-                                File structureFile = loaderController.getRegisteredSourceForStructure(structure.getName());
+                                File structureFile = CorrelationPathCache.sourceFileOf(structure); // the file it was loaded from
                                 if (structureFile != null) {
                                     LOG_NMA.info("Deferring cache entry for structure: " + structure.getName());
                                     CorrelationPathCache.deferCacheEntry(
@@ -39672,7 +39689,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             structureFile
                                     );
                                 } else {
-                                    LOG_NMA.warn("Could not find registered source for structure: "
+                                    LOG_NMA.warn("No source file for structure: "
                                             + structure.getName() + " - cache will not be populated");
                                 }
                             } else {
@@ -40267,6 +40284,42 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
+    /**
+     * The correlation file a workspace being loaded brought with the structure, in the folder this load moved the
+     * structure's data to (registered as the modes file's is); null when it brought none.
+     */
+    private File ownCorrelationFileOfThisLoad(Structure structure) {
+        File folder = CrossPlatformWorkspaceManager.getInstance().getRegisteredStructureDirectories().get(structure.getName());
+        File own = folder == null ? null : new File(folder, structure.getName() + "_corr.dat");
+        return own != null && own.isFile() && own.length() > 0 ? own : null;
+    }
+
+    /**
+     * Whether a correlation file found for a workspace being loaded lies in that workspace's own places: a folder
+     * this load moved its data to, the folder it was unpacked into, or the computation folder it recorded (as saved,
+     * or by its relative path).
+     */
+    private boolean isThisLoadsOwnPlace(File file, StorableCorrelations storableCorrelation) {
+        List<File> own = new ArrayList<>(CrossPlatformWorkspaceManager.getInstance().getRegisteredStructureDirectories().values());
+        WorkspaceController wc = Lookup.getDefault().lookup(WorkspaceController.class);
+        if (wc != null && wc.getTempFolder() != null) {
+            own.add(wc.getTempFolder());
+        }
+        if (storableCorrelation.computationDirectory != null) {
+            own.add(storableCorrelation.computationDirectory);
+        }
+        Path path = file.toPath().toAbsolutePath().normalize();
+        for (File folder : own) {
+            if (path.startsWith(folder.toPath().toAbsolutePath().normalize())) {
+                return true;
+            }
+        }
+        String relative = storableCorrelation.relativeComputationPath;
+        File parent = file.getAbsoluteFile().getParentFile();
+        return relative != null && !relative.isEmpty() && !"__ABSOLUTE_PATH__".equals(relative) && parent != null
+                && (parent.getPath().replace('\\', '/') + "/").endsWith("/" + relative.replace('\\', '/').replaceAll("/+$", "") + "/");
+    }
+
     private List<File> findPotentialCorrelationFiles(Structure structure, StorableCorrelations storableCorrelation) {
         String structureName = structure.getName();
         List<File> candidates = new ArrayList<>();
@@ -40275,7 +40328,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         List<File> searchDirectories = new ArrayList<>();
 
         // 1. First try the stored computation directory
-        if (storableCorrelation.computationDirectory != null && storableCorrelation.computationDirectory.exists()) {
+        if (storableCorrelation.computationDirectory != null && NMAnalystPlaces.contains(storableCorrelation.computationDirectory)
+                && storableCorrelation.computationDirectory.exists()) {
             searchDirectories.add(storableCorrelation.computationDirectory);
         }
 
@@ -40288,7 +40342,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Try standard base directories with relative path
             List<File> baseDirs = getStandardBaseDirectories();
-            for (File baseDir : baseDirs) {
+            for (File baseDir : NMAnalystPlaces.only(baseDirs)) {
                 if (baseDir.exists() && baseDir.isDirectory()) {
                     File resolvedDir = new File(baseDir, osPath);
                     if (resolvedDir.exists()) {
@@ -40298,8 +40352,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // 3. Add other standard locations
-        searchDirectories.addAll(getStandardSearchLocations());
+        // 3. Add other standard locations; only NMAnalyst's own places are looked at (NMAnalystPlaces)
+        searchDirectories.addAll(NMAnalystPlaces.only(getStandardSearchLocations()));
 
         // Process directories in parallel for better performance
         ExecutorService searchPool = Executors.newFixedThreadPool(
@@ -40390,7 +40444,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (PathSanitizer.isWindowsOS()) {
             dirs.add(new File("C:\\nmanalyst\\caver3"));
         } else {
-            dirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            dirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
         }
 
         return dirs;
@@ -40615,8 +40669,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 locations.add(new File(drive + ":\\Users\\" + System.getProperty("user.name") + "\\nmanalyst"));
             }
         } else {
-            locations.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
-            locations.add(new File("/Users/" + System.getProperty("user.name") + "/nmanalyst"));
+            locations.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
+            locations.add(new File(System.getProperty("user.home") + "/nmanalyst"));
             locations.add(new File("/Applications/nmanalyst"));
 
             // Add additional macOS specific locations

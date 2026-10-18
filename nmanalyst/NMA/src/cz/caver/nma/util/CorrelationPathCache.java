@@ -1,23 +1,33 @@
 package cz.caver.nma.util;
 
+import com.caversoft.loader.LoaderUtils;
+import com.caversoft.loader.pdb.PDBReader;
+import com.caversoft.loader.pdb.PDBStructureFileFilter;
+import com.caversoft.loader.pdb.PDBStructureLoader3DM;
+import com.caversoft.loader.pqr.PQRReader;
+import com.caversoft.loader.pqr.PQRStructureFileFilter;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Residue;
 import cz.caver.gui.functions.Functions;
-import cz.caver.workspace.impl.WorkspaceControllerImpl;
 
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
-import org.openide.util.Lookup;
+import javax.vecmath.Vector3f;
 
 /**
  * Cache for storing and retrieving correlation file paths. This helps optimize
@@ -39,8 +49,6 @@ public class CorrelationPathCache {
     // In-memory cache
     private static final Map<String, String> pathCache = new ConcurrentHashMap<>();
     private static boolean initialized = false;
-
-    private static final Map<String, File> structureFileCache = new ConcurrentHashMap<>();
 
     // NEW: Deferred cache entries for workspace loading
     private static final Map<String, DeferredCacheEntry> deferredCacheEntries = new ConcurrentHashMap<>();
@@ -126,6 +134,24 @@ public class CorrelationPathCache {
     }
 
     /**
+     * The file a structure was loaded from (its topology file for a dynamics), from which its correlation files'
+     * cache key is built. No folder is searched: a structure whose source file does not exist has no key.
+     *
+     * @param structure the structure
+     * @return its source file, or null
+     */
+    public static File sourceFileOf(Structure structure) {
+        if (structure == null) {
+            return null;
+        }
+        File source = structure.getTopologySource();
+        if (source == null && structure.getSources() != null && !structure.getSources().isEmpty()) {
+            source = structure.getSources().get(0);
+        }
+        return source != null && source.isFile() ? source : null;
+    }
+
+    /**
      * Generates a chain-aware cache key for a workspace file, structure name,
      * and chain list.
      *
@@ -149,24 +175,12 @@ public class CorrelationPathCache {
         }
 
         try {
-            // Generate a partial hash of the workspace file for better identification
-            byte[] buffer = new byte[8192]; // Read first 8KB for hash
-            MessageDigest digest = MessageDigest.getInstance("SHA-1");
-            try (FileInputStream fis = new FileInputStream(structureFile)) {
-                int bytesRead = fis.read(buffer);
-                if (bytesRead > 0) {
-                    digest.update(buffer, 0, bytesRead);
-                }
-            }
-
-            byte[] hashBytes = digest.digest();
-            StringBuilder sb = new StringBuilder();
-            for (byte b : hashBytes) {
-                sb.append(String.format("%02x", b));
-            }
+            // The whole structure the file holds, never a part of the file: two models of one loop that differ only
+            // past the file's first kilobytes get two keys, two copies of one file get one
+            String contentHash = contentHashOf(structureFile);
 
             // Build cache key with chain information
-            String baseKey = structureName + "_" + sb.toString();
+            String baseKey = structureName + "_" + contentHash;
             String chainSuffix = ChainKeyHelper.getSortedChainKeySuffix(chains);
 
             String finalKey = baseKey + chainSuffix;
@@ -186,6 +200,68 @@ public class CorrelationPathCache {
                     + ChainKeyHelper.getSortedChainKeySuffix(chains);
             LOG.debug("Using fallback cache key: " + fallbackKey);
             return fallbackKey;
+        }
+    }
+
+    /**
+     * A hash of the whole content of a structure file that decides its correlation matrix: for a file the loader reads
+     * as PDB or PQR, the structure read with the loader's reader for that format, its residue names, the coordinates of
+     * all its atoms at three decimals and its atom count (what a workspace records of a structure's file); for a file of
+     * another format, all of its bytes.
+     *
+     * @param structureFile the structure file
+     * @return the SHA-256 hash, in hexadecimal
+     */
+    static String contentHashOf(File structureFile) throws IOException, NoSuchAlgorithmException {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        List<Structure> structures = readAsTheLoader(structureFile);
+        if (structures == null) {
+            digest.update(Files.readAllBytes(structureFile.toPath()));
+        } else {
+            int atoms = 0;
+            for (Structure s : structures) {
+                for (Residue r : s.getResidues()) {
+                    digest.update((r.getIdentifier() + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+                for (Atom a : s.getAllAtoms()) {
+                    Vector3f p = a.getPosition(0);
+                    digest.update(String.format(Locale.ROOT, "%.3f %.3f %.3f\n", p.x, p.y, p.z)
+                            .getBytes(StandardCharsets.UTF_8));
+                    atoms++;
+                }
+            }
+            digest.update(("atoms " + atoms).getBytes(StandardCharsets.UTF_8));
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte b : digest.digest()) {
+            sb.append(String.format("%02x", b));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * The structures of a file the loader reads as PDB or PQR (the formats it tells apart as its format check does),
+     * read with its reader for that format.
+     *
+     * @return the structures, or null for another format or a file that cannot be read so
+     */
+    private static List<Structure> readAsTheLoader(File file) {
+        boolean pdb = new PDBStructureFileFilter().accept(file) && !PDBStructureLoader3DM.is3DMFormat(file);
+        boolean pqr = new PQRStructureFileFilter().accept(file) || (pdb && PQRReader.isPQRFileFormat(file));
+        if (!pdb && !pqr) {
+            return null;
+        }
+        try (Reader in = LoaderUtils.determineInputReader(file)) {
+            if (in == null) {
+                return null;
+            }
+            List<Structure> structures = (pqr ? new PQRReader(in) : new PDBReader(in)).readStructures();
+            return structures == null || structures.isEmpty() ? null : structures;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception ex) {
+            return null;
         }
     }
 
@@ -232,45 +308,13 @@ public class CorrelationPathCache {
             return null;
         }
 
-        // Try to get or find the structure file
-        File structureFile = null;
+        // The file the structure was loaded from; no folder is searched
         String structureName = structure.getName();
-
-        // Check cache first
-        if (structureFileCache.containsKey(structureName)) {
-            structureFile = structureFileCache.get(structureName);
-
-            // Handle cached null or non-existent file
-            if (structureFile == null || !structureFile.exists()) {
-                LOG.debug("Cached structure file is null or doesn't exist for: " + structureName);
-                structureFileCache.remove(structureName); // Remove stale entry
-                structureFile = null; // Force re-lookup
-            }
-        }
-
-        // If not cached or stale, try to find it
+        File structureFile = sourceFileOf(structure);
         if (structureFile == null) {
-            try {
-                WorkspaceControllerImpl workspaceController = Lookup.getDefault().lookup(WorkspaceControllerImpl.class);
-                if (workspaceController != null) {
-                    structureFile = workspaceController.findOriginalPdbFile(structureName);
-                } else {
-                    LOG.warn("WorkspaceControllerImpl not available in Lookup");
-                }
-            } catch (Exception e) {
-                LOG.warn("Error finding structure file for " + structureName + ": " + e.getMessage());
-            }
-
-            // Only cache valid, existing files
-            if (structureFile != null && structureFile.exists()) {
-                structureFileCache.put(structureName, structureFile);
-                LOG.debug("Cached structure file for " + structureName + ": " + structureFile.getAbsolutePath());
-            } else {
-                LOG.info("Could not find structure file for: " + structureName
-                        + " - cache lookup will not be possible (will use file resolution during load)");
-                // Return null - this is a cache miss, caller will use alternative resolution
-                return null;
-            }
+            LOG.info("No source file for structure: " + structureName
+                    + " - cache lookup will not be possible (will use file resolution during load)");
+            return null;
         }
 
         // At this point, structureFile should be valid
@@ -321,14 +365,7 @@ public class CorrelationPathCache {
             initialize();
         }
 
-        File structureFile = null;
-        if (structureFileCache.get(structure.getName()) == null) {
-            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class)
-                    .findOriginalPdbFile(structure.getName());
-            structureFileCache.put(structure.getName(), structureFile);
-        } else {
-            structureFile = structureFileCache.get(structure.getName());
-        }
+        File structureFile = sourceFileOf(structure);
 
         String key = generateCacheKey(structureFile, structure.getName(), chains);
         if (key == null || correlationFilePath == null) {
@@ -553,11 +590,7 @@ public class CorrelationPathCache {
             return;
         }
 
-        File structureFile = structureFileCache.get(structure.getName());
-        if (structureFile == null) {
-            structureFile = Lookup.getDefault().lookup(WorkspaceControllerImpl.class)
-                    .findOriginalPdbFile(structure.getName());
-        }
+        File structureFile = sourceFileOf(structure);
 
         String key = generateCacheKey(structureFile, structure.getName(), chains);
         if (key != null) {

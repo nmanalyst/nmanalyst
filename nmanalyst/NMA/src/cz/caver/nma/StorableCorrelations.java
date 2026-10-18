@@ -97,8 +97,8 @@ public class StorableCorrelations {
                 baseDirs.add(new File("C:\\nmanalyst"));
                 baseDirs.add(new File("C:\\nmanalyst\\caver3"));
             } else {
-                baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
-                baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Library/Application Support/nmanalyst"));
+                baseDirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
+                baseDirs.add(new File(System.getProperty("user.home") + "/Library/Application Support/nmanalyst"));
             }
 
             // Try to create relative path from each base directory

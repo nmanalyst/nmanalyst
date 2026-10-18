@@ -145,8 +145,8 @@ public class StorableNMAResult {
                 baseDirs.add(new File("C:\\nmanalyst"));
                 baseDirs.add(new File("C:\\nmanalyst\\caver3"));
             } else {
-                baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
-                baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Library/Application Support/nmanalyst"));
+                baseDirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
+                baseDirs.add(new File(System.getProperty("user.home") + "/Library/Application Support/nmanalyst"));
             }
 
             // Try to create relative path from each base directory
@@ -220,8 +220,8 @@ public class StorableNMAResult {
                 baseDirs.add(new File("C:\\nmanalyst"));
                 baseDirs.add(new File("C:\\nmanalyst\\caver3"));
             } else {
-                baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
-                baseDirs.add(new File("/Users/" + System.getProperty("user.name") + "/Library/Application Support/nmanalyst"));
+                baseDirs.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
+                baseDirs.add(new File(System.getProperty("user.home") + "/Library/Application Support/nmanalyst"));
             }
 
             // Convert relative path to current OS format
@@ -289,7 +289,7 @@ public class StorableNMAResult {
                     int nextSlash = remainingPath.indexOf('/', "Users/".length());
                     if (nextSlash > 0) {
                         // Replace Windows username with macOS username
-                        String macPath = "/Users/" + System.getProperty("user.name")
+                        String macPath = System.getProperty("user.home")
                                 + remainingPath.substring(nextSlash);
                         return new File(macPath);
                     }
@@ -297,8 +297,8 @@ public class StorableNMAResult {
 
                 // Try standard locations
                 List<String> macRoots = new ArrayList<>();
-                macRoots.add("/Users/" + System.getProperty("user.name"));
-                macRoots.add("/Users/" + System.getProperty("user.name") + "/nmanalyst");
+                macRoots.add(System.getProperty("user.home"));
+                macRoots.add(System.getProperty("user.home") + "/nmanalyst");
 
                 for (String macRoot : macRoots) {
                     // Replace Windows drive with macOS base
@@ -349,7 +349,7 @@ public class StorableNMAResult {
         if (PathSanitizer.isWindowsOS()) {
             searchLocations.add(new File("C:\\nmanalyst\\caver3"));
         } else {
-            searchLocations.add(new File("/Users/" + System.getProperty("user.name") + "/Documents/nmanalyst"));
+            searchLocations.add(new File(System.getProperty("user.home") + "/Documents/nmanalyst"));
         }
 
         // Try to find directories that match the structure name with a timeout
