@@ -62,8 +62,11 @@ public class Installer extends ModuleInstall {
      * {@code CodeUtils.runtime} is set, which silently disables property
      * registration validation for the rest of the session.</p>
      *
-     * <p>A zero-length guide counts as missing, so a machine left with an empty
-     * file by an earlier build repairs itself on the next launch. The source is
+     * <p>The installed guide is refreshed whenever it differs from the bundled
+     * one, so a new edition reaches installations that already hold an older
+     * guide (the inherited CAVER Analyst one, for instance), and a missing or
+     * zero-length copy is written as before; an identical copy is left alone.
+     * The source is
      * {@code USER_GUIDE_PDF_RESOURCE} (the name bundled in this module) and the
      * destination is {@code USER_GUIDE_PDF} (the name installed into CAVER_HOME);
      * the two are different on purpose.</p>
@@ -93,12 +96,8 @@ public class Installer extends ModuleInstall {
             }
 
             File guideFile = new File(guideDir, UserGuideAction.USER_GUIDE_PDF);
-            if (guideFile.isFile() && guideFile.length() > 0L) {
-                return;
-            }
-
             String guideResource = "/resources/files/" + UserGuideAction.USER_GUIDE_PDF_RESOURCE;
-            ResourceUtils.saveResourceAs(Installer.class, guideResource, guideFile);
+            ResourceUtils.refreshResourceCopy(Installer.class, guideResource, guideFile);
         } catch (Exception ex) {
             LOG.log(Level.SEVERE, "Failed to copy the user guide, continuing startup", ex);
         }

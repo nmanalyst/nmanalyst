@@ -51,11 +51,11 @@ public final class UserGuideAction implements ActionListener {
      * a mismatch makes the resource lookup return {@code null} and no guide is
      * written. It is a separate constant from {@link #USER_GUIDE_PDF} because
      * the shipped file and the installed file are different names on purpose.
-     * The content is still the inherited CAVER Analyst guide; replacing it with
-     * an NMAnalyst specific PDF means changing this constant and the bundled
-     * file, and nothing else.
+     * It is the NMAnalyst User Guide. A new edition replaces the bundled file
+     * under the same name, and the core Installer then refreshes the copy in
+     * {@code {$CAVER_HOME}/user_guide} on the next start.
      */
-    public static final String USER_GUIDE_PDF_RESOURCE = "CAVER Analyst 2.0 BETA User Guide.pdf";
+    public static final String USER_GUIDE_PDF_RESOURCE = "NMAnalyst_User_Guide.pdf";
     /**
      * HTML user guide JAR file.
      */
