@@ -40,8 +40,9 @@ gets picked up. A newer JDK on the PATH or a global JAVA_HOME can win.
 --- Pin it explicitly -----------------------------------------------
 
   * Open the shipped config file in a text editor:
-      Windows:  etc\caver_analyst.conf              (inside the unzipped folder)
-      macOS:    caver_analyst.app/Contents/Resources/caver_analyst/etc/caver_analyst.conf
+      Windows:  etc\nmanalyst.conf                  (inside the unzipped folder)
+      Linux:    etc/nmanalyst.conf                  (inside the unzipped folder)
+      macOS:    nmanalyst.app/Contents/Resources/nmanalyst/etc/nmanalyst.conf
   * Find the line:      #jdkhome="/path/to/jdk"
   * Remove the leading '#' and set it to THIS machine's Java 8, e.g.:
       Windows:  jdkhome="C:\Program Files\Eclipse Adoptium\jdk-8.0.xxx-hotspot"
@@ -79,7 +80,7 @@ to launch it.
 
 WHAT YOU WILL SEE if you skip this - a panel reading:
 
-      "Apple could not verify "caver_analyst" is free of malware that may harm
+      "Apple could not verify "NMAnalyst" is free of malware that may harm
        your Mac or compromise your privacy."
 
 offering only "Move to Trash" and "Done". There is NO Open button, and the app
@@ -91,7 +92,7 @@ is still gone in macOS 26. It gives the exact same panel and clears nothing.
 
 THE FIX - run this once, before the first launch:
 
-      xattr -dr com.apple.quarantine /path/to/caver_analyst.app
+      xattr -dr com.apple.quarantine /path/to/nmanalyst.app
 
 The "-r" matters. It is the ONLY remedy that reaches the files INSIDE the app.
 
@@ -106,7 +107,7 @@ The "-r" matters. It is the ONLY remedy that reaches the files INSIDE the app.
 
 If macOS still reports the app as "damaged", run:
 
-      codesign --force --deep -s - /path/to/caver_analyst.app
+      codesign --force --deep -s - /path/to/nmanalyst.app
 
 
 ====================================================================
@@ -136,14 +137,17 @@ STEP 4 - Launch
 
   * Unzip anywhere (e.g. the Desktop). On macOS the archive expands into a
     folder named NMAnalyst-<version>-mac containing this file and the
-    application bundle. The bundle is named caver_analyst.app, not
-    NMAnalyst.app - the product is NMAnalyst, the bundle kept the upstream
-    CAVER Analyst name. Use caver_analyst.app in every command below.
-  * Windows:  run  bin\caver_analyst64.exe   (64-bit - the normal choice)
-              or   bin\caver_analyst.exe     (only on a 32-bit JVM)
+    application bundle, nmanalyst.app. Use nmanalyst.app in every command
+    below.
+  * Windows:  run  bin\nmanalyst64.exe   (64-bit - the normal choice)
+              or   bin\nmanalyst.exe     (only on a 32-bit JVM)
               The .exe is unsigned, so SmartScreen may warn:
               click "More info" -> "Run anyway".
-  * macOS:    double-click caver_analyst.app, AFTER doing STEP 2.
+  * Linux:    the ZIP also carries a Linux launcher,  bin/nmanalyst , that
+              has not yet been started on a Linux machine. The bundled
+              MUSTANG binary for Linux is x86_64 only and needs glibc 2.34
+              or newer.
+  * macOS:    double-click nmanalyst.app, AFTER doing STEP 2.
 
 
 ====================================================================
@@ -174,8 +178,9 @@ Notes
   * The application log is  <your home>/nmanalyst/log/log_<date-time>.txt
     (one file per session). This is the log to send with a bug report.
   * Per-user settings live at:
-      Windows:  %APPDATA%\.caver_analyst\<version>
-      macOS:    ~/Library/Application Support/caver_analyst/<version>
+      Windows:  %APPDATA%\.nmanalyst\<version>
+      Linux:    ~/.nmanalyst/<version>
+      macOS:    ~/Library/Application Support/nmanalyst/<version>
     A fresh install starts with clean settings - this is expected.
   * Heap is set to 4 GB (-Xmx4096m).
   * Diagnostics: to capture full NMA logging (e.g. for a bug report), add

@@ -6,32 +6,32 @@ and it uses the NetBeans Platform framework. See [www.caver.cz](https://www.cave
 
 ## 1. Status
 
-Currently, version 2.0 is being released and the development takes place on the `release2` branch.
+The `caver_analyst` suite builds NMAnalyst, currently version 1.4, as a macOS application and as a ZIP for Windows; the ZIP also carries a Linux launcher that has not yet been started on a Linux machine (see `caver_analyst/RELEASING.md`). The development takes place on the `release3` branch.
 
 ## 2. Building
 
 ##### Requirements:
-- Java 1.8 JDK (Oracle or OpenJDK).
-- NetBeans 7.3.1 Platform ([here](https://netbeans.org/downloads/7.3.1/zip.html) - for building, Java SE is ok).
-- NetBeans 8.2 IDE ([here](https://netbeans.org/downloads/index.html) - for development, Java SE is ok).
+- Java 8 JDK, a genuine JDK 1.8 (e.g. Eclipse Temurin 8): the build uses Lombok, which does not run on JDK 9+, and the application runs on Java 8 only.
+- Apache NetBeans 12.4 Platform and its build harness - for building.
+- Apache NetBeans 12.4 IDE - for development.
 
 ##### Git:
-- Clone the repository and checkout the `release2` branch.
+- Clone the repository and checkout the `release3` branch.
 
-##### Setting NetBeans 8.2 IDE:
-1. Start NetBeans 8.2.
-2. Add NetBeans 7.3.1 Platform to `Tools -> NetBeans Platforms` in NetBeans 8.2 and name it, e.g., `nb731`.
-3. Open `CAVER Analyst` module suite project.
+##### Setting NetBeans 12.4 IDE:
+1. Start NetBeans 12.4.
+2. The suite uses the IDE's own platform (`nbplatform.active=default` in `nbproject/platform.properties`), so no platform needs to be added.
+3. Open `nmanalyst` module suite project (the `caver_analyst` folder).
 4. Open `Cavities` module suite project (under `caver_plugins`, optional).
-5. Edit `CAVER Analyst/Important Files/Per-user NetBeans Platform Config` (private/platform-private.properties) as follows:
+5. Edit `nmanalyst/Important Files/Per-user NetBeans Platform Config` (private/platform-private.properties) as follows:
 
 ```
-user.properties.file=/home/xjurc/.netbeans/8.2/build.properties
-nbplatform.active=nb731
+user.properties.file=<NetBeans 12.4 user directory>/build.properties
+nbjdk.home=<JDK 8 home>
 ```
 
 ##### Developing:
-1. Clean and Build `CAVER Analyst` project.
+1. Clean and Build `nmanalyst` project.
 2. Clean and Build `Cavities` project (optional).
 3. Open a module, e.g., `Structure`.
 4. Do your changes.
@@ -54,7 +54,7 @@ nbplatform.active=nb731
 ## 3. Contributing
 
 ##### Guidelines:
-* Create your own branch from `release2` and name it, e.g., `aj-bugfixing` for Adam Jurčík bugfixing purposes.
+* Create your own branch from `release3` and name it, e.g., `aj-bugfixing` for Adam Jurčík bugfixing purposes.
 * Keep your branch synchronized, ideally by rebasing.
 * Update versioning.
 * Create a merge request (will be verified to merge and to build by [Jenkins](https://www.fi.muni.cz/~xjurc/jenkins/jobs.php)).
