@@ -93,6 +93,14 @@ public class MustangLaunchDiagnosticsTest {
     }
 
     @Test
+    public void theQuarantineAdviceNamesTheBundleAsItIsCalled() {
+        String msg = MustangLaunchDiagnostics.describeExitFailure(MAC, 137, true);
+        assertTrue("the bundle is nmanalyst.app, which matters on a case-sensitive disk: " + msg,
+                msg.contains("/path/to/nmanalyst.app"));
+        assertTrue("no other spelling of the bundle: " + msg, !msg.contains("NMAnalyst.app"));
+    }
+
+    @Test
     public void exit137ThatProducedOutputIsNotAGatekeeperKill() {
         // Gatekeeper produces NO output at all; anything that spoke is a different failure.
         assertNull(MustangLaunchDiagnostics.describeExitFailure(MAC, 137, false));

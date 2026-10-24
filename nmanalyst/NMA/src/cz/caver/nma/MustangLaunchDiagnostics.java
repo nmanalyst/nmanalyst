@@ -109,7 +109,7 @@ public final class MustangLaunchDiagnostics {
                     + " the quarantine flag propagates from the archive into the bundled binary.\n"
                     + "\n"
                     + "Clear it on the whole application, then retry the alignment:\n"
-                    + "    xattr -dr com.apple.quarantine /path/to/NMAnalyst.app";
+                    + "    xattr -dr com.apple.quarantine /path/to/nmanalyst.app";
         }
         return null;
     }
