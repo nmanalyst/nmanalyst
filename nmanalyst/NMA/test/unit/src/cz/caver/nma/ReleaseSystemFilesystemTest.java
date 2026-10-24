@@ -373,6 +373,66 @@ public class ReleaseSystemFilesystemTest {
         assertTrue("not executable as packaged:\n  " + join(notExecutable), notExecutable.isEmpty());
     }
 
+    /**
+     * build-zip stores the macOS and Linux Mustang binaries executable: the cluster's own set, which stores every
+     * file 644, leaves them out, and a set of the same folder and prefix adds them with filemode 755.
+     */
+    @Test
+    public void buildZipStoresTheMacOsAndLinuxMustangExecutable() throws Exception {
+        File buildXml = new File(suiteRoot(), "build.xml");
+        Document doc = parse(new InputSource(buildXml.toURI().toString()));
+        NodeList targets = doc.getDocumentElement().getElementsByTagName("target");
+        List<String> mustang = Arrays.asList("lib/mustang/mustang-*", "lib/mustang/linux/mustang-*");
+        boolean excluded = false;
+        boolean stored755 = false;
+        for (int i = 0; i < targets.getLength(); i++) {
+            Element target = (Element) targets.item(i);
+            if (!target.getAttribute("name").equals("build-zip")) {
+                continue;
+            }
+            NodeList sets = target.getElementsByTagName("zipfileset");
+            for (int j = 0; j < sets.getLength(); j++) {
+                Element set = (Element) sets.item(j);
+                if (!set.getAttribute("dir").equals("${cluster}")
+                        || !set.getAttribute("prefix").equals("${app.name}/${app.name}")) {
+                    continue;
+                }
+                if (set.getAttribute("filemode").isEmpty()) {
+                    List<String> excludes = new ArrayList<>();
+                    NodeList ex = set.getElementsByTagName("exclude");
+                    for (int k = 0; k < ex.getLength(); k++) {
+                        excludes.add(((Element) ex.item(k)).getAttribute("name"));
+                    }
+                    excluded |= excludes.containsAll(mustang);
+                } else if (set.getAttribute("filemode").equals("755")) {
+                    stored755 |= Arrays.asList(set.getAttribute("includes").split("\\s*,\\s*")).containsAll(mustang);
+                }
+            }
+        }
+        assertTrue("target build-zip of " + buildXml + " does not leave " + mustang + " out of the cluster's set",
+                excluded);
+        assertTrue("target build-zip of " + buildXml + " does not store " + mustang + " with filemode 755", stored755);
+    }
+
+    /** In an unpacked generic zip the macOS and Linux Mustang binaries and the launcher are executable. */
+    @Test
+    public void genericZipShipsTheMacOsAndLinuxMustangExecutable() throws Exception {
+        String artifact = System.getProperty("nma.release.cluster");
+        if (artifact == null || artifact.replace('\\', '/').contains(".app/Contents/Resources/")) {
+            return;
+        }
+        File cluster = new File(artifact);
+        List<File> files = Arrays.asList(new File(cluster, "lib/mustang/mustang-3.2.4"),
+                new File(cluster, "lib/mustang/linux/mustang-3.2.4"), new File(cluster.getParentFile(), "bin/nmanalyst"));
+        List<String> notExecutable = new ArrayList<>();
+        for (File f : files) {
+            if (!f.isFile() || !Files.isExecutable(f.toPath())) {
+                notExecutable.add(f.getPath());
+            }
+        }
+        assertTrue("not executable as packaged:\n  " + join(notExecutable), notExecutable.isEmpty());
+    }
+
     // --- reading -----------------------------------------------------------------
 
     private static Properties properties(File file) throws Exception {

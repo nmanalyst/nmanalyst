@@ -146,7 +146,12 @@
             <!-- Yes, the doubled app.name is a bit ugly, but better than the alternative; cf. #66441: -->
             <zipfileset dir="${cluster}" prefix="${app.name}/${app.name}">
                 <exclude name="config/Modules/*.xml_hidden"/>
+                <exclude name="lib/mustang/mustang-*"/>
+                <exclude name="lib/mustang/linux/mustang-*"/>
             </zipfileset>
+            <!-- The macOS and Linux Mustang binaries are stored executable: the set above would store them 644. -->
+            <zipfileset dir="${cluster}" prefix="${app.name}/${app.name}" filemode="755"
+                        includes="lib/mustang/mustang-*,lib/mustang/linux/mustang-*"/>
             <!-- The masks of the development windows (see release.config.dir above). -->
             <zipfileset dir="${release.config.dir}" prefix="${app.name}/${app.name}/config"/>
         </zip>
