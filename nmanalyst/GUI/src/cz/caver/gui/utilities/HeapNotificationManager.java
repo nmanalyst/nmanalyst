@@ -23,7 +23,7 @@ public class HeapNotificationManager {
     private static final String NOTIFICATION = "<html>"
             + "It seems that the application is running with default maximum memory setting (%d MB).<br/>"
             + "This memory setting is very likely inoptimal and might cause computation failures such as<br/>"
-            + "the OutOfMemoryError failure while computing tunnels using the CAVER tool.<br/>"
+            + "the OutOfMemoryError failure with large structures or many normal modes.<br/>"
             + "Mostly, this happens when the application is started for the first time.<br/>"
             + "<br/>"
             + "It is <b>highly recommended</b> that you adjust the maximum memory setting according to your hardware.<br/>"

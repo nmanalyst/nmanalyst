@@ -59,6 +59,10 @@ final class GeneralPanel extends javax.swing.JPanel {
      * Heap memory.
      */
     private long heap;
+    /**
+     * Whether this instance may change the heap size (not run from the IDE, not a temporary user dir).
+     */
+    private final boolean heapChangeAllowed;
 
     GeneralPanel(GeneralOptionsPanelController controller) {
         this.controller = controller;
@@ -71,7 +75,8 @@ final class GeneralPanel extends javax.swing.JPanel {
         boolean testUserDir = PlatformUtils.isTestUserDir();
         boolean tmpUserDir = PlatformUtils.isTemporaryUserDir();
         
-        changeHeapButton.setEnabled(!testUserDir && !tmpUserDir);
+        heapChangeAllowed = !testUserDir && !tmpUserDir;
+        changeHeapButton.setEnabled(heapChangeAllowed);
         
         if (testUserDir) {
             heapInfoLabel.setText(IDE_INSTANCE);
@@ -333,8 +338,11 @@ final class GeneralPanel extends javax.swing.JPanel {
             totalLabel.setText(Long.toString(total / FileUtils.ONE_MB));
         } catch (IOException | NumberFormatException ex) {
             log.error(ex);
+            total = 0;
             totalLabel.setText("N/A");
         }
+        // the heap dialog offers 0 to the total memory: with the total unknown it could write -Xmx0m only
+        changeHeapButton.setEnabled(heapChangeAllowed && total > 0);
         
         try {
             heap = ConfigUtils.readMaximumHeapSize();

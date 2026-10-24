@@ -1,12 +1,8 @@
 package com.caversoft.core.utilities;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.IOUtils;
-import org.openide.util.Utilities;
+import java.lang.management.ManagementFactory;
+import java.lang.management.OperatingSystemMXBean;
 
 /**
  * Provides very limited hardware utility methods. More proper providers are:
@@ -21,43 +17,23 @@ import org.openide.util.Utilities;
 public class HardwareUtils {
     
     /**
-     * Returns total system memory in bytes (B). The method employs
-     * {@code wmic.exe} on Windows and {@code /proc/meminfo} on *nixes.
-     * 
+     * Returns total system memory in bytes (B), as the Java virtual machine
+     * reports it ({@code com.sun.management.OperatingSystemMXBean}), on every
+     * operating system.
+     *
      * @return total system memory (RAM)
-     * 
-     * @throws IOException when native execution fails
-     * @throws NumberFormatException when output parsing fails
+     *
+     * @throws IOException when the Java virtual machine does not report it
      */
     public static long getTotalMemory() throws IOException {
-        if (Utilities.isWindows()) {
-            return getTotalMemoryWin();
-        } else { // Unix or Mac
-            return getTotalMemoryUnix();
+        OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
+        if (os instanceof com.sun.management.OperatingSystemMXBean) {
+            long total = ((com.sun.management.OperatingSystemMXBean) os).getTotalPhysicalMemorySize();
+            if (total > 0) {
+                return total;
+            }
         }
+        throw new IOException("The Java virtual machine does not report the total physical memory");
     }
-    
-    private static long getTotalMemoryUnix() throws IOException {
-        Process p = new ProcessBuilder("awk",  "/MemTotal/ {print $2}", "/proc/meminfo")
-                .start();
-        
-        String out = IOUtils.toString(p.getInputStream(), StandardCharsets.US_ASCII);
-        
-        return Long.parseLong(out.trim()) * FileUtils.ONE_KB;
-    }
-    
-    private static long getTotalMemoryWin() throws IOException {
-        Process p = new ProcessBuilder("Wmic.exe", "computersystem", "get", "TotalPhysicalMemory")
-                    .start();
-            
-        String out = IOUtils.toString(p.getInputStream(), StandardCharsets.US_ASCII);
-        
-        Matcher m = Pattern.compile("\\d+").matcher(out);
-        if (m.find()) {
-            return Long.parseLong(m.group());
-        } else {
-            throw new NumberFormatException(out + " does not contain number");
-        }
-    }
-    
+
 }
