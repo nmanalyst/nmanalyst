@@ -54,8 +54,19 @@ public class HeapDialog extends javax.swing.JDialog {
         return heap;
     }
 
-    private long recommended(long total) {
-        return Math.max(4 * total / 5, total - 2 * FileUtils.ONE_GB);
+    /**
+     * Returns the recommended maximum heap size: half the total memory, rounded
+     * down to a multiple of 256 MB, never below the shipped 4096 MB and never
+     * above 31744 MB, since a heap of 32 GB or more loses compressed object
+     * pointers.
+     *
+     * @param total total memory in bytes
+     * @return recommended maximum heap size in bytes
+     */
+    public static long recommended(long total) {
+        long step = 256 * FileUtils.ONE_MB;
+        long half = total / 2 / step * step;
+        return Math.min(Math.max(half, 4096 * FileUtils.ONE_MB), 31744 * FileUtils.ONE_MB);
     }
     
     private void close() {
