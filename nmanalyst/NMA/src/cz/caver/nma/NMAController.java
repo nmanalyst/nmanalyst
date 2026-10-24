@@ -13538,6 +13538,59 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The text the SNMV panel shows while a workspace loads.
+     */
+    static final String SNMV_LOADING_WORKSPACE_TEXT = "Loading workspace...";
+
+    /**
+     * The text a fresh SNMV plot shows, before any chart (set by its visualization base class).
+     */
+    static final String SNMV_NO_DATA_TEXT = "There are no data items to display, please either compute some data first"
+            + " or select the correct structure context.";
+
+    /**
+     * The SNMV panel's no-data text once a load has completed: the loading text gives way to the text a fresh SNMV
+     * plot shows; any other text stays.
+     */
+    static String snmvNoDataMessageAfterLoad(String current) {
+        return SNMV_LOADING_WORKSPACE_TEXT.equals(current) ? SNMV_NO_DATA_TEXT : current;
+    }
+
+    /**
+     * Whether a workspace load restores an SNMV chart, that is, whether the workspace holds one. A workspace stores an
+     * SNMV chart only for a structure with an active tunnel and computed datasets.
+     */
+    static boolean restoresSnmvChart(StorableNMAResultsAndActiveModes data) {
+        return data != null && data.nmaCharts != null && !data.nmaCharts.isEmpty();
+    }
+
+    /**
+     * After a workspace load that restores no SNMV chart, puts the panel's own no-data text in place of
+     * "Loading workspace...", which otherwise only the display of an SNMV dataset replaces. A later load (another
+     * generation) leaves the panel alone, and any other text stays.
+     */
+    private void showSnmvNoDataTextAfterLoad(long loadGeneration) {
+        SwingUtilities.invokeLater(() -> {
+            if (computationRegistry.getCurrentGeneration() != loadGeneration) {
+                return;
+            }
+            SingleNMATopComponent component = (SingleNMATopComponent) WindowManager.getDefault()
+                    .findTopComponent(SingleNMATopComponent.UNIQUE_NAME);
+            SingleNMAPanel panel = component == null ? null : component.getSingleNMAPanel2();
+            JFreeChart chart = panel == null ? null : panel.getChart();
+            if (chart == null || !(chart.getPlot() instanceof SingleNMAPlot)) {
+                return;
+            }
+            SingleNMAPlot plot = (SingleNMAPlot) chart.getPlot();
+            if (SNMV_LOADING_WORKSPACE_TEXT.equals(plot.getNoDataMessage())) {
+                plot.setNoDataMessage(snmvNoDataMessageAfterLoad(plot.getNoDataMessage()));
+                LOG_NMA.info("SNMV panel: no-data text shown after workspace load generation " + loadGeneration
+                        + ", which restores no SNMV chart");
+            }
+        });
+    }
+
+    /**
      * Check if a dataset item has all required properties set
      */
     private boolean isValidDataItem(NMADataItem item) {
@@ -36065,7 +36118,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 clearDataset(NMADataType.CORRELATION);
                 resetSingleNMAPlotState();
                 resetCombineNMAPlotState();
-                setSingleNMAPlotNoDataMessage("Loading workspace...");
+                setSingleNMAPlotNoDataMessage(SNMV_LOADING_WORKSPACE_TEXT);
             });
 
             // ============ 4. Clear pending SNMV parameters and cancel promises ============
@@ -36109,6 +36162,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 computationRegistry.completeWorkspaceTransition();
 
                 throw new IllegalArgumentException("Invalid data type received in NMAController.load");
+            }
+
+            // Only the display of an SNMV dataset replaces the loading text set above. A load that restores no SNMV
+            // chart puts the panel's own no-data text back once it has completed; whether it restores one is read from
+            // the workspace, not from when the restore and the end of the load happen.
+            if (restoresSnmvChart(pendingStorableData)) {
+                LOG_NMA.info("NMAController.load: the workspace restores " + pendingStorableData.nmaCharts.size()
+                        + " SNMV chart(s); their display replaces the SNMV panel's loading text");
+            } else {
+                computationRegistry.onWorkspaceLoadingComplete(() -> showSnmvNoDataTextAfterLoad(newGeneration));
             }
 
             // Perform ONLY immediate state resets needed before post-processing
