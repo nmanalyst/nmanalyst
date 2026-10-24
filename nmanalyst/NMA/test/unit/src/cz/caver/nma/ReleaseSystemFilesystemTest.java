@@ -1,15 +1,19 @@
 package cz.caver.nma;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.net.URI;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -64,6 +68,9 @@ import org.xml.sax.InputSource;
  * cluster with {@code release-config/} laid over it, as the two targets lay it out; with
  * {@code -Dnma.release.cluster=<dir>} (RELEASE_CLUSTER in build-nma.sh) it is a packaged artifact's own cluster,
  * which is the gate of RELEASING.md 3.5.
+ * <p>
+ * The release also registers no update centre, its own or NetBeans', and never checks for updates: it is a zip
+ * download, and no update server stands behind it.
  */
 public class ReleaseSystemFilesystemTest {
 
@@ -99,6 +106,13 @@ public class ReleaseSystemFilesystemTest {
 
     private static final String MASK = "_hidden";
     private static final String RELEASE_CONFIG = "release-config";
+
+    /** Where an update centre is registered. */
+    private static final String UPDATE_CENTRES = "Services/AutoupdateType/";
+    /** The platform module that registers NetBeans' own update centres. */
+    private static final String UPDATE_CENTRES_MODULE = "org.netbeans.modules.updatecenters";
+    /** The launcher option that sets how often the platform checks for updates. */
+    private static final String CHECK_INTERVAL = "-J-Dplugin.manager.check.interval=";
 
     @Test
     public void releaseRegistersNoDevelopmentEntry() throws Exception {
@@ -254,7 +268,73 @@ public class ReleaseSystemFilesystemTest {
                 + " build-nma.sh):\n  " + join(found), found.isEmpty());
     }
 
+    /** The release registers no update centre of its own. */
+    @Test
+    public void releaseRegistersNoUpdateCentre() throws Exception {
+        String artifact = System.getProperty("nma.release.cluster");
+        File cluster = artifact != null ? new File(artifact) : builtCluster();
+        File overlay = artifact != null ? null : new File(suiteRoot(), RELEASE_CONFIG);
+        SystemFilesystem release = SystemFilesystem.packaged(cluster, overlay);
+
+        List<String> centres = new ArrayList<>();
+        for (String path : release.entries.keySet()) {
+            if (path.startsWith(UPDATE_CENTRES) && release.registered(path)) {
+                centres.add(path);
+            }
+        }
+        assertTrue(centres.size() + " update centres registered in " + cluster + ":\n  " + join(centres),
+                centres.isEmpty());
+    }
+
+    /** The release never checks for updates: the interval its launcher configuration passes is NEVER. */
+    @Test
+    public void releaseNeverChecksForUpdates() throws Exception {
+        String artifact = System.getProperty("nma.release.cluster");
+        String options;
+        String what;
+        if (artifact != null) {
+            File conf = new File(new File(artifact).getParentFile(), "etc/nmanalyst.conf");
+            options = new String(Files.readAllBytes(conf.toPath()), StandardCharsets.UTF_8);
+            what = conf.toString();
+        } else {
+            options = properties(new File(suiteRoot(), "nbproject/project.properties")).getProperty("java.properties", "");
+            what = "java.properties of nbproject/project.properties, which build-zip and build-mac write into"
+                    + " etc/nmanalyst.conf";
+        }
+        assertTrue(what + " does not set " + CHECK_INTERVAL + "NEVER: " + options,
+                options.contains(CHECK_INTERVAL + "NEVER"));
+        assertFalse(what + " sets another update check interval: " + options,
+                options.replace(CHECK_INTERVAL + "NEVER", "").contains(CHECK_INTERVAL));
+    }
+
+    /** NetBeans' own update centres, the platform's updatecenters module, are left out of the release. */
+    @Test
+    public void releaseLeavesOutNetBeansUpdateCentres() throws Exception {
+        String artifact = System.getProperty("nma.release.cluster");
+        if (artifact != null) {
+            File nb = new File(new File(artifact).getParentFile(), "nb");
+            File jar = new File(nb, "modules/org-netbeans-modules-updatecenters.jar");
+            File status = new File(nb, "config/Modules/org-netbeans-modules-updatecenters.xml");
+            boolean disabled = status.isFile() && new String(Files.readAllBytes(status.toPath()), StandardCharsets.UTF_8)
+                    .contains("<param name=\"enabled\">false</param>");
+            assertTrue(jar + " is shipped and enabled", !jar.isFile() || disabled);
+        } else {
+            String modules = properties(new File(suiteRoot(), "nbproject/platform.properties"))
+                    .getProperty("disabled.modules", "");
+            assertTrue("nbproject/platform.properties does not leave out " + UPDATE_CENTRES_MODULE + ": " + modules,
+                    Arrays.asList(modules.trim().split("\\s*,\\s*")).contains(UPDATE_CENTRES_MODULE));
+        }
+    }
+
     // --- reading -----------------------------------------------------------------
+
+    private static Properties properties(File file) throws Exception {
+        Properties properties = new Properties();
+        try (InputStream in = new FileInputStream(file)) {
+            properties.load(in);
+        }
+        return properties;
+    }
 
     /** Whether an element under the target takes release.config.dir as its source and ends in config. */
     private static boolean copiesTheMasks(Element target) {

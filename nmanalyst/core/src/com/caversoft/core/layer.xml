@@ -26,22 +26,6 @@
         <file name="Java.instance_hidden"/>
         <file name="Keymaps.instance_hidden"/>
     </folder>
-    <folder name="Services">
-        <folder name="AutoupdateType">
-            <file name="com_caversoft_core_update_center.instance">
-                <attr name="displayName" bundlevalue="com.caversoft.core.Bundle#Services/AutoupdateType/com_caversoft_core_update_center.instance"/>
-                <!-- DISABLED: NMAnalyst has no update server yet, and the app
-                     checks EVERY_STARTUP (run.args.extra). An enabled provider
-                     pointing at a catalog that does not exist reaches the user
-                     as a failed-update warning on every launch. Flip to true in
-                     the same commit that stands the catalog up. -->
-                <attr name="enabled" boolvalue="false"/>
-                <attr name="instanceCreate" methodvalue="org.netbeans.modules.autoupdate.updateprovider.AutoupdateCatalogFactory.createUpdateProvider"/>
-                <attr name="instanceOf" stringvalue="org.netbeans.spi.autoupdate.UpdateProvider"/>
-                <attr name="url" bundlevalue="com.caversoft.core.Bundle#com_caversoft_core_update_center"/>
-            </file>
-        </folder>
-    </folder>
         <!-- Add these entries to your existing layer.xml file -->
     <folder name="Services">
         <folder name="PathManagement">
