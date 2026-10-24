@@ -127,6 +127,7 @@ public class LastActiveModeGuiFlowTest {
         set(component, NMATopComponent.class, "modeRangeLowerSpinner", lower);
         set(component, NMATopComponent.class, "modeRangeUpperSpinner", upper);
         set(component, NMATopComponent.class, "discontinuousFeedbackLabel", warning);
+        set(component, NMATopComponent.class, "maxModeSlider1", new JLabel("max"));
 
         // The component's own listener, statement for statement (NMATopComponent 435-446), with the
         // structure fixed: it is what withTestListSelListenerDisabled removes and re-adds.

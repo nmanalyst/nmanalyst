@@ -7071,6 +7071,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 || span[0] != (Integer) modeRangeLowerSpinner.getValue()
                 || span[1] != (Integer) modeRangeUpperSpinner.getValue());
         if (widgetsDiffer) {
+            // The slider's maximum first: a window built during a workspace load, after the event that
+            // raises it (nmaBatchProcessingComplete), still has the form default, and the write below
+            // would clamp a span above it.
+            setMaxModeValueToSliderAndLabel(struct);
+
             // Update slider and spinners in one write (listeners guarded to avoid events)
             int[] shown = writeModeRange(span[0], span[1]);
 
