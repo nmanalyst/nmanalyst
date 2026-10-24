@@ -1024,12 +1024,6 @@
         <color id="2" r="0.0" g="1.0" b="0.0" /> <!-- Maximum -->
     </scheme>
     
-    <scheme type="Physical" strategy="Electrostatic potential" name="Default">
-        <color id="1" r="1.0" g="0.0" b="0.0" /> <!-- Negative -->
-        <color id="2" r="1.0" g="1.0" b="1.0" /> <!-- Neutral -->
-        <color id="3" r="0.0" g="0.0" b="1.0" /> <!-- Positive -->
-    </scheme>
-    
     <scheme type="Physical" strategy="Hydrophobicity" name="Default">
         <color id="1" r="0.021" g="0.343" b="0.502" /> <!-- Hydrophilic -->
         <color id="2" r="0.977" g="0.977" b="0.977" /> <!-- Neutral -->
