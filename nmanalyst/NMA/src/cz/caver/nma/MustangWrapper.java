@@ -5,6 +5,7 @@
  */
 package cz.caver.nma;
 
+import com.caversoft.configuration.Configuration;
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
@@ -157,7 +158,8 @@ public class MustangWrapper {
      * on macOS it lives at the top level and on Linux in the {@code linux/} sub-directory, neither
      * needing DLLs. Because files shipped through
      * {@code release/} + zip can lose their executable bit, the +x bit is restored on non-Windows
-     * platforms before the path is returned.
+     * platforms before the path is returned. On macOS the path returned is that of the copy in the
+     * data folder ({@link MustangDataFolderCopy}), unless no copy can be made.
      *
      * @param osName lower-cased {@code os.name}
      * @return absolute path to the Mustang executable, or {@code null} if it cannot be located
@@ -223,9 +225,25 @@ public class MustangWrapper {
             mustangBinary = found;
         }
 
+        // macOS runs a copy in the data folder (MustangDataFolderCopy): the bundled binary of a downloaded application
+        // carries the quarantine, and Gatekeeper can hold or kill it. The installed binary runs only when no copy can
+        // be made.
+        if (MustangDataFolderCopy.usesCopy(anchor)) {
+            MustangDataFolderCopy.Result copy = MustangDataFolderCopy.prepare(mustangBinary, mustangDataFolder());
+            if (copy.getOutcome() != MustangDataFolderCopy.Outcome.FALLBACK) {
+                LOG_NMA.info("Mustang runs from the copy in the data folder ("
+                        + (copy.getOutcome() == MustangDataFolderCopy.Outcome.REUSED ? "reused" : "made now") + "): "
+                        + copy.getBinary().getAbsolutePath());
+                return copy.getBinary().getPath();
+            }
+            LOG_NMA.warn("Mustang runs from the installation, " + mustangBinary.getAbsolutePath()
+                    + ": no copy could be made in the data folder (" + copy.getReason() + ")");
+        }
+
         // Restore the executable bit on macOS/Linux when it is missing; no-op on Windows. The macOS bundle ships
         // the binary executable (build.xml, build-mac), so this writes nothing there; it stays for copies that
-        // arrive without the bit (a source run, the ZIP's Linux binary). Under App Translocation the write fails.
+        // arrive without the bit (a source run, an unpacking that drops the mode). Under App Translocation the
+        // write fails.
         if (needsExecutableBitRestore(isWindows, mustangBinary.canExecute())) {
             boolean madeExecutable = mustangBinary.setExecutable(true);
             if (!madeExecutable || !mustangBinary.canExecute()) {
@@ -235,6 +253,13 @@ public class MustangWrapper {
         }
 
         return mustangBinary.getPath();
+    }
+
+    /** The application's data folder (CAVER home), which holds the macOS copy of Mustang; {@code null} if unset. */
+    private static File mustangDataFolder() {
+        Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
+        Object home = cfg == null ? null : cfg.getParameter(Configuration.PARAM_CAVER_HOME_DIR);
+        return home == null ? null : new File(home.toString());
     }
 
     /**
