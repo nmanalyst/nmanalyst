@@ -140,8 +140,8 @@ public class Installer extends ModuleInstall {
     }
 
     private void changeDir() {
-        JOptionPane.showMessageDialog(null, "The application home direcctory cannot be accessed.\n"
-                + "Please, choose new directory.", "Missing Home Directory", JOptionPane.INFORMATION_MESSAGE);
+        JOptionPane.showMessageDialog(null, "The application home directory cannot be accessed.\n"
+                + "Please choose a new directory.", "Missing Home Directory", JOptionPane.INFORMATION_MESSAGE);
         
         Preferences pref = NbPreferences.forModule(FileUtilities.class);
         
@@ -154,7 +154,7 @@ public class Installer extends ModuleInstall {
         if (fc.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
             pref.put("CAVER_HOME_DIR", fc.getSelectedFile().getAbsolutePath());
         } else {
-            JOptionPane.showMessageDialog(null, "No home direcctory selected.\nThe application is being terminated.", "Missing Home Directory", JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(null, "No home directory was selected.\nThe application will now close.", "Missing Home Directory", JOptionPane.INFORMATION_MESSAGE);
             LifecycleManager.getDefault().exit();
         }
     }
