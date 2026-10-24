@@ -179,6 +179,9 @@
         
         <!-- Copied from suite.xml, just to be sure -->
         <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/platform/lib/nbexec" perm="755"/>
+        <!-- The macOS Mustang binary reaches the cluster from NMA/release/ without its exec bit; zip -yrq (RELEASING 3.6)
+             stores the mode set here, so the binary is executable wherever the zip is unpacked. -->
+        <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/${app.name}/lib/mustang/mustang-*" perm="755"/>
 
         <!-- Put the suite's own icon where CFBundleIconFile points.
              The harness ALREADY tries this (suite.xml, right after it copies its

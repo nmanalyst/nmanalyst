@@ -223,9 +223,9 @@ public class MustangWrapper {
             mustangBinary = found;
         }
 
-        // Restore the executable bit on macOS/Linux (release/ + zip packaging can strip it); no-op on Windows.
-        // MEASURED: the copy inside the frozen .app is -rw-r--r--, so this is load-bearing rather
-        // than a nicety — without it the shipped build cannot execute Mustang at all.
+        // Restore the executable bit on macOS/Linux when it is missing; no-op on Windows. The macOS bundle ships
+        // the binary executable (build.xml, build-mac), so this writes nothing there; it stays for copies that
+        // arrive without the bit (a source run, the ZIP's Linux binary). Under App Translocation the write fails.
         if (needsExecutableBitRestore(isWindows, mustangBinary.canExecute())) {
             boolean madeExecutable = mustangBinary.setExecutable(true);
             if (!madeExecutable || !mustangBinary.canExecute()) {

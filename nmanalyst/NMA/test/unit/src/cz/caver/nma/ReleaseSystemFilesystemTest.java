@@ -326,6 +326,53 @@ public class ReleaseSystemFilesystemTest {
         }
     }
 
+    /**
+     * build-mac makes the macOS Mustang binary executable in the bundle, as it does nbexec: the module's
+     * {@code release/} copy reaches the cluster without its exec bit, and {@code zip -yrq} stores the mode it finds.
+     */
+    @Test
+    public void buildMacMakesMustangExecutable() throws Exception {
+        File buildXml = new File(suiteRoot(), "build.xml");
+        Document doc = parse(new InputSource(buildXml.toURI().toString()));
+        NodeList targets = doc.getDocumentElement().getElementsByTagName("target");
+        boolean found = false;
+        for (int i = 0; i < targets.getLength(); i++) {
+            Element target = (Element) targets.item(i);
+            if (!target.getAttribute("name").equals("build-mac")) {
+                continue;
+            }
+            NodeList chmods = target.getElementsByTagName("chmod");
+            for (int j = 0; j < chmods.getLength(); j++) {
+                Element chmod = (Element) chmods.item(j);
+                found |= chmod.getAttribute("perm").equals("755")
+                        && chmod.getAttribute("includes").endsWith("/lib/mustang/mustang-*");
+            }
+        }
+        assertTrue("target build-mac of " + buildXml + " has no chmod 755 of lib/mustang/mustang-*", found);
+    }
+
+    /** In a macOS bundle the Mustang binary and both launchers are executable as packaged. */
+    @Test
+    public void macBundleShipsMustangAndTheLaunchersExecutable() throws Exception {
+        String artifact = System.getProperty("nma.release.cluster");
+        if (artifact == null || !artifact.replace('\\', '/').contains(".app/Contents/Resources/")) {
+            return;
+        }
+        File cluster = new File(artifact);
+        File[] mustang = new File(cluster, "lib/mustang").listFiles((dir, name) -> name.startsWith("mustang-"));
+        assertTrue("no Mustang binary in " + cluster, mustang != null && mustang.length > 0);
+        List<File> files = new ArrayList<>(Arrays.asList(mustang));
+        files.add(new File(cluster.getParentFile(), "bin/nmanalyst"));
+        files.add(new File(cluster.getParentFile().getParentFile().getParentFile(), "MacOS/nmanalyst"));
+        List<String> notExecutable = new ArrayList<>();
+        for (File f : files) {
+            if (!f.isFile() || !Files.isExecutable(f.toPath())) {
+                notExecutable.add(f.getPath());
+            }
+        }
+        assertTrue("not executable as packaged:\n  " + join(notExecutable), notExecutable.isEmpty());
+    }
+
     // --- reading -----------------------------------------------------------------
 
     private static Properties properties(File file) throws Exception {
