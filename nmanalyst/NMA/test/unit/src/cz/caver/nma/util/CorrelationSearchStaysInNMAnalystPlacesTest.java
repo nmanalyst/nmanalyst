@@ -7,7 +7,9 @@ import cz.caver.nma.StorableCorrelations;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -136,8 +138,15 @@ public class CorrelationSearchStaysInNMAnalystPlacesTest {
         File chosen = new File(home, "Downloads/out_shared");
         assertTrue("the case needs the three folders", own.isDirectory() && documents.isDirectory() && chosen.isDirectory());
         File settings = new File(home, "nmanalyst_path_mappings.properties");
-        Files.write(settings.toPath(), ("base_dir.macos.1=" + own.getAbsolutePath() + "\nbase_dir.macos.2=" + documents.getAbsolutePath()
-                + "\nbase_dir.macos.3=" + chosen.getAbsolutePath() + "\n").getBytes(StandardCharsets.ISO_8859_1));
+        // written as the provider writes it, through Properties: a raw "key=C:\Users\..." line would lose its
+        // backslashes on reading, since a backslash is an escape character in a properties file
+        Properties given = new Properties();
+        given.setProperty("base_dir.macos.1", own.getAbsolutePath());
+        given.setProperty("base_dir.macos.2", documents.getAbsolutePath());
+        given.setProperty("base_dir.macos.3", chosen.getAbsolutePath());
+        try (OutputStream out = new FileOutputStream(settings)) {
+            given.store(out, null);
+        }
 
         Reads reads = new Reads();
         DefaultPathConfigurationProvider provider;
