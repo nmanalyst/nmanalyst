@@ -98,6 +98,7 @@ public class CombineNMAChartExport {
      *
      * @param fileName The name of the input file.
      * @param structure The Structure object.
+     * @param amplitude The chart amplitude the chart was computed at.
      * @param nmaController The NMAController instance.
      * @return The NMADataset containing the loaded data.
      * @throws IOException If an I/O error occurs.
@@ -164,6 +165,11 @@ public class CombineNMAChartExport {
 
                 Integer modeCombinationAmountTemp = dis.readInt();  // 3) Read the mode number as double
 
+                // Each item carries the per-mode amplitude, the chart amplitude over the square root of the
+                // combination's mode count, as a computed item does. The file stores the count, not the amplitude.
+                double itemAmplitude = modeCombinationAmountTemp > 0
+                        ? (float) (amplitude / Math.sqrt(modeCombinationAmountTemp)) : amplitude;
+
                 List<NMA> modeListForComb = new ArrayList<>();
                 for (int i = 0; i < modeCombinationAmountTemp; i++) {
                     Integer modeCombinationNumberTemp = dis.readInt(); // 4) Read the mode numbers
@@ -203,7 +209,7 @@ public class CombineNMAChartExport {
                         double sphereRadiusChange = dis.readDouble(); // 9)(based on item)  Write sphereRadiusChange
                         double sphereFluctuation = dis.readDouble(); // 10)(based on item)  Write sphereFluctuation
 
-                        NMADataItem item = new NMADataItem(0.0, new HashMap<>(), amplitude, sphereVector, new HashMap<>(), new HashMap<>());
+                        NMADataItem item = new NMADataItem(0.0, new HashMap<>(), itemAmplitude, sphereVector, new HashMap<>(), new HashMap<>());
 
                         // Set the item propertie
                         item.setMode(modeListForComb.get(0));
