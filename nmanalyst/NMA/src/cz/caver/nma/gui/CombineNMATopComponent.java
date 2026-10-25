@@ -241,6 +241,50 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     }
 
     /**
+     * Puts the combo and the controller on "Mode number" without running the
+     * handler. Called at the start of every workspace load, so that no order
+     * carries over from the workspace loaded before.
+     */
+    public void showModeNumberOrder() {
+        LOG.info("CNMV_COLUMN_ORDER_RESET order=" + ORDER_MODE_NUMBER);
+        selectColumnOrder(ORDER_MODE_NUMBER);
+        nmaController.setCnmvOrderByGateOpening(false);
+    }
+
+    /**
+     * Shows the gate-opening order a loaded workspace saved its chart in.
+     *
+     * <p>Through the same check as the user's choice: the ranking is shown only
+     * when a gate-scan table vouches for the chart on screen, so a saved order
+     * never puts in the combo a ranking the chart does not have. Otherwise this
+     * logs and changes nothing, and the chart keeps mode-number order.</p>
+     *
+     * @return whether the ranking is now shown
+     */
+    public boolean showSavedGateOpeningOrder() {
+        if (!hasUsableGateScanTable()) {
+            LOG.info("CNMV_COLUMN_ORDER_RESTORED order=" + ORDER_GATE_OPENING
+                    + " NOT APPLIED: no gate-scan table matches this chart");
+            return false;
+        }
+        LOG.info("CNMV_COLUMN_ORDER_RESTORED order=" + ORDER_GATE_OPENING);
+        selectColumnOrder(ORDER_GATE_OPENING);
+        nmaController.setCnmvOrderByGateOpening(true);
+        return true;
+    }
+
+    /** Selects {@code order} and records it as the last valid choice, without running the handler. */
+    private void selectColumnOrder(String order) {
+        suppressComboHandlers = true;
+        try {
+            columnOrderComboBoxModel.setSelectedItem(order);
+            lastValidColumnOrder = order;
+        } finally {
+            suppressComboHandlers = false;
+        }
+    }
+
+    /**
      * Ranks the CNMV columns by gate opening, in the background, without moving
      * the 3D view.
      *

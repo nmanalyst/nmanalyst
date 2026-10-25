@@ -19,8 +19,13 @@ import java.util.Optional;
 @WorkspaceType(uuid = "06346663-913d-4e09-87a0-64f64677d22a",
         fieldOrder = {"structure", "datasets", "activeTunnel", "cursorPosition",
             "computationDirectory", "chartComboBoxString", "amplitude",
-            "conformerAmplitude", "gateScanProvenance", "gateScanRows"})
+            "conformerAmplitude", "gateScanProvenance", "gateScanRows", "columnOrder"})
 public class StorableCombineNMAChart {
+
+    /**
+     * The value of {@link #columnOrder} for a chart shown in gate-opening order.
+     */
+    public static final String COLUMN_ORDER_GATE_OPENING = "gateOpening";
 
     @XStreamAlias("structure")
     public StorableStructure structure;
@@ -86,6 +91,18 @@ public class StorableCombineNMAChart {
      */
     @XStreamAlias("gateScanRows")
     public List<StorableGateScanRow> gateScanRows;
+
+    /**
+     * The column order the chart was shown in: {@link #COLUMN_ORDER_GATE_OPENING}, or {@code null} for mode-number
+     * order.
+     * <p>
+     * NULL IS NOT WRITTEN. XStream skips a null field, so a chart saved in mode-number order carries no such element
+     * and stays readable by builds without this field, which fail the whole load on an element they do not know. A
+     * workspace written before this field existed reads it as null: mode-number order, as such workspaces always
+     * opened. Set only together with {@link #gateScanRows}, since the ranking cannot be shown without them.
+     */
+    @XStreamAlias("columnOrder")
+    public String columnOrder;
 
     public StorableCombineNMAChart() {
         // For deserialization

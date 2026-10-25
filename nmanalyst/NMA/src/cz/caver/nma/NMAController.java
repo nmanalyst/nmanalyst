@@ -9621,6 +9621,61 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The column order a saved CNMV chart records: the ranking only when it is
+     * on and the chart's gate-scan table is written with it, since the ranking
+     * cannot be shown without the table; otherwise null, mode-number order.
+     *
+     * @param orderByGateOpening whether the CNMV is in gate-opening order
+     * @param writtenTable the gate-scan table written with the chart, or null
+     * @return the value for {@link StorableCombineNMAChart#columnOrder}
+     */
+    static String cnmvColumnOrderToStore(boolean orderByGateOpening, GateScanTable writtenTable) {
+        return orderByGateOpening && writtenTable != null
+                ? StorableCombineNMAChart.COLUMN_ORDER_GATE_OPENING : null;
+    }
+
+    /**
+     * Whether a loaded CNMV chart was saved in gate-opening order.
+     *
+     * @param chart the loaded chart, may be null
+     * @return true when its {@link StorableCombineNMAChart#columnOrder} is the ranking
+     */
+    static boolean savedInGateOpeningOrder(StorableCombineNMAChart chart) {
+        return chart != null && StorableCombineNMAChart.COLUMN_ORDER_GATE_OPENING.equals(chart.columnOrder);
+    }
+
+    /**
+     * Returns the CNMV's column order to "Mode number" at the start of a
+     * workspace load, so that no order carries over from the workspace loaded
+     * before; a ranking the workspace was saved in is shown later, once its
+     * chart is displayed. On the event thread. Without a CNMV window, the flag
+     * alone.
+     */
+    void showCnmvModeNumberOrder() {
+        TopComponent tc = WindowManager.getDefault().findTopComponent("CombineNMATopComponent");
+        if (tc instanceof CombineNMATopComponent) {
+            ((CombineNMATopComponent) tc).showModeNumberOrder();
+        } else {
+            setCnmvOrderByGateOpening(false);
+        }
+    }
+
+    /**
+     * Shows the gate-opening order a loaded CNMV chart was saved in, through
+     * the CNMV window, which applies it only when a gate-scan table vouches for
+     * the chart on screen. On the event thread, after the chart is displayed.
+     */
+    void showSavedCnmvGateOpeningOrder() {
+        TopComponent tc = WindowManager.getDefault().findTopComponent("CombineNMATopComponent");
+        if (tc instanceof CombineNMATopComponent) {
+            ((CombineNMATopComponent) tc).showSavedGateOpeningOrder();
+        } else {
+            LOG_NMA.info("The CNMV chart was saved in gate-opening order, but there is no CNMV window to show it in;"
+                    + " the order is not restored.");
+        }
+    }
+
+    /**
      * @param struct the structure to look up, may be null
      * @return the imported gate-scan table, or null when none has been imported
      */
@@ -33400,6 +33455,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + gateScanTable.getProvenance().gateSphereIndex);
                 }
 
+                // ======== Column order, with the gate-scan table only =========
+                // Null (mode-number order) is not written, so a workspace saved
+                // in mode-number order stays readable by builds without the field.
+                storableCombineNMAChart.columnOrder
+                        = cnmvColumnOrderToStore(isCnmvOrderByGateOpening(), gateScanTable);
+
                 // Stores the cursors. TODO currently support just for one
                 /*cursors.keySet().forEach((cursor) -> {
                 storableSettings.cursorPosition = cursor.getValue();
@@ -36118,6 +36179,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 clearDataset(NMADataType.CORRELATION);
                 resetSingleNMAPlotState();
                 resetCombineNMAPlotState();
+                showCnmvModeNumberOrder();
                 setSingleNMAPlotNoDataMessage(SNMV_LOADING_WORKSPACE_TEXT);
             });
 
@@ -42131,9 +42193,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                     setDataset(NMADataType.COMBINE, nmaDatasetLoaded);
 
+                    // A chart saved in gate-opening order is shown in it once it is on
+                    // screen, when the window can check the restored gate-scan table
+                    // against it. Posted after the load's reset to "Mode number".
+                    final boolean showSavedRanking = savedInGateOpeningOrder(storableCombineNMAChart);
                     SwingUtilities.invokeLater(() -> {
                         try {
                             if (computationRegistry.getCurrentGeneration() == capturedGeneration) {
+                                if (showSavedRanking) {
+                                    showSavedCnmvGateOpeningOrder();
+                                }
                                 nmaDatasetLoaded.repaintJFreeChart();
                             }
                         } catch (Exception e) {
