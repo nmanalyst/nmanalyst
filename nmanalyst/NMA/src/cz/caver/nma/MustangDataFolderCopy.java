@@ -79,8 +79,7 @@ public final class MustangDataFolderCopy {
 
     /**
      * Whether the platform of this anchor runs the copy: macOS only, whose binary sits at the top level of
-     * {@code lib/mustang/}. Windows keeps its binary beside the cygwin DLLs it loads from its own folder, and Linux
-     * has no quarantine.
+     * {@code lib/mustang/}. Windows runs its static binary where it is installed, and Linux has no quarantine.
      *
      * @param anchor {@link MustangWrapper#mustangAnchor(String, String)}'s result; {@code null} is tolerated
      */

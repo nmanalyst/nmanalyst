@@ -26,7 +26,7 @@ public class MustangResolverDecisionTest {
 
     @Test
     public void windowsResolvesToTheWindowsSubdirectory() {
-        // The cygwin DLLs live beside the binary there, so the sub-directory is load-bearing.
+        // The Windows binary has the same name as the macOS and Linux ones, so the sub-directory is load-bearing.
         assertEquals(WINDOWS_ANCHOR, MustangWrapper.mustangAnchor("windows 10", AMD64));
     }
 

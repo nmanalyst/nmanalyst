@@ -154,9 +154,9 @@ public class MustangWrapper {
      * ({@code cz.caver.nma/lib/mustang}) for source/dev runs. This mirrors
      * {@link cz.caver.nma.model.NMAs#resolveResiduesDir()}.
      * <p>
-     * On Windows the binary lives in the {@code windows/} sub-directory alongside its cygwin runtime DLLs;
-     * on macOS it lives at the top level and on Linux in the {@code linux/} sub-directory, neither
-     * needing DLLs. Because files shipped through
+     * On Windows the binary, a static program, lives in the {@code windows/} sub-directory beside its
+     * licence texts; on macOS it lives at the top level and on Linux in the {@code linux/}
+     * sub-directory. Because files shipped through
      * {@code release/} + zip can lose their executable bit, the +x bit is restored on non-Windows
      * platforms before the path is returned. On macOS the path returned is that of the copy in the
      * data folder ({@link MustangDataFolderCopy}), unless no copy can be made.
@@ -407,9 +407,6 @@ public class MustangWrapper {
 
         // Create a ProcessBuilder object to run Mustang as a subprocess
         ProcessBuilder processBuilder = new ProcessBuilder(command);
-        //Map<String, String> env = processBuilder.environment();
-        //String path = "C:\\cygwin64\\bin;" + env.get("PATH");
-        //processBuilder.environment().put("PATH", path);
         Process process;
         try {
             process = processBuilder.start();

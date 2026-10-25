@@ -122,7 +122,7 @@ public class MustangDataFolderCopyTest {
     public void onlyMacOsRunsTheCopy() {
         assertTrue(MustangDataFolderCopy.usesCopy(MustangWrapper.mustangAnchor("mac os x", "aarch64")));
         assertTrue(MustangDataFolderCopy.usesCopy(MustangWrapper.mustangAnchor("Mac OS X", "x86_64")));
-        // Windows: the binary loads its cygwin DLLs from its own folder, so it runs where it is installed.
+        // Windows: the static binary runs where it is installed.
         assertFalse(MustangDataFolderCopy.usesCopy(MustangWrapper.mustangAnchor("windows 10", "amd64")));
         // Linux: no quarantine; the bit ships with the binary.
         assertFalse(MustangDataFolderCopy.usesCopy(MustangWrapper.mustangAnchor("linux", "amd64")));

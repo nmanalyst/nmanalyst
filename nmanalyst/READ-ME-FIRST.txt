@@ -238,10 +238,11 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
-NOTE ON THE macOS BINARY: the bundled macOS build is a universal (x86_64 +
+NOTE ON THE MUSTANG BINARIES: the bundled macOS build is a universal (x86_64 +
 arm64) binary compiled from the unmodified MUSTANG 3.2.4 sources for this
 distribution; it is not an upstream release artefact. The Linux binary
-(lib/mustang/linux/, x86_64) is compiled from the same unmodified sources.
-Build provenance of both is recorded in RELEASING.md. The Windows binary is
-an upstream-derived build shipped with its cygwin runtime DLLs, which carry
-their own licences.
+(lib/mustang/linux/, x86_64) and the Windows binary (lib/mustang/windows/,
+x86_64) are compiled from the same unmodified sources. The Windows binary is
+one static program; the licence texts of the runtime libraries linked into it
+are in lib/mustang/windows/, whose README.txt lists them. Build provenance of
+all three is recorded in RELEASING.md.
