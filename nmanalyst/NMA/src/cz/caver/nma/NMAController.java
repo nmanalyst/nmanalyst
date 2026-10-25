@@ -41200,7 +41200,67 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     fluctPanel.scheduleAuthoritativeLoadRebuild();
                 }
             }
+
+            // The charts' stored properties last, after every step of the load that rebuilds a window's property combo.
+            for (Map.Entry<StorableStructure, Structure> entry : liveStructuresWithNMAResult) {
+                showSavedChartProperties(entry.getValue(),
+                        storableNMAResultsAndActiveModes.nmaCharts == null
+                        ? null : storableNMAResultsAndActiveModes.nmaCharts.get(entry.getKey()),
+                        storableNMAResultsAndActiveModes.combineNmaCharts == null
+                        ? null : storableNMAResultsAndActiveModes.combineNmaCharts.get(entry.getKey()));
+            }
         });
+    }
+
+    /**
+     * Shows the chart properties a loaded workspace stored for one structure's SNMV and CNMV: in the controller, and
+     * in each chart's window when the structure is the one the windows show, through the window's property combo as a
+     * user's choice goes. Run at the end of the load, on the event thread: a window rebuilds its property combo on
+     * events of the load, and a rebuild returns the combo, and through the combo's handler the controller, to its
+     * first choice, SPHERE OVERLAP. A chart with no usable stored property keeps what it shows.
+     */
+    void showSavedChartProperties(Structure structure, StorableNMAChart snmvChart, StorableCombineNMAChart cnmvChart) {
+        if (structure == null) {
+            return;
+        }
+        boolean shown = structure.equals(getSelectedStructure());
+        GenericProperty snmvProperty = snmvChart == null ? null : savedChartProperty(snmvChart.chartComboBoxString);
+        if (snmvProperty != null) {
+            TopComponent tc = shown
+                    ? WindowManager.getDefault().findTopComponent(SingleNMATopComponent.UNIQUE_NAME) : null;
+            if (tc instanceof SingleNMATopComponent) {
+                ((SingleNMATopComponent) tc).showSavedChartProperty(snmvProperty);
+            }
+            setSelGenericPropByStruct(structure, snmvProperty);
+        }
+        GenericProperty cnmvProperty = cnmvChart == null ? null : savedChartProperty(cnmvChart.chartComboBoxString);
+        if (cnmvProperty != null) {
+            TopComponent tc = shown
+                    ? WindowManager.getDefault().findTopComponent(CombineNMATopComponent.UNIQUE_NAME) : null;
+            if (tc instanceof CombineNMATopComponent) {
+                ((CombineNMATopComponent) tc).showSavedChartProperty(cnmvProperty);
+            }
+            setSelGenericPropCombinedByStruct(structure, cnmvProperty);
+        }
+    }
+
+    /**
+     * @param stored a chart property's name as a workspace stores it for the SNMV or the CNMV
+     * @return the property, when it is one of the four the charts' property combos offer; otherwise null
+     */
+    static GenericProperty savedChartProperty(String stored) {
+        if (stored == null) {
+            return null;
+        }
+        PropertyController_OLD properties = PropertyController_OLD.getDefault();
+        GenericProperty property = properties.findProperty(stored);
+        for (NMAPropertyID choice : new NMAPropertyID[]{NMAPropertyID.SPHERE_OVERLAP, NMAPropertyID.SPHERE_RADIUS,
+            NMAPropertyID.SPHERE_RADIUS_CHANGE, NMAPropertyID.SPHERE_FLUCTUATION}) {
+            if (property != null && property == properties.getProperty(choice)) {
+                return property;
+            }
+        }
+        return null;
     }
 
     /**
@@ -42340,7 +42400,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     private void updateCombineChartSettings(StorableCombineNMAChart storableCombineNMAChart, Structure structure) {
-        setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableCombineNMAChart.chartComboBoxString));
+        // The CNMV's own property. Its window shows it at the end of the load (showSavedChartProperties).
+        GenericProperty savedProperty = savedChartProperty(storableCombineNMAChart.chartComboBoxString);
+        if (savedProperty != null) {
+            setSelGenericPropCombinedByStruct(structure, savedProperty);
+        }
 
         restoreGateScanTable(storableCombineNMAChart, structure);
 

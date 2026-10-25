@@ -1951,6 +1951,16 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         }
     }
 
+    /**
+     * Shows a chart property a loaded workspace stored, as a user choosing it does: the combo's handler gives it to
+     * the controller and repaints the chart. Nothing runs when the combo already shows it.
+     *
+     * @param property one of the combo's choices
+     */
+    public void showSavedChartProperty(GenericProperty property) {
+        chartComboBoxModel.setSelectedItem(property);
+    }
+
     private void updateComputedForLabel() {
         String tunnelName = null;
         Structure structure = getSelectedStructure();

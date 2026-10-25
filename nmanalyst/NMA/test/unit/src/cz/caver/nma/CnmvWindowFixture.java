@@ -8,6 +8,7 @@ import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.controller.TunnelController;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.nma.gui.CombineNMATopComponent;
+import cz.caver.nma.gui.SingleNMATopComponent;
 import cz.caver.nma.model.IncompleteDataException;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -43,7 +44,7 @@ import sun.misc.Unsafe;
  * The chart on screen is one structure ("outp", the only active one), its active tunnel, a COMBINE dataset whose one
  * item carries the six-mode combination, and a gate-scan table whose provenance matches them, so the window's own
  * {@code hasUsableGateScanTable} passes. The window manager returns the window under "CombineNMATopComponent" only
- * while {@link #CNMV} holds it.
+ * while {@link #CNMV} holds it, and an SNMV window under "SingleNMATopComponent" only while {@link #SNMV} holds one.
  * <p>
  * Do NOT run the JVM with {@code -Djava.awt.headless=true}: {@code NMAController.<init>} then ends the JVM.
  */
@@ -71,17 +72,22 @@ final class CnmvWindowFixture {
     }
 
     /**
-     * Knows the CNMV window while {@link #CNMV} holds one; everything else as {@link StubWindowManager}.
+     * Knows the CNMV window while {@link #CNMV} holds one and the SNMV window while {@link #SNMV} holds one; everything
+     * else as {@link StubWindowManager}.
      */
     public static final class CnmvWindowManager extends StubWindowManager {
 
         @Override
         public TopComponent findTopComponent(String tcID) {
-            return "CombineNMATopComponent".equals(tcID) ? CNMV : super.findTopComponent(tcID);
+            if ("CombineNMATopComponent".equals(tcID)) {
+                return CNMV;
+            }
+            return "SingleNMATopComponent".equals(tcID) ? SNMV : super.findTopComponent(tcID);
         }
     }
 
     static volatile CombineNMATopComponent CNMV;
+    static volatile SingleNMATopComponent SNMV;
     static RecordingController controller;
     static StructureController structureController;
     private static Unsafe unsafe;
@@ -116,10 +122,11 @@ final class CnmvWindowFixture {
     final List<Integer> repaints = new CopyOnWriteArrayList<>();
 
     /**
-     * The chart on screen with a matching gate-scan table, the flag off, and no CNMV window yet.
+     * The chart on screen with a matching gate-scan table, the flag off, and no CNMV or SNMV window yet.
      */
     CnmvWindowFixture() throws Exception {
         CNMV = null;
+        SNMV = null;
         controller.setCnmvOrderByGateOpening(false);
 
         structure = new Structure();
@@ -233,9 +240,17 @@ final class CnmvWindowFixture {
         controller.setGateScanTableByStruct(structure, null);
         datasets().remove(NMADataType.COMBINE);
         CNMV = null;
+        SNMV = null;
     }
 
     // ---- reflection ----
+
+    /**
+     * An instance of the class allocated without running any constructor.
+     */
+    static <T> T allocate(Class<T> type) throws InstantiationException {
+        return type.cast(unsafe.allocateInstance(type));
+    }
     @SuppressWarnings("unchecked")
     private static Map<Structure, Tunnel> activeTunnels() {
         try {
