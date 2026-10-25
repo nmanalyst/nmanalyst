@@ -5,6 +5,7 @@ import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import cz.caver.workspace.impl.gui.SaveWorkspaceAction;
 import java.awt.Dialog;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -25,8 +26,10 @@ import org.openide.awt.StatusDisplayer;
  * quit question asked for the save the application does not quit.
  *
  * <p>The real Save Workspace action, its real dialog filled and confirmed as a user would, and the real workspace
- * controller writing into a folder of the test's own home. The save fails for real: the folder is made unwritable as
- * the save starts (after the dialog checked it), as when a removable or network folder goes away. The application's
+ * controller writing into a folder of the test's own home. The save fails for real: as the save starts (after the
+ * dialog checked the folder), the folder is replaced by an empty file of the same name, as when a removable or network
+ * folder goes away, and writing into it then fails on every platform. Making the folder unwritable instead would not
+ * do on Windows, where a folder's read-only attribute does not stop files being written into it. The application's
  * exit is the one stand-in: a lifecycle manager that records the request instead of ending the test's JVM.</p>
  */
 public class FailedSaveIsNotSavedTest {
@@ -51,7 +54,7 @@ public class FailedSaveIsNotSavedTest {
     private File folder;
     private File target;
     private WorkspaceStateListener lockOnSave;
-    private final AtomicBoolean madeUnwritable = new AtomicBoolean();
+    private final AtomicBoolean folderReplaced = new AtomicBoolean();
 
     @BeforeClass
     public static void installTheWorkspaceController() throws Exception {
@@ -70,7 +73,7 @@ public class FailedSaveIsNotSavedTest {
             public void onWorkspaceSaveStarted() {
                 // an assertion here would end the save's own thread; the result is checked by the test
                 if (once.compareAndSet(false, true)) {
-                    madeUnwritable.set(folder.setWritable(false, false));
+                    folderReplaced.set(replaceByFile(folder));
                 }
             }
 
@@ -95,8 +98,19 @@ public class FailedSaveIsNotSavedTest {
     @After
     public void putTheFolderBack() throws Exception {
         workspace.removeWorkspaceStateListener(lockOnSave);
-        folder.setWritable(true, false);
+        if (folder.isFile()) {
+            folder.delete();
+        }
         ModalDriver.closeAll();
+    }
+
+    /** Deletes the empty folder and puts an empty file of the same name in its place; false if either step fails. */
+    private static boolean replaceByFile(File folder) {
+        try {
+            return folder.delete() && folder.createNewFile();
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     @Test
@@ -138,7 +152,7 @@ public class FailedSaveIsNotSavedTest {
         ModalDriver.type(save, target.getAbsolutePath());
         ModalDriver.press(save, "Save");
         Dialog failure = ModalDriver.waitForText("failed");
-        assertTrue("the folder could not be made unwritable as the save started", madeUnwritable.get());
+        assertTrue("the folder could not be replaced by a file as the save started", folderReplaced.get());
         ModalDriver.press(failure, "OK");
     }
 }
