@@ -17643,14 +17643,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Update global lists with thread safety
             reporter.updateProgress(90, "Finalizing correlation data");
-            synchronized (corrListPosMapByStruct) {
-                corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
-                subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
-            }
+            // A structure over 1,000 residues has its lists stored by processCorrelationMatrixInBatches
+            if (chainListResidues.size() <= 1000) {
+                synchronized (corrListPosMapByStruct) {
+                    corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
+                    subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
+                }
 
-            synchronized (corrListNegMapByStruct) {
-                corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
-                subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
+                synchronized (corrListNegMapByStruct) {
+                    corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                    subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
+                }
             }
 
             // Final interruption check before adding items
