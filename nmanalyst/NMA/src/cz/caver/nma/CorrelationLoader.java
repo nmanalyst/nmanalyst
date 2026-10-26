@@ -11,9 +11,11 @@ package cz.caver.nma;
  */
 import com.caversoft.core.gui.dialog.Dialogs;
 import com.caversoft.core.utilities.CodeUtils;
+import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
@@ -196,8 +198,14 @@ public class CorrelationLoader extends AbstractController {
                         return null;
                     }
 
+                    // The chart result the load then processes the dataset under (NMAController
+                    // loadCorrelationFileFromWs, processComputationResult): one per structure and chains
+                    List<String> chains = nmaResult.get().getNMAs().getComputedForChainList();
+                    if (chains == null || chains.isEmpty()) {
+                        chains = nmaController.getComputedChainsForStructure(structure);
+                    }
                     NMAsCorrelationChartResult nmasCorrelationChartResult
-                            = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure);
+                            = nmaController.getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure, chains);
 
                     // Initialize data structures
                     Map<Residue, Map<Residue, Double>> tempCorrMap = nmaController.getCorrMap()
@@ -206,6 +214,16 @@ public class CorrelationLoader extends AbstractController {
 
                     List<Float> subListCorrValuesPos = new ArrayList<>();
                     List<Float> subListCorrValuesNeg = new ArrayList<>();
+
+                    // The sticks' thresholds are taken over the pairs a computation takes them over (compCorrs):
+                    // C-alpha atoms more than 8 A apart at the structure's reference snapshot. The file's
+                    // within8Angstroms flag is true for every pair.
+                    int snapshotId = nmaController.getActiveInitialStructureSnapshotIdByStruct(structure);
+                    boolean measurable = snapshotId < structure.getSnapshotCount();
+                    if (!measurable) {
+                        LOG_NMA.warn("Snapshot " + snapshotId + " of " + structure.getName() + " is not loaded:"
+                                + " the correlation sticks' thresholds are taken over every pair of " + file.getName());
+                    }
 
                     progress.progress("Parsing correlation file");
 
@@ -269,10 +287,11 @@ public class CorrelationLoader extends AbstractController {
                                             nmaController.getCorrMap().get(nmasCorrelationChartResult),
                                             res1, res2, correlationValue);
 
-                                    if (correlationValue > 0) {
+                                    boolean listed = !measurable || countsForStickThresholds(res1, res2, snapshotId);
+                                    if (listed && correlationValue > 0) {
                                         subListCorrValuesPos.add((float) correlationValue);
                                         nmaController.getCorrListPosMap().put(nmasCorrelationChartResult, subListCorrValuesPos);
-                                    } else if (correlationValue < 0) {
+                                    } else if (listed && correlationValue < 0) {
                                         subListCorrValuesNeg.add((float) correlationValue);
                                         nmaController.getCorrListNegMap().put(nmasCorrelationChartResult, subListCorrValuesNeg);
                                     }
@@ -357,6 +376,17 @@ public class CorrelationLoader extends AbstractController {
 
             return result;
         });
+    }
+
+    /**
+     * Whether a pair counts for the correlation sticks' thresholds: both residues have a C-alpha atom, more than 8 A
+     * apart at the given snapshot, measured as NMAController.compCorrs measures them.
+     */
+    static boolean countsForStickThresholds(Residue res1, Residue res2, int snapshotId) {
+        Atom alphaCarbon1 = res1.getAlphaCarbon();
+        Atom alphaCarbon2 = res2.getAlphaCarbon();
+        return alphaCarbon1 != null && alphaCarbon2 != null
+                && VecmathUtils.distance(alphaCarbon1.getPosition(snapshotId), alphaCarbon2.getPosition(snapshotId)) > 8;
     }
 
     // Helper class to pass data between promises

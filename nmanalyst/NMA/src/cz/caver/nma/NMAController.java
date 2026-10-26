@@ -11250,7 +11250,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param chains The chain identifiers used in the computation
      * @return A correlation chart result object (reused from cache if possible)
      */
-    private NMAsCorrelationChartResult getNMAsCorrelationChartResult(
+    NMAsCorrelationChartResult getNMAsCorrelationChartResult(
             NMAs nmas, Structure structure, List<String> chains) {
 
         if (nmas == null || structure == null) {
