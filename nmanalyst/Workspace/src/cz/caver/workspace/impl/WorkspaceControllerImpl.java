@@ -93,6 +93,8 @@ import javax.xml.transform.stream.StreamSource;
 import org.apache.commons.io.FileUtils;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
 import org.openide.awt.StatusDisplayer;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
@@ -120,6 +122,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     private static final String TEMPORARY_DIR_PREFIX = "caver-analyst-";
     private static final String CAVER_3_DIR = "caver3"; // TODO include from CAVER API
+    /** The time suffixes, '_' and 14 digits, that workspace loads give the folders they extract. */
+    private static final Pattern LOAD_TIME_SUFFIXES = Pattern.compile("(_\\d{14})+$");
+    /** The longest name of an extracted folder, its suffix included (the usual file system limit). */
+    static final int MAX_DATA_FOLDER_NAME = 255;
 
     // Cache for PDB file paths to avoid redundant searches
     private static final Map<String, File> pdbFileCache = new ConcurrentHashMap<>();
@@ -1166,16 +1172,21 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
         log.info("Found " + tempStructureFolders.length + " potential structure folders in " + tempDataRoot.getAbsolutePath());
 
+        // The folders that could not be extracted, with why: the user is told, none is left out silently
+        List<String> notExtracted = new ArrayList<>();
         for (File tempStructureFolder : tempStructureFolders) {
             String structureName = tempStructureFolder.getName();
-            // Basic sanity check - skip ridiculously named folders
-            if (structureName.length() > 50 || structureName.contains("..")) {
+            // Define the target permanent directory with timestamp: one suffix, this load's, however many the folder
+            // brought from earlier loads
+            String permanentName = permanentFolderName(structureName, timestamp);
+            if (!acceptsDataFolder(structureName, permanentName)) {
                 log.warn("Skipping potentially invalid temporary structure folder: " + tempStructureFolder.getAbsolutePath());
+                notExtracted.add(structureName + " (" + (structureName.contains("..")
+                        ? "its name holds \"..\")"
+                        : "its name with this load's time suffix is longer than " + MAX_DATA_FOLDER_NAME + " characters)"));
                 continue;
             }
-
-            // Define the target permanent directory with timestamp
-            File permanentTargetDir = new File(caver3BaseDir, structureName + "_" + timestamp);
+            File permanentTargetDir = new File(caver3BaseDir, permanentName);
 
             log.info("Transferring data for structure '" + structureName + "' from '" + tempStructureFolder.getAbsolutePath() + "' to '" + permanentTargetDir.getAbsolutePath() + "'");
 
@@ -1209,10 +1220,33 @@ public class WorkspaceControllerImpl implements WorkspaceController {
                 // For robustness, we might log and continue, allowing resolution fallback to temp dir.
                 // throw new IOException("Failed transfer for structure: " + structureName, e); // Option 1: Fail fast
                 log.warn("Continuing workspace load despite transfer error for structure: " + structureName); // Option 2: Continue
+                notExtracted.add(structureName + " (" + e.getMessage() + ")");
             }
         }
 
+        if (!notExtracted.isEmpty()) {
+            String message = (notExtracted.size() == 1 ? "The workspace's data folder " : "The workspace's data folders ")
+                    + String.join(", ", notExtracted) + " could not be extracted to " + caver3BaseDir.getAbsolutePath()
+                    + ". The workspace opens without the data they hold.";
+            log.warn(message);
+            DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(message, NotifyDescriptor.WARNING_MESSAGE));
+        }
+
         return permanentStructureDirs;
+    }
+
+    /**
+     * The name a workspace data folder gets in the caver3 folder at a load: its name without the time suffixes that
+     * earlier loads gave it, then this load's suffix. A folder saved after a load so keeps one suffix, whatever the
+     * number of loads and saves.
+     */
+    static String permanentFolderName(String name, String timestamp) {
+        return LOAD_TIME_SUFFIXES.matcher(name).replaceFirst("") + "_" + timestamp;
+    }
+
+    /** Whether a workspace data folder may be extracted under the given name: no "..", and a name the system takes. */
+    static boolean acceptsDataFolder(String name, String permanentName) {
+        return !name.contains("..") && permanentName.length() <= MAX_DATA_FOLDER_NAME;
     }
 
     /**

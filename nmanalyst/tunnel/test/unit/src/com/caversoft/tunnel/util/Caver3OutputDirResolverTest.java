@@ -61,6 +61,58 @@ public class Caver3OutputDirResolverTest {
         assertEquals(newer, Caver3OutputDirResolver.resolve(caver3, stored));
     }
 
+    /**
+     * A run folder saved after a load carries that load's suffix in its stored name; the next load extracts it under
+     * its name without suffixes and its own suffix. A folder of two suffixes, as loads made it before, is found too.
+     */
+    @Test
+    public void resolvesTheFolderALoadMadeOfANameSavedAfterAnEarlierLoad() throws Exception {
+        File root = Files.createTempDirectory("c3r").toFile();
+        File caver3 = mkdir(root, "caver3");
+        File stored = new File("/nonexistent/caver3/out_20260101000000_1cqw_20261025171600");
+
+        File twoSuffixes = mkdir(caver3, "out_20260101000000_1cqw_20261025171600_20261026080000");
+        assertEquals(twoSuffixes, Caver3OutputDirResolver.resolve(caver3, stored));
+
+        File oneSuffix = mkdir(caver3, "out_20260101000000_1cqw_20261026090000");
+        assertEquals(oneSuffix, Caver3OutputDirResolver.resolve(caver3, stored));
+    }
+
+    /** Of several folders of the same run, the one whose last suffix is newest wins, not the one last by name. */
+    @Test
+    public void picksTheNewestLastSuffix() throws Exception {
+        File root = Files.createTempDirectory("c3r").toFile();
+        File caver3 = mkdir(root, "caver3");
+        mkdir(caver3, "out_20260101000000_1cqw_20261026090000_20261025000000");
+        File newest = mkdir(caver3, "out_20260101000000_1cqw_20261026080000");
+        File stored = new File("/nonexistent/caver3/out_20260101000000_1cqw");
+
+        assertEquals(newest, Caver3OutputDirResolver.resolve(caver3, stored));
+    }
+
+    /** Digits that are not a time suffix of 14 belong to the name. */
+    @Test
+    public void digitsThatAreNotASuffixBelongToTheName() throws Exception {
+        File root = Files.createTempDirectory("c3r").toFile();
+        File caver3 = mkdir(root, "caver3");
+        mkdir(caver3, "out_20260101000000_1cqw_20261026080000");
+        File shortDigits = mkdir(caver3, "out_20260101000000_12345_20261026080000");
+
+        assertNull(Caver3OutputDirResolver.resolve(caver3, new File("/nonexistent/caver3/out_20260101000000_1cqw2")));
+        assertEquals(shortDigits,
+                Caver3OutputDirResolver.resolve(caver3, new File("/nonexistent/caver3/out_20260101000000_12345")));
+    }
+
+    /** A stored name that is a step out of the caver3 folder is no run folder. */
+    @Test
+    public void aStepOutOfTheFolderIsNoRunFolder() throws Exception {
+        File root = Files.createTempDirectory("c3r").toFile();
+        File caver3 = mkdir(root, "caver3");
+
+        assertNull(Caver3OutputDirResolver.resolve(caver3, new File("/nonexistent/caver3/..")));
+        assertNull(Caver3OutputDirResolver.resolve(caver3, new File("/nonexistent/caver3/.")));
+    }
+
     @Test
     public void returnsNullWhenNothingMatches() throws Exception {
         File root = Files.createTempDirectory("c3r").toFile();

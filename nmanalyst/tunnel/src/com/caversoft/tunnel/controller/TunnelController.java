@@ -50,6 +50,8 @@ import one.util.streamex.StreamEx;
 import org.apache.commons.io.FileUtils;
 import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
+import org.openide.DialogDisplayer;
+import org.openide.NotifyDescriptor;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.lookup.ServiceProvider;
@@ -1208,6 +1210,25 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                 .filter(tr -> tr.getComputationDirectory() != null) // nulls are tunnels loaded from PDBs
                 .collect(Collectors.toSet());
 
+        // The run folders the save records but cannot find (a load that did not find them, or folders removed since):
+        // the user says once, before anything is written, whether to save without them
+        Set<TunnelResult> missingRuns = caver3Results.stream()
+                .filter(tr -> !tr.getComputationDirectory().isDirectory())
+                .collect(Collectors.toSet());
+        if (!missingRuns.isEmpty()) {
+            List<String> runs = missingRuns.stream()
+                    .map(tr -> tr.getName() + " of " + tr.getStructure().getName()
+                    + " (" + tr.getComputationDirectory().getAbsolutePath() + ")")
+                    .sorted()
+                    .collect(Collectors.toList());
+            if (!saveWithoutMissingRuns(runs)) {
+                throw new IOException("Saving cancelled: the CAVER output folders of " + String.join(", ", runs)
+                        + " are missing");
+            }
+            log.warn("Saving the workspace without the CAVER output of " + String.join(", ", runs)
+                    + ": its folders are missing");
+        }
+
         // rename outputs if needed and copy to temporary CAVER 3 data folder
         File tmpCaver3DataDir = workspaceController.createTempDirectory("data");
         Map<TunnelResult, File> caver3OutDirs = StreamEx.of(caver3Results)
@@ -1225,12 +1246,15 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                         outDirName = Caver3.getUniqueOutDirName(structureName);
                     }
 
-                    // copy CAVER 3 results to temp out directory
+                    // copy CAVER 3 results to temp out directory (a missing folder has nothing to copy: the user chose
+                    // to save without it)
                     File tmpOutDir = FileOperations.safeSub(tmpCaver3DataDir, outDirName);
-                    try {
-                        FileUtils.copyDirectory(outDir, tmpOutDir);
-                    } catch (IOException ex) {
-                        log.error("Failed to save tunnels " + tr.getName() + " in structure " + structureName, ex);
+                    if (!missingRuns.contains(tr)) {
+                        try {
+                            FileUtils.copyDirectory(outDir, tmpOutDir);
+                        } catch (IOException ex) {
+                            log.error("Failed to save tunnels " + tr.getName() + " in structure " + structureName, ex);
+                        }
                     }
 
                     return new File(caver3Dir, outDirName);
@@ -1292,6 +1316,27 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
         }
 
         return storableTunnels;
+    }
+
+    /** The answer that saves a workspace without the CAVER output of the runs whose folders are missing. */
+    private static final String SAVE_WITHOUT_MISSING_RUNS = "Save without them";
+
+    /**
+     * Asks once whether to save the workspace without the CAVER output of the named runs, whose folders are missing:
+     * true to save without it, false to cancel the save. Asked from the save's thread; the dialog shows on the event
+     * thread.
+     */
+    private static boolean saveWithoutMissingRuns(List<String> runs) {
+        String message = (runs.size() == 1
+                ? "The CAVER output folder of this tunnel computation is missing:"
+                : "The CAVER output folders of these tunnel computations are missing:")
+                + "\n\n" + String.join("\n", runs)
+                + "\n\nThe workspace can be saved without it: the tunnels are saved, but a later load cannot rebuild"
+                + " their shapes from CAVER's output. Or the save can be cancelled.";
+        NotifyDescriptor question = new NotifyDescriptor(message, "CAVER output missing",
+                NotifyDescriptor.DEFAULT_OPTION, NotifyDescriptor.WARNING_MESSAGE,
+                new Object[]{SAVE_WITHOUT_MISSING_RUNS, NotifyDescriptor.CANCEL_OPTION}, NotifyDescriptor.CANCEL_OPTION);
+        return SAVE_WITHOUT_MISSING_RUNS.equals(DialogDisplayer.getDefault().notify(question));
     }
 
     @Override
