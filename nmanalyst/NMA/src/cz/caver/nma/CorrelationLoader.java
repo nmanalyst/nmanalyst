@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -86,8 +87,8 @@ public class CorrelationLoader extends AbstractController {
     private static final int PROGRESS_UNITS = 1000;
     private static final int PROGRESS_READ = 800;
 
-    /** Numbers the loads' threads. */
-    private static final AtomicInteger LOAD_THREADS = new AtomicInteger();
+    /** The loads' worker pool: daemon threads, which end after a minute without a load. */
+    private static final ExecutorService LOADS = Executors.newCachedThreadPool(daemonThreads("Correlation-Load"));
     private static final ScheduledExecutorService WATCHDOG
             = Executors.newSingleThreadScheduledExecutor(daemonThreads("Correlation-Load-Watchdog"));
 
@@ -144,9 +145,7 @@ public class CorrelationLoader extends AbstractController {
                     return true;
                 });
         CompletableFuture<Loaded> result = new CompletableFuture<>();
-        // A thread of its own for each load: PropertyController_OLD caches its lookups per thread, so a pooled thread
-        // would keep property objects a later registration of the same property replaced
-        Thread worker = new Thread(() -> {
+        LOADS.execute(() -> {
             AtomicLong lastBatch = new AtomicLong(System.currentTimeMillis());
             AtomicBoolean stallReported = new AtomicBoolean(false);
             ScheduledFuture<?> watchdog = WATCHDOG.scheduleWithFixedDelay(
@@ -171,9 +170,7 @@ public class CorrelationLoader extends AbstractController {
                 watchdog.cancel(false);
                 progress.finish();
             }
-        }, "Correlation-Load-" + LOAD_THREADS.incrementAndGet());
-        worker.setDaemon(true);
-        worker.start();
+        });
         return Promises.from(result);
     }
 
