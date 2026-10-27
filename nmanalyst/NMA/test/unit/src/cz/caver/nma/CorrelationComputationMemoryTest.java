@@ -207,11 +207,14 @@ public class CorrelationComputationMemoryTest {
 
         assertEquals(RecordingDialogs.MESSAGES.toString(), 1, RecordingDialogs.MESSAGES.size());
         String message = RecordingDialogs.MESSAGES.get(0);
-        assertTrue(message, message.startsWith("The correlations were not computed:"));
+        // the dialog's title says the correlations were not computed; the message does not say it again
+        assertTrue(message, message.startsWith("The correlations of "));
+        assertFalse(message, message.contains("not computed"));
         for (Structure refused : new Structure[]{first, second}) {
             assertTrue(message, message.contains("The correlations of " + refused.getName()
                     + " (25 pairs of residues) need about 0 MB of memory (1,800 bytes per pair x 1.5), but only 0 MB of"
-                    + " the 4,096 MB maximum is free. Raise the Maximum Heap Size (Options, General)"));
+                    + " the 4,096 MB maximum is free. Raise the Maximum Heap Size (File > Application Settings >"
+                    + " General) and start NMAnalyst again."));
         }
         assertTrue(CorrelationPairsFixture.chartResults(first).isEmpty());
         assertTrue(CorrelationPairsFixture.chartResults(second).isEmpty());

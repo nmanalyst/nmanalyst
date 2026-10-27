@@ -18,8 +18,8 @@ final class CorrelationMemoryEstimate {
     static final long BYTES_PER_ITEM = 1_800;
     static final double PEAK_FACTOR = 1.5;
 
-    /** The name of the setting a user raises, as the General options show it. */
-    static final String HEAP_SETTING = "Maximum Heap Size (Options, General)";
+    /** The setting a user raises, with the menu path to it, the same on every system. */
+    static final String HEAP_SETTING = "Maximum Heap Size (File > Application Settings > General)";
 
     /** The heap the JVM can still give: its maximum less what is in use. */
     static LongSupplier availableHeap = () -> {

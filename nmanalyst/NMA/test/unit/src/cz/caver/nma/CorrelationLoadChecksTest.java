@@ -457,7 +457,7 @@ public class CorrelationLoadChecksTest {
 
         assertEquals("The correlations of " + structure.getName() + " (52,900 pairs of residues) need about 136 MB of"
                 + " memory (1,800 bytes per pair x 1.5), but only 100 MB of the 4,096 MB maximum is free. Raise the"
-                + " Maximum Heap Size (Options, General) and start NMAnalyst again.",
+                + " Maximum Heap Size (File > Application Settings > General) and start NMAnalyst again.",
                 refusedByTheGate(structure, file).getMessage());
         assertEquals(1, collections.get());
         assertNothingStored(structure);
@@ -531,7 +531,7 @@ public class CorrelationLoadChecksTest {
         assertTrue(failed.getMessage(), failed.getMessage().startsWith("The correlations of " + structure.getName()
                 + " (25 pairs of residues) ran out of memory while they were built"));
         assertTrue(failed.getMessage(), failed.getMessage().endsWith("Nothing was kept. Raise the Maximum Heap Size"
-                + " (Options, General) and start NMAnalyst again."));
+                + " (File > Application Settings > General) and start NMAnalyst again."));
         assertNothingStored(structure);
         assertEquals(25, load(structure, file, () -> true).dataset.size());
     }

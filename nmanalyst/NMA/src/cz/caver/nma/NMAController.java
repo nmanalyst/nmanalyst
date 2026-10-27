@@ -16557,8 +16557,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * compute, each with the check's figures.
      */
     private static void showMemoryRefusals(List<String> refusals) {
-        NotifyDescriptor message = new NotifyDescriptor.Message("The correlations were not computed:\n\n"
-                + String.join("\n\n", refusals), NotifyDescriptor.WARNING_MESSAGE);
+        NotifyDescriptor message = new NotifyDescriptor.Message(String.join("\n\n", refusals),
+                NotifyDescriptor.WARNING_MESSAGE);
         message.setTitle("Correlations not computed");
         DialogDisplayer.getDefault().notifyLater(message);
     }
