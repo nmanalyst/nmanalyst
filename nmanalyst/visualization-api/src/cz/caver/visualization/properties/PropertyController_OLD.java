@@ -119,7 +119,8 @@ public class PropertyController_OLD extends AbstractController {
     }
 
     /**
-     * Registers a new property with proper thread safety.
+     * Registers a new property with proper thread safety. A property of the class already registered under the ID
+     * leaves the registered object in place.
      *
      * @param propertyID the ID under which the property will be registered
      * @param property the property to be registered
@@ -129,6 +130,12 @@ public class PropertyController_OLD extends AbstractController {
 
         writeLock.lock();
         try {
+            GenericProperty registered = registeredProperties.get(propertyID);
+            if (registered != null && registered.getClass() == property.getClass()) {
+                // The same property registered again (its controller built again): the registered object stays, so no
+                // holder of it, a thread's cache or a data item, is left with an object the registry has dropped
+                return;
+            }
             registerPropertyInternal(propertyID, property);
             // Update cache after registration
             propertyCache.put(propertyID, property);
@@ -290,7 +297,8 @@ public class PropertyController_OLD extends AbstractController {
                     return entry.getKey();
                 }
             }
-            throw new IllegalStateException("Property (" + property.getName() + ") not registered.");
+            // The class, not the name: the name is looked up here, so asking for it would come back to this method
+            throw new IllegalStateException("Property (" + property.getClass().getName() + ") not registered.");
         } finally {
             readLock.unlock();
         }
