@@ -16498,16 +16498,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Track completion status
         final AtomicInteger completedTasks = new AtomicInteger(0);
+        final List<String> memoryRefusals = new ArrayList<>();
 
         // Process each structure independently
         for (Structure structure : allowedStructures) {
             processStructureCorrelation(structure,
                     structuresWithChains,
                     results, completedTasks, batchProgress,
-                    batchFuture, onCompleteAll, allowedStructures.size());
+                    batchFuture, onCompleteAll, allowedStructures.size(), memoryRefusals);
+        }
+
+        // One message for the request, naming every structure the memory check refused
+        if (!memoryRefusals.isEmpty()) {
+            showMemoryRefusals(memoryRefusals);
         }
 
         return Promises.from(batchFuture);
+    }
+
+    /**
+     * Tells the user, in one message that does not wait for an answer, whose correlations the memory check refused to
+     * compute, each with the check's figures.
+     */
+    private static void showMemoryRefusals(List<String> refusals) {
+        NotifyDescriptor message = new NotifyDescriptor.Message("The correlations were not computed:\n\n"
+                + String.join("\n\n", refusals), NotifyDescriptor.WARNING_MESSAGE);
+        message.setTitle("Correlations not computed");
+        DialogDisplayer.getDefault().notifyLater(message);
     }
 
     /**
@@ -16522,7 +16539,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             ProgressHandle batchProgress,
             CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture,
             Runnable onCompleteAll,
-            int totalStructures) {
+            int totalStructures,
+            List<String> memoryRefusals) {
 
         // Check if structure is still valid
         if (!isStructureValid(structure)) {
@@ -16589,6 +16607,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (memoryRefusal != null) {
             LOG_NMA.warn("Skipping correlation computation for structure " + structure.getName()
                     + " due to insufficient memory");
+            memoryRefusals.add(memoryRefusal);
             correlationManager.endComputation(structure);
 
             // Update batch progress
