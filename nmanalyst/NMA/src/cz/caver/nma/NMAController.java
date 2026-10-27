@@ -16585,7 +16585,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("  Nresidues: " + matchedResult.getNMAs().getAminoAcidsLen());
 
         // Check memory availability
-        if (!hasEnoughMemoryForComputation(structure)) {
+        String memoryRefusal = memoryRefusalForComputation(structure, requestedChains);
+        if (memoryRefusal != null) {
             LOG_NMA.warn("Skipping correlation computation for structure " + structure.getName()
                     + " due to insufficient memory");
             correlationManager.endComputation(structure);
@@ -16718,12 +16719,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Enhanced memory check for correlation computation
+     * Enhanced memory check for correlation computation, over the structure's computed chains
      */
     private boolean hasEnoughMemoryForComputation(Structure structure) {
+        return memoryRefusalForComputation(structure, getComputedChainsForStructure(structure)) == null;
+    }
+
+    /**
+     * Null when the heap can give the correlation matrix of the structure's given chains, else the message that
+     * refuses it. The matrix holds a pair for every two residues the computation takes, the chains' amino acids
+     * (compCorrs, and the load's check, count them with getChainListResidues), not every residue of the structure.
+     */
+    String memoryRefusalForComputation(Structure structure, List<String> chains) {
         // Every pair of residues is one item of the heat map: the heap a matrix needs, and whether the heap can still
         // give it (after one garbage collection), are those of a matrix loaded from a file
-        int residueCount = structure.getResidueCount();
+        int residueCount = getChainListResidues(structure, chains).size();
         long pairs = (long) residueCount * residueCount;
         String refusal = CorrelationMemoryEstimate.refusal(structure.getName(), pairs);
         boolean sufficient = refusal == null;
@@ -16737,7 +16747,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.warn(refusal);
         }
 
-        return sufficient;
+        return refusal;
     }
 
     /**
