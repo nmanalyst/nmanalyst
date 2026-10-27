@@ -24,7 +24,10 @@ IllegalAccessException errors. Any of these means Java 8 was not the version
 actually used.
 
 Having Java 8 installed is NOT enough - it must be the version that actually
-gets picked up. A newer JDK on the PATH or a global JAVA_HOME can win.
+gets picked up. Unless jdkhome is set (below), the launcher picks a Java itself
+and never reads JAVA_HOME: on Windows one listed in the registry, on Linux the
+first one on the PATH, on macOS whatever the system offers, often nothing
+("Cannot find java"). In each case a newer Java can win.
 
 --- Which Java 8 to install -----------------------------------------
 

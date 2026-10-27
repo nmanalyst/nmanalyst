@@ -6,7 +6,7 @@ and it uses the NetBeans Platform framework. See [www.caver.cz](https://www.cave
 
 ## 1. Status
 
-The `caver_analyst` suite builds NMAnalyst, currently version 1.4, as a macOS application and as a ZIP for Windows; the ZIP also carries a Linux launcher that has not yet been started on a Linux machine (see `caver_analyst/RELEASING.md`). The development takes place on the `release3` branch.
+The `caver_analyst` suite builds NMAnalyst, currently version 1.5, as a macOS application and as a ZIP for Windows; the ZIP also carries a Linux launcher that has not yet been started on a Linux machine (see `caver_analyst/RELEASING.md`). The development takes place on the `release3` branch.
 
 ## 2. Building
 
