@@ -40959,6 +40959,47 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
+    /**
+     * The second pass of a workspace load's restore, for the structure the NMA window shows: the window's list gets the
+     * stored selection, and the window shows the restored set's span.
+     */
+    void showRestoredSelectionInWindow(NMATopComponent ntc, Structure currentlyActiveStructure) {
+        AtomicBoolean loadingComplete = normalModeLoadingCompleteByStructure.get(currentlyActiveStructure);
+        if (loadingComplete != null && loadingComplete.get()) {
+            LOG_NMA.info("Updating testListSel widget for active structure: " + currentlyActiveStructure.getName());
+
+            // Use the stored indices to update the widget
+            Set<Integer> storedIndices = getTestListSelIndexSetByStruct(currentlyActiveStructure);
+            if (storedIndices != null && !storedIndices.isEmpty()) {
+                // Ensure the list has the right content first
+                ntc.withTestListSelListenerDisabled(() -> {
+                    // Load the content for this structure
+                    List<NMA> allModes = getAllModesForAllAvailableModeList(currentlyActiveStructure);
+                    DefaultListModel<NMA> model = (DefaultListModel<NMA>) ntc.getTestListSel().getModel();
+                    model.clear();
+                    allModes.forEach(model::addElement);
+
+                    // Now apply the stored selection
+                    ntc.SETSelectedIndicesTestListSel(storedIndices.toArray(new Integer[0]));
+                });
+
+                LOG_NMA.info("Applied " + storedIndices.size() + " selections to testListSel widget");
+            } else {
+                // No stored indices, use updateTestListSel to calculate them
+                ntc.withTestListSelListenerDisabled(() -> {
+                    ntc.updateTestListSel(currentlyActiveStructure, true);
+                });
+            }
+
+            // Verify the selection was applied
+            //verifyTestListSelSelection(currentlyActiveStructure, ntc);
+
+            // A window built after the restore's events got none of them: it shows the restored set's span, which the
+            // controller already holds, and writes nothing back
+            ntc.showActiveSelectionRange(currentlyActiveStructure);
+        }
+    }
+
     private void updateUIAndActiveModes(StorableNMAResultsAndActiveModes storableNMAResultsAndActiveModes,
             Set<Map.Entry<StorableStructure, Structure>> storableStructuresWithNMAResult,
             Set<Structure> structuresWithFluctuations) {
@@ -41083,36 +41124,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // ONLY when the NMA TopComponent is open (every ntc dereference stays guarded).
                 NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
                 if (ntc != null && currentlyActiveStructure != null && structuresNeedingTestListSync.contains(currentlyActiveStructure)) {
-                    AtomicBoolean loadingComplete = normalModeLoadingCompleteByStructure.get(currentlyActiveStructure);
-                    if (loadingComplete != null && loadingComplete.get()) {
-                        LOG_NMA.info("Updating testListSel widget for active structure: " + currentlyActiveStructure.getName());
-
-                        // Use the stored indices to update the widget
-                        Set<Integer> storedIndices = getTestListSelIndexSetByStruct(currentlyActiveStructure);
-                        if (storedIndices != null && !storedIndices.isEmpty()) {
-                            // Ensure the list has the right content first
-                            ntc.withTestListSelListenerDisabled(() -> {
-                                // Load the content for this structure
-                                List<NMA> allModes = getAllModesForAllAvailableModeList(currentlyActiveStructure);
-                                DefaultListModel<NMA> model = (DefaultListModel<NMA>) ntc.getTestListSel().getModel();
-                                model.clear();
-                                allModes.forEach(model::addElement);
-
-                                // Now apply the stored selection
-                                ntc.SETSelectedIndicesTestListSel(storedIndices.toArray(new Integer[0]));
-                            });
-
-                            LOG_NMA.info("Applied " + storedIndices.size() + " selections to testListSel widget");
-                        } else {
-                            // No stored indices, use updateTestListSel to calculate them
-                            ntc.withTestListSelListenerDisabled(() -> {
-                                ntc.updateTestListSel(currentlyActiveStructure, true);
-                            });
-                        }
-
-                        // Verify the selection was applied
-                        //verifyTestListSelSelection(currentlyActiveStructure, ntc);
-                    }
+                    showRestoredSelectionInWindow(ntc, currentlyActiveStructure);
                 } else {
                     LOG_NMA.info("No open TopComponent or active structure not in sync list - skipping widget update");
                 }

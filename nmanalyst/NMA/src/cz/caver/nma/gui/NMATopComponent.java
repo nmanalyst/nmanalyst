@@ -7092,6 +7092,28 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     }
 
     /**
+     * Shows the span of the structure's active set, as {@link #syncSliderFromActiveSelection} does, for a window built
+     * by a workspace load after the restore's events: the controller already holds that span, so nothing goes back to
+     * it (no range update, no fluctuation sync). The window's memo of the range is what it shows.
+     */
+    public void showActiveSelectionRange(Structure struct) {
+        if (struct == null) {
+            return;
+        }
+
+        int[] span = ModeSelectionMarks.spanFor(activeModeNumbers(struct));
+        if (span != null) {
+            // The maximum first, so that the write does not clamp a span above the form default
+            setMaxModeValueToSliderAndLabel(struct);
+            int[] shown = writeModeRange(span[0], span[1]);
+            nmaController.getInitialLowerSliderValueMapByStruct().put(struct, shown[0]);
+            nmaController.getInitialUpperSliderValueMapByStruct().put(struct, shown[1]);
+        }
+
+        showWarningForActiveSet(struct);
+    }
+
+    /**
      * The mode numbers ({@code NMA.getNumber()}, zero-based) of a structure's active set: the active
      * single mode, else the modes of the active combination, else none. Same precedence as the
      * SNMV header marks (NMAController.refreshHeaderMarks).
