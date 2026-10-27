@@ -54,6 +54,7 @@ import org.openide.DialogDisplayer;
 import org.openide.NotifyDescriptor;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
+import org.openide.util.UserCancelException;
 import org.openide.util.lookup.ServiceProvider;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 
@@ -1222,8 +1223,8 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                     .sorted()
                     .collect(Collectors.toList());
             if (!saveWithoutMissingRuns(runs)) {
-                throw new IOException("Saving cancelled: the CAVER output folders of " + String.join(", ", runs)
-                        + " are missing");
+                throw new UserCancelException("Saving cancelled: the CAVER output folders of "
+                        + String.join(", ", runs) + " are missing");
             }
             log.warn("Saving the workspace without the CAVER output of " + String.join(", ", runs)
                     + ": its folders are missing");

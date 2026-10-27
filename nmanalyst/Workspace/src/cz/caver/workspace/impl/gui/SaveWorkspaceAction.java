@@ -66,10 +66,14 @@ public final class SaveWorkspaceAction implements ActionListener {
 
         // create workspace saving work unit; whether the save succeeded is read by the listener below
         AtomicBoolean succeeded = new AtomicBoolean(false);
+        AtomicBoolean cancelled = new AtomicBoolean(false);
         Runnable r = () -> {
             ph.start();
             if (workspaceController.save(workspaceFile, dlg.includeFiles(), true)) {
                 succeeded.set(true);
+            } else if (workspaceController.isLastSaveCancelled()) {
+                // the user cancelled it in the save's own question: no second message
+                cancelled.set(true);
             } else {
                 JOptionPane.showMessageDialog(dlg, "Saving of workspace to file " + workspaceFile.getPath() + " failed."
                         + (command.equals("terminate") ? " The application stays open." : ""));
@@ -84,8 +88,11 @@ public final class SaveWorkspaceAction implements ActionListener {
                 if (command.equals("terminate")) {
                     LifecycleManager.getDefault().exit();
                 }
+            } else if (cancelled.get()) {
+                // a cancelled save leaves the workspace unsaved, and the application open
+                StatusDisplayer.getDefault().setStatusText("Saving of workspace to file " + workspaceFile.getPath() + " was cancelled.");
             } else {
-                // a failed or cancelled save leaves the workspace unsaved, and the application open
+                // a failed save leaves the workspace unsaved, and the application open
                 StatusDisplayer.getDefault().setStatusText("Saving of workspace to file " + workspaceFile.getPath() + " failed.");
             }
             ph.finish();

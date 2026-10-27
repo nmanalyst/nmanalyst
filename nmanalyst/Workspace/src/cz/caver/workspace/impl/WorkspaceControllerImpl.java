@@ -98,6 +98,7 @@ import org.openide.NotifyDescriptor;
 import org.openide.awt.StatusDisplayer;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
+import org.openide.util.UserCancelException;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.util.lookup.ServiceProviders;
 import org.openide.windows.TopComponent;
@@ -170,6 +171,8 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     private volatile List<String> lastLoadNotRestored = new ArrayList<>();
     private boolean includeInput;
     private boolean saveInProgress;
+    /** Whether the last save ended because the user cancelled it. */
+    private volatile boolean lastSaveCancelled = false;
     /**
      * Flag used to determine whether one or more loaded structures have been
      * internally modified and thus inclusion of input files must be forced.
@@ -231,6 +234,7 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     public boolean save(File file, boolean includeInput, boolean versioned) {
         this.includeInput = includeInput;
         workspaceTempDir = null;
+        lastSaveCancelled = false;
         try {
             // Create temp directory
             workspaceTempDir = Files.createTempDirectory(TEMPORARY_DIR_PREFIX).toFile();
@@ -257,6 +261,11 @@ public class WorkspaceControllerImpl implements WorkspaceController {
             // Save successful
             log.info("Workspace successfully saved to " + file);
             return true;
+        } catch (UserCancelException ex) {
+            // the user cancelled the save in a member's question: nothing was written to the file
+            log.info("Saving of workspace to file " + file + " was cancelled: " + ex.getMessage());
+            lastSaveCancelled = true;
+            return false;
         } catch (Exception ex) {
             reportException(ex);
             return false;
@@ -1456,6 +1465,14 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     @Override
     public boolean isSaveInProgress() {
         return saveInProgress;
+    }
+
+    /**
+     * Whether the last save ended because the user cancelled it (a member asked, and the answer was Cancel): its
+     * {@link #save} returned false, but nothing failed.
+     */
+    public boolean isLastSaveCancelled() {
+        return lastSaveCancelled;
     }
 
     @Override

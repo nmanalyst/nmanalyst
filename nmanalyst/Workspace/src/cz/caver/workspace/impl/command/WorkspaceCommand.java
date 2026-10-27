@@ -86,7 +86,8 @@ public class WorkspaceCommand extends AbstractCommand {
             case SAVE:
                 // with the input files, as the Save Workspace dialog's default
                 boolean success = workspaceController.save(file, true, true);
-                if (!success) {
+                // a save the user cancelled in its own question is no error
+                if (!success && !workspaceController.isLastSaveCancelled()) {
                     setError("Error saving workspace");
                 }
                 break;

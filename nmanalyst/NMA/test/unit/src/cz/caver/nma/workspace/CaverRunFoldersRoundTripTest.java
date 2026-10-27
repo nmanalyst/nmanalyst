@@ -13,6 +13,7 @@ import cz.caver.workspace.LoadContext;
 import cz.caver.workspace.SaveContext;
 import cz.caver.workspace.WorkspaceListener;
 import cz.caver.workspace.impl.StructureDirectoryRegistry;
+import cz.caver.workspace.impl.command.WorkspaceCommand;
 import cz.caver.workspace.impl.gui.SaveWorkspaceAction;
 import java.awt.Dialog;
 import java.io.File;
@@ -53,8 +54,9 @@ import org.openide.util.Lookup;
  * folder name over 50 characters was skipped, so such a structure lost its normal modes and its run at the first load.
  * <p>
  * A save that records a CAVER run whose folder is missing asks once, naming the run, whether to save without it:
- * Cancel leaves the user's file as it was and the workspace unsaved; saving writes the workspace. A workspace whose
- * tunnels came from the stored state, its run folder missing at its load, so still saves.
+ * Cancel leaves the user's file as it was and the workspace unsaved, and reads as cancelled (no second message, no
+ * ERROR in the log), whichever way the save was started; saving writes the workspace. A workspace whose tunnels came
+ * from the stored state, its run folder missing at its load, so still saves.
  * <p>
  * Real files in a home of the test's own: the workspace controller with the loader and the tunnel controller as its
  * members, and the real Save Workspace action where what a user sees is checked. A member of the test writes the
@@ -122,7 +124,8 @@ public class CaverRunFoldersRoundTripTest {
 
     @BeforeClass
     public static void installTheControllers() throws Exception {
-        RoundTrip.install(TunnelController.class, AnsweringDialogs.class);
+        RoundTrip.install(TunnelController.class, AnsweringDialogs.class,
+                FailedSaveIsNotSavedTest.RecordingLifecycleManager.class);
         tunnels = Lookup.getDefault().lookup(TunnelController.class);
         assertNotNull(tunnels);
     }
@@ -207,16 +210,67 @@ public class CaverRunFoldersRoundTripTest {
         Files.write(target.toPath(), before);
         RoundTrip.workspace.setSaved(false);
 
+        int errors = errorLines();
         saveThroughTheAction(target);
         ModalDriver.press(ModalDriver.waitForText("already exists"), "Yes");
-        ModalDriver.press(ModalDriver.waitForText("failed"), "OK");
 
-        assertTrue("the status never named the target", ModalDriver.waitUntil(
-                () -> StatusDisplayer.getDefault().getStatusText().contains(target.getPath())));
-        assertFalse(StatusDisplayer.getDefault().getStatusText().startsWith("Workspace saved"));
+        assertCancelledReadAsCancelled(target, errors);
         assertFalse("the cancelled save marked the workspace saved", RoundTrip.workspace.isSaved());
         assertArrayEquals("the cancelled save changed the user's file", before, Files.readAllBytes(target.toPath()));
         assertOneQuestionNaming("Tunnels 1 of outpcancel (" + missing.getAbsolutePath() + ")");
+    }
+
+    /** Cancel in the save the quit question starts: as cancelled, and the application stays open. */
+    @Test
+    public void cancellingTheSaveTheQuitQuestionStartsLeavesTheApplicationOpen() throws Exception {
+        Structure structure = RoundTrip.open(pdb("outpquit"), "outpquit");
+        File missing = new File(caver3(), RUN + "outpquit");
+        aRun(structure, missing);
+        File target = new File(RoundTrip.folder("saved"), "quit.cws");
+        RoundTrip.workspace.setSaved(false);
+        FailedSaveIsNotSavedTest.RecordingLifecycleManager.EXITS.set(0);
+        int errors = errorLines();
+        members();
+
+        boolean[] closing = {true};
+        SwingUtilities.invokeLater(() -> closing[0] = RoundTrip.workspace.checkWorkspaceSave());
+        ModalDriver.press(ModalDriver.waitForText("Do you want to save workspace before closing?"), "Yes");
+        Dialog save = ModalDriver.waitForTitle("Save Workspace File");
+        ModalDriver.type(save, target.getAbsolutePath());
+        ModalDriver.press(save, "Save");
+
+        assertCancelledReadAsCancelled(target, errors);
+        // the listener that would quit runs after the status; give it the time the status took
+        Thread.sleep(500);
+        assertEquals("the application was asked to quit after the cancelled save", 0,
+                FailedSaveIsNotSavedTest.RecordingLifecycleManager.EXITS.get());
+        assertFalse("the quit question let the application close", closing[0]);
+        assertFalse(RoundTrip.workspace.isSaved());
+        assertFalse(target.exists());
+        assertOneQuestionNaming("Tunnels 1 of outpquit (" + missing.getAbsolutePath() + ")");
+    }
+
+    /** Cancel in a save the console's workspace command starts: no error for the command, and no ERROR logged. */
+    @Test
+    public void cancellingTheConsolesSaveIsNoError() throws Exception {
+        Structure structure = RoundTrip.open(pdb("outpconsole"), "outpconsole");
+        aRun(structure, new File(caver3(), RUN + "outpconsole"));
+        File target = new File(RoundTrip.folder("saved"), "console.cws");
+        RoundTrip.workspace.setSaved(false);
+        int errors = errorLines();
+        members();
+
+        WorkspaceCommand command = new WorkspaceCommand();
+        command.setParameters("save " + target.getAbsolutePath());
+        command.execute();
+
+        assertTrue("the command reports an error: " + command.getError(),
+                command.getError() == null || command.getError().isEmpty());
+        assertEquals("the cancel was logged as an ERROR:\n" + RoundTrip.linesWith("ERROR|"), errors, errorLines());
+        assertTrue(RoundTrip.workspace.isLastSaveCancelled());
+        assertFalse(RoundTrip.workspace.isSaved());
+        assertFalse(target.exists());
+        assertEquals(1, questions());
     }
 
     @Test
@@ -370,6 +424,36 @@ public class CaverRunFoldersRoundTripTest {
             }
         }
         return count;
+    }
+
+    /** The ERROR lines of the application's log so far. */
+    private static int errorLines() {
+        int count = 0;
+        for (String line : RoundTrip.log.lines) {
+            if (line.startsWith("ERROR|")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * A save of the target cancelled in its question reads as cancelled: the status says so, no "failed" message
+     * shows (its dialog would hold the status back until answered), no ERROR is logged since the given count.
+     */
+    private static void assertCancelledReadAsCancelled(File target, int errorsBefore) throws Exception {
+        assertTrue("the status never named the target: " + ModalDriver.showingTitles(), ModalDriver.waitUntil(
+                () -> StatusDisplayer.getDefault().getStatusText().contains(target.getPath())));
+        assertEquals("Saving of workspace to file " + target.getPath() + " was cancelled.",
+                StatusDisplayer.getDefault().getStatusText());
+        for (java.awt.Window w : java.awt.Window.getWindows()) {
+            if (w instanceof Dialog && w.isShowing()) {
+                assertFalse("a dialog shows after the cancel: " + ModalDriver.texts((Dialog) w),
+                        ModalDriver.texts((Dialog) w).toString().contains("failed"));
+            }
+        }
+        assertEquals("the cancel was logged as an ERROR:\n" + RoundTrip.linesWith("ERROR|"), errorsBefore, errorLines());
+        assertTrue(RoundTrip.workspace.isLastSaveCancelled());
     }
 
     private static void assertOneQuestionNaming(String run) {

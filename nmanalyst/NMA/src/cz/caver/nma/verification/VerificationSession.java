@@ -1214,7 +1214,10 @@ final class VerificationSession implements Runnable {
         rec.note("bypassed the Save Workspace dialog: called WorkspaceControllerImpl.save(" + target
                 + ", includeInput=true, versioned=true), which its Save button runs, then setSaved(true) as the action does");
         boolean ok = impl.save(target, true, true);
-        impl.setSaved(true);
+        // as the action does: only a save that succeeded marks the workspace saved (not a failed or cancelled one)
+        if (ok) {
+            impl.setSaved(true);
+        }
         SessionUi.waitFor(() -> !impl.isSaveInProgress(), SAVE_TIMEOUT);
         rec.check(SessionCheck.compare(step, "saved:" + target.getName(), true, ok && target.isFile()));
         if (target.isFile()) {
