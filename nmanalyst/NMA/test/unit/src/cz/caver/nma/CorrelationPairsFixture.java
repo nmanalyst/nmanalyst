@@ -64,9 +64,13 @@ final class CorrelationPairsFixture {
     private CorrelationPairsFixture() {
     }
 
-    static void install() throws Exception {
-        MockServices.setServices(Configuration.class, LogController.class, StructureController.class,
-                DynamicsController.class, TunnelController.class, WorkspaceControllerImpl.class, NMAController.class);
+    /** The controllers, with the given further services (a dialog displayer, for one). */
+    static void install(Class<?>... more) throws Exception {
+        List<Class<?>> services = new ArrayList<>(Arrays.asList(Configuration.class, LogController.class,
+                StructureController.class, DynamicsController.class, TunnelController.class,
+                WorkspaceControllerImpl.class, NMAController.class));
+        services.addAll(Arrays.asList(more));
+        MockServices.setServices(services.toArray(new Class<?>[0]));
         home = Files.createTempDirectory("correlation-pairs").toFile();
         Lookup.getDefault().lookup(Configuration.class).setParameter(Configuration.PARAM_CAVER_HOME_DIR,
                 home.toString());
@@ -180,21 +184,26 @@ final class CorrelationPairsFixture {
         CorrelationsExport.saveCorrelationData(structure, file.getPath(), dataset, controller);
     }
 
-    /** The real loader on the file, then the controller's processing of its result as a workspace load does. */
-    static CorrelationDataset load(Structure structure, File file, boolean processed) throws Exception {
-        CorrelationDataset dataset = new CorrelationLoader().loadCorrelationFile(structure, file)
+    /**
+     * The real loader on the file and, when {@code published}, the controller's publish of what it loaded, as a
+     * workspace load does: the correlation map and the threshold lists reach the controller only with the publish.
+     */
+    static CorrelationDataset load(Structure structure, File file, boolean published) throws Exception {
+        long generation = controller.nextCorrelationGeneration(structure);
+        CorrelationLoader.Loaded loaded = new CorrelationLoader()
+                .load(structure, file, () -> controller.isCurrentCorrelationGeneration(structure, generation))
                 .get(120, TimeUnit.SECONDS);
-        assertNotNull("the loader loaded nothing from " + file, dataset);
-        if (processed) {
-            controller.processComputationResult(dataset, structure, CHAINS);
+        assertNotNull("the loader loaded nothing from " + file, loaded);
+        if (published) {
+            controller.publishLoadedCorrelations(loaded, generation);
         }
-        return dataset;
+        return loaded.dataset;
     }
 
     /**
      * A correlation file as the writer lays it out for a structure of the given size: the given lines "id1 id2 value
-     * flag", and every other pair at 0.0, as in the full matrix the writer writes. (A dataset of fewer than ten items
-     * never finishes loading: DefaultDataset.updateDatasetPropertiesInBatches steps by a tenth of the item count.)
+     * flag", each also the other way round (the writer's matrix is symmetric), and every other pair at 0.0, as in the
+     * full matrix the writer writes.
      */
     static File file(File folder, String name, int residues, String... lines) throws Exception {
         File file = new File(folder, name);
@@ -208,6 +217,13 @@ final class CorrelationPairsFixture {
             given.add(tokens[0] + " " + tokens[1]);
             text.add(line);
         }
+        for (String line : lines) {
+            String[] tokens = line.split(" ");
+            if (!given.contains(tokens[1] + " " + tokens[0])) {
+                given.add(tokens[1] + " " + tokens[0]);
+                text.add(tokens[1] + " " + tokens[0] + " " + tokens[2] + " " + tokens[3]);
+            }
+        }
         for (int i = 0; i < residues; i++) {
             for (int j = 0; j < residues; j++) {
                 if (!given.contains(i + " " + j)) {
@@ -215,6 +231,18 @@ final class CorrelationPairsFixture {
                 }
             }
         }
+        Files.write(file.toPath(), text);
+        return file;
+    }
+
+    /** A correlation file of the writer's header and exactly the given lines "id1 id2 value flag", in their order. */
+    static File rawFile(File folder, String name, int residues, List<String> lines) throws Exception {
+        File file = new File(folder, name);
+        List<String> text = new ArrayList<>(Arrays.asList(
+                "# Cross-correlation matrix of normal modes from NMAnalyst",
+                "# Matrix size: " + residues,
+                "# Format: Residue1 Residue2 CorrelationValue within8Angstroms"));
+        text.addAll(lines);
         Files.write(file.toPath(), text);
         return file;
     }

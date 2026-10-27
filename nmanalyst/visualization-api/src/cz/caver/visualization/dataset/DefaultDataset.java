@@ -256,16 +256,15 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         AtomicBoolean changed = new AtomicBoolean(false);
-        List<T> addedItems = new ArrayList<>();
+        List<T> addedItems = new ArrayList<>(items.size());
 
         // Pre-process items - precache properties
         preProcessBatchItems(items);
 
-        // Process each item, tracking which ones are added
+        // Process each item, tracking which ones are added; they join the main collection after the loop, in one
+        // addAll: data is a copy-on-write list, so each add would copy every item already held
         for (T item : items) {
             if (!contains(item)) {
-                // Add to main collection
-                data.add(item);
                 if (item.isVisible()) {
                     visibleItems.add(item);
                 }
@@ -283,6 +282,9 @@ public class DefaultDataset<T extends IDataItem_OLD> extends NotificationBroadca
         }
 
         if (changed.get()) {
+            // Add to main collection, in the items' order
+            data.addAll(addedItems);
+
             // Update lookup table
             updateLookupTable(addedItems, true);
 

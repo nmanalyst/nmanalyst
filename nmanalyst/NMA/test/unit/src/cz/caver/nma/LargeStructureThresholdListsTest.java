@@ -76,13 +76,13 @@ public class LargeStructureThresholdListsTest {
         assertEquals(percentile(negative, controller.getCorrelationThresholdNegSetVariable()),
                 controller.getCorrelationThresholdNeg(structure), 0f);
 
-        // The loader builds the lists while it parses; its dataset may be cut short by the loader's 30-second limit,
-        // so the controller's processing of that dataset is not part of this check.
+        // The load of the written file, published whole
         File file = new File(folder.getRoot(), "large_corr.dat");
         CorrelationPairsFixture.write(structure, computed, file);
         loaded = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(RESIDUES), NONE);
         NMAResult loadedResult = CorrelationPairsFixture.modes(loaded);
-        CorrelationPairsFixture.load(loaded, file, false);
+        CorrelationDataset loadedHeatMap = CorrelationPairsFixture.load(loaded, file, true);
+        assertEquals((long) RESIDUES * RESIDUES, loadedHeatMap.size());
 
         List<Float> loadedPositive = positiveListOfChainA(loadedResult);
         List<Float> loadedNegative = negativeListOfChainA(loadedResult);

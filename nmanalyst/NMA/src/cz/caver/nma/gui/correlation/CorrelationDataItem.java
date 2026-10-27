@@ -33,4 +33,18 @@ public class CorrelationDataItem extends DefaultDataItem_OLD {
         return correlation;
     }
 
+    /**
+     * The pair's own id, from its row and column residues: one item per pair of a structure, the same at every load.
+     * A dataset refuses an item whose id it already holds, so an id from the identity hash (the default, which two
+     * items can share) could drop a pair.
+     */
+    @Override
+    public String getDataItemID() {
+        if (rowResidue == null || columnResidue == null
+                || rowResidue.getResidue() == null || columnResidue.getResidue() == null) {
+            return super.getDataItemID();
+        }
+        return "CorrelationDataItem_" + rowResidue.getResidue().getId() + "_" + columnResidue.getResidue().getId();
+    }
+
 }

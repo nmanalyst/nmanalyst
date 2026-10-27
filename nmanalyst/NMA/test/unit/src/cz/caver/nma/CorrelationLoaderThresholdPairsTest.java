@@ -73,7 +73,7 @@ public class CorrelationLoaderThresholdPairsTest {
         made.add(structure);
         result = CorrelationPairsFixture.modes(structure);
         File file = CorrelationPairsFixture.file(folder.getRoot(), "five_corr.dat", 5, lines);
-        return CorrelationPairsFixture.load(structure, file, false);
+        return CorrelationPairsFixture.load(structure, file, true);
     }
 
     private Residue residue(int i) {
@@ -105,8 +105,8 @@ public class CorrelationLoaderThresholdPairsTest {
         assertEquals(0.4f, heatMapValue(heatMap, residue(0), residue(2)), 0f);
         assertEquals(0.4, corrMapValue(result, residue(0), residue(2)), 0.0);
         assertEquals(-0.3f, heatMapValue(heatMap, residue(0), residue(4)), 0f);
-        assertEquals(Collections.singletonList(0.4f), positiveList(result));
-        assertEquals(Collections.singletonList(-0.3f), negativeList(result));
+        assertEquals(Arrays.asList(0.4f, 0.4f), positiveList(result));
+        assertEquals(Arrays.asList(-0.3f, -0.3f), negativeList(result));
     }
 
     @Test
@@ -118,7 +118,7 @@ public class CorrelationLoaderThresholdPairsTest {
 
         assertEquals(1.0f, heatMapValue(heatMap, residue(0), residue(0)), 0f);
         assertEquals(1.0, corrMapValue(result, residue(0), residue(0)), 0.0);
-        assertEquals(Collections.singletonList(0.4f), positiveList(result));
+        assertEquals(Arrays.asList(0.4f, 0.4f), positiveList(result));
     }
 
     /**
@@ -136,7 +136,7 @@ public class CorrelationLoaderThresholdPairsTest {
         assertEquals(0.7f, heatMapValue(heatMap, residue(0), residue(3)), 0f);
         assertEquals(0.7, corrMapValue(result, residue(0), residue(3)), 0.0);
         assertEquals(-0.8f, heatMapValue(heatMap, residue(3), residue(4)), 0f);
-        assertEquals(Collections.singletonList(0.4f), positiveList(result));
+        assertEquals(Arrays.asList(0.4f, 0.4f), positiveList(result));
         assertTrue(negativeList(result).isEmpty());
 
         // Through the computation: such a residue's pairs are written and loaded as 0.0 and listed nowhere.

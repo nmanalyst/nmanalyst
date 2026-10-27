@@ -1026,6 +1026,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private HashMap<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = new HashMap<>();
     private final HashMap<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = new HashMap<>();
 
+    /**
+     * Each structure's correlation generation, raised by every correlation load and computation started for it: a
+     * load publishes only while its generation is the structure's newest.
+     */
+    private final Map<Structure, AtomicLong> correlationGenerationByStruct = new ConcurrentHashMap<>();
+
+    /**
+     * The correlation file a workspace brought, for each structure whose load of it has not published: from the
+     * load's start, and after a failed or refused load. A save writes this file for a structure without correlations.
+     */
+    private final Map<Structure, File> workspaceCorrelationFileByStruct = new ConcurrentHashMap<>();
+
     private final Map<Atom, Vector3f> sphereDispMap = new ConcurrentHashMap<>();
     private final Map<Vector4f, List<Atom>> sphereAtomMap = new ConcurrentHashMap<>();
 
@@ -16527,6 +16539,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
+        // A correlation load still running for the structure must not publish over this computation
+        nextCorrelationGeneration(structure);
+
         // CRITICAL FIX: Get the chains we're computing correlation for FIRST
         List<String> requestedChains = structureChainsMap.get(structure);
         if (requestedChains == null || requestedChains.isEmpty()) {
@@ -16706,37 +16721,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Enhanced memory check for correlation computation
      */
     private boolean hasEnoughMemoryForComputation(Structure structure) {
-        // Get residue count as a proxy for computation size
+        // Every pair of residues is one item of the heat map: the heap a matrix needs, and whether the heap can still
+        // give it (after one garbage collection), are those of a matrix loaded from a file
         int residueCount = structure.getResidueCount();
-
-        // Simple heuristic: memory needed is roughly proportional to residue count squared
-        // For correlation matrix: residueCount × residueCount × 8 bytes (double precision)
-        // Plus overhead for data structures
-        long estimatedMemoryNeeded = (long) residueCount * residueCount * 16; // Conservative estimate
-
-        // Add overhead for data structures (20% buffer)
-        estimatedMemoryNeeded = (long) (estimatedMemoryNeeded * 1.2);
-
-        // Check available memory
-        Runtime runtime = Runtime.getRuntime();
-        long maxMemory = runtime.maxMemory();
-        long allocatedMemory = runtime.totalMemory();
-        long freeMemory = runtime.freeMemory();
-        long availableMemory = maxMemory - allocatedMemory + freeMemory;
-
-        // Need enough free memory with some safety margin
-        boolean sufficient = availableMemory > estimatedMemoryNeeded * 1.5;
+        long pairs = (long) residueCount * residueCount;
+        String refusal = CorrelationMemoryEstimate.refusal(structure.getName(), pairs);
+        boolean sufficient = refusal == null;
 
         LOG_NMA.info("Memory check for structure " + structure.getName()
                 + " (" + residueCount + " residues): "
-                + "Need ~" + (estimatedMemoryNeeded / (1024 * 1024)) + "MB, "
-                + "Available: " + (availableMemory / (1024 * 1024)) + "MB, "
+                + "Need ~" + (CorrelationMemoryEstimate.requiredBytes(pairs) / (1024 * 1024)) + "MB, "
+                + "Available: " + (CorrelationMemoryEstimate.availableHeap.getAsLong() / (1024 * 1024)) + "MB, "
                 + "Sufficient: " + sufficient);
-
-        // If memory is tight but computation is still possible, suggest garbage collection
-        if (sufficient && availableMemory < estimatedMemoryNeeded * 3) {
-            LOG_NMA.info("Memory is sufficient but limited - suggesting garbage collection");
-            System.gc();
+        if (!sufficient) {
+            LOG_NMA.warn(refusal);
         }
 
         return sufficient;
@@ -30425,6 +30423,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure removedStructure = e.getStructure();
         // First, so every later step here and any concurrent background task sees it.
         markStructureRemoved(removedStructure);
+        // a correlation load still running for it publishes nothing, and a save has no file to keep for it
+        nextCorrelationGeneration(removedStructure);
+        workspaceCorrelationFileByStruct.remove(removedStructure);
 
         beforeStructureRemoval(removedStructure);
 
@@ -31860,7 +31861,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Map<Structure, Map.Entry<String, File>> returnedFileMap,
             WorkspaceController workspaceController,
             SaveContext context,
-            String sharedTimestamp) {
+            String sharedTimestamp,
+            Map<Structure, File> keptCorrelationFiles) {
 
         Map<T, File> resultOutDirs = new HashMap<>();
         String timestamp = sharedTimestamp;
@@ -31966,8 +31968,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Exporting correlation result for " + structureName + " to " + dataFile.getAbsolutePath());
 
                 try {
+                    File keptFile = keptCorrelationFiles.get(structure);
                     Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                    if (nmaResult.isPresent()) {
+                    if (keptFile != null) {
+                        // the workspace's own correlation file, not published: saved as it was read
+                        Files.copy(keptFile.toPath(), dataFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        trackExportedFile(exportedFiles, structureName, "corr", dataFile);
+                        filesToInclude.add(dataFile);
+                        processedFiles.add(fileTypeKey);
+                        LOG_NMA.info("Saved the workspace correlation file of " + structureName + ", not loaded, from "
+                                + keptFile.getAbsolutePath());
+                    } else if (nmaResult.isPresent()) {
                         CorrelationsExport.saveCorrelationData(
                                 structure,
                                 dataFile.getAbsolutePath(),
@@ -33078,6 +33089,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         LOG_NMA.info("Collected " + nmaCorrelationResults.size() + " correlation results for saving");
 
+        // A structure whose workspace correlation file has not been published (its load runs, or did not finish)
+        // keeps that file: it is saved as the structure's correlations, as it was read
+        Map<Structure, File> keptCorrelationFiles = keptCorrelationFiles(nmaCorrelationResults);
+        Map<Structure, NMACorrelationResult> keptCorrelationResults = new HashMap<>();
+        for (Structure structure : keptCorrelationFiles.keySet()) {
+            NMACorrelationResult keptCorrRes = new NMACorrelationResult(generateNMACorrelationResultId(), structure);
+            nmaCorrelationResults.add(keptCorrRes);
+            keptCorrelationResults.put(structure, keptCorrRes);
+        }
+
         // Get all the FluctuationResults -- Placeholder here, only used for computing directory of structural alignment
         Set<NMAFluctuationResult> nmaFluctuationResults = getAllStructureWithFluctuationResult();
 
@@ -33136,10 +33157,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Pass the shared timestamp to all calls
-        Map<NMAResult, File> nmaResultOutDirs = processNMAResultsGeneric(nmaResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
-        Map<NMACorrelationResult, File> nmaCorrelationResultOutDirs = processNMAResultsGeneric(nmaCorrelationResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
-        Map<SingleNMAChartResult, File> singleNMAChartResultOutDirs = processNMAResultsGeneric(singleNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
-        Map<CombineNMAChartResult, File> combineNMAChartResultOutDirs = processNMAResultsGeneric(combineNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp);
+        Map<NMAResult, File> nmaResultOutDirs = processNMAResultsGeneric(nmaResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp, keptCorrelationFiles);
+        Map<NMACorrelationResult, File> nmaCorrelationResultOutDirs = processNMAResultsGeneric(nmaCorrelationResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp, keptCorrelationFiles);
+        Map<SingleNMAChartResult, File> singleNMAChartResultOutDirs = processNMAResultsGeneric(singleNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp, keptCorrelationFiles);
+        Map<CombineNMAChartResult, File> combineNMAChartResultOutDirs = processNMAResultsGeneric(combineNMAChartResults, tmpNMADataDir, returnedFileMap, workspaceController, context, sharedTimestamp, keptCorrelationFiles);
 
         // Validate that all structures have been processed
         Set<String> allStructureNames = structureController.getStructures().stream()
@@ -33288,6 +33309,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     storableCorrelations.createRelativePath(storableCorrelations.computationDirectory);
                     LOG_NMA.info("Created relative path for correlations of " + structure.getName()
                             + ": " + storableCorrelations.relativeComputationPath);
+                }
+            }
+            if (storableCorrelations.computationDirectory == null && keptCorrelationResults.containsKey(structure)) {
+                // the kept file was saved where an exported one is, and the next load reads it from there
+                storableCorrelations.computationDirectory = nmaCorrelationResultOutDirs.get(keptCorrelationResults.get(structure));
+                if (storableCorrelations.computationDirectory != null) {
+                    storableCorrelations.createRelativePath(storableCorrelations.computationDirectory);
+                    LOG_NMA.info("Correlations of " + structure.getName() + " saved from the workspace's own file: "
+                            + storableCorrelations.relativeComputationPath);
                 }
             }
 
@@ -35810,6 +35840,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         fluctuationComputationStates.clear();
         myMassValuesMapByStruct.clear();
         normalModeLoadingCompleteByStructure.clear();
+        // the previous workspace's correlation files are not this one's to save
+        workspaceCorrelationFileByStruct.clear();
 
         // Clear the computed chain lists that map files to chains
         if (computedForChainFileListMap != null) {
@@ -44808,105 +44840,161 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .anyMatch(this::isCorrelationToggleOn);
     }
 
+    /**
+     * Loads a workspace's correlation file for a structure: built off the event thread, checked whole, and published
+     * once, only while it is the structure's newest correlation load or computation and the structure is still
+     * loaded. The file is kept for a save from here until the publish (and after a load that failed). A load that
+     * failed says so in a message naming the structure and the reason.
+     */
     public void loadCorrelationFileFromWs(File file, Structure structure) {
-        CorrelationLoader loader = new CorrelationLoader();
-
-        // Create a dedicated progress handle that we'll manage ourselves
-        final ProgressHandle loadingProgress = ProgressHandleFactory.createHandle(
-                "Loading correlation file for " + structure.getName(),
-                () -> true);
-        loadingProgress.start();
-
-        // Track the active promise for this structure
-        final Promise<CorrelationDataset> activePromise;
-
-        // Store the structure explicitly to use later
-        final Structure targetStructure = structure;
-
-        // Invoke the computation
-        activePromise = loader.loadCrossCorrelationAsync(structure, file, result -> {
-            // Re-enable the GUI components regardless of the loading outcome
+        long generation = nextCorrelationGeneration(structure);
+        workspaceCorrelationFileByStruct.put(structure, file);
+        CorrelationLoader.Control control = () -> isCurrentCorrelationGeneration(structure, generation);
+        new CorrelationLoader().load(structure, file, control).whenComplete((loaded, failure) -> {
             WindowManager.getDefault().invokeWhenUIReady(() -> {
+                // Re-enable the GUI components regardless of the loading outcome
                 NMATopComponent nmatp2 = (NMATopComponent) WindowManager.getDefault().findTopComponent("NMATopComponent");
                 if (nmatp2 != null) {
                     nmatp2.setGUIEnabled(true, false, false);
                 }
+                if (failure == null) {
+                    publishLoadedCorrelations(loaded, generation);
+                } else {
+                    reportCorrelationLoadFailure(structure, file, failure);
+                }
             });
         });
+    }
 
-        // CRITICAL: Add timeout to ensure promise completion
-        ScheduledExecutorService timeoutExecutor = Executors.newSingleThreadScheduledExecutor();
-        timeoutExecutor.schedule(() -> {
-            if (!activePromise.isDone()) {
-                LOG_NMA.warn("Force completing correlation promise after timeout for " + structure.getName());
-                try {
-                    // Finish our tracked progress handle
-                    loadingProgress.finish();
-                } catch (Exception e) {
-                    // Ignore errors in cleanup attempt
-                }
+    /** Starts a new correlation generation for the structure and returns it. */
+    long nextCorrelationGeneration(Structure structure) {
+        return correlationGenerationByStruct.computeIfAbsent(structure, s -> new AtomicLong()).incrementAndGet();
+    }
+
+    /**
+     * Whether the generation is still the structure's newest, and the structure not removed (read from any thread:
+     * the removals are recorded by id, see RemovedStructures).
+     */
+    boolean isCurrentCorrelationGeneration(Structure structure, long generation) {
+        AtomicLong current = correlationGenerationByStruct.get(structure);
+        return current != null && current.get() == generation && !isStructureRemoved(structure);
+    }
+
+    /**
+     * Publishes a loaded correlation matrix, on the event thread: its correlation map and threshold lists under the
+     * structure's chart result, then the dataset through processComputationResult, as a computation's. Nothing is
+     * published when a newer load or computation started, or the structure was removed. When processComputationResult
+     * fails before it stores the dataset, the maps go back to what they held; when it fails after, the whole matrix
+     * stays. Either failure is told.
+     */
+    void publishLoadedCorrelations(CorrelationLoader.Loaded loaded, long generation) {
+        Structure structure = loaded.structure;
+        if (!isCurrentCorrelationGeneration(structure, generation)) {
+            LOG_NMA.info("Not publishing the correlations of " + structure.getName() + " loaded from "
+                    + loaded.file.getName() + ": a newer load or computation started, or the structure was removed");
+            return;
+        }
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        if (!nmaResult.isPresent()) {
+            reportCorrelationLoadFailure(structure, loaded.file, new CorrelationLoadException(
+                    CorrelationLoadException.Kind.FAILED, "The correlations of " + structure.getName()
+                    + " were not loaded: its normal modes are no longer loaded."));
+            return;
+        }
+        NMAsCorrelationChartResult chartResult = getNMAsCorrelationChartResult(nmaResult.get().getNMAs(), structure, loaded.chains);
+        Map<Residue, Map<Residue, Double>> previousMap = corrMapByStruct.get(chartResult);
+        List<Float> previousPositive = corrListPosMapByStruct.get(chartResult);
+        List<Float> previousNegative = corrListNegMapByStruct.get(chartResult);
+        corrMapByStruct.put(chartResult, loaded.correlationMap);
+        corrListPosMapByStruct.put(chartResult, loaded.positiveThresholdList);
+        corrListNegMapByStruct.put(chartResult, loaded.negativeThresholdList);
+        try {
+            processComputationResult(loaded.dataset, structure, loaded.chains);
+        } catch (RuntimeException ex) {
+            String reason = ex.getMessage() != null ? ex.getMessage() : ex.toString();
+            boolean stored;
+            synchronized (precomputedCorrelationDatasetByStruct) {
+                stored = precomputedCorrelationDatasetByStruct.get(chartResult) == loaded.dataset;
             }
-            timeoutExecutor.shutdown();
-        }, 180, TimeUnit.SECONDS);  // 3 minute hard timeout
-
-        activePromise.whenComplete((r, t) -> {
-            timeoutExecutor.shutdown();
-
-            // Always finish the progress handle
-            try {
-                loadingProgress.finish();
-            } catch (Exception e) {
-                LOG_NMA.warn("Error finishing progress handle: " + e.getMessage());
+            if (!stored) {
+                // the matrix stays unpublished: the maps go back to what they held
+                restore(corrMapByStruct, chartResult, previousMap);
+                restore(corrListPosMapByStruct, chartResult, previousPositive);
+                restore(corrListNegMapByStruct, chartResult, previousNegative);
+                reportCorrelationLoadFailure(structure, loaded.file, new CorrelationLoadException(
+                        CorrelationLoadException.Kind.FAILED, "The correlations of " + structure.getName()
+                        + " were not loaded: " + reason, ex));
+                return;
             }
+            // the whole matrix is in the cache, with its maps: it stays, and the failure that followed is told
+            reportCorrelationLoadFailure(structure, loaded.file, new CorrelationLoadException(
+                    CorrelationLoadException.Kind.FAILED, "The correlations of " + structure.getName()
+                    + " were loaded, but showing them failed: " + reason, ex));
+        }
+        workspaceCorrelationFileByStruct.remove(structure, loaded.file);
+        LOG_NMA.info("Published " + loaded.dataset.size() + " correlations of " + structure.getName() + " loaded from "
+                + loaded.file.getAbsolutePath());
+    }
 
-            // Handle successful completion or non-interrupted failure
-            if (t == null) { // No error occurred
-                if (r != null) {
-                    // Process the result using the established workflow method
-                    WindowManager.getDefault().invokeWhenUIReady(() -> {
-                        try {
-                            // Make sure lookup table is valid
-                            loader.ensureLookupTableValid(r);
+    private static <K, V> void restore(Map<K, V> map, K key, V previous) {
+        if (previous == null) {
+            map.remove(key);
+        } else {
+            map.put(key, previous);
+        }
+    }
 
-                            // Important: Use the same method as direct computation
-                            // This ensures all the same setup happens
-                            // Get chains for this structure
-                            Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(targetStructure);
-                            List<String> chains = nmaResult.isPresent()
-                                    ? nmaResult.get().getNMAs().getComputedForChainList()
-                                    : null;
+    /**
+     * Tells the user that a structure's correlations were not loaded, and why: a dialog and the status line. A load
+     * replaced by a newer one is only logged; a cancelled one is told on the status line.
+     */
+    void reportCorrelationLoadFailure(Structure structure, File file, Throwable failure) {
+        Throwable cause = failure;
+        while (cause instanceof CompletionException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        CorrelationLoadException.Kind kind = cause instanceof CorrelationLoadException
+                ? ((CorrelationLoadException) cause).getKind() : CorrelationLoadException.Kind.FAILED;
+        String message = cause instanceof CorrelationLoadException ? cause.getMessage()
+                : "The correlations of " + structure.getName() + " were not loaded from " + file.getName() + ": " + cause;
+        if (kind == CorrelationLoadException.Kind.STALE) {
+            LOG_NMA.info(message);
+            return;
+        }
+        if (cause.getCause() != null) {
+            LOG_NMA.warn(message + " (" + file.getAbsolutePath() + ")", cause.getCause());
+        } else {
+            LOG_NMA.warn(message + " (" + file.getAbsolutePath() + ")");
+        }
+        StatusDisplayer.getDefault().setStatusText(message);
+        if (kind == CorrelationLoadException.Kind.FAILED) {
+            Dialogs.showMessageDialog(message, "Correlations not loaded", NotifyDescriptor.ERROR_MESSAGE);
+        }
+    }
 
-                            // Call with explicit chains ✓
-                            processComputationResult(r, targetStructure, chains);
-
-                            // Log the successful processing
-                            LOG_NMA.info("Processed workspace correlation data for structure: "
-                                    + targetStructure.getName() + ", dataset size: " + r.size());
-                        } catch (Exception e) {
-                            LOG_NMA.error("Error processing workspace correlation data for structure: "
-                                    + targetStructure.getName(), e);
-                        }
-                    });
-                }
-            } else {
-                // Check if the exception is InterruptedException or wraps one
-                Throwable rootCause = t;
-                while (rootCause instanceof CompletionException && rootCause.getCause() != null) {
-                    rootCause = rootCause.getCause();
-                }
-                if (rootCause instanceof InterruptedException) {
-                    // Specific handling for InterruptedException
-                    LOG_NMA.warn("Operation was interrupted.");
-                } else {
-                    // General error handling
-                    LOG_NMA.error("An error occurred: " + t.getMessage());
-                }
+    /**
+     * The workspace correlation file of each loaded structure that has no correlations to export, for a save: its
+     * load has not published (it runs, or did not finish), and the save writes the file as it was read.
+     */
+    Map<Structure, File> keptCorrelationFiles(Set<NMACorrelationResult> correlationResults) {
+        Set<Structure> withCorrelations = new HashSet<>();
+        for (NMACorrelationResult result : correlationResults) {
+            withCorrelations.add(result.getStructure());
+        }
+        Map<Structure, File> kept = new HashMap<>();
+        for (Map.Entry<Structure, File> entry : workspaceCorrelationFileByStruct.entrySet()) {
+            Structure structure = entry.getKey();
+            File file = entry.getValue();
+            if (withCorrelations.contains(structure) || !structureController.getStructures().contains(structure)) {
+                continue;
             }
-        })
-                .exceptionally(t -> {
-                    // Already handled in whenComplete
-                    return null;
-                });
+            if (!file.isFile()) {
+                LOG_NMA.warn("The workspace correlation file of " + structure.getName() + " is gone: " + file.getAbsolutePath());
+                continue;
+            }
+            kept.put(structure, file);
+        }
+        return kept;
     }
 
     /**
