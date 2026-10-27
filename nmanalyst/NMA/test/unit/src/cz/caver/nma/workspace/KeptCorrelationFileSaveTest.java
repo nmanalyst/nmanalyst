@@ -1,7 +1,9 @@
 package cz.caver.nma.workspace;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.primary.Residue;
+import cz.caver.nma.CorrelationSticksFlow;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.StorableCorrelations;
 import cz.caver.nma.StorableNMAResultsAndActiveModes;
@@ -29,8 +31,10 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import javax.swing.SwingUtilities;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -50,6 +54,10 @@ import org.openide.util.Lookup;
  * save made while the load runs, or after it failed, writes the file as it was read, where an exported one is written,
  * and records the folder the next load reads it from. Once the load has published, the save exports the loaded
  * correlations instead.
+ * <p>
+ * A load the memory check refuses is such a failed load: the save keeps the workspace's file and its sticks setting,
+ * since the refusal belongs to this computer. A click the computation's memory check then refuses turns the sticks
+ * off, and the save writes them off beside the same file; without a workspace file, the save writes them off alone.
  *
  * <p>Real files in a home of the test's own: a structure file read by the loader, the correlation files, and the
  * workspace saved by the workspace controller with the loader and the application's NMAController as its members. The
@@ -156,7 +164,112 @@ public class KeptCorrelationFileSaveTest {
     @After
     public void emptyTheSession() throws Exception {
         Controller.hold = null;
+        if (heapBefore != null) {
+            heapHook("availableHeap").set(null, heapBefore);
+            heapBefore = null;
+        }
         RoundTrip.clearSession();
+    }
+
+    private static LongSupplier heapBefore;
+
+    private static Field heapHook(String name) throws Exception {
+        Field f = Class.forName("cz.caver.nma.CorrelationMemoryEstimate").getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /** The heap the memory checks see as free, until the test ends. */
+    private static void freeHeap(long bytes) throws Exception {
+        if (heapBefore == null) {
+            heapBefore = (LongSupplier) heapHook("availableHeap").get(null);
+        }
+        LongSupplier free = () -> bytes;
+        heapHook("availableHeap").set(null, free);
+    }
+
+    /** The sticks setting the last save stored for its one structure. */
+    private static Boolean savedSticks() {
+        StorableNMAResultsAndActiveModes saved = (StorableNMAResultsAndActiveModes) nma.saved;
+        assertEquals(1, saved.correlations.size());
+        return saved.correlations.values().iterator().next().correlationStrategyButton1State;
+    }
+
+    /**
+     * A load the memory check refuses, of a workspace saved with its sticks on: a save writes the workspace's own
+     * correlation file, as it was read, and the sticks on, as the workspace had them.
+     */
+    @Test
+    public void aSaveAfterALoadTheMemoryCheckRefusedKeepsTheWorkspace() throws Exception {
+        String name = "keptrefused";
+        Structure structure = aStructureWithNormalModes(name);
+        File file = correlationFile(name, matrix(structure));
+        // as the load sets the sticks from the workspace before it reads the file
+        SwingUtilities.invokeAndWait(() -> nma.setCorrelationStickBooleanStructMap(structure, true));
+        freeHeap(0);
+
+        nma.loadCorrelationFileFromWs(file, structure);
+        assertTrue("the refused load was not told", ModalDriver.waitUntil(() -> !RecordingDialogs.MESSAGES.isEmpty()));
+        assertTrue(RecordingDialogs.MESSAGES.get(0), RecordingDialogs.MESSAGES.get(0).contains("Maximum Heap Size"));
+
+        File saved = save(name, "after-refusal");
+        assertArrayEquals(Files.readAllBytes(file.toPath()), savedCorrelationFile(saved, name));
+        assertRecordedFolder(structure, name);
+        assertEquals(Boolean.TRUE, savedSticks());
+        assertTrue("the refused load turned the sticks off", nma.isCorrelationToggleOn(structure));
+    }
+
+    /**
+     * A click the computation's memory check refuses, with no correlations before it: a save writes the sticks off, as
+     * the buttons show them, and no correlation file.
+     */
+    @Test
+    public void aSaveAfterARefusedClickStoresTheSticksOff() throws Exception {
+        String name = "refusedclick";
+        Structure structure = aStructureWithNormalModes(name);
+        freeHeap(0);
+        Lookup.getDefault().lookup(StructureController.class).getActiveStructures().add(structure);
+
+        SwingUtilities.invokeAndWait(() -> new CorrelationSticksFlow(nma).apply(Collections.singleton(structure), true,
+                () -> {
+                }));
+        assertTrue("the refused computation was not told", ModalDriver.waitUntil(() -> RecordingDialogs.MESSAGES.size() == 1));
+        assertTrue("the sticks stayed on after the refused click", ModalDriver.waitUntil(() -> !nma.isCorrelationToggleOn(structure)));
+
+        File saved = save(name, "after-refused-click");
+        assertEquals(Boolean.FALSE, savedSticks());
+        assertEquals(null, savedCorrelationFile(saved, name));
+        Lookup.getDefault().lookup(StructureController.class).getActiveStructures().remove(structure);
+    }
+
+    /**
+     * A refused load, then a click the computation's memory check refuses: the sticks go off, and a save writes them
+     * off beside the workspace's own correlation file, still as it was read.
+     */
+    @Test
+    public void aSaveAfterARefusedLoadAndARefusedClickKeepsTheFileWithTheSticksOff() throws Exception {
+        String name = "keptclicked";
+        Structure structure = aStructureWithNormalModes(name);
+        File file = correlationFile(name, matrix(structure));
+        SwingUtilities.invokeAndWait(() -> nma.setCorrelationStickBooleanStructMap(structure, true));
+        freeHeap(0);
+        nma.loadCorrelationFileFromWs(file, structure);
+        assertTrue("the refused load was not told", ModalDriver.waitUntil(() -> RecordingDialogs.MESSAGES.size() == 1));
+        Lookup.getDefault().lookup(StructureController.class).getActiveStructures().add(structure);
+
+        SwingUtilities.invokeAndWait(() -> new CorrelationSticksFlow(nma).apply(Collections.singleton(structure), true,
+                () -> {
+                }));
+        assertTrue("the refused computation was not told: " + RecordingDialogs.MESSAGES,
+                ModalDriver.waitUntil(() -> RecordingDialogs.MESSAGES.size() == 2));
+        assertTrue(RecordingDialogs.MESSAGES.get(1), RecordingDialogs.MESSAGES.get(1).contains("The correlations of " + name));
+        assertTrue("the sticks stayed on after the refused click", ModalDriver.waitUntil(() -> !nma.isCorrelationToggleOn(structure)));
+
+        File saved = save(name, "after-click");
+        assertArrayEquals(Files.readAllBytes(file.toPath()), savedCorrelationFile(saved, name));
+        assertRecordedFolder(structure, name);
+        assertEquals(Boolean.FALSE, savedSticks());
+        Lookup.getDefault().lookup(StructureController.class).getActiveStructures().remove(structure);
     }
 
     /** A save after a failed load writes the workspace's own correlation file, as it was read. */

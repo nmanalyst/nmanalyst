@@ -16447,6 +16447,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // ============ CRITICAL FIX: Chain-aware filtering ============
         final List<Structure> allowedStructures = new ArrayList<>();
+        // The structures the request asks to compute, those turned away (debounced or locked) included
+        final List<Structure> requestedStructures = new ArrayList<>();
 
         for (Map.Entry<Structure, List<String>> entry : structuresWithChains.entrySet()) {
             Structure structure = entry.getKey();
@@ -16469,6 +16471,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Try to acquire computation lock
+            requestedStructures.add(structure);
             if (correlationManager.tryStartComputation(structure)) {
                 allowedStructures.add(structure);
                 LOG_NMA.info("Structure " + structure.getName()
@@ -16492,6 +16495,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (onCompleteAll != null) {
                     onCompleteAll.run();
                 }
+                switchOffSticksWithNothingToDraw(requestedStructures, Collections.emptyList());
             });
             return Promises.success(Collections.emptyList());
         }
@@ -16513,7 +16517,39 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             showMemoryRefusals(memoryRefusals);
         }
 
+        // Once every computation of the request has ended (here, or later on a computation thread), a structure it
+        // left without correlations keeps no sticks switched on: the buttons read off for it, and a save stores what
+        // they show
+        batchFuture.thenAccept(computed -> WindowManager.getDefault().invokeWhenUIReady(
+                () -> switchOffSticksWithNothingToDraw(requestedStructures, computed)));
+
         return Promises.from(batchFuture);
+    }
+
+    /**
+     * Switches the correlation sticks off, as the Correlations button does, for each structure of a finished request
+     * that has no result from it and whose toggle is on although the buttons read off: no correlations to draw and no
+     * computation running. Runs on the event thread.
+     */
+    void switchOffSticksWithNothingToDraw(Collection<Structure> requested,
+            List<Pair<Structure, CorrelationDataset>> computed) {
+        Set<Structure> withResult = new HashSet<>();
+        for (Pair<Structure, CorrelationDataset> result : computed) {
+            if (result != null) {
+                withResult.add(result.getKey());
+            }
+        }
+        Set<Structure> nothingToDraw = new HashSet<>();
+        for (Structure structure : requested) {
+            if (!withResult.contains(structure) && correlationStickBooleanStructMap.getOrDefault(structure, false)
+                    && !shouldCorrelationToggleShowOn(Collections.singleton(structure))) {
+                nothingToDraw.add(structure);
+            }
+        }
+        if (!nothingToDraw.isEmpty()) {
+            new CorrelationSticksFlow(this).apply(nothingToDraw, false, () -> {
+            });
+        }
     }
 
     /**
