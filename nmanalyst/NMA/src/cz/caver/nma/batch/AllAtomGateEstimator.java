@@ -5,6 +5,7 @@ import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.model.NetworkNodes;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -180,7 +181,9 @@ public final class AllAtomGateEstimator {
             return out;
         }
         for (Residue r : structure.getAminoAcidResidues()) {
-            if (r.isSolvent()) {
+            // a wall is a polymer residue with a CA, of any chain (NetworkNodes): a substrate or a residue without its
+            // CA is none
+            if (r.isSolvent() || !NetworkNodes.isPolymerResidueWithCa(r)) {
                 continue;
             }
             for (Atom a : r.getAtoms()) {

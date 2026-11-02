@@ -326,7 +326,23 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             return;
         }
 
-        Residue res = struct.getResiduesById(residueIndex);
+        // Vector k belongs to the residue that token k of the row names (Chain.Name12); a file holds three modes per
+        // vector, so a row of more tokens than vectors is an old one, read by residue id as it always was
+        List<String> tokens = this.getNmas().getAaLetters();
+        Residue res = null;
+        if (tokens != null && tokens.size() * 3 == this.getNmas().getNMAList().size()) {
+            String token = tokens.get(residueIndex).trim();
+            Chain chain = struct.getChain(token.substring(0, 1));
+            int number = Integer.parseInt(token.substring(5));
+            for (Residue r : chain != null ? chain.getResidues() : new ArrayList<Residue>()) {
+                if (r.getSequenceNumber() == number) {
+                    res = r;
+                    break;
+                }
+            }
+        } else {
+            res = struct.getResiduesById(residueIndex);
+        }
         if (res == null) {
             log.warn("Residue at index " + residueIndex + " not found in structure "
                     + struct.getName() + ". Structure may not be fully loaded.");
@@ -359,7 +375,23 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             return;
         }
 
-        Residue res = struct.getResiduesById(residueIndex);
+        // Vector k belongs to the residue that token k of the row names (Chain.Name12); a file holds three modes per
+        // vector, so a row of more tokens than vectors is an old one, read by residue id as it always was
+        List<String> tokens = this.getNmas().getAaLetters();
+        Residue res = null;
+        if (tokens != null && tokens.size() * 3 == this.getNmas().getNMAList().size()) {
+            String token = tokens.get(residueIndex).trim();
+            Chain chain = struct.getChain(token.substring(0, 1));
+            int number = Integer.parseInt(token.substring(5));
+            for (Residue r : chain != null ? chain.getResidues() : new ArrayList<Residue>()) {
+                if (r.getSequenceNumber() == number) {
+                    res = r;
+                    break;
+                }
+            }
+        } else {
+            res = struct.getResiduesById(residueIndex);
+        }
         if (res == null) {
             log.warn("Residue at index " + residueIndex + " not found in structure "
                     + struct.getName() + ". Structure may not be fully loaded.");
@@ -392,7 +424,23 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
             return;
         }
 
-        Residue res = struct.getResiduesById(residueIndex);
+        // Vector k belongs to the residue that token k of the row names (Chain.Name12); a file holds three modes per
+        // vector, so a row of more tokens than vectors is an old one, read by residue id as it always was
+        List<String> tokens = this.getNmas().getAaLetters();
+        Residue res = null;
+        if (tokens != null && tokens.size() * 3 == this.getNmas().getNMAList().size()) {
+            String token = tokens.get(residueIndex).trim();
+            Chain chain = struct.getChain(token.substring(0, 1));
+            int number = Integer.parseInt(token.substring(5));
+            for (Residue r : chain != null ? chain.getResidues() : new ArrayList<Residue>()) {
+                if (r.getSequenceNumber() == number) {
+                    res = r;
+                    break;
+                }
+            }
+        } else {
+            res = struct.getResiduesById(residueIndex);
+        }
         if (res == null) {
             log.warn("Residue at index " + residueIndex + " not found in structure "
                     + struct.getName() + ". Structure may not be fully loaded.");

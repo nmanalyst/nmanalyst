@@ -139,12 +139,13 @@ public class SphereShellReDerivationTest {
     private Atom newCarbon(Chain chain, String name) {
         Residue residue = new Residue();
         residue.setSequenceNumber(chain.getResidues().size() + 1);
+        residue.setIdentifier("ALA");   // a wall is a polymer residue with a CA (NetworkNodes)
         residue.setChain(chain);
         chain.addResidue(residue);
         structure.addResidue(residue);
 
         Atom atom = new Atom();
-        atom.setName(name);
+        atom.setName("CA");   // the residue's CA; the name given is the test's own label
         atom.setElement((byte) 6);   // carbon: Chemistry supplies 1.700 A
         residue.addAtom(atom);
         return atom;

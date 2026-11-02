@@ -139,7 +139,8 @@ final class CorrelationPairsFixture {
      * A. The same structure size always gets the same modes.
      */
     static NMAResult modes(Structure structure) throws Exception {
-        int residues = structure.getResidues().size();
+        // over the residues with a C-alpha, as the application's modes are over its C-alpha atoms
+        int residues = (int) structure.getResidues().stream().filter(r -> r.getAlphaCarbon() != null).count();
         NMAResult result = new NMAResult(structure.getId(), structure);
         NMAs nmas = new NMAs(structure.getId(), result, ModeType.COMPUTED);
         result.setNMAs(nmas);

@@ -222,6 +222,19 @@ public class EDTStructureModifier {
                 + ", initial snapshot count: " + initialSnapshotCount
                 + ", main index: " + mainIndex);
 
+        // A frame is read by atom id: a frame of another size would give atoms their neighbours' places
+        if (initialSnapshotCount > 0) {
+            int storeAtoms = ap.getSnapshot(0).size();
+            for (int i = 0; i < result.getSnapshots().size(); i++) {
+                int frameAtoms = result.getSnapshots().get(i).size();
+                if (frameAtoms != storeAtoms) {
+                    throw new IllegalStateException("Frame " + i + " of the trajectory of " + structure.getName()
+                            + " holds " + frameAtoms + " atoms, the structure holds " + storeAtoms
+                            + " atoms: no frame was stored");
+                }
+            }
+        }
+
         // Always preserve the reference snapshot (mainIndex) in the NMAController 
         // before making any changes to ensure future computations have access to original positions
         if (nmaController != null && initialSnapshotCount > 0) {

@@ -10,6 +10,7 @@ import cz.caver.nma.model.ModeType;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
+import cz.caver.nma.model.NetworkNodes;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -547,8 +548,16 @@ public class Loading implements AutoCloseable {
             // ORIGINAL FUNCTIONALITY: Set amino acid letters
             nmaResult.getNMAs().setAaLetters(validatedTokens);
 
+            // A row names the nodes of its own chains (NetworkNodes), one token per vector; an old row names every
+            // amino acid of the structure, and is checked as before
+            List<String> tokenChains = new ArrayList<>(validatedTokens.stream().map(token -> token.substring(0, 1))
+                    .collect(Collectors.toCollection(LinkedHashSet::new)));
+            List<Integer> nodeNumbers = NetworkNodes.nodeResidues(struct, tokenChains).stream()
+                    .map(Residue::getSequenceNumber).collect(Collectors.toList());
+            boolean nodeRow = tempList.equals(nodeNumbers);
+
             // ORIGINAL FUNCTIONALITY: Check amino acid count
-            if (nmaResult.getNMAs().getAminoAcidsLen() != struct.getAminoAcidResidueCount()
+            if (!nodeRow && nmaResult.getNMAs().getAminoAcidsLen() != struct.getAminoAcidResidueCount()
                     && nmaController.getListMissingMap().isEmpty()) {
                 log.warn("The selected Normal Mode file has the wrong amino acid sequence for the selected structure!");
                 return;
@@ -558,7 +567,7 @@ public class Loading implements AutoCloseable {
             Integer structureId = struct.getId();
             Integer structureModelId = struct.getModelId();
             Integer compositeStructKey = structureId + structureModelId;
-            List<Integer> compareList = structureResidueCache.get(compositeStructKey);
+            List<Integer> compareList = nodeRow ? nodeNumbers : structureResidueCache.get(compositeStructKey);
 
             if (compareList == null) {
                 compareList = struct.getAminoAcidResidues().stream()
@@ -729,33 +738,8 @@ public class Loading implements AutoCloseable {
 
             log.info("Verified all " + nmaList.size() + " mode arrays are properly initialized");
 
-            // NOW we can safely extract chains after initialization
-            Set<String> chainSet = new LinkedHashSet<>(); // Maintains order, prevents duplicates
-
-            // Get the first mode's atom map (now it's initialized)
-            NMA firstMode = nmaList.get(0);
-            Map<Atom, Vector3f> firstModeMap = firstMode.getModeAtomMap();
-
-            if (firstModeMap == null || firstModeMap.isEmpty()) {
-                // Fallback: extract chains from aa letters if mode map is still empty
-                log.warn("Mode atom map is empty, extracting chains from amino acid letters");
-                for (String aaLetter : validatedTokens) {
-                    String chainId = aaLetter.substring(0, 1);
-                    chainSet.add(chainId);
-                }
-            } else {
-                // PERFORMANCE: Optimized chain extraction with early termination
-                for (Map.Entry<Atom, Vector3f> entry : firstModeMap.entrySet()) {
-                    String chainId = entry.getKey().getChain().getIdentifier();
-                    chainSet.add(chainId);
-                    // Early termination if we've found all possible chains
-                    if (chainSet.size() == struct.getChains().size()) {
-                        break;
-                    }
-                }
-            }
-
-            List<String> chainList = new ArrayList<>(chainSet);
+            // The computed chains are the row's own, in the order of its tokens
+            List<String> chainList = new ArrayList<>(tokenChains);
 
             // ORIGINAL FUNCTIONALITY: Set computed chains (already de-duplicated)
             nmaController.setTempComputedForChainListByStruct(struct, chainList);

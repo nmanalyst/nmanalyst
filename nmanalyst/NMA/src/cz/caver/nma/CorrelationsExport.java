@@ -9,6 +9,8 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.openide.util.Lookup;
@@ -72,7 +74,11 @@ public class CorrelationsExport {
             // Getting the corrMapByStruct for the within distance check
             Map<Residue, Map<Residue, Double>> corrMap = nmaController.getCorrMapByStruct(structure);
 
-            for (CorrelationDataItem item : dataset.getDataItems()) {
+            // The lines in one order whatever the dataset's: by row residue id, then column residue id
+            List<CorrelationDataItem> items = new ArrayList<>(dataset.getDataItems());
+            items.sort(Comparator.comparingInt((CorrelationDataItem i) -> i.getRowResidue().getResidue().getId())
+                    .thenComparingInt(i -> i.getColumnResidue().getResidue().getId()));
+            for (CorrelationDataItem item : items) {
                 Residue res1 = item.getRowResidue().getResidue();
                 Residue res2 = item.getColumnResidue().getResidue();
                 double correlationValue = item.getCorrelation();

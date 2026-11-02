@@ -3,6 +3,7 @@ package cz.caver.nma.gui.correlation;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
+import cz.caver.nma.model.NetworkNodes;
 import cz.caver.nma.util.ChainKeyHelper;
 import java.util.List;
 import java.util.logging.Logger;
@@ -153,10 +154,9 @@ public class CorrelationDatasetValidator {
                 continue;
             }
 
-            // Count only amino acid residues (matching correlation computation logic)
+            // Count the chain's nodes, as NMAController.getChainListResidues() lists them (NetworkNodes)
             for (Residue residue : chain.getResidues()) {
-                // CRITICAL: This filtering MUST match the logic in NMAController.getChainListResidues()
-                if (residue.isAminoAcid() && !residue.isSolvent() && !residue.isLigand()) {
+                if (NetworkNodes.isPolymerResidueWithCa(residue)) {
                     count++;
                 }
             }

@@ -1,6 +1,8 @@
 package cz.caver.nma.model;
 
+import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.ResidueType;
+import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.NMAController;
 import java.io.BufferedReader;
@@ -249,7 +251,21 @@ public class NMAs implements Comparable<NMAs> {
         File[] directoryListing = dir.listFiles();
         int fileCpt = 0;
         if (directoryListing != null) {
-            for (Residue res : this.getNMAResult().getStructure().getAminoAcidResidues()) {
+            // the nodes of these modes: of the chains they were computed for, else the residues their vectors stand on
+            Structure structure = this.getNMAResult().getStructure();
+            List<String> chains = getComputedForChainList();
+            List<Residue> nodes = new ArrayList<>();
+            if (chains != null && !chains.isEmpty()) {
+                nodes = NetworkNodes.nodeResidues(structure, chains);
+            } else if (list != null && !list.isEmpty() && list.get(0).getModeAtomMap() != null) {
+                for (Atom atom : list.get(0).getModeAtomMap().keySet()) {
+                    if (!nodes.contains(atom.getResidue())) {
+                        nodes.add(atom.getResidue());
+                    }
+                }
+                nodes.sort(null);
+            }
+            for (Residue res : nodes) {
                 for (File child : directoryListing) {
                     // Do something with child
                     if (res.getType().getName().toLowerCase().replaceAll(" ", "_").equals(child.getName())) {

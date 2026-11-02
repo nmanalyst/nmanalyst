@@ -54,6 +54,7 @@ import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.nma.model.NMAsCorrelationChartResult;
+import cz.caver.nma.model.NetworkNodes;
 import cz.caver.nma.model.TunnelChartResult;
 import cz.caver.nma.properties.AmplitudeProperty;
 import cz.caver.nma.properties.CorrelationProperty;
@@ -7012,7 +7013,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             Residue res = cAlpha.getResidue();
-            if (res == null || res.isSolvent() || !res.isAminoAcid()) {
+            // a node of the trajectory's chains only (NetworkNodes; the chain is checked below): a non-node does not move
+            if (res == null || res.isSolvent() || !NetworkNodes.isPolymerResidueWithCa(res)) {
                 continue;
             }
             if (res.getId() == prevResidue.getId()) {
@@ -8107,9 +8109,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return new HashMap<>();
         }
 
-        // Build spatial grid
+        // Build spatial grid, of the walls only: atoms of polymer residues with a CA, of any chain (NetworkNodes)
+        List<Atom> wallAtoms = tunnelAtoms.stream().filter(atom -> NetworkNodes.isPolymerResidueWithCa(atom.getResidue()))
+                .collect(Collectors.toList());
         SpatialAtomGrid grid = new SpatialAtomGrid(SPHERE_SHELL_THICKNESS);
-        grid.addAtoms(tunnelAtoms, snapshotId);
+        grid.addAtoms(wallAtoms, snapshotId);
         grid.freeze();
 
         LOG_NMA.debug("Spatial grid for sphere-atom detection: " + grid.getStatistics());
@@ -16350,18 +16354,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return correlationManager != null && correlationManager.isComputationActive(structure);
     }
 
-    private boolean isResidueOutOfRange(Residue residue) {
-        int numProcessedResidues = this.getNatomsFromModes(residue.getStructure());
-
-        // Index of the given residue in the chain, considering only non-solvent, base amino acid residues
-        List<Residue> nonSolventResidues = residue.getChain().getResidues().stream()
-                .filter(r -> r.isAminoAcid() && !r.isSolvent() && !r.isLigand())
-                .collect(Collectors.toList());
-        int residueIndex = nonSolventResidues.indexOf(residue);
-
-        return residueIndex >= numProcessedResidues;
-    }
-
     /**
      * Computes correlations for a set of structures asynchronously.
      * Automatically determines chains from latest NMA results.
@@ -17412,9 +17404,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Apply all the original filtering logic
         List<Residue> chainListResidues = chainList.stream()
                 .flatMap(c -> c.getResidues().stream())
-                .filter(r -> {
-                    return r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r);
-                })
+                .filter(NetworkNodes::isPolymerResidueWithCa) // the nodes of these chains
                 .collect(Collectors.toList());
 
         LOG_NMA.debug("Found " + chainListResidues.size() + " residues for requested chains: "
@@ -17441,9 +17431,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         List<Residue> chainListResidues = chainList.stream()
                 .flatMap(c -> c.getResidues().stream())
-                .filter(r -> {
-                    return r.isAminoAcid() && !r.isSolvent() && !r.isLigand() && !isResidueOutOfRange(r);
-                })
+                .filter(NetworkNodes::isPolymerResidueWithCa) // the nodes of these chains
                 .collect(Collectors.toList());
 
         return chainListResidues;
@@ -19178,6 +19166,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + selectedStructure.getName());
             context.putData("caAtomCount", caAtomListFilter.size());
 
+            // What the node rule left out or could not tell (NetworkNodes): merged residues once per structure (its
+            // first computation), modified residues and free amino acids at every computation
+            if (!getLatestCompletedNMAResultByStructure(selectedStructure).isPresent()) {
+                String merged = NetworkNodes.mergedResiduesLine(selectedStructure);
+                if (merged != null) {
+                    LOG_NMA.info(merged);
+                }
+            }
+            String modified = NetworkNodes.modifiedResiduesLine(selectedStructure, activeChains);
+            if (modified != null) {
+                LOG_NMA.info(modified);
+            }
+            String free = NetworkNodes.freeAminoAcidsLine(selectedStructure, activeChains);
+            if (free != null) {
+                LOG_NMA.info(free);
+            }
+            // the masses follow the nodes of this computation's chains
+            myMassValuesMapByStruct.remove(selectedStructure);
+
             if (caAtomListFilter.size() >= 1000) {
                 int reply = JOptionPane.showConfirmDialog(null,
                         "<html><body>The computation of the normal modes for structure " + selectedStructure
@@ -19280,15 +19287,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("Created " + modeList.size() + " NMA objects for structure: "
                     + selectedStructure.getName());
 
-            // Set amino acid letters
+            // Set amino acid letters: the saved row names the nodes, one token per vector row
             List<String> r = new ArrayList<>();
-            List<Residue> residues = selectedStructure.getResidues();
-            for (int g = 0; g < residues.size(); g++) {
-                if (residues.get(g).isAminoAcid() && !residues.get(g).isSolvent()) {
-                    r.add(String.format("%s.%s%d", residues.get(g).getChain().getIdentifier(),
-                            StringUtils.capitalize(residues.get(g).getIdentifier().toLowerCase()),
-                            residues.get(g).getSequenceNumber()) + " ");
-                }
+            for (Atom ca : caAtomListFilter) {
+                Residue node = ca.getResidue();
+                r.add(String.format("%s.%s%d", node.getChain().getIdentifier(),
+                        StringUtils.capitalize(node.getIdentifier().toLowerCase()),
+                        node.getSequenceNumber()) + " ");
             }
             nmaResult.getNMAs().setAaLetters(r);
 
@@ -19706,8 +19711,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
+        // the nodes of the chains the modes were computed for, else of the chosen chains
+        List<String> chains = getTempComputedForChainListByStruct(structure);
+        if (chains == null || chains.isEmpty()) {
+            chains = getActiveChainCompSelectionByStruct(structure);
+        }
         Map<Residue, Double> myMassValuesMap = new HashMap<>();
-        for (Residue res : structure.getAminoAcidResidues()) {
+        for (Residue res : NetworkNodes.nodeResidues(structure, chains == null ? new ArrayList<>() : chains)) {
             String residueKey = res.getType().getName().toLowerCase().replaceAll(" ", "_");
             Double mass = RESIDUE_MASS_CACHE.get(residueKey);
             if (mass != null) {
@@ -19806,6 +19816,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Map<Atom, Vector3f> snapTempMap, Boolean isTraj, boolean recordSphereMaps) {
         ArrayList<Vector4f> newSphereList = new ArrayList<>();
         Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
+
+        // The walls are the atoms of polymer residues with a CA, of any chain (NetworkNodes): a substrate, a heme or a
+        // residue without its CA bounds no sphere, whatever map the caller built. The others keep their order.
+        if (posTunnel != null && posTunnel.keySet().stream().anyMatch(atom -> !NetworkNodes.isPolymerResidueWithCa(atom.getResidue()))) {
+            Map<Atom, Vector3f> walls = new LinkedHashMap<>();
+            for (Map.Entry<Atom, Vector3f> entry : posTunnel.entrySet()) {
+                if (NetworkNodes.isPolymerResidueWithCa(entry.getKey().getResidue())) {
+                    walls.put(entry.getKey(), entry.getValue());
+                }
+            }
+            posTunnel = walls;
+        }
 
         // FIX: Early validation of inputs
         if (posTunnel == null || posTunnel.isEmpty()) {
@@ -29048,26 +29070,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public List<Atom> getStructureCAlphaAtoms(Structure structure, List<Atom> allAtoms) {
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
-
-            return atom.isAlphaCarbon()
-                    && !atom.getResidue().isSolvent()
-                    && atom.getResidue().isAminoAcid()
-                    && getAtomIsAlternateLocationMatching(atom);
-        }).collect(Collectors.toList());
+        // the node CAs by the rule without its chain (NetworkNodes)
+        List<Atom> calphaAtoms = allAtoms.stream().filter(NetworkNodes::isPolymerCa).collect(Collectors.toList());
 
         return calphaAtoms;
     }
 
     public List<Atom> getStructureCAlphaAtomsByChainString(List<String> chainStrings, List<Atom> allAtoms) {
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
-
-            return atom.isAlphaCarbon()
-                    && !atom.getResidue().isSolvent()
-                    && atom.getResidue().isAminoAcid()
-                    && chainStrings.contains(atom.getChain().getIdentifier())
-                    && getAtomIsAlternateLocationMatching(atom);
-        }).collect(Collectors.toList());
+        // the node CAs of the chains (NetworkNodes): one per node, a merged residue's second CA left out
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> NetworkNodes.isNodeCa(atom, chainStrings))
+                .collect(Collectors.toList());
 
         return calphaAtoms;
     }
@@ -29090,15 +29102,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public List<Atom> getStructureCAlphaAtomsByChain(Structure structure, List<Chain> chains, List<Atom> allAtoms) {
-        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> {
-
-            return chains.contains(atom.getChain())
-                    && atom.isAlphaCarbon()
-                    && !atom.getResidue().isSolvent()
-                    && atom.getResidue().isAminoAcid()
-                    /*&& atom.getAlternateLocation() == atom.getResidue().getPreferredAlternateLocation();*/
-                    && getAtomIsAlternateLocationMatching(atom);
-        }).collect(Collectors.toList());
+        // the node CAs of the chains (NetworkNodes): one per node, a merged residue's second CA left out
+        List<Atom> calphaAtoms = allAtoms.stream().filter(atom -> chains.contains(atom.getChain())
+                && NetworkNodes.isPolymerCa(atom)).collect(Collectors.toList());
 
         return calphaAtoms;
     }
@@ -31122,14 +31128,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ========== VALIDATION 3: Dataset size sanity check ==========
-        // For N residues, correlation matrix should have N*N items
-        int expectedResidueCount = 0;
-        for (String chainId : targetChains) {
-            Chain chain = targetStructure.getChain(chainId);
-            if (chain != null) {
-                expectedResidueCount += chain.getAminoAcidResidues().size();
-            }
-        }
+        // For N nodes of the chains (NetworkNodes), correlation matrix should have N*N items
+        int expectedResidueCount = NetworkNodes.nodeResidues(targetStructure, targetChains).size();
 
         int expectedDatasetSize = expectedResidueCount * expectedResidueCount;
         int actualDatasetSize = dataset.size();
@@ -32014,6 +32014,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // STEP 1.2: Process correlation exports
+        List<String> correlationsNotSaved = new ArrayList<>();
         for (Map.Entry<Structure, NMACorrelationResult> entry : correlationResults.entrySet()) {
             Structure structure = entry.getKey();
             NMACorrelationResult result = entry.getValue();
@@ -32044,10 +32045,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         LOG_NMA.info("Saved the workspace correlation file of " + structureName + ", not loaded, from "
                                 + keptFile.getAbsolutePath());
                     } else if (nmaResult.isPresent()) {
+                        CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure, getComputedChainsForStructure(structure));
+                        if (dataset == null) {
+                            // no matrix held for the computed chains: this file is left out, the rest is saved
+                            LOG_NMA.warn("No correlation matrix of " + structureName + " is held for its computed chains "
+                                    + getComputedChainsForStructure(structure) + ": " + dataFile.getName() + " is not saved");
+                            correlationsNotSaved.add(structureName);
+                            continue;
+                        }
                         CorrelationsExport.saveCorrelationData(
                                 structure,
                                 dataFile.getAbsolutePath(),
-                                getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure, getComputedChainsForStructure(structure)),
+                                dataset,
                                 this
                         );
                         trackExportedFile(exportedFiles, structureName, "corr", dataFile);
@@ -32059,6 +32068,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.error("Failed to export correlation result: " + e.getMessage(), e);
                 }
             }
+        }
+        if (!correlationsNotSaved.isEmpty()) {
+            // told once per save, on the status line: a dialog would hold the save's thread
+            StatusDisplayer.getDefault().setStatusText("The correlations of " + String.join(", ", correlationsNotSaved)
+                    + " were not saved: no correlation matrix is held for them; compute them again to save them.");
         }
 
         // STEP 1.3: Process SingleNMAChart exports - Export ALL cached tunnel datasets
@@ -33092,6 +33106,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .collect(Collectors.toSet());
 
         return nmaFluctuationResults;
+    }
+
+    /**
+     * Writes no extra data: the workspace holds NMA's results in its own files (save), and the CSV export of the
+     * datasets that AbstractVisController.saveExtraData writes is never read back (loadExtraData reads none).
+     */
+    @Override
+    public List<List<File>> saveExtraData(boolean saveInputData) throws Exception {
+        return new ArrayList<>();
     }
 
     /**

@@ -44,6 +44,7 @@ import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
 import cz.caver.nma.model.FluctuationMath;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.model.NetworkNodes;
 import cz.caver.nma.renderer.NMAActiveChainListener;
 import cz.caver.nma.renderer.NMAFluctuationListener;
 import cz.caver.visualization.dataitem.DefaultDataItem_OLD;
@@ -1683,7 +1684,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             // IMPORTANT: Track chain for initial segment
             seriesKeyToChain.put(currentSeriesKey, chain);
 
-            List<Residue> chainResidues = chain.getResidues();
+            List<Residue> chainResidues = chain.getResidues().stream()
+                    .filter(r -> NetworkNodes.isPolymerResidueWithCa(r))
+                    .collect(Collectors.toList());
             int chainResidueIndex = 0;
             List<Map.Entry<Integer, Residue>> listIntResEntry = new ArrayList<>();
 
@@ -1851,6 +1854,11 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     if (residue.isAminoAcid()
                             && !residue.isSolvent()
                             && residue.getStructure().equals(structure)) {
+                        if (!NetworkNodes.isPolymerResidueWithCa(residue)) {
+                            // No point for a residue that is no node; the chain offset still counts it
+                            lastSequenceNumber = residue.getSequenceNumber();
+                            continue;
+                        }
                         double value = 0d;
                         try {
                             value = fluctuationsByResidue.getOrDefault(residue, 0.0);
@@ -2358,6 +2366,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         Map<Residue, Double> fluctuationsByResidue = controller.getFluctuationsByStruct(structure);
 
         for (Residue residue : residuesFromActiveStructureOnly) {
+            if (!NetworkNodes.isPolymerResidueWithCa(residue)) {
+                continue;
+            }
             try {
                 double fluctuation = 0.0;
                 try {
@@ -2495,6 +2506,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                 // Add data points with proper offset calculation
                 for (Residue residue : residuesStructureSelectionsFiltered) {
+                    if (!NetworkNodes.isPolymerResidueWithCa(residue)) {
+                        continue;
+                    }
                     try {
                         double fluctuation = fluctuationsByResidue.getOrDefault(residue, 0.0);
 

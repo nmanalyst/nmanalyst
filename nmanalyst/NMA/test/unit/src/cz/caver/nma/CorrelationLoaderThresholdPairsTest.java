@@ -8,7 +8,9 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.vecmath.Vector3f;
 import static cz.caver.nma.CorrelationPairsFixture.byValue;
 import static cz.caver.nma.CorrelationPairsFixture.controller;
@@ -18,6 +20,7 @@ import static cz.caver.nma.CorrelationPairsFixture.negativeList;
 import static cz.caver.nma.CorrelationPairsFixture.positiveList;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -65,14 +68,38 @@ public class CorrelationLoaderThresholdPairsTest {
         }
     }
 
-    /** Residues 0 to 4 of the five-residue structure, loaded from the given lines. */
+    /**
+     * The five-residue structure's nodes (residues 0, 1, 2 and 4; residue 3 has no C-alpha), loaded from a file of the
+     * given lines, each also the other way round, and every other pair of the nodes at 0.0.
+     */
     private CorrelationDataset loadFiveResidues(String... lines) throws Exception {
         structure = CorrelationPairsFixture.structure(new Vector3f[]{
             new Vector3f(0f, 0f, 0f), new Vector3f(5f, 0f, 0f), new Vector3f(12f, 0f, 0f),
             new Vector3f(30f, 0f, 0f), new Vector3f(0f, 20f, 0f)}, Collections.singleton(3));
         made.add(structure);
         result = CorrelationPairsFixture.modes(structure);
-        File file = CorrelationPairsFixture.file(folder.getRoot(), "five_corr.dat", 5, lines);
+        List<String> text = new ArrayList<>();
+        Set<String> given = new HashSet<>();
+        for (String line : lines) {
+            String[] tokens = line.split(" ");
+            text.add(line);
+            given.add(tokens[0] + " " + tokens[1]);
+        }
+        for (String line : lines) {
+            String[] tokens = line.split(" ");
+            if (given.add(tokens[1] + " " + tokens[0])) {
+                text.add(tokens[1] + " " + tokens[0] + " " + tokens[2] + " " + tokens[3]);
+            }
+        }
+        int[] nodes = {0, 1, 2, 4};
+        for (int i : nodes) {
+            for (int j : nodes) {
+                if (given.add(i + " " + j)) {
+                    text.add(i + " " + j + " 0.0 true");
+                }
+            }
+        }
+        File file = CorrelationPairsFixture.rawFile(folder.getRoot(), "five_corr.dat", nodes.length, text);
         return CorrelationPairsFixture.load(structure, file, true);
     }
 
@@ -122,28 +149,25 @@ public class CorrelationLoaderThresholdPairsTest {
     }
 
     /**
-     * A computation never lists a pair with a residue without a C-alpha (it sets the pair to 0.0); a file that gives
-     * such a pair another value does not make it count either. The pair still reaches the heat map.
+     * A residue without a C-alpha is no node of the network: a file of the nodes holds none of its pairs, and neither
+     * the heat map, the correlation map nor the lists hold it. Through the computation the same.
      */
     @Test
     public void aResidueWithoutAnAlphaCarbonIsKeptOutOfTheListsAsAComputationKeepsIt() throws Exception {
         CorrelationDataset heatMap = loadFiveResidues(
-                "0 3 0.7 true",
-                "3 4 -0.8 true",
-                "3 3 0.0 true",
                 "0 2 0.4 true");
 
-        assertEquals(0.7f, heatMapValue(heatMap, residue(0), residue(3)), 0f);
-        assertEquals(0.7, corrMapValue(result, residue(0), residue(3)), 0.0);
-        assertEquals(-0.8f, heatMapValue(heatMap, residue(3), residue(4)), 0f);
+        assertNull(heatMapValue(heatMap, residue(0), residue(3)));
+        assertNull(corrMapValue(result, residue(0), residue(3)));
+        assertNull(heatMapValue(heatMap, residue(3), residue(4)));
         assertEquals(Arrays.asList(0.4f, 0.4f), positiveList(result));
         assertTrue(negativeList(result).isEmpty());
 
-        // Through the computation: such a residue's pairs are written and loaded as 0.0 and listed nowhere.
+        // Through the computation: such a residue's pairs are neither written nor loaded, and listed nowhere.
         CorrelationDataset computed = computeWriteAndLoad(Arrays.asList(7));
         Residue withoutAlphaCarbon = loaded.getResidues().get(7);
         for (Residue other : loaded.getResidues()) {
-            assertEquals(0f, heatMapValue(computed, withoutAlphaCarbon, other), 0f);
+            assertNull(heatMapValue(computed, withoutAlphaCarbon, other));
         }
     }
 
@@ -163,7 +187,7 @@ public class CorrelationLoaderThresholdPairsTest {
                 controller.getCorrelationThresholdPos(loaded), 0f);
         assertEquals(controller.getCorrelationThresholdNeg(structure),
                 controller.getCorrelationThresholdNeg(loaded), 0f);
-        assertEquals(24 * 24, loadedHeatMap.getDataItems().size());
+        assertEquals(23 * 23, loadedHeatMap.getDataItems().size());   // the helix's 23 nodes
     }
 
     /**

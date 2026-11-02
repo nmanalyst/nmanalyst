@@ -11,6 +11,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
+import cz.caver.nma.model.NetworkNodes;
 import cz.caver.renderer.display.Camera;
 import cz.caver.renderer.display.DisplayManager;
 import cz.caver.renderer.display.DisplayType;
@@ -130,12 +131,7 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
             Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
             for (Atom atom : getFilteredAtoms()) {
 
-                if (atom.isAlphaCarbon()
-                        && atom.getResidue().isAminoAcid()
-                        && !atom.getResidue().isSolvent()
-                        && nmaResult.isPresent()
-                        && nmaResult.get().getNMAs()
-                                .getComputedForChainList().contains(atom.getResidue().getChain().getIdentifier())) {
+                if (nmaResult.isPresent() && drawsArrow(atom, nmaResult.get())) {
                     Vector3f atomPosition = posAtomMap.get(atom);
                     Vector3f modePosition = modePositions.get(atom);
 
@@ -167,6 +163,17 @@ public class NMAArrowVectorfieldStrategy extends StructureRenderingStrategy {
                 }
             }
         }
+    }
+
+    /**
+     * Whether the atom gets an arrow: the CA of a node of the chains the result was computed for.
+     *
+     * @param atom the atom
+     * @param nmaResult the structure's latest completed result
+     * @return true when the atom is a node CA of the result's chains
+     */
+    static boolean drawsArrow(Atom atom, NMAResult nmaResult) {
+        return NetworkNodes.isNodeCa(atom, nmaResult.getNMAs().getComputedForChainList());
     }
 
     public <K, V> Map<K, V> zipToMap(List<K> keys, List<V> values) {

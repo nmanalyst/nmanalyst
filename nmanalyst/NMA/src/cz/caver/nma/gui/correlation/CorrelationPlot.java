@@ -18,6 +18,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.model.NetworkNodes;
 import cz.caver.nma.renderer.NMACorrelationListener;
 import cz.caver.visualization.IDataType;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
@@ -184,7 +185,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         LinkedHashSet<Residue> out = new LinkedHashSet<>();
         for (Residue r : raw) {
-            if (r != null && r.isAminoAcid() && !r.isSolvent()) {
+            if (NetworkNodes.isPolymerResidueWithCa(r)) {
                 // ========== FIX: Only include residues from displayed chains ==========
                 String residueChain = r.getChain().getIdentifier();
                 if (displayedChainSet.contains(residueChain)) {
@@ -944,7 +945,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         allResidues = new ArrayList<>();
         for (Chain chain : allChainsFiltered) {
             allResidues.addAll(chain.getResidues().stream()
-                    .filter(r -> r.isAminoAcid() && !r.isSolvent())
+                    .filter(r -> NetworkNodes.isPolymerResidueWithCa(r))
                     .collect(Collectors.toList()));
         }
 
@@ -1517,7 +1518,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             for (Chain chain : testChainList) {
                 if (chain != null) {
                     allResidues.addAll(chain.getResidues().stream()
-                            .filter(r -> r != null && r.isAminoAcid() && !r.isSolvent())
+                            .filter(r -> NetworkNodes.isPolymerResidueWithCa(r))
                             .collect(Collectors.toList()));
                 }
             }
@@ -1835,7 +1836,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 Chain ch = structure.getChain(c);
                 if (ch != null) {
                     for (Residue r : ch.getResidues()) {
-                        if (r.isAminoAcid() && !r.isSolvent()) {
+                        if (NetworkNodes.isPolymerResidueWithCa(r)) {
                             residuesAll.add(r);
                         }
                     }
@@ -2006,7 +2007,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         List<Residue> allResidues = new ArrayList<>();
         for (Chain chain : testChainList) {
             allResidues.addAll(chain.getResidues().stream()
-                    .filter(r -> r.isAminoAcid() && !r.isSolvent())
+                    .filter(r -> NetworkNodes.isPolymerResidueWithCa(r))
                     .collect(Collectors.toList()));
         }
 
@@ -2203,12 +2204,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
 
         // ========== Apply Final Filtering ==========
-        // Filter to: amino acids, non-solvent, in computed chains
+        // Filter to: nodes of the computed chains
         List<Residue> filteredResiduesFiltered = filteredResidues.stream()
-                .filter(r -> r != null
-                && r.isBase20AminoAcid()
-                && !r.isSolvent()
-                && computedChains.contains(r.getChain().getIdentifier()))
+                .filter(r -> NetworkNodes.isNode(r, computedChains))
                 .collect(Collectors.toList());
 
         LOG.info("Returning " + filteredResiduesFiltered.size() + " filtered residues for display "
@@ -2528,7 +2526,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
         Set<ResidueSequence> sequences = new HashSet<>();
         if (filteredResidues != null) {
-            List<Residue> residuesList = new ArrayList<>(filteredResidues);
+            List<Residue> residuesList = filteredResidues.stream()
+                    .filter(r -> NetworkNodes.isNode(r, nmaController.getTempComputedForChainListByStruct(structure)))
+                    .collect(Collectors.toList());
 
             // Ordered selection residues list
             List<Residue> orderedSelection = new ArrayList<>(selection);
@@ -2730,7 +2730,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         } else {
             Set<Residue> resis = null;
             try {
-                resis = structure.findResidues(String.valueOf(i));
+                // The key counts from the chain's first amino acid (resolveResidueSequence): inverted in the chosen chain
+                List<Residue> resList = compForChainList.get(0).getAminoAcidResidues();
+                resis = structure.findResidues(compForChainList.get(0).getIdentifier() + ":"
+                        + String.valueOf(i + resList.get(0).getSequenceNumber() - 1));
             } catch (java.lang.NumberFormatException e) {
                 log.error("Finding unique Residue from Correlation chart failed", e);
                 return null;

@@ -90,6 +90,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         this.chains = new ArrayList<>(builder.chains);
         this.amplitude = builder.amplitude;
         this.tunnel = builder.tunnel;
+        // Chain.getAlphaCarbons fills its list on first use, without a lock: filled here, on the caller's thread,
+        // before any worker of this trajectory reads it
+        this.structure.getCAlphaAtoms();
     }
 
     public static class Builder<T extends Builder<T>> {
@@ -1690,16 +1693,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         List<Atom> structureAllAtoms = nmaController.getStructureAllAtoms(this.structure);
         Residue previousResidue = getPreviousResidue(structureAllAtoms);
         int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        List<String> chainIds = this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
 
         // Mass data once for the whole structure; null-safe downstream.
         Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure);
 
+        // Every atom enters the frame: a node's CA (NetworkNodes) runs the Kabsch window and places every atom of its
+        // residue; every atom of a residue that is no node is copied at its initial place.
         for (Atom atom : structureAllAtoms) {
             Residue currentResidue = atom.getResidue();
 
-            if (atom.isAlphaCarbon()
-                    && (atom.getAlternateLocation() == currentResidue.getPreferredAlternateLocation()
-                    || atom.getAlternateLocation() == '\0')) {
+            if (NetworkNodes.isNodeCa(atom, chainIds)) {
                 processAlphaCarbonKabsch(atom, currentResidue, previousResidue, initialSnapId,
                         calphaModePosMap, cAlphaAtomsByChainList, span, massDataMap, returnVecMap);
                 previousResidue = currentResidue;
@@ -1725,6 +1729,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             && (a.getAlternateLocation() == preferredAltLoc || a.getAlternateLocation() == '\0'))
                             .findFirst()
                             .orElse(alphaCarbon);
+            // A residue merged from two insertion codes has a second CA, no node: it moves with the residue
+            List<Atom> otherAlphaCarbons = residue.getAtoms().stream()
+                    .filter(a -> a.isAlphaCarbon() && a != preferredAlphaCarbon)
+                    .collect(Collectors.toList());
 
             int id = cAlphaAtomsByChainList.indexOf(preferredAlphaCarbon);
             if (id < 0) {
@@ -1753,7 +1761,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 for (Atom atRes : getAllResidueAtoms(residue)) {
                     Vector3f origPos = atRes.getPosition(initialSnapId);
                     if (origPos != null) {
-                        if (atRes.isAlphaCarbon() && caDisp != null) {
+                        if (atRes.isAlphaCarbon() && caDisp != null && !otherAlphaCarbons.contains(atRes)) {
                             returnVecMap.put(atRes, new Vector3f(caDisp));
                         } else {
                             returnVecMap.put(atRes, new Vector3f(origPos.x + delta.x, origPos.y + delta.y, origPos.z + delta.z));
@@ -1765,6 +1773,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             applyTransformationToResidueKabsch(calphaModePosMap, residue, initialSnapId,
                     alignment, returnVecMap, preferredAlphaCarbon, preferredAltLoc);
+            for (Atom otherAlphaCarbon : otherAlphaCarbons) {
+                returnVecMap.put(otherAlphaCarbon, alignment.transform(otherAlphaCarbon.getPosition(initialSnapId)));
+            }
         } else {
             addAlternateLocationAlphaCarbon(alphaCarbon, initialSnapId, returnVecMap);
         }
@@ -1919,6 +1930,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Track processed residues to avoid duplicates
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
+        List<String> chainIds = this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
 
         for (Atom atom : selCalphaTunnelList) {
             if (atom == null) {
@@ -1935,11 +1947,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 continue;
             }
 
-            // Check if this residue should be processed with SC rebuild
-            if (!res.isSolvent() && res.isAminoAcid()
-                    && this.chains.contains(atomChain)
-                    && res.getId() != resPrev.getId()
-                    && nmaController.getAtomIsAlternateLocationMatching(atom)) {
+            // Check if this residue should be processed with SC rebuild: a node's CA (NetworkNodes)
+            if (NetworkNodes.isNodeCa(atom, chainIds)
+                    && res.getId() != resPrev.getId()) {
 
                 Integer idLookup = cAlphaIndexMap.get(atom);
                 if (idLookup == null) {
@@ -2798,7 +2808,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     private boolean shouldAddResidueAtoms(Residue residue, Atom atom) {
-        return residue.isSolvent() || !residue.isAminoAcid() || !this.chains.contains(atom.getChain());
+        // every residue that is no node (NetworkNodes) is copied at its initial place
+        return !NetworkNodes.isNode(residue, this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList()));
     }
 
     private void addResidueAtoms(Residue residue, int initialSnapId, HashMap<Atom, Vector3f> returnVecMap) {
@@ -2825,18 +2836,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     private boolean isEligibleAlphaCarbon(Atom alphaCarbon, Residue residue, Residue previousResidue) {
-        boolean notSolvent = !residue.isSolvent();
-        boolean isAminoAcid = residue.isAminoAcid();
-        boolean inSelectedChain = this.chains.contains(alphaCarbon.getChain());
-        boolean notPreviousResidue = residue.getId() != previousResidue.getId();
-        boolean alternateLocationMatches = nmaController.getAtomIsAlternateLocationMatching(alphaCarbon);
-
-        // If this is an alternate location, we should process it even if it's the same residue ID as the previous one
-        if (alphaCarbon.getAlternateLocation() != '\0') {
-            notPreviousResidue = true;
-        }
-
-        return notSolvent && isAminoAcid && inSelectedChain && notPreviousResidue && alternateLocationMatches;
+        // the node's CA (NetworkNodes): one per node, in its preferred alternate location
+        return NetworkNodes.isNodeCa(alphaCarbon, this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList()));
     }
 
     /**

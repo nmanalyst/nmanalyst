@@ -95,7 +95,7 @@ final class SphereMapsFixture {
                 structure.addResidue(residue);
             }
             Atom atom = new Atom();
-            atom.setName("C" + i);
+            atom.setName(i % 8 == 0 ? "CA" : "C" + i);   // each residue a polymer residue with a CA (NetworkNodes)
             atom.setElement((byte) 6);
             residue.addAtom(atom);      // assigns the id and registers, see LiningResiduesFrameInvarianceTest
             atoms.add(atom);
