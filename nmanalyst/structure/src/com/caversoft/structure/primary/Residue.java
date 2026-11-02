@@ -723,6 +723,15 @@ public class Residue extends AbstractStructureElement implements Comparable<Resi
                         && !r.isSolvent()).collect(Collectors.toList());
                 totalResidueCount = totalResidueCountList.get(totalResidueCountList.size() - 1).getSequenceNumber();
             }
+            // Plus the last numbers of the chains before it, so that a third chain numbered like the second does not
+            // repeat its keys; the keys of a first and a second chain stay as they are
+            for (int i = 0; i < chainItemIndex - 1; i++) {
+                List<Residue> earlierResidueList = structureChainList.get(i).getResidues().stream()
+                        .filter(r -> r.isAminoAcid() && !r.isSolvent()).collect(Collectors.toList());
+                if (!earlierResidueList.isEmpty()) {
+                    totalResidueCount += earlierResidueList.get(earlierResidueList.size() - 1).getSequenceNumber();
+                }
+            }
         } else {
             totalResidueCount = 0;
         }
