@@ -18,6 +18,7 @@ import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.model.NMAResult;
+import cz.caver.nma.model.NetworkNodes;
 import cz.caver.visualization.data.molecule.ResidueDataItem;
 import cz.caver.visualization.properties.PropertyValue_OLD;
 import cz.visitlab.core.collections.NestedHashMap;
@@ -48,6 +49,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 import javax.vecmath.Vector3f;
 import net.tascalate.concurrent.Promise;
 import net.tascalate.concurrent.Promises;
@@ -301,6 +303,24 @@ public class CorrelationLoader extends AbstractController {
         batchRead(name, control, cancelled, progress, lastBatch, lines, expected);
         positive.sort(Comparator.comparingDouble(Math::abs));
         negative.sort(Comparator.comparingDouble(Math::abs));
+
+        // A residue of the computed chains that is no node of the network (NetworkNodes): an earlier version wrote
+        // it, with 0.0, and put the values of the residues after it on the residue before their own
+        List<String> computedChains = chains;
+        List<Residue> notNodes = residueOfIndex.stream().filter(r -> r.getChain() != null
+                && computedChains.contains(r.getChain().getIdentifier()) && !NetworkNodes.isPolymerResidueWithCa(r))
+                .collect(Collectors.toList());
+        if (!notNodes.isEmpty()) {
+            String withoutCa = notNodes.stream().filter(r -> NetworkNodes.nodeCa(r) == null)
+                    .map(CorrelationLoader::describe).collect(Collectors.joining(", "));
+            String others = notNodes.stream().filter(r -> NetworkNodes.nodeCa(r) != null)
+                    .map(CorrelationLoader::describe).collect(Collectors.joining(", "));
+            throw failed(name, "they were saved by an earlier version of NMAnalyst, which put the correlations that"
+                    + " follow a residue without a CA on the wrong residues."
+                    + (withoutCa.isEmpty() ? "" : " Residues without a CA: " + withoutCa + ".")
+                    + (others.isEmpty() ? "" : " Residues that are not in the network: " + others + ".")
+                    + " Please compute the correlations again");
+        }
 
         // 2. The whole set
         progress.progress("Checking the correlations of " + name, PROGRESS_READ + 20);
