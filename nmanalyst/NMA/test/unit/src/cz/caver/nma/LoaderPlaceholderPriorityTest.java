@@ -24,6 +24,7 @@ import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.netbeans.junit.MockServices;
 
 /**
  * {@code LoaderController.handleTrajectoryPlaceholders} looks for the base PDB of a placeholder structure in three
@@ -38,7 +39,9 @@ import org.junit.Test;
  * The method is private, so it is called by reflection; the LoaderController constructor (it needs the platform) is
  * skipped and only the two fields the method reads before it loads anything are injected. The loading itself fails
  * fast on the missing controllers (caught inside the method), so the observable is the log: the message
- * "Attempting to load base structure for placeholder [X] from: PATH" names the file that would be loaded.
+ * "Attempting to load base structure for placeholder [X] from: PATH" names the file that would be loaded. The services
+ * are put back to the bootstrap's own first: with those of an earlier test class still installed the load goes on, and
+ * its failure leaves a modal "Loading of structure file ... failed" dialog showing in the JVM.
  */
 public class LoaderPlaceholderPriorityTest {
 
@@ -68,6 +71,7 @@ public class LoaderPlaceholderPriorityTest {
 
     @BeforeClass
     public static void captureLog() throws Exception {
+        MockServices.setServices(SuiteBootstrapTest.StandInModules.class);
         Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         uf.setAccessible(true);
         unsafe = (sun.misc.Unsafe) uf.get(null);

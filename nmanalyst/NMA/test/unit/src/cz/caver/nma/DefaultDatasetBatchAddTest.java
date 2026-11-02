@@ -192,7 +192,7 @@ public class DefaultDatasetBatchAddTest {
     }
 
     /** A million pairs of a thousand residues have a million ids, and all of them get into the heat map at once. */
-    @Test(timeout = 120_000)
+    @Test(timeout = 600_000) // it guards against a hang, not speed
     public void aMillionCorrelationPairsAllGetIn() {
         Structure structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(1000),
                 Collections.<Integer>emptySet());

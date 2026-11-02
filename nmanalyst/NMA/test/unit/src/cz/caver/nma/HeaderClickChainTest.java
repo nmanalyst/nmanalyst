@@ -34,6 +34,7 @@ import javax.swing.SwingUtilities;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -120,6 +121,12 @@ public class HeaderClickChainTest {
     private DefaultListModel<NMA> listModel;
     private volatile boolean listListenerBusy;
     private final List<String> listEvents = new ArrayList<>();
+
+    /** The window stand-in stays in the JVM, and a half-built window in it stops every later load's completion. */
+    @AfterClass
+    public static void forgetTheWindow() {
+        StubWindowManager.NMA_TOP_COMPONENT = null;
+    }
 
     @BeforeClass
     public static void installServices() throws Exception {

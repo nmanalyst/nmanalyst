@@ -230,6 +230,9 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # for a click. It does not prevent the boot or the Installers' writes to
   # user.home; SuiteBootstrapTest prevents the boot (see the nbjunit note above).
   TEST_JVM_ARGS+=("-Dnetbeans.full.hack=true")
+  # The heap of the one JVM every test class shares: at 4 GB, the JDK's default on a 16 GB machine, the whole suite
+  # runs out of memory. NMA_TEST_XMX overrides it (a java -Xmx value, e.g. 8g).
+  TEST_JVM_ARGS+=("-Xmx${NMA_TEST_XMX:-6g}")
   if [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.workspace=$(topath "$CANDIDATE_WORKSPACE")")
   fi
@@ -259,7 +262,8 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # 5) Run every *Test class via JUnit (exit code reflects pass/fail).
   #    Output is teed to a log so step 6 can read the runner's own count back out
   #    of it; the terminal still sees everything, in order.
-  TEST_CLASSES=$(cd "$TESTSRC" && find . -name '*Test.java' \
+  #    Sorted: the file system's order differs per machine, and the classes share one JVM.
+  TEST_CLASSES=$(cd "$TESTSRC" && find . -name '*Test.java' | LC_ALL=C sort \
     | sed 's|^\./||; s|\.java$||; s|/|.|g')
   echo "Running: $TEST_CLASSES"
   echo

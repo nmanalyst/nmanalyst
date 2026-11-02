@@ -6,6 +6,7 @@ import cz.caver.nma.model.NMAResult;
 import java.io.File;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.LongSupplier;
 import static cz.caver.nma.CorrelationPairsFixture.byValue;
 import static cz.caver.nma.CorrelationPairsFixture.controller;
 import static cz.caver.nma.CorrelationPairsFixture.listByTheRule;
@@ -18,6 +19,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import org.junit.After;
 import org.junit.AfterClass;
+import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
@@ -42,6 +44,7 @@ public class LargeStructureThresholdListsTest {
 
     private Structure structure;
     private Structure loaded;
+    private LongSupplier availableHeap;
 
     @BeforeClass
     public static void installServices() throws Exception {
@@ -53,8 +56,16 @@ public class LargeStructureThresholdListsTest {
         CorrelationPairsFixture.uninstall();
     }
 
+    /** What this test is about is not the memory check, which would refuse the matrix on a machine with a small heap. */
+    @Before
+    public void theMemoryCheckLetsTheMatrixThrough() {
+        availableHeap = CorrelationMemoryEstimate.availableHeap;
+        CorrelationMemoryEstimate.availableHeap = () -> Long.MAX_VALUE;
+    }
+
     @After
     public void forgetTheStructures() {
+        CorrelationMemoryEstimate.availableHeap = availableHeap;
         CorrelationPairsFixture.forget(structure);
         CorrelationPairsFixture.forget(loaded);
     }

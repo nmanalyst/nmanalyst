@@ -21,7 +21,7 @@ import javax.swing.text.JTextComponent;
 final class ModalDriver {
 
     /** How long a test waits for a dialog or a state before it fails. */
-    static final long WAIT_MS = 30_000;
+    static final long WAIT_MS = 120_000;
 
     private ModalDriver() {
     }

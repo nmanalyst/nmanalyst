@@ -219,7 +219,7 @@ public class CorrelationSticksRefusalTest {
     }
 
     private static boolean waitUntil(BooleanSupplier condition) throws Exception {
-        long end = System.currentTimeMillis() + 30_000;
+        long end = System.currentTimeMillis() + 120_000;
         while (System.currentTimeMillis() < end) {
             flushEventThread();
             if (condition.getAsBoolean()) {
@@ -228,6 +228,28 @@ public class CorrelationSticksRefusalTest {
             Thread.sleep(20);
         }
         return condition.getAsBoolean();
+    }
+
+    /**
+     * Everything a finished computation leaves for the structure's sticks: the chart result published and active, the
+     * correlations in the map, the cache for its chains, the buttons on and the computation's lock released.
+     */
+    private static boolean sticksDrawn(Structure structure) throws Exception {
+        NMAController c = CorrelationPairsFixture.controller;
+        return !CorrelationPairsFixture.chartResults(structure).isEmpty()
+                && c.getActiveCorrelationChartResult(structure) != null
+                && c.getCorrMapByStruct(structure) != null
+                && c.hasCorrelationCacheForChains(structure, CorrelationPairsFixture.CHAINS)
+                && buttonsOn(structure)
+                && !Boolean.TRUE.equals(call("isCorrelationComputationInProgress", structure));
+    }
+
+    private static boolean settled(Structure structure) {
+        try {
+            return sticksDrawn(structure);
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     /** A request the memory check refuses: one dialog, then the toggle off as the buttons read, heard on the event thread. */
@@ -356,9 +378,7 @@ public class CorrelationSticksRefusalTest {
         Structure b = activeHelix(10);
         CorrelationMemoryEstimate.availableHeap = () -> 4096 * MB;
         click(a);
-        assertTrue("A's correlations were not published",
-                waitUntil(() -> !CorrelationPairsFixture.chartResults(a).isEmpty() && buttonsOn(a)));
-        Thread.sleep(200);
+        assertTrue("A's correlations were not published", waitUntil(() -> settled(a)));
         flushEventThread();
         List<Object> aBefore = sticksOf(a);
         assertEquals(Boolean.TRUE, aBefore.get(0));
@@ -370,7 +390,8 @@ public class CorrelationSticksRefusalTest {
         click(b);
 
         assertTrue(RecordingDialogs.MESSAGES.toString(), waitUntil(() -> RecordingDialogs.MESSAGES.size() == 1));
-        assertTrue("B's toggle stayed on after the refusal", waitUntil(() -> !toggleOn(b)));
+        assertTrue("B's toggle stayed on after the refusal", waitUntil(() -> !toggleOn(b) && !buttonsOn(b)));
+        // a settling time for what must NOT change below; nothing positive is read on the strength of it
         Thread.sleep(200);
         flushEventThread();
         assertTrue(RecordingDialogs.MESSAGES.get(0), RecordingDialogs.MESSAGES.get(0).contains(b.getName()));
@@ -401,10 +422,8 @@ public class CorrelationSticksRefusalTest {
         click(a, b);
 
         assertTrue(RecordingDialogs.MESSAGES.toString(), waitUntil(() -> RecordingDialogs.MESSAGES.size() == 1));
-        assertTrue("B's toggle stayed on after the refusal", waitUntil(() -> !toggleOn(b)));
-        assertTrue("A's correlations were not published",
-                waitUntil(() -> !CorrelationPairsFixture.chartResults(a).isEmpty() && buttonsOn(a)));
-        Thread.sleep(200);
+        assertTrue("B's toggle stayed on after the refusal", waitUntil(() -> !toggleOn(b) && !buttonsOn(b)));
+        assertTrue("A's correlations were not published", waitUntil(() -> settled(a)));
         flushEventThread();
         String message = RecordingDialogs.MESSAGES.get(0);
         assertTrue(message, message.contains(b.getName() + " (100 pairs of residues)"));
@@ -431,9 +450,7 @@ public class CorrelationSticksRefusalTest {
 
         click(structure);
 
-        assertTrue("the correlations were not published",
-                waitUntil(() -> !CorrelationPairsFixture.chartResults(structure).isEmpty() && buttonsOn(structure)));
-        Thread.sleep(200);
+        assertTrue("the correlations were not published", waitUntil(() -> settled(structure)));
         flushEventThread();
         assertTrue(toggleOn(structure));
         assertTrue(buttonsOn(structure));

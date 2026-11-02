@@ -151,7 +151,8 @@ public class FailedSaveIsNotSavedTest {
         Dialog save = ModalDriver.waitForTitle("Save Workspace File");
         ModalDriver.type(save, target.getAbsolutePath());
         ModalDriver.press(save, "Save");
-        Dialog failure = ModalDriver.waitForText("failed");
+        // its own message by the target: a dialog another test class left showing can also hold "failed"
+        Dialog failure = ModalDriver.waitForText("Saving of workspace to file " + target.getPath() + " failed.");
         assertTrue("the folder could not be replaced by a file as the save started", folderReplaced.get());
         ModalDriver.press(failure, "OK");
     }

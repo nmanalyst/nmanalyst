@@ -192,7 +192,7 @@ final class CorrelationPairsFixture {
         long generation = controller.nextCorrelationGeneration(structure);
         CorrelationLoader.Loaded loaded = new CorrelationLoader()
                 .load(structure, file, () -> controller.isCurrentCorrelationGeneration(structure, generation))
-                .get(120, TimeUnit.SECONDS);
+                .get(1800, TimeUnit.SECONDS); // it guards against a hang, not speed
         assertNotNull("the loader loaded nothing from " + file, loaded);
         if (published) {
             controller.publishLoadedCorrelations(loaded, generation);

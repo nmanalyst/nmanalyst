@@ -288,7 +288,8 @@ public class CaverRunFoldersRoundTripTest {
                 () -> StatusDisplayer.getDefault().getStatusText().contains(target.getPath())));
         assertTrue(StatusDisplayer.getDefault().getStatusText(),
                 StatusDisplayer.getDefault().getStatusText().startsWith("Workspace saved"));
-        assertTrue(RoundTrip.workspace.isSaved());
+        // the action sets the status first, then the saved flag
+        assertTrue("the save did not mark the workspace saved", ModalDriver.waitUntil(RoundTrip.workspace::isSaved));
         assertTrue(target.isFile());
         assertOneQuestionNaming("Tunnels 1 of outpwithout (" + missing.getAbsolutePath() + ")");
         assertTrue(RoundTrip.logged("Saving the workspace without the CAVER output of Tunnels 1 of outpwithout"));
