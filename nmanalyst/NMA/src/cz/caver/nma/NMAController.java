@@ -18432,14 +18432,34 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Define the asynchronous computation as a Callable
             Callable<LinkedHashSet<NMAResult>> computation = () -> {
                 LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
+                // The structure can be removed (by the user, or by a workspace load) while this runs; its removal
+                // clears the maps the computation reads. Its modes are then of no use: nothing is stored, and the
+                // computation ends quietly, as loadNormalModesAsync's does.
+                if (isStructureRemoved(structure)) {
+                    LOG_NMA.info("Normal modes not computed for a structure removed before the computation: "
+                            + structure.getName());
+                    return set;
+                }
                 try {
                     long startTime = System.currentTimeMillis();
                     NMAResult result = compNormalModes(structure);
                     long endTime = System.currentTimeMillis();
+                    if (isStructureRemoved(structure)) {
+                        LOG_NMA.info("Discarding the normal modes of a structure removed during the computation: "
+                                + structure.getName());
+                        return set;
+                    }
                     LOG_NMA.info("Completed normal modes computation for: " + structure.getName()
                             + " in " + (endTime - startTime) + "ms");
                     set.add(result);
                 } catch (Exception ex) {
+                    // A removal during the computation also surfaces here, when the computation reads what the
+                    // removal has cleared: an expected end, not a failure
+                    if (isStructureRemoved(structure)) {
+                        LOG_NMA.info("Normal modes computation abandoned for a structure removed during it: "
+                                + structure.getName());
+                        return set;
+                    }
                     // FIRST check if this is a cancellation - don't show error dialog for cancellations
                     if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
                         LOG_NMA.info("Normal modes computation cancelled for structure " + structure.getName());
