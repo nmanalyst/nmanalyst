@@ -30514,8 +30514,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure removedStructure = e.getStructure();
         // First, so every later step here and any concurrent background task sees it.
         markStructureRemoved(removedStructure);
-        // a correlation load still running for it publishes nothing, and a save has no file to keep for it
-        nextCorrelationGeneration(removedStructure);
+        // a correlation load still running for it publishes nothing (a structure without a generation has no current
+        // one, isCurrentCorrelationGeneration), and a save has no file to keep for it
+        correlationGenerationByStruct.remove(removedStructure);
         workspaceCorrelationFileByStruct.remove(removedStructure);
 
         beforeStructureRemoval(removedStructure);
