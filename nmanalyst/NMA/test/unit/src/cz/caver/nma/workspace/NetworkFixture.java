@@ -100,6 +100,9 @@ final class NetworkFixture {
     }
 
     static void uninstall() throws Exception {
+        // a real correlation computation leaves its chart's dataset in the CORRELATION slot (onCorrelationsComputed,
+        // ensureCleanDataset): the next class starts without it
+        nma.setDataset(cz.caver.nma.NMADataType.CORRELATION, null);
         RoundTrip.clearSession();
         RoundTrip.uninstall();
     }

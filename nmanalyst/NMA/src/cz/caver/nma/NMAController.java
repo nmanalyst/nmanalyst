@@ -30848,9 +30848,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     @Override
     public void clearDataset(IDataType type) {
-        NMADataset oldDataset = getDataset(type);
-        if (oldDataset != null) {
-            oldDataset.removeListener(this);
+        // the slot holds an NMADataset (NMA, COMBINE), which this controller listens to, or another kind (CORRELATION
+        // holds a CorrelationDataset), which it does not
+        IDataset<? extends IDataItem_OLD> oldDataset = getDataset(type);
+        if (oldDataset instanceof NMADataset) {
+            ((NMADataset) oldDataset).removeListener(this);
             LOG_NMA.debug("Unregistered NMAController as listener for dataset type: " + type);
         }
 
