@@ -7,6 +7,8 @@ import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.chemistry.Chemistry;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
+import com.caversoft.structure.controller.StructureListener;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
@@ -42,7 +44,7 @@ import org.openide.util.lookup.ServiceProvider;
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */
 @ServiceProvider(service = MacroGridController.class)
-public final class MacroGridController {
+public final class MacroGridController implements StructureListener {
 
     public enum ROITYPE {
 
@@ -107,6 +109,30 @@ public final class MacroGridController {
         meshes = new HashMap<>();
         setParameters(2.0f, 0.2f, 0.9f, ROITYPE.AUTOMATIC_SPHERES, true, true, true);
         threshold = 12f;
+        // a removed structure's computed surfaces are dropped (structureRemoved)
+        StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
+        if (structureController != null) {
+            structureController.addStructureListener(this);
+        }
+    }
+
+    @Override
+    public void structureAdded(StructureEvent e) {
+        // a surface is computed when a grid or a search first needs it
+    }
+
+    /**
+     * Drops the removed structure's computed surfaces; those of the structures
+     * still open stay in the cache.
+     */
+    @Override
+    public void structureRemoved(StructureEvent e) {
+        surfaces.remove(e.getStructure());
+    }
+
+    @Override
+    public void structureChanged(StructureEvent e) {
+        // nothing: the cache keeps a structure's surfaces until setParameters or the structure's removal
     }
 
     /**

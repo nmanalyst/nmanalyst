@@ -1,6 +1,8 @@
 package cz.caver.nma.workspace;
 
 import com.caversoft.structure.Structure;
+import cz.caver.asymmetric.macrogrid.MacroGridController;
+import cz.caver.controller.algorithm.lsms.LevelSetSurface;
 import cz.caver.nma.CorrelationLoader;
 import cz.caver.nma.CorrelationsExport;
 import cz.caver.nma.NMAController;
@@ -13,15 +15,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.openide.util.Lookup;
 
 /**
- * What the controller keeps of a structure once it is removed: no correlation generation (the map would otherwise
- * hold the closed structure), while the correlation loads of the structures still open publish as before.
+ * What the controllers keep of a structure once it is removed: no correlation generation in NMAController, no computed
+ * surface in Asymmetric's MacroGridController (either map would otherwise hold the closed structure), while the
+ * structures still open are served as before.
  */
 public class RemovedStructureStateTest {
 
@@ -89,6 +94,34 @@ public class RemovedStructureStateTest {
             assertSame("the load of an open structure published its matrix", loaded.correlationMap,
                     NetworkFixture.nma.getCorrMapByStruct(kept));
         } finally {
+            NetworkFixture.close(kept);
+        }
+    }
+
+    /**
+     * MacroGridController drops a removed structure's surfaces, heard through the structure controller as the
+     * application registers it; an open structure's surface stays and is served from the cache.
+     */
+    @Test
+    public void aRemovedStructuresSurfacesAreDroppedAndAnOpenOnesServedFromTheCache() throws Exception {
+        Structure gone = NetworkFixture.open(NetworkFixture.t3r(), "surface_gone", "A");
+        Structure kept = NetworkFixture.open(NetworkFixture.t3r(), "surface_kept", "A");
+        MacroGridController grids = Lookup.getDefault().lookup(MacroGridController.class);
+        // the suite's harness keeps only the loader listening to structures; the application keeps this controller
+        RoundTrip.structures.addStructureListener(grids);
+        try {
+            LevelSetSurface goneSurface = grids.computeSurface(gone, 0, 1.4f);
+            LevelSetSurface keptSurface = grids.computeSurface(kept, 0, 1.4f);
+            assertSame(goneSurface, grids.getSurface(gone, 0));
+            javax.swing.SwingUtilities.invokeAndWait(() -> RoundTrip.structures.removeStructure(gone));
+            Field f = MacroGridController.class.getDeclaredField("surfaces");
+            f.setAccessible(true);
+            Map<?, ?> surfaces = (Map<?, ?>) f.get(grids);
+            assertFalse("the removed structure's surfaces are kept", surfaces.containsKey(gone));
+            assertNull(grids.getSurface(gone, 0));
+            assertSame("the open structure's surface is served from the cache", keptSurface, grids.getSurface(kept, 0));
+        } finally {
+            RoundTrip.structures.removeStructureListener(grids);
             NetworkFixture.close(kept);
         }
     }
