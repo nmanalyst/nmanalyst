@@ -5,6 +5,7 @@ import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.log.LogController;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
@@ -340,10 +341,16 @@ final class CorrelationPairsFixture {
         return keys;
     }
 
+    /**
+     * Closes a structure of a test as the application removes one: the controller's structureRemoved clears what its
+     * maps hold for it, and the published correlation dataset, which holds the last test's residues, is cleared.
+     */
     static void forget(Structure structure) {
         if (structure != null) {
             latestResults().remove(structure);
+            controller.structureRemoved(new StructureEvent(Lookup.getDefault().lookup(StructureController.class), structure));
         }
+        controller.setDataset(NMADataType.CORRELATION, null);
     }
 
     @SuppressWarnings("unchecked")

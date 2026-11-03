@@ -230,9 +230,29 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # for a click. It does not prevent the boot or the Installers' writes to
   # user.home; SuiteBootstrapTest prevents the boot (see the nbjunit note above).
   TEST_JVM_ARGS+=("-Dnetbeans.full.hack=true")
-  # The heap of the one JVM every test class shares: at 4 GB, the JDK's default on a 16 GB machine, the whole suite
-  # runs out of memory. NMA_TEST_XMX overrides it (a java -Xmx value, e.g. 8g).
-  TEST_JVM_ARGS+=("-Xmx${NMA_TEST_XMX:-6g}")
+  # The heap of the one JVM every test class shares: the JVM's own default (a quarter of the machine's memory; the
+  # whole suite passes at 4 GB), unless NMA_TEST_XMX sets one (a java -Xmx value, e.g. 6g).
+  if [ -n "${NMA_TEST_XMX:-}" ]; then
+    TEST_JVM_ARGS+=("-Xmx${NMA_TEST_XMX}")
+  fi
+  # The test JVM's home folder, so that no test writes into the real one: a fresh folder under the build folder at
+  # each run, unless NMA_TEST_HOME names another. It links the corpus some tests read from nmanalyst/ in the home
+  # folder, where the real home has it (under Git Bash the links may be copies).
+  if [ -n "${NMA_TEST_HOME:-}" ]; then
+    TEST_HOME="$NMA_TEST_HOME"
+  else
+    TEST_HOME="$SUITE_DIR/NMA/build/test-standalone/home"
+    rm -rf "$TEST_HOME"
+    mkdir -p "$TEST_HOME/nmanalyst/caver3"
+    for item in 4tpo_sing-scan_batch "output(1)_4tpo-2-2.pdb" caver3/out_20260815230618_outp; do
+      if [ -e "$HOME/nmanalyst/$item" ]; then
+        ln -s "$HOME/nmanalyst/$item" "$TEST_HOME/nmanalyst/$item"
+      fi
+    done
+  fi
+  mkdir -p "$TEST_HOME/prefs" "$TEST_HOME/tmp"
+  TEST_JVM_ARGS+=("-Duser.home=$(topath "$TEST_HOME")" "-Djava.util.prefs.userRoot=$(topath "$TEST_HOME/prefs")" \
+    "-Djava.io.tmpdir=$(topath "$TEST_HOME/tmp")")
   if [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.workspace=$(topath "$CANDIDATE_WORKSPACE")")
   fi
