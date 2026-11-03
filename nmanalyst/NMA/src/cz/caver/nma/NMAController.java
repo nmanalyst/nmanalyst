@@ -18789,9 +18789,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
+        // The load stops at its next parsed line once its token is cancelled: by its promise's cancel, its
+        // structure's removal, a workspace load, or quitting
+        final ComputationHandle handle = computationRegistry.startComputation("ModeLoad", finalStructure).stopOnEveryTrigger();
+        final CancellationToken token = handle.getToken();
+        final RunningWork work = new RunningWork(handle);
+        modeLoadWorkByStruct.put(finalStructure, work);
+        final AtomicReference<Promise<LinkedHashSet<NMAResult>>> taskRef = new AtomicReference<>();
+        final AtomicBoolean loadEnded = new AtomicBoolean(false);
+
         // Define the asynchronous computation as a Callable
         Callable<LinkedHashSet<NMAResult>> computation = () -> {
             Loading loading = null;
+            NMAResult published = null;
             try {
                 // CRITICAL: Verify we still have the correct structure
                 if (!structureName.equals(finalStructure.getName())) {
@@ -18804,8 +18814,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " - file: " + fileName + ", structure: " + structureName);
 
                 loading = new Loading(finalFile, finalStructure);
-                NMAs nmas = loading.readMMTKModes();  // Now properly waits for parallel tasks
+                NMAs nmas = loading.readMMTKModes(token);  // Now properly waits for parallel tasks
                 NMAResult nmaRes = loading.getNmaResult();
+                stopIfCancelled(token);
 
                 if (nmaRes == null) {
                     throw new RuntimeException("Failed to load NMA Result - result is null");
@@ -18828,11 +18839,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
                 set.add(nmaRes);
+                stopIfCancelled(token);
                 latestCompletedNMAResultMap.put(finalStructure, nmaRes);
+                published = nmaRes;
                 setComputationState(finalStructure, ComputationState.NMA_LOADED);
 
                 return set;
             } catch (Exception e) {
+                // A stopped load ends here: at a parsed line, or when it reads what its structure's removal cleared
+                // after cancelling it. Its stop, not a failure.
+                if (token.isCancelled()) {
+                    logStopped("mode load", finalStructure, token);
+                    throw e instanceof CancellationException ? e : new CancellationException(token.getCancellationReason());
+                }
                 // A removal mid-load also surfaces here, because the parser updates the GUI state
                 // this removal has cleared. That is an expected discard, not a load failure, and
                 // must not write a computation state back for a structure that is gone.
@@ -18852,18 +18871,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         LOG_NMA.warn("Error closing Loading instance", e);
                     }
                 }
+                // a stop that came after the last check: nothing of the stopped load stays published
+                if (published != null && token.isCancelled()) {
+                    latestCompletedNMAResultMap.remove(finalStructure, published);
+                }
+                // the parse writes the structure's mode list as it goes, after a removal's clearing too
+                if (token.isCancelled() && isStructureRemoved(finalStructure)) {
+                    nmasMapByStruct.remove(finalStructure);
+                }
+                synchronized (activeNMAResultStructPromiseSetMap) {
+                    loadEnded.set(true);
+                    if (taskRef.get() != null && activeNMAResultStructPromiseSetMap.get(finalStructure) == taskRef.get()) {
+                        activeNMAResultStructPromiseSetMap.remove(finalStructure);
+                    }
+                }
+                endWork(modeLoadWorkByStruct, finalStructure, work);
             }
         };
 
         // Start a new computation task - use the existing thread pool
         Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask(
                 "Loading Normal Modes for " + structureName, computation);
+        taskRef.set(task);
+        handle.setPromise(task);
+        work.track(task, runningWorkByPromise);
+        task.whenComplete((r, error) -> {
+            if (token.isCancelled()) {
+                work.showStopping("mode load of " + structureName);
+            }
+        });
 
         task.thenAccept(nmaResultSet -> {
             // Checked before the empty test, so a discarded load is reported as what it is rather
             // than as a failure to load, and publishes nothing for the removed structure.
             if (isStructureRemoved(finalStructure)) {
                 LOG_NMA.info("Not publishing the NMA result of a removed structure: " + structureName);
+                callback.accept(null);
+            } else if (token.isCancelled()) {
                 callback.accept(null);
             } else if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
                 LOG_NMA.info("NMA Result set loaded for structure: " + structureName);
@@ -18906,13 +18950,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 callback.accept(null);
             }
         }).exceptionally(ex -> {
-            LOG_NMA.error("Error in loadNormalModesAsync for structure: " + structureName, ex);
+            if (!token.isCancelled()) {
+                LOG_NMA.error("Error in loadNormalModesAsync for structure: " + structureName, ex);
+            }
             callback.accept(null);
             return null;
         });
 
-        // Store the task in the tasks map - CRITICAL for coordination
-        activeNMAResultStructPromiseSetMap.put(finalStructure, task);
+        // Store the task in the tasks map - CRITICAL for coordination; the load's end removes it
+        synchronized (activeNMAResultStructPromiseSetMap) {
+            if (!loadEnded.get()) {
+                activeNMAResultStructPromiseSetMap.put(finalStructure, task);
+            }
+        }
     }
 
     public Promise<Void> minimizeNormalModes(Structure struct) {

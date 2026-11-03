@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import cz.caver.nma.computation.CancellationToken;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -304,6 +306,15 @@ public class Loading implements AutoCloseable {
      */
     public NMAs readMMTKModes() throws IOException, InterruptedException,
             IncompleteDataException, ExecutionException {
+        return readMMTKModes(null);
+    }
+
+    /**
+     * readMMTKModes with the token of its load: once the token is cancelled the parse stops at its next line with a
+     * CancellationException (no token: nothing stops it).
+     */
+    public NMAs readMMTKModes(CancellationToken token) throws IOException, InterruptedException,
+            IncompleteDataException, ExecutionException {
 
         if (in == null) {
             throw new IllegalStateException("Reader was closed");
@@ -318,6 +329,7 @@ public class Loading implements AutoCloseable {
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
+            stopIfCancelled(token);
             allLines.add(line);
         }
 
@@ -331,7 +343,7 @@ public class Loading implements AutoCloseable {
         nmaController.setNmaListByStruct(struct, modeList);
 
         // Process amino acid line - this MUST complete before processing mode values
-        processAaLine(allLines.get(5).trim());
+        processAaLine(allLines.get(5).trim(), token);
 
         // CRITICAL NEW SECTION: Ensure initialization is truly complete
         List<NMA> verifyList = nmaResult.getNMAs().getNMAList();
@@ -386,6 +398,7 @@ public class Loading implements AutoCloseable {
 
                     Future<Void> future = executor.submit(() -> {
                         for (int i = batchStart; i < end; i++) {
+                            stopIfCancelled(token);
                             try {
                                 String modeLine = allLines.get(i).trim();
                                 if (modeLine.isEmpty()) {
@@ -431,6 +444,7 @@ public class Loading implements AutoCloseable {
         } else {
             // Sequential processing for small files
             for (int i = 6; i < allLines.size(); i++) {
+                stopIfCancelled(token);
                 try {
                     String modeLine = allLines.get(i).trim();
                     if (modeLine.isEmpty()) {
@@ -445,7 +459,8 @@ public class Loading implements AutoCloseable {
             }
         }
 
-        // PERFORMANCE: Load mass data asynchronously
+        // PERFORMANCE: Load mass data asynchronously (not for a stopped load: nothing of it runs after its worker)
+        stopIfCancelled(token);
         CompletableFuture.runAsync(() -> {
             nmaController.getMassesDataByStruct(struct);
         });
@@ -498,7 +513,12 @@ public class Loading implements AutoCloseable {
 
     public static final Map<Integer, List<Integer>> structureResidueCache = new ConcurrentHashMap<>();
 
-    private void processAaLine(String modeLine) throws IncompleteDataException {
+    /**
+     * The amino acid line, then the modes' arrays, initialised on the controller's init executor (a fixed pool shared
+     * by every load). With a token, a stopped load's tasks return at once, and its wait waits in 100 ms turns until
+     * every task has ended, then stops with a CancellationException (no token: nothing stops it).
+     */
+    private void processAaLine(String modeLine, CancellationToken loadToken) throws IncompleteDataException {
         try {
             // PERFORMANCE: Use single pass parsing with pre-sized collections
             String[] tokens = modeLine.trim().split("\\s+");
@@ -659,6 +679,10 @@ public class Loading implements AutoCloseable {
                     final int modeIndex = i;
 
                     CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
+                        // a stopped load's queued tasks end at once
+                        if (loadToken != null && loadToken.isCancelled()) {
+                            return;
+                        }
                         try {
                             //log.debug("Initializing mode " + modeIndex + " on thread: " + Thread.currentThread().getName());
                             mode.initModeArray(aminoAcidsLen);
@@ -684,7 +708,20 @@ public class Loading implements AutoCloseable {
                             initFutures.toArray(new CompletableFuture[0])
                     );
 
-                    allFutures.get(3, TimeUnit.MINUTES);
+                    // in 100 ms turns, the token checked at each: a stopped load still waits for its tasks to end (they
+                    // return at once), so that nothing of it runs after its worker; the same 3-minute limit
+                    long waitUntil = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3);
+                    while (true) {
+                        try {
+                            allFutures.get(100, TimeUnit.MILLISECONDS);
+                            break;
+                        } catch (TimeoutException turn) {
+                            if (System.currentTimeMillis() > waitUntil) {
+                                throw turn;
+                            }
+                        }
+                    }
+                    stopIfCancelled(loadToken);
                     log.info("Parallel initialization of " + nmaList.size() + " modes completed successfully");
 
                     // Log executor status after completion
@@ -713,6 +750,7 @@ public class Loading implements AutoCloseable {
                 // Sequential for small number of modes
                 for (int i = 0; i < nmaList.size(); i++) {
                     NMA mode = nmaList.get(i);
+                    stopIfCancelled(loadToken);
                     try {
                         mode.initModeArray(aminoAcidsLen);
                         mode.initModeAtomMap(aaLetters);
@@ -754,6 +792,9 @@ public class Loading implements AutoCloseable {
 
             log.info("Successfully processed amino acid line with " + validatedTokens.size() + " residues and " + chainList.size() + " chains");
 
+        } catch (CancellationException stopped) {
+            // the load was stopped: its caller logs it
+            throw stopped;
         } catch (NumberFormatException nfe) {
             log.error("Error parsing numbers in amino acid line", nfe);
             throw new IncompleteDataException("Invalid number format in amino acid line: " + nfe.getMessage());
@@ -786,6 +827,13 @@ public class Loading implements AutoCloseable {
      * @param lineIndex The line index (0-based, starting from line 7)
      * @throws IncompleteDataException if data format is invalid
      */
+    /** A safe point of the load's parse. */
+    private static void stopIfCancelled(CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            throw new CancellationException(token.getCancellationReason());
+        }
+    }
+
     private void processModeValues(String modeLine, int lineIndex) throws IncompleteDataException {
         if (modeLine == null || modeLine.isEmpty()) {
             throw new IncompleteDataException("Empty mode line at index " + lineIndex);
