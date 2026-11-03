@@ -60,4 +60,17 @@ public class Installer extends ModuleInstall {
         }
     }
 
+    /**
+     * The application is closing: every NMA computation still running stops at its next safe point. Never vetoes
+     * the close.
+     */
+    @Override
+    public boolean closing() {
+        NMAController nma = Lookup.getDefault().lookup(NMAController.class);
+        if (nma != null) {
+            nma.stopAllComputations("application closing");
+        }
+        return true;
+    }
+
 }

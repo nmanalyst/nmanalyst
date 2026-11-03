@@ -937,6 +937,76 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // For large structure throttling
     private final Semaphore largeStructureComputationLimiter = new Semaphore(2); // Limit to 2 large computations
 
+    /**
+     * A computation's work, from its request until its worker ends. A cancelled promise does not stop its worker:
+     * the work checks the handle's token at its safe points, and what it holds is released when it ends.
+     */
+    private static final class RunningWork {
+
+        final ComputationHandle handle;
+        final CompletableFuture<Void> ended = new CompletableFuture<>();
+        private ProgressHandle stopping;
+        private Promise<?> promise;
+        private Map<Promise<?>, RunningWork> byPromise;
+
+        RunningWork(ComputationHandle handle) {
+            this.handle = handle;
+        }
+
+        /** Shows "Stopping" from the stop until the worker ends; nothing when the worker has already ended. */
+        synchronized void showStopping(String what) {
+            if (!ended.isDone() && stopping == null) {
+                stopping = ProgressHandleFactory.createHandle("Stopping " + what);
+                stopping.start();
+            }
+        }
+
+        boolean isStopping() {
+            return !ended.isDone() && handle.getToken().isCancelled();
+        }
+
+        /** Known by its promise until the worker ends (whenWorkEnded). */
+        synchronized void track(Promise<?> promise, Map<Promise<?>, RunningWork> byPromise) {
+            this.promise = promise;
+            this.byPromise = byPromise;
+            if (!ended.isDone()) {
+                byPromise.put(promise, this);
+            }
+        }
+
+        synchronized void end() {
+            ended.complete(null);
+            if (stopping != null) {
+                stopping.finish();
+                stopping = null;
+            }
+            if (byPromise != null) {
+                byPromise.remove(promise);
+            }
+        }
+    }
+
+    /** The work of each computation promise whose worker has not ended. */
+    private final Map<Promise<?>, RunningWork> runningWorkByPromise = new ConcurrentHashMap<>();
+
+    /**
+     * Completes when the worker of the computation behind the promise has ended: at once for a computation that
+     * ended normally or failed, later for a stopped one whose worker still runs.
+     */
+    public CompletableFuture<Void> whenWorkEnded(Promise<?> promise) {
+        RunningWork work = promise == null ? null : runningWorkByPromise.get(promise);
+        return work == null ? CompletableFuture.completedFuture(null) : work.ended;
+    }
+
+    /** The normal modes computation of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> normalModesWorkByStruct = new ConcurrentHashMap<>();
+    /** The mode load of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> modeLoadWorkByStruct = new ConcurrentHashMap<>();
+    /** The correlation computation of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> correlationWorkByStruct = new ConcurrentHashMap<>();
+    /** The fluctuation computation of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> fluctuationWorkByStruct = new ConcurrentHashMap<>();
+
     // For incremental progress reporting
     private final Map<Structure, Consumer<ComputationProgressInfo>> progressReporters = new ConcurrentHashMap<>();
     private static final int PROGRESS_STEPS = 5;
@@ -2781,9 +2851,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Controller for asynchronous trajectory computations.
      *
      * No timeout is applied — trajectory computations for large structures can
-     * legitimately take longer than any fixed timeout. Cancellation is handled
-     * cooperatively via Thread.interrupt() from cancelRunningComputations() and
-     * the interruption checkpoints in compTrajectoryUnified/computeTraj.
+     * legitimately take longer than any fixed timeout. cancelRunningComputations()
+     * cancels this controller's pending promises; a promise's cancel interrupts no
+     * worker, so the interruption checkpoints in compTrajectoryUnified/computeTraj
+     * do not fire and a cancelled trajectory's worker runs to its end.
      */
     private class TrajectoryController extends AbstractController {
 
@@ -18429,76 +18500,59 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Update state to running
             stateRef.set(LifecycleState.RUNNING);
 
+            // The computation stops at its safe points once its token is cancelled: by its promise's cancel (a
+            // progress Cancel, a second Compute), its structure's removal, a workspace load, or quitting
+            final ComputationHandle handle = computationRegistry.startComputation("Modes", structure).stopOnEveryTrigger();
+            final CancellationToken token = handle.getToken();
+            final RunningWork work = new RunningWork(handle);
+            // a stopped computation of the structure still working: this one waits for its end
+            final RunningWork previous = normalModesWorkByStruct.put(structure, work);
+
             // Define the asynchronous computation as a Callable
             Callable<LinkedHashSet<NMAResult>> computation = () -> {
                 LinkedHashSet<NMAResult> set = new LinkedHashSet<>();
-                // The structure can be removed (by the user, or by a workspace load) while this runs; its removal
-                // clears the maps the computation reads. Its modes are then of no use: nothing is stored, and the
-                // computation ends quietly, as loadNormalModesAsync's does.
-                if (isStructureRemoved(structure)) {
-                    LOG_NMA.info("Normal modes not computed for a structure removed before the computation: "
-                            + structure.getName());
-                    return set;
-                }
                 try {
-                    long startTime = System.currentTimeMillis();
-                    NMAResult result = compNormalModes(structure);
-                    long endTime = System.currentTimeMillis();
+                    try {
+                        waitForStoppedWork(previous, token, structure, "normal modes computation");
+                    } catch (CancellationException stopped) {
+                        // logged below
+                    }
+                    if (token.isCancelled()) {
+                        logStopped("normal modes computation", structure, token);
+                        throw new CancellationException(token.getCancellationReason());
+                    }
+                    // The structure can be removed (by the user, or by a workspace load) while this runs; its removal
+                    // clears the maps the computation reads. Its modes are then of no use: nothing is stored, and the
+                    // computation ends quietly, as loadNormalModesAsync's does.
                     if (isStructureRemoved(structure)) {
-                        LOG_NMA.info("Discarding the normal modes of a structure removed during the computation: "
+                        LOG_NMA.info("Normal modes not computed for a structure removed before the computation: "
                                 + structure.getName());
                         return set;
                     }
-                    LOG_NMA.info("Completed normal modes computation for: " + structure.getName()
-                            + " in " + (endTime - startTime) + "ms");
-                    set.add(result);
-                } catch (Exception ex) {
-                    // A removal during the computation also surfaces here, when the computation reads what the
-                    // removal has cleared: an expected end, not a failure
-                    if (isStructureRemoved(structure)) {
-                        LOG_NMA.info("Normal modes computation abandoned for a structure removed during it: "
-                                + structure.getName());
-                        return set;
+                    return computeNormalModesOf(structure, token, set);
+                } finally {
+                    if (isLarge) {
+                        largeStructureComputationLimiter.release();
                     }
-                    // FIRST check if this is a cancellation - don't show error dialog for cancellations
-                    if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
-                        LOG_NMA.info("Normal modes computation cancelled for structure " + structure.getName());
-                        Thread.currentThread().interrupt(); // Restore the interrupted status
-                        throw new CancellationException("Computation was cancelled");
+                    if (token.isCancelled() && isStructureRemoved(structure)) {
+                        forgetNormalModesWrites(structure);
                     }
-
-                    // This is a real error - log it and show dialog
-                    LOG_NMA.error("Computing Normal Modes failed for structure " + structure.getName()
-                            + " with exception type: " + ex.getClass().getName(), ex);
-
-                    // Use SwingUtilities to ensure dialog is shown on EDT
-                    SwingUtilities.invokeLater(() -> {
-                        Dialogs.showMessageDialog(
-                                "<html><body>Normal mode computation failed for structure " + structure.getName()
-                                + " due to one of the following reasons:"
-                                + "<br />   - file content is corrupted"
-                                + "<br />   - computation matrix was invalid"
-                                + "<br /><br />Error: " + ex.getMessage() + "</body></html>",
-                                "NMA Computation Error",
-                                NotifyDescriptor.ERROR_MESSAGE);
-                    });
-
-                    // Rethrow to propagate the exception
-                    throw ex;
+                    endWork(normalModesWorkByStruct, structure, work);
                 }
-                return set;
             };
 
             // Start a new computation task using the computeAsyncTask method from AbstractController
             Promise<LinkedHashSet<NMAResult>> task = computeAsyncTask(
                     "Computing Normal Modes for " + structure.getName(), computation);
+            handle.setPromise(task);
+            work.track(task, runningWorkByPromise);
 
             // Store the task in the tasks map before it starts
             activeNMAResultStructPromiseSetMap.put(structure, task);
 
             // Add callbacks to handle the result and cleanup
             task.thenAccept(nmaResultSet -> {
-                if (nmaResultSet != null && !nmaResultSet.isEmpty()) {
+                if (nmaResultSet != null && !nmaResultSet.isEmpty() && !token.isCancelled()) {
                     NMAResult latestResult = nmaResultSet.iterator().next();
 
                     // Store in old map for backward compatibility
@@ -18529,9 +18583,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     });
                 }
             }).whenComplete((result, error) -> {
-                // Release the semaphore for large structures
-                if (isLarge) {
-                    largeStructureComputationLimiter.release();
+                // the large-structure permit is released when the worker ends, in the computation's finally
+                if (token.isCancelled()) {
+                    work.showStopping("normal modes computation of " + structure.getName());
                 }
 
                 // Ensure the task is removed from the map
@@ -18573,6 +18627,137 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             return task;
         }
+    }
+
+    /**
+     * The modes computation proper, on its worker: the modes of the structure, or nothing when the computation was
+     * stopped (its token cancelled) or its structure removed.
+     */
+    private LinkedHashSet<NMAResult> computeNormalModesOf(Structure structure, CancellationToken token,
+            LinkedHashSet<NMAResult> set) throws Exception {
+                try {
+                    long startTime = System.currentTimeMillis();
+                    NMAResult result = compNormalModes(structure, token);
+                    long endTime = System.currentTimeMillis();
+                    if (token.isCancelled()) {
+                        throw new CancellationException(token.getCancellationReason());
+                    }
+                    if (isStructureRemoved(structure)) {
+                        LOG_NMA.info("Discarding the normal modes of a structure removed during the computation: "
+                                + structure.getName());
+                        return set;
+                    }
+                    LOG_NMA.info("Completed normal modes computation for: " + structure.getName()
+                            + " in " + (endTime - startTime) + "ms");
+                    set.add(result);
+                } catch (Exception ex) {
+                    // A stopped computation ends here: at a safe point, or when it reads what its structure's removal
+                    // cleared after cancelling it. Its stop, not a failure.
+                    if (token.isCancelled()) {
+                        logStopped("normal modes computation", structure, token);
+                        throw ex instanceof CancellationException ? ex : new CancellationException(token.getCancellationReason());
+                    }
+                    // A removal during the computation also surfaces here, when the computation reads what the
+                    // removal has cleared: an expected end, not a failure
+                    if (isStructureRemoved(structure)) {
+                        LOG_NMA.info("Normal modes computation abandoned for a structure removed during it: "
+                                + structure.getName());
+                        return set;
+                    }
+                    // FIRST check if this is a cancellation - don't show error dialog for cancellations
+                    if (ex instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                        LOG_NMA.info("Normal modes computation cancelled for structure " + structure.getName());
+                        Thread.currentThread().interrupt(); // Restore the interrupted status
+                        throw new CancellationException("Computation was cancelled");
+                    }
+
+                    // This is a real error - log it and show dialog
+                    LOG_NMA.error("Computing Normal Modes failed for structure " + structure.getName()
+                            + " with exception type: " + ex.getClass().getName(), ex);
+
+                    // Use SwingUtilities to ensure dialog is shown on EDT
+                    SwingUtilities.invokeLater(() -> {
+                        Dialogs.showMessageDialog(
+                                "<html><body>Normal mode computation failed for structure " + structure.getName()
+                                + " due to one of the following reasons:"
+                                + "<br />   - file content is corrupted"
+                                + "<br />   - computation matrix was invalid"
+                                + "<br /><br />Error: " + ex.getMessage() + "</body></html>",
+                                "NMA Computation Error",
+                                NotifyDescriptor.ERROR_MESSAGE);
+                    });
+
+                    // Rethrow to propagate the exception
+                    throw ex;
+                }
+                return set;
+    }
+
+    /** The one line a computation that is no longer wanted logs when its work has stopped. */
+    private void logStopped(String computation, Structure structure, CancellationToken token) {
+        LOG_NMA.info("Stopped " + computation + " of " + structure.getName() + ": " + token.getCancellationReason());
+    }
+
+    /** Ends a computation that is no longer wanted at one of its safe points (no token: nothing stops it). */
+    private static void stopIfCancelled(CancellationToken token) {
+        if (token != null && token.isCancelled()) {
+            throw new CancellationException(token.getCancellationReason());
+        }
+    }
+
+    /** A computation's worker has ended: what waits for it goes on, its Stopping bar closes, its handle goes. */
+    private void endWork(Map<Structure, RunningWork> works, Structure structure, RunningWork work) {
+        works.remove(structure, work);
+        work.end();
+        computationRegistry.unregister(work.handle);
+    }
+
+    /**
+     * On the new computation's worker: waits until the structure's stopped computation has ended its work, so that
+     * two computations of one structure never run side by side.
+     */
+    private void waitForStoppedWork(RunningWork previous, CancellationToken token, Structure structure, String what)
+            throws InterruptedException, ExecutionException {
+        if (previous == null || previous.ended.isDone()) {
+            return;
+        }
+        reportProgress(structure, 0, PROGRESS_STEPS, "Waiting for the stopped " + what + " to end");
+        while (!previous.ended.isDone()) {
+            stopIfCancelled(token);
+            try {
+                previous.ended.get(100, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException notYet) {
+                // look again
+            }
+        }
+    }
+
+    /**
+     * What a stopped modes computation may have written for its structure after the structure's removal cleared it
+     * (compNormalModes writes the chain list, the masses and the mode list as it ends): removed again.
+     */
+    private void forgetNormalModesWrites(Structure structure) {
+        tempComputedForChainListByStruct.remove(structure);
+        myMassValuesMapByStruct.remove(structure);
+        nmasMapByStruct.remove(structure);
+        guiStateMapByStruct.remove(structure);
+    }
+
+    /** Stops every computation still running, of every structure (the application closing). */
+    public int stopAllComputations(String reason) {
+        return computationRegistry.cancelAll(reason);
+    }
+
+    /** True while a stopped modes computation of the structure has not yet ended its work. */
+    public boolean isStoppingNormalModes(Structure structure) {
+        RunningWork work = normalModesWorkByStruct.get(structure);
+        return work != null && work.isStopping();
+    }
+
+    /** Completes when the structure's modes computation (its latest, stopped or not) has ended its work. */
+    public CompletableFuture<Void> whenNormalModesWorkEnded(Structure structure) {
+        RunningWork work = normalModesWorkByStruct.get(structure);
+        return work == null ? CompletableFuture.completedFuture(null) : work.ended;
     }
 
     /**
@@ -19166,6 +19351,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Modified compNormalModes method with progress reporting
      */
     public NMAResult compNormalModes(Structure selectedStructure) throws Exception {
+        return compNormalModes(selectedStructure, null);
+    }
+
+    /**
+     * compNormalModes with the token of its computation: once the token is cancelled the computation stops at its
+     * next safe point with a CancellationException. Its longest stretch without one is the eigendecomposition.
+     */
+    public NMAResult compNormalModes(Structure selectedStructure, CancellationToken token) throws Exception {
         // Create a context specific to this computation
         NMAComputationContext context = new NMAComputationContext(selectedStructure);
         LOG_NMA.info("Created computation context for structure: " + selectedStructure.getName());
@@ -19218,13 +19411,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + selectedStructure.getName());
                 }
             }
+            checkModesStop(token);
 
             int activeInitialIndex = getActiveInitialStructureSnapshotIdByStruct(selectedStructure);
             List<Vector3f> caAtomVecList = caAtomListFilter.stream()
                     .map(a -> new Vector3f(a.getPosition(activeInitialIndex)))
                     .collect(Collectors.toList());
 
-            checkInterruption();
+            checkModesStop(token);
 
             // Scale vectors
             caAtomVecList.forEach(v -> v.scale(1.0f / 10.0f));
@@ -19240,19 +19434,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             context.setKs(ks);
             LOG_NMA.info("Computed force constants for structure: " + selectedStructure.getName());
 
-            checkInterruption();
+            checkModesStop(token);
 
             // Step 4: Build Hessian matrix and perform eigenvalue decomposition
             reportProgress(selectedStructure, 4, PROGRESS_STEPS, "Building Hessian matrix");
             RealMatrix h;
             try {
-                h = buildH(selectedStructure, caAtomListFilter, caAtomVecList, context.getKs(), diss);
+                h = buildH(selectedStructure, caAtomListFilter, caAtomVecList, context.getKs(), diss, token);
                 LOG_NMA.info("Built Hessian matrix for structure: " + selectedStructure.getName());
             } catch (NotStrictlyPositiveException e) {
                 LOG_NMA.error("Not strictly positive matrix for structure: " + selectedStructure.getName(), e);
                 throw e;
             }
 
+            // the eigendecomposition cannot be cut: the last safe point before it
+            checkModesStop(token);
             Primitive64Store mtrxA = Primitive64Store.FACTORY.columns(h.getData());
 
             // Eigenvalue decomposition
@@ -19260,7 +19456,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             generalisedEvD.decompose(mtrxA);
             LOG_NMA.info("Completed eigenvalue decomposition for structure: " + selectedStructure.getName());
 
-            checkInterruption();
+            checkModesStop(token);
 
             // Process eigenvectors and eigenvalues
             MatrixStore<Double> mtrxV = generalisedEvD.getV();
@@ -19271,7 +19467,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 ArrayUtils.reverse(myEigenVectors[i]);
             }
 
-            checkInterruption();
+            checkModesStop(token);
 
             // Process eigenvalues
             MatrixStore<Double> mtrxD = generalisedEvD.getD();
@@ -19284,7 +19480,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("Stored eigenvectors and eigenvalues in context for structure: "
                     + selectedStructure.getName());
 
-            checkInterruption();
+            checkModesStop(token);
 
             // Step 5: Create NMA result object and initialize modes
             reportProgress(selectedStructure, 5, PROGRESS_STEPS, "Creating NMA objects");
@@ -19317,7 +19513,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             nmaResult.getNMAs().setAaLetters(r);
 
-            checkInterruption();
+            checkModesStop(token);
 
             // Log the dimensions for debugging
             LOG_NMA.info("Eigenvector matrix dimensions for structure " + selectedStructure.getName() + ": "
@@ -19329,6 +19525,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Initialize each mode with eigenvectors
             final double[][] finalEigenVectors = context.getEigenVectorsNOSlice();
             nmaResult.getNMAs().getNMAList().forEach((mode) -> {
+                stopIfCancelled(token);
                 try {
                     mode.initModeAtomMapFromVectors(finalEigenVectors, caAtomListFilter);
                 } catch (Exception e) {
@@ -19338,6 +19535,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             });
             LOG_NMA.info("Initialized mode atom maps for structure: " + selectedStructure.getName());
+            // the last safe point before the computation writes its chain list and its modes for the structure
+            checkModesStop(token);
 
             // Set the chains for which the modes have initially been computed
             List<String> chainList = nmaResult.getNMAs().getNMAList().get(0).getModeAtomMap().entrySet()
@@ -19404,8 +19603,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Starting cleanup for structure: " + selectedStructure.getName());
                 context.cleanup();
 
-                // Add explicit hints to the garbage collector for large computations
-                if (selectedStructure.getResidueCount() > 500) {
+                // Add explicit hints to the garbage collector for large computations; a stopped computation's
+                // way out skips it (a full collection blocks the worker)
+                if (selectedStructure.getResidueCount() > 500 && !(token != null && token.isCancelled())) {
                     System.gc(); // Request garbage collection for very large structures
                 }
                 LOG_NMA.info("Completed cleanup for structure: " + selectedStructure.getName());
@@ -19557,6 +19757,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
+    /** A safe point of the modes computation: its token cancelled, or its thread interrupted. */
+    private void checkModesStop(CancellationToken token) throws InterruptedException {
+        stopIfCancelled(token);
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Normal modes computation interrupted");
+        }
+    }
+
     public RealMatrix buildH(
             Structure structure,
             List<Atom> caAtomListFilter,
@@ -19564,10 +19772,34 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             double[][] ks,
             double[][] diss
     ) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
+        return buildH(structure, caAtomListFilter, caAtomVecList, ks, diss, null);
+    }
+
+    /** buildH with the token of its computation, checked at each row. */
+    public RealMatrix buildH(
+            Structure structure,
+            List<Atom> caAtomListFilter,
+            List<Vector3f> caAtomVecList,
+            double[][] ks,
+            double[][] diss,
+            CancellationToken token
+    ) throws FileNotFoundException, IOException, NotStrictlyPositiveException {
         int n = caAtomListFilter.size();
         double[][][][] h = new double[n][n][3][3];
         // double[][] H = new double[3 * n][3 * n];
         RealMatrix HMatrix = MatrixUtils.createRealMatrix(3 * n, 3 * n);
+
+        // the masses wait for their preload (loadMassDataForStructure): here with the token, at each turn
+        while (token != null && !MASS_DATA_LOADED.get()) {
+            stopIfCancelled(token);
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        stopIfCancelled(token);
 
         // Fetch the original mass data without modifying it
         Map<Residue, Double> massMap = getMassesDataByStruct(structure);
@@ -19577,9 +19809,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         for (Map.Entry<Residue, Double> entry : massMap.entrySet()) {
             massWeights.put(entry.getKey(), Math.sqrt(entry.getValue()));
         }
+        // the masses follow the structure's chain lists, which its removal clears after cancelling the computation:
+        // a node without a mass then means the computation was stopped
+        for (Atom ca : caAtomListFilter) {
+            if (!massWeights.containsKey(ca.getResidue())) {
+                stopIfCancelled(token);
+                break;
+            }
+        }
 
         // Proceed with the computation using massWeights
         for (int i = 0; i < caAtomListFilter.size(); i++) {
+            stopIfCancelled(token);
             for (int j = 0; j < i; j++) {
                 h[i][j] = Hij(caAtomVecList.get(i), caAtomVecList.get(j), diss[i][j], ks[i][j]);
                 h[j][i] = h[i][j];
@@ -19591,6 +19832,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         RealMatrix row_sumMatrix;
         for (int k = 0; k < n; k++) {
+            stopIfCancelled(token);
             row_sumMatrix = MatrixUtils.createRealMatrix(3, 3);
             for (int l = 0; l < n; l++) {
                 if (l != k) {
@@ -19605,6 +19847,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Use massWeights instead of massMap
         for (int k = 0; k < n; k++) {
+            stopIfCancelled(token);
             for (int l = 0; l < n; l++) {
                 double massWeightK = massWeights.get(caAtomListFilter.get(k).getResidue());
                 double massWeightL = massWeights.get(caAtomListFilter.get(l).getResidue());
@@ -30514,6 +30757,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure removedStructure = e.getStructure();
         // First, so every later step here and any concurrent background task sees it.
         markStructureRemoved(removedStructure);
+        // Its computations stop at their next safe point. Before any map is cleared: a computation that fails on
+        // what the clearing removes then finds its token already cancelled, and ends as stopped.
+        computationRegistry.cancelForStructure(removedStructure, "structure removed");
         // a correlation load still running for it publishes nothing (a structure without a generation has no current
         // one, isCurrentCorrelationGeneration), and a save has no file to keep for it
         correlationGenerationByStruct.remove(removedStructure);

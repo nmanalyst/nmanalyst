@@ -3565,7 +3565,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             final DualComputationState state = computationStates.get(structure);
 
             promise.exceptionally(error -> {
-                handleComputationError(structure, state, error);
+                // a stopped computation's worker can still be running: the window stays as during the computation,
+                // its lock and busy flags held, until the worker has ended
+                nmaController.whenWorkEnded(promise).whenComplete((ended, failure)
+                        -> handleComputationError(structure, state, error));
                 return null;
             });
         }
