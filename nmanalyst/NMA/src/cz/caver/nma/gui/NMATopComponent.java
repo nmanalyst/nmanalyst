@@ -5681,6 +5681,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * @param singleStructure Single structure or null
      */
     private void updateChainCompSelListEnabledFlags(HashSet<Structure> selectedStructures, Structure singleStructure) {
+        // The chain list read once: the flags are sized from the list they are filled from, which another thread can
+        // refill meanwhile (activeStructuresRemoved refreshes on its caller's thread as well as on the event thread)
+        Object[] chainList = chainCompSelListModel.toArray();
         // For multiple selected structures
         if (selectedStructures != null && !selectedStructures.isEmpty()) {
             // Track which chains belong to which structures for UI display
@@ -5698,31 +5701,30 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                 // Create or update enabled flags for this structure
                 boolean[] flags = enabledFlagsChainByStruct.computeIfAbsent(struct,
-                        k -> new boolean[chainCompSelListModel.getSize()]);
+                        k -> new boolean[chainList.length]);
 
                 // Adjust array size if needed
-                if (flags.length != chainCompSelListModel.getSize()) {
-                    boolean[] newFlags = new boolean[chainCompSelListModel.getSize()];
+                if (flags.length != chainList.length) {
+                    boolean[] newFlags = new boolean[chainList.length];
                     System.arraycopy(flags, 0, newFlags, 0, Math.min(flags.length, newFlags.length));
                     flags = newFlags;
                     enabledFlagsChainByStruct.put(struct, flags);
                 }
 
                 // Update flags based on chain availability
-                for (int i = 0; i < chainCompSelListModel.getSize(); i++) {
-                    String chainId = chainCompSelListModel.getElementAt(i);
-                    flags[i] = structChains.contains(chainId);
+                for (int i = 0; i < chainList.length; i++) {
+                    flags[i] = structChains.contains(chainList[i]);
                 }
             }
 
         } // For single selected structure
         else if (singleStructure != null) {
             boolean[] flags = enabledFlagsChainByStruct.computeIfAbsent(singleStructure,
-                    k -> new boolean[chainCompSelListModel.getSize()]);
+                    k -> new boolean[chainList.length]);
 
             // Adjust array size if needed
-            if (flags.length != chainCompSelListModel.getSize()) {
-                flags = new boolean[chainCompSelListModel.getSize()];
+            if (flags.length != chainList.length) {
+                flags = new boolean[chainList.length];
                 for (int i = 0; i < flags.length; i++) {
                     flags[i] = true; // All chains should be available for single structure
                 }

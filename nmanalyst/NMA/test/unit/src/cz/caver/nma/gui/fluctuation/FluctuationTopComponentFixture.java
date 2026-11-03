@@ -12,12 +12,15 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NoRenderManager;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.gui.ModeRangeSliderWriter;
+import cz.caver.nma.gui.NMATopComponent;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.workspace.WorkspaceController;
+import cz.caver.renderer.RenderManager;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
+import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.AWTEvent;
 import java.awt.EventQueue;
 import java.awt.Toolkit;
@@ -26,7 +29,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -59,6 +64,7 @@ final class FluctuationTopComponentFixture {
     private static WorkspaceController workspaceController;
     private static QuietEventQueue quietEventQueue;
     private static int nextStructureId = 9900;
+    private static Set<NMATopComponent> windowsBefore;
 
     /**
      * Once per test class, from {@code @BeforeClass}.
@@ -87,16 +93,54 @@ final class FluctuationTopComponentFixture {
 
         quietEventQueue = new QuietEventQueue();
         Toolkit.getDefaultToolkit().getSystemEventQueue().push(quietEventQueue);
+        windowsBefore = nmaWindows();
     }
 
     /**
-     * Once per test class, from {@code @AfterClass}.
+     * Once per test class, from {@code @AfterClass}. The NMA windows the window manager built when a component asked
+     * for one (FluctuationTopComponent finds NMATopComponent by its name) are closed and listen no more: they are
+     * built by their own constructor, which registers them with the shared controllers, and would otherwise answer
+     * the structure events of every later test class.
      */
     static void uninstall() {
+        Set<NMATopComponent> built = nmaWindows();
+        built.removeAll(windowsBefore);
+        for (NMATopComponent window : built) {
+            try {
+                onEventThread(window::close);
+                structureController.removeStructureListener(window);
+                structureController.removeStructureActivityListener(window);
+                controller.removeListener(window);
+                Field renderManager = NMATopComponent.class.getDeclaredField("renderManager");
+                renderManager.setAccessible(true);
+                RenderManager renderer = (RenderManager) renderManager.get(window);
+                if (renderer != null) {
+                    renderer.removeListener(window);
+                }
+                TunnelController tunnels = Lookup.getDefault().lookup(TunnelController.class);
+                if (tunnels != null) {
+                    tunnels.removeTunnelEventListener(window);
+                }
+                workspaceController.removeWorkspaceStateListener(window);
+            } catch (Exception ex) {
+                throw new IllegalStateException("the NMA window of the test class was not taken away", ex);
+            }
+        }
         if (quietEventQueue != null) {
             quietEventQueue.restore();
             quietEventQueue = null;
         }
+    }
+
+    /** The NMA windows that listen to the structure controller's active structures. */
+    private static Set<NMATopComponent> nmaWindows() {
+        Set<NMATopComponent> windows = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (IStructureActivityListener listener : structureController.getSpecificListeners(IStructureActivityListener.class)) {
+            if (listener instanceof NMATopComponent) {
+                windows.add((NMATopComponent) listener);
+            }
+        }
+        return windows;
     }
 
     // ---- one fixture per test ----
