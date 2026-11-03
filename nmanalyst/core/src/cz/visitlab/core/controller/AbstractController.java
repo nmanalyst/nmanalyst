@@ -149,7 +149,11 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
                         .collect(Collectors.toList())
         ));
 
+        // Track the promise for potential cancellation, while it runs: added before the completion handler, which
+        // removes this computation's own entry (a computation already finished runs the handler at once)
+        tasks.add(allPromises);
         allPromises.whenComplete((result, ex) -> {
+            tasks.remove(allPromises);
             pm.finish();
             WindowManager.getDefault().invokeWhenUIReady(() -> {
                 if (ex != null && !cancelled(ex)) {
@@ -168,8 +172,6 @@ public abstract class AbstractController extends NotificationBroadcasterAdapter 
             });
         });
 
-        // Track the promise for potential cancellation
-        tasks.add(allPromises);
         return allPromises;
     }
 
