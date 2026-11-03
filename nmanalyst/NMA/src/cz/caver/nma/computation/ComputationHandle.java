@@ -144,6 +144,12 @@ public final class ComputationHandle {
      */
     private volatile long endedAtMillis = 0;
 
+    /**
+     * Whether the computation stops on its token from every trigger: its promise's cancel, its structure's removal
+     * (ComputationRegistry.cancelForStructure) and the application closing (cancelAll). Off by default.
+     */
+    private volatile boolean stopsOnEveryTrigger = false;
+
     // ==================== Construction ====================
     /**
      * Private constructor - use {@link Builder} to create instances.
@@ -232,6 +238,10 @@ public final class ComputationHandle {
             if (error != null) {
                 if (error instanceof CancellationException
                         || (error.getCause() instanceof CancellationException)) {
+                    // a cancelled promise does not stop its worker: the token tells the work to stop
+                    if (stopsOnEveryTrigger) {
+                        token.cancel("Its promise was cancelled");
+                    }
                     markCancelled();
                 } else {
                     markFailed();
@@ -329,6 +339,24 @@ public final class ComputationHandle {
      */
     public ComputationHandle onComplete(Runnable action) {
         return onCleanup(action);
+    }
+
+    /**
+     * Makes the computation stop on its token from every trigger: its promise's cancel then cancels its token, and
+     * ComputationRegistry.cancelForStructure and cancelAll reach it.
+     *
+     * @return This handle for method chaining
+     */
+    public ComputationHandle stopOnEveryTrigger() {
+        stopsOnEveryTrigger = true;
+        return this;
+    }
+
+    /**
+     * @return {@code true} when the computation stops on its token from every trigger
+     */
+    public boolean stopsOnEveryTrigger() {
+        return stopsOnEveryTrigger;
     }
 
     // ==================== State Queries ====================

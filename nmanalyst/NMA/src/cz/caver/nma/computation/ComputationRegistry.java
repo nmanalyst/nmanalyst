@@ -225,6 +225,60 @@ public final class ComputationRegistry {
     }
 
     /**
+     * Cancels every running computation of a structure that stops on every
+     * trigger (ComputationHandle.stopOnEveryTrigger), as its removal needs: the
+     * computations of other structures go on.
+     *
+     * @param structure The structure whose computations are no longer wanted
+     * @param reason Reason for cancellation (for logging)
+     * @return The number of computations that were cancelled
+     */
+    public int cancelForStructure(Structure structure, String reason) {
+        if (structure == null) {
+            return 0;
+        }
+        Set<String> ids = computationIdsByStructure.get(structure);
+        if (ids == null || ids.isEmpty()) {
+            return 0;
+        }
+
+        int cancelledCount = 0;
+        for (String id : new ArrayList<>(ids)) {
+            ComputationHandle handle = computations.get(id);
+            if (handle != null && handle.stopsOnEveryTrigger() && !handle.isEnded()) {
+                handle.cancel(reason);
+                cancelledCount++;
+            }
+        }
+        if (cancelledCount > 0) {
+            LOG.info("Cancelled " + cancelledCount + " computations of " + structure.getName() + ": " + reason);
+        }
+        return cancelledCount;
+    }
+
+    /**
+     * Cancels every running computation that stops on every trigger
+     * (ComputationHandle.stopOnEveryTrigger), of every structure (the
+     * application quitting).
+     *
+     * @param reason Reason for cancellation (for logging)
+     * @return The number of computations that were cancelled
+     */
+    public int cancelAll(String reason) {
+        List<ComputationHandle> toCancel = computations.values().stream()
+                .filter(handle -> handle.stopsOnEveryTrigger() && !handle.isEnded())
+                .collect(Collectors.toList());
+
+        for (ComputationHandle handle : toCancel) {
+            handle.cancel(reason);
+        }
+        if (!toCancel.isEmpty()) {
+            LOG.info("Cancelled " + toCancel.size() + " computations: " + reason);
+        }
+        return toCancel.size();
+    }
+
+    /**
      * Registers a structure as part of the current workspace.
      *
      * <p>
