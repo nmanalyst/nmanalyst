@@ -18171,18 +18171,46 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public Promise<Void> computeFluctuations(@NonNull NMAResult nmaRes) {
         Structure structure = nmaRes.getStructure();
+        // The run stops at its next mode once its token is cancelled: by its promise's cancel, its structure's
+        // removal, a workspace load, or quitting. A stopped run marks nothing complete.
+        final ComputationHandle handle = computationRegistry.startComputation("Fluctuations", structure).stopOnEveryTrigger();
+        final CancellationToken token = handle.getToken();
+        final RunningWork work = new RunningWork(handle);
+        fluctuationWorkByStruct.put(structure, work);
 
-        return computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
+        Promise<Void> task = computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
             try {
-                computeFluctuationsSequentially(structure, nmaRes);
+                computeFluctuationsSequentially(structure, nmaRes, token);
                 // Ensure all fluctuation data structures are fully populated here
             } catch (Exception e) {
+                if (token.isCancelled()) {
+                    logStopped("fluctuations", structure, token);
+                    throw e instanceof CancellationException ? e : new CancellationException(token.getCancellationReason());
+                }
                 LOG_NMA.error("Error during fluctuation computation for structure: " + structure.getName(), e);
                 throw e;
+            } finally {
+                if (token.isCancelled()) {
+                    // nothing of a stopped run says complete
+                    fluctuationsComputationComplete.remove(structure);
+                    if (isStructureRemoved(structure)) {
+                        fluctMapRawByMode.remove(structure);
+                    }
+                }
+                endWork(fluctuationWorkByStruct, structure, work);
             }
             return null;
-        })
+        });
+        handle.setPromise(task);
+        Promise<Void> chain = task
                 .handle((result, ex) -> {
+                    if (ex != null && (token.isCancelled() || ex instanceof CancellationException
+                            || ex.getCause() instanceof CancellationException)) {
+                        // a stopped run: no failure, and the completion below does not run
+                        token.cancel("Its promise was cancelled");
+                        work.showStopping("fluctuations of " + structure.getName());
+                        return Promises.failure(ex);
+                    }
                     if (ex != null) {
                         LOG_NMA.error("Failed to computeFluctuations for structure: " + structure.getName(), ex);
                         setComputationState(structure, ComputationState.FAILED);
@@ -18192,6 +18220,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return Promises.success(result);
                 })
                 .thenRun(() -> {
+                    if (token.isCancelled()) {
+                        return;
+                    }
                     // Now that computation is fully complete, set the flag and fire the event                   
                     setIsFluctuationEnabledStructMap(structure, true);
 
@@ -18228,6 +18259,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     LOG_NMA.info("Fluctuations marked as complete for structure: " + structure.getName());
                 });
+        work.track(chain, runningWorkByPromise);
+        return chain;
     }
 
     /*public void compFlucts(NMAResult nmaRes) throws IOException {
@@ -34953,6 +34986,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     private void waitForMassDataLoaded(Structure structure) {
+        waitForMassDataLoaded(structure, null);
+    }
+
+    /** waitForMassDataLoaded with the token of its run, checked at each turn of its waits. */
+    private void waitForMassDataLoaded(Structure structure, CancellationToken token) {
         int maxRetries = 3;
         long retryDelay = 3000; // 3 seconds
         long timeout = calculateTimeout(structure);
@@ -34961,6 +34999,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             long startTime = System.currentTimeMillis();
 
             while (System.currentTimeMillis() - startTime < timeout) {
+                stopIfCancelled(token);
                 NMAResult nmaResult = latestCompletedNMAResultMap.get(structure);
                 if (nmaResult != null && nmaResult.getNMAs() != null) {
                     Map<ResidueKey, Double> massMap = nmaResult.getNMAs().getResidueMassHashMap();
@@ -35010,10 +35049,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
+            stopIfCancelled(token);
             if (retry < maxRetries - 1) {
                 LOG_NMA.warn("Timeout waiting for mass data to load for structure: " + structure.getName() + ". Retrying...");
                 try {
-                    Thread.sleep(retryDelay);
+                    // in 100 ms turns, the token checked at each
+                    for (long slept = 0; slept < retryDelay; slept += 100) {
+                        stopIfCancelled(token);
+                        Thread.sleep(100);
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     LOG_NMA.warn("Interrupted while waiting to retry mass data loading for structure: " + structure.getName());
@@ -36036,11 +36080,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes) throws IOException {
+        computeFluctuationsSequentially(structure, nmaRes, null);
+    }
+
+    /**
+     * computeFluctuationsSequentially with the token of its run: once the token is cancelled the run stops at its
+     * next mode with a CancellationException and marks nothing complete.
+     */
+    public void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes, CancellationToken token)
+            throws IOException {
         LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
 
         // Wait for and validate mass data
-        waitForMassDataLoaded(structure);
-        ensureCompleteMassData(structure, nmaRes);
+        waitForMassDataLoaded(structure, token);
+        stopIfCancelled(token);
+        ensureCompleteMassData(structure, nmaRes, token);
+        stopIfCancelled(token);
 
         // Initialize raw per-mode storage
         initFluctuationMaps(structure, nmaRes);
@@ -36061,6 +36116,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         long startTime = System.currentTimeMillis();
 
         for (NMA mode : modesToProcess) {
+            stopIfCancelled(token);
             try {
                 // Store raw fluctuations for this mode
                 computeModeFluctuations(mode, structure, nmaRes, frequencies);
@@ -36091,10 +36147,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     // Helper method: ensure complete mass data
     private void ensureCompleteMassData(Structure structure, NMAResult nmaRes) throws IOException {
+        ensureCompleteMassData(structure, nmaRes, null);
+    }
+
+    /** ensureCompleteMassData with the token of its run, checked at each turn (outside the turn's catch). */
+    private void ensureCompleteMassData(Structure structure, NMAResult nmaRes, CancellationToken token)
+            throws IOException {
         LOG_NMA.info("Ensuring complete mass data loading for all modes...");
 
         int attempts = 0;
         while (attempts < 3) {
+            stopIfCancelled(token);
             attempts++;
             try {
                 // Load mass data if empty
@@ -36133,7 +36196,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 } else {
                     LOG_NMA.warn("Mass data incomplete. Expected: ~" + expectedCount
                             + ", Actual: " + actualCount + ". Retrying...");
-                    Thread.sleep(500);
+                    // in 100 ms turns; a stop leaves them, and the next attempt's check throws outside this catch
+                    for (int turn = 0; turn < 5 && !(token != null && token.isCancelled()); turn++) {
+                        Thread.sleep(100);
+                    }
                 }
             } catch (Exception e) {
                 LOG_NMA.error("Error during mass data loading attempt " + attempts, e);

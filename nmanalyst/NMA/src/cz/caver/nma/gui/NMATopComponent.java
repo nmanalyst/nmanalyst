@@ -2533,9 +2533,12 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         })
                         .collect(Collectors.toList());
 
-                // Handle newly computed results
+                // Handle newly computed results: the structures stay locked and the panel busy until every worker has
+                // ended, a stopped one's included
                 Promises.all(computationPromises)
-                        .whenComplete((voids, throwable) -> {
+                        .whenComplete((voids, throwable) -> CompletableFuture.allOf(computationPromises.stream()
+                                .map(nmaController::whenWorkEnded).toArray(CompletableFuture[]::new))
+                                .whenComplete((ended, failure) -> {
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
                                 // Unlock all structures first
                                 structuresNeedingComputation.forEach(structure
@@ -2577,7 +2580,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     setGUIEnabled(true, false, false);
                                 }
                             });
-                        });
+                        }));
             }
         } else {
             ColoringStrategy atomColoringStrategy = structureColorController
