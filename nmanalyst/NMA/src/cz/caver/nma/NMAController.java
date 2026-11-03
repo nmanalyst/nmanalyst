@@ -16725,7 +16725,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Create a task for this structure's computation
         final NMAResult currentNMAResult = matchedResult;  // ← Use the matched result, not nmaResult.get()
         final List<String> chainsForComputation = requestedChains;  // ← Capture for use in lambda
+        // The computation stops at its next check once its token is cancelled: by its structure's removal, a
+        // workspace load, or quitting (the correlation Cancel interrupts it, which the token also reads)
+        final ComputationHandle handle = computationRegistry.startComputation("Correlations", structure).stopOnEveryTrigger();
+        final CancellationToken token = handle.getToken();
+        final RunningWork work = new RunningWork(handle);
+        correlationWorkByStruct.put(structure, work);
+        // set by the worker when it starts, or by the waiter for a task cancelled before it started
+        final AtomicBoolean started = new AtomicBoolean(false);
         Callable<Pair<Structure, CorrelationDataset>> task = () -> {
+            if (!started.compareAndSet(false, true)) {
+                return null;
+            }
             try {
                 LOG_NMA.debug("Starting correlation computation for structure: " + structure.getName());
                 long startTime = System.currentTimeMillis();
@@ -16744,7 +16755,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Using: EXPLICIT chains from map");
                 LOG_NMA.info("═══════════════════════════════════════════════════════");
 
-                CorrelationDataset dataset = compCorrs(currentNMAResult, chainsForComputation, reporter);
+                CorrelationDataset dataset = compCorrs(currentNMAResult, chainsForComputation, reporter, token);
 
                 // Log computation details
                 long elapsedTime = System.currentTimeMillis() - startTime;
@@ -16753,13 +16764,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 return dataset.isEmpty() ? null : Pair.of(structure, dataset);
             } catch (Exception e) {
-                if (e instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
-                    LOG_NMA.debug("Correlation computation cancelled for structure: " + structure.getName());
+                if (token.isCancelled() && !Thread.currentThread().isInterrupted()) {
+                    // stopped at a check, or failed on what its structure's removal cleared after cancelling it
+                    logStopped("correlations", structure, token);
+                } else if (e instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+                    logStopped("correlations", structure, token);
                     Thread.currentThread().interrupt();
                 } else {
                     LOG_NMA.error("Error computing correlations for structure: " + structure.getName(), e);
                 }
                 return null;
+            } finally {
+                // what a stopped computation stored after its structure's removal had cleared it goes again
+                if (token.isCancelled() && isStructureRemoved(structure)) {
+                    cleanupAllCorrelationCachesForStructure(structure);
+                }
+                endWork(correlationWorkByStruct, structure, work);
             }
         };
 
@@ -16767,7 +16787,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Future<Pair<Structure, CorrelationDataset>> future = computationExecutor.submit(task);
         correlationManager.registerTask(structure, future);
 
-        // Add completion handling
+        // Add completion handling: at the worker's end, a cancelled one's included (a cancelled Future returns at once)
         CompletableFuture.supplyAsync(() -> {
             try {
                 return future.get();
@@ -16780,6 +16800,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return null;
             } catch (CancellationException e) {
                 LOG_NMA.debug("Correlation computation cancelled for structure: " + structure.getName());
+                if (started.compareAndSet(false, true)) {
+                    // cancelled before its worker started: it never runs
+                    endWork(correlationWorkByStruct, structure, work);
+                } else {
+                    work.showStopping("correlations of " + structure.getName());
+                    work.ended.join();
+                }
                 return null;
             }
         }, computationExecutor).thenAccept(result -> {
@@ -17540,6 +17567,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains,
             CorrelationProgressReporter reporter)
             throws IOException, InterruptedException {
+        return compCorrs(nmaRes, chains, reporter, null);
+    }
+
+    /**
+     * compCorrs with the token of its computation: once the token is cancelled the computation stops at its next
+     * check with a CancellationException and stores nothing. Its longest stretch without one is the covariance
+     * matrix's two products.
+     */
+    public CorrelationDataset compCorrs(NMAResult nmaRes, List<String> chains,
+            CorrelationProgressReporter reporter, CancellationToken token)
+            throws IOException, InterruptedException {
         // Early interruption check
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Thread was interrupted, exiting gracefully...");
@@ -17565,6 +17603,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (Thread.currentThread().isInterrupted()) {
                     throw new InterruptedException("Thread was interrupted, exiting gracefully...");
                 }
+                stopIfCancelled(token);
 
                 if (!mode.getIsVibrational()) {
                     if (nmaRes.getNMAs().getResidueMassHashMap().isEmpty()) {
@@ -17669,6 +17708,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedException("Thread was interrupted after computing inner product");
             }
+            // the first safe point after the covariance matrix
+            stopIfCancelled(token);
 
             reporter.updateProgress(50, "Standardizing correlation data");
             double[][] correlations = _standardize(corr, natomsFromChains);
@@ -17700,7 +17741,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         struct,
                         items,
                         localResidueItems,
-                        reporter
+                        reporter,
+                        token
                 );
             } else {
                 // Standard processing for smaller structures
@@ -17717,6 +17759,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (i % 100 == 0 && Thread.currentThread().isInterrupted()) {
                         cleanupCorrelationData(nmasCorrelationChartResult);
                         throw new InterruptedException("Operation was cancelled during correlation processing");
+                    }
+                    if (i % 100 == 0 && token != null && token.isCancelled()) {
+                        cleanupCorrelationData(nmasCorrelationChartResult);
+                        throw new CancellationException(token.getCancellationReason());
                     }
 
                     Residue r1 = chainListResidues.get(i);
@@ -17783,6 +17829,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 cleanupCorrelationData(nmasCorrelationChartResult);
                 throw new InterruptedException("Thread interrupted before adding data items");
             }
+            if (token != null && token.isCancelled()) {
+                cleanupCorrelationData(nmasCorrelationChartResult);
+                throw new CancellationException(token.getCancellationReason());
+            }
 
             // Add items to dataset in a single batch
             reporter.updateProgress(95, "Adding " + items.size() + " correlation items");
@@ -17791,6 +17841,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Update state and cache the dataset
             if (!items.isEmpty()) {
+                // a stopped computation stores nothing
+                stopIfCancelled(token);
                 synchronized (precomputedCorrelationDatasetByStruct) {
                     precomputedCorrelationDatasetByStruct.put(nmasCorrelationChartResult, mergedCorrelationDataset);
                 }
@@ -17813,6 +17865,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             reporter.updateProgress(100, "Computation interrupted");
             Thread.currentThread().interrupt();  // Preserve interrupted status
             throw e;
+        } catch (CancellationException stopped) {
+            // the computation was stopped: its caller logs it
+            reporter.updateProgress(100, "Computation stopped");
+            throw stopped;
         } catch (Exception e) {
             LOG_NMA.error("Error during correlation computation for " + struct.getName(), e);
             reporter.updateProgress(100, "Computation failed: " + e.getMessage());
@@ -17827,7 +17883,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void processCorrelationMatrixInBatches(double[][] correlations, List<Residue> residues,
             NMAsCorrelationChartResult chartResult, Structure structure,
             HashSet<CorrelationDataItem> items, Map<Residue, ResidueDataItem> residueItems,
-            CorrelationProgressReporter reporter)
+            CorrelationProgressReporter reporter, CancellationToken token)
             throws InterruptedException {
 
         final int BATCH_SIZE = 100; // Process 100 residues at a time
@@ -17842,6 +17898,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedException("Interrupted during batch processing");
             }
+            stopIfCancelled(token);
 
             int batchEnd = Math.min(batchStart + BATCH_SIZE, totalResidues);
             LOG_NMA.debug("Processing correlation batch " + batchStart + "-" + batchEnd
@@ -17885,14 +17942,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
-            // Trigger garbage collection if memory pressure is high
-            if (Runtime.getRuntime().freeMemory() < Runtime.getRuntime().totalMemory() * 0.2) {
+            // Trigger garbage collection if memory pressure is high (not after a stop: a full collection blocks)
+            if (Runtime.getRuntime().freeMemory() < Runtime.getRuntime().totalMemory() * 0.2
+                    && !(token != null && token.isCancelled())) {
                 LOG_NMA.debug("Memory pressure detected during correlation computation, suggesting GC");
                 System.gc();
             }
         }
 
         // Update global collections
+        stopIfCancelled(token);
         synchronized (corrListPosMapByStruct) {
             positiveValues.sort(Comparator.comparingDouble(Math::abs));
             corrListPosMapByStruct.put(chartResult, positiveValues);
