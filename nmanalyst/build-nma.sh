@@ -15,9 +15,14 @@
 #   CANDIDATE=/abs/path/outp_combine-nma_tunnel_2.dat ...   # explicit chart instead
 #   CANDIDATE_REQUIRED=1 ...                # absent candidate fails instead of skipping
 #   GOLDEN=/abs/path/other.dat ...          # compare against a different fixture
-# The 4TPO batch ORACLE (AllAtomGateEstimatorOracleTest) skips its whole class when
-# ~/nmanalyst/4tpo_sing-scan_batch is absent. The skip is announced; to make it fatal:
-#   BATCH_REQUIRED=1 MODULE=NMA bash build-nma.sh test
+# The 4TPO batch ORACLE (AllAtomGateEstimatorOracleTest) and CorpusAndSiFilesTest FAIL when their data is absent
+# (round BZ apply 105: a slow tier never passes without its data); BATCH_REQUIRED is no longer needed.
+# Test homes and the corpus (round BZ apply 105, after a clean followed the test home's links into ~/nmanalyst on
+# 4 November 2026 and emptied two corpus folders): each test run's home is a fresh folder under
+# ~/bz_scratch/test-homes/ (NMA_TEST_HOMES), outside every build folder, removed at the run's end, failed or not,
+# without following a link. Its corpus entries are links to a read-only fixture copy under
+# ~/bz_scratch/fixtures/nmanalyst/ (NMA_FIXTURES), never to ~/nmanalyst; a writable fixture stops the run. A clean is
+# refused while any symbolic link remains under a build folder of the tree, and each one is named.
 # Every test run also reconciles the runner's executed count against the @Test count
 # in the sources, because a class-level skip removes tests from the count silently.
 # The release gate for the development windows reads a packaged artifact's own cluster
@@ -267,20 +272,64 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   if [ -n "${NMA_TEST_XMX:-}" ]; then
     TEST_JVM_ARGS+=("-Xmx${NMA_TEST_XMX}")
   fi
-  # The test JVM's home folder, so that no test writes into the real one: a fresh folder under the build folder at
-  # each run, unless NMA_TEST_HOME names another. It links the corpus some tests read from nmanalyst/ in the home
-  # folder, where the real home has it (under Git Bash the links may be copies).
+  # The test JVM's home folder, so that no test writes into the real one: a fresh folder under NMA_TEST_HOMES
+  # (~/bz_scratch/test-homes) at each run, never under a build folder, unless NMA_TEST_HOME names another.
+  # WHY (round BZ apply 105): until then the home lived in NMA/build and linked ~/nmanalyst's corpus; on 4 November
+  # 2026 a clean build followed those links and emptied the real corpus folders. Now its corpus entries link only to a
+  # read-only fixture copy under NMA_FIXTURES (~/bz_scratch/fixtures)/nmanalyst/, the same layout as ~/nmanalyst, and
+  # the home is removed when this script ends, failed or not, links first, by find -P, which never follows a link.
+  # NMA_FIXTURE_ITEMS ('|' between items) replaces the corpus list, e.g. for a dummy fixture. Under Git Bash the links
+  # may be copies.
   if [ -n "${NMA_TEST_HOME:-}" ]; then
     TEST_HOME="$NMA_TEST_HOME"
   else
-    TEST_HOME="$SUITE_DIR/NMA/build/test-standalone/home"
-    rm -rf "$TEST_HOME"
+    TEST_HOMES="${NMA_TEST_HOMES:-$HOME/bz_scratch/test-homes}"
+    FIXTURES="${NMA_FIXTURES:-$HOME/bz_scratch/fixtures}"
+    mkdir -p "$TEST_HOMES"
+    TEST_HOMES="$(cd "$TEST_HOMES" && pwd -P)"
+    case "$TEST_HOMES/" in
+      "$(cd "$SUITE_DIR" && pwd -P)/"*)
+        echo "ERROR: the test homes' folder $TEST_HOMES is inside the tree: it must stay outside every build folder." >&2
+        exit 7 ;;
+    esac
+    TEST_HOME="$TEST_HOMES/$(date '+%Y%m%d-%H%M%S')-$$"
+    mkdir "$TEST_HOME"
+    TEST_HOME_MADE="$TEST_HOME"
     mkdir -p "$TEST_HOME/nmanalyst/caver3"
-    for item in 4tpo_sing-scan_batch "output(1)_4tpo-2-2.pdb" caver3/out_20260815230618_outp; do
-      if [ -e "$HOME/nmanalyst/$item" ]; then
-        ln -s "$HOME/nmanalyst/$item" "$TEST_HOME/nmanalyst/$item"
+    remove_test_home() {
+      [ -n "${TEST_HOME_MADE:-}" ] && [ -d "$TEST_HOME_MADE" ] || return 0
+      find -P "$TEST_HOME_MADE" -type l -delete
+      find -P "$TEST_HOME_MADE" -depth -delete 2>/dev/null \
+        || echo "WARNING: the test home $TEST_HOME_MADE was not removed in full (a read-only folder?)." >&2
+    }
+    trap remove_test_home EXIT
+    trap 'exit 130' INT TERM HUP
+    IFS='|' read -r -a FIXTURE_LIST <<< "${NMA_FIXTURE_ITEMS:-4tpo_sing-scan_batch|output(1)_4tpo-2-2.pdb|caver3/out_20260815230618_outp}"
+    for item in "${FIXTURE_LIST[@]}"; do
+      fx="$FIXTURES/nmanalyst/$item"
+      if [ -L "$fx" ] || { [ -e "$fx" ] && [ -n "$(find -P "$fx" -type l -print 2>/dev/null | head -1)" ]; }; then
+        echo "ERROR: the fixture $fx is or holds a symbolic link: a fixture must be a real, read-only copy." >&2
+        exit 7
       fi
+      if [ ! -e "$fx" ]; then
+        echo "Fixture:    $fx is absent: a test that needs it fails."
+        continue
+      fi
+      case "$(cd "$(dirname "$fx")" && pwd -P)/" in
+        "$HOME/nmanalyst/"*)
+          echo "ERROR: the fixture $fx resolves into ~/nmanalyst: a test home never links real data." >&2
+          exit 7 ;;
+      esac
+      if [ -n "$(find -P "$fx" -perm -0200 -print 2>/dev/null | head -1)" ]; then
+        echo "ERROR: the fixture $fx is writable (e.g. $(find -P "$fx" -perm -0200 -print | head -1)):" \
+          "make it read-only (chmod -R a-w) before a test run." >&2
+        exit 7
+      fi
+      mkdir -p "$(dirname "$TEST_HOME/nmanalyst/$item")"
+      ln -s "$fx" "$TEST_HOME/nmanalyst/$item"
+      echo "Fixture:    $fx (read-only), linked in the test home."
     done
+    echo "Test home:  $TEST_HOME (removed at the end)"
   fi
   mkdir -p "$TEST_HOME/prefs" "$TEST_HOME/tmp"
   TEST_JVM_ARGS+=("-Duser.home=$(topath "$TEST_HOME")" "-Djava.util.prefs.userRoot=$(topath "$TEST_HOME/prefs")" \
@@ -297,13 +346,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   if [ -n "${CANDIDATE_REQUIRED:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.required=true")
   fi
-  # The 4TPO batch corpus (~/nmanalyst/4tpo_sing-scan_batch) is not committed, so
-  # AllAtomGateEstimatorOracleTest skips its whole class when it is absent. That
-  # skip is announced on stderr; BATCH_REQUIRED=1 makes it a hard failure instead,
-  # which is what a release gate wants.
-  if [ -n "${BATCH_REQUIRED:-}" ]; then
-    TEST_JVM_ARGS+=("-Dnma.batch.required=true")
-  fi
+  # The 4TPO batch corpus is not committed. AllAtomGateEstimatorOracleTest's absent-data gate fails, not skips, under
+  # this flag, which is now always set (round BZ apply 105: a slow tier must never pass without its data; before, it
+  # was set only by BATCH_REQUIRED=1). AllAtomGateEstimatorOracleGateTest sets and restores the flag for its own checks.
+  TEST_JVM_ARGS+=("-Dnma.batch.required=true")
   # ReleaseSystemFilesystemTest reads build/cluster with release-config/ laid over it, as
   # build-zip and build-mac lay it out. RELEASE_CLUSTER points it at a packaged artifact's
   # own cluster instead, masks and all, which is the release gate of RELEASING.md 3.5.
@@ -503,6 +549,23 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   fi
   exit $TEST_STATUS
 fi
+
+# --- No clean while a symbolic link remains under a build folder ----------------
+# WHY (round BZ apply 105): Ant's clean deletes what a link to a folder points at. On 4 November 2026 a clean build
+# followed the test home's links (then under NMA/build) into ~/nmanalyst and emptied two corpus folders. So a clean is
+# refused while any symbolic link exists under a build or dist folder of the tree (or is one), and each is named.
+case " $TARGET " in
+  *clean*)
+    LINKS_IN_BUILD="$( { find -P "$SUITE_DIR" -name .git -prune -o \( -name build -o -name dist \) -type l -print
+      find -P "$SUITE_DIR" -name .git -prune -o \( -name build -o -name dist \) -type d -prune -print \
+        | while IFS= read -r d; do find -P "$d" -type l -print; done; } 2>/dev/null || true)"
+    if [ -n "$LINKS_IN_BUILD" ]; then
+      echo "ERROR: clean refused: symbolic links remain under build folders, and a clean would delete what they point at:" >&2
+      printf '%s\n' "$LINKS_IN_BUILD" | while IFS= read -r l; do echo "  $l -> $(readlink "$l")" >&2; done
+      echo "Remove each link with unlink (which never follows it), then clean again." >&2
+      exit 6
+    fi ;;
+esac
 
 echo "JAVA_HOME:  $JAVA_HOME"
 echo "Harness:    $HARNESS"

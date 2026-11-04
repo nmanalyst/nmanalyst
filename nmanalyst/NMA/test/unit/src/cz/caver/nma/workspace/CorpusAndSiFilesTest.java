@@ -26,16 +26,16 @@ import javax.vecmath.Vector3f;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assume.assumeTrue;
 import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * What lives outside the repository, checked where it is present and skipped where it is not, as the oracle's tests do:
- * the three Supplementary workspaces as stored, member by member and through the reader; and the corpus's gate-scan rows,
- * the 32 stored frame sets through the estimator. Neither depends on the arithmetic of modes: they must stay bit for bit
- * through every stage. {@code NMA_SI_WORKSPACES} names the workspaces' folder, by default the case study's.
+ * What lives outside the repository, checked where it is present and FAILED where it is not, as the oracle's tests do
+ * under build-nma.sh: the three Supplementary workspaces as stored, member by member and through the reader; and the
+ * corpus's gate-scan rows, the 32 stored frame sets through the estimator. Neither depends on the arithmetic of modes:
+ * they must stay bit for bit through every stage. {@code NMA_SI_WORKSPACES} names the workspaces' folder, by default the
+ * case study's. WHY a failure, not a skip (round BZ apply 105): a slow tier must never pass without its data.
  */
 public class CorpusAndSiFilesTest {
 
@@ -70,7 +70,7 @@ public class CorpusAndSiFilesTest {
 
     private static File siFile(String tag) {
         File[] files = siFolder().listFiles((d, n) -> n.startsWith("NMAnalyst_" + tag) && n.endsWith(".cws"));
-        assumeTrue("no " + tag + " workspace in " + siFolder(), files != null && files.length == 1);
+        assertTrue("no " + tag + " workspace in " + siFolder(), files != null && files.length == 1);
         return files[0];
     }
 
