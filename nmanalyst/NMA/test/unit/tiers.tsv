@@ -1,0 +1,34 @@
+# NMA unit-test tiers, read by build-nma.sh's runner (NMA/test/unit/runner/TierRunner.java):
+#   NMA_TEST_TIER=fast|slow|timing|all MODULE=NMA bash build-nma.sh test     (all is the default)
+# One line per entry: a class, or class#method, then its tier (slow or timing). A method's line wins over its
+# class's line. An unlisted class is fast. A line naming nothing in the suite stops the run.
+# WHY (Pierre's decision H1, 3 November 2026): fast is the default check, under 5 minutes; slow holds what is
+# long (over 30 s alone, the sweeps, 1CQZ computations, golden data); timing holds every test asserting an elapsed
+# time against a bound, always run alone (the runner refuses while another test JVM runs).
+# Seconds below: round BZ apply 102 B1's whole suite on Zulu 8 on Pierre's Mac, sum of each class's tests.
+
+# timing: StopWorkTest bounds how long each stopped worker takes to end (BOUND_MS, pauses counted); 173 s
+# without its sweeps, 54 s of it m10 on 1CQZ, kept here because it asserts the bound too.
+cz.caver.nma.workspace.StopWorkTest	timing
+# timing: the worker ends within 500 ms of the pool being free; 2 s.
+cz.caver.nma.workspace.ModeLoadSetupStopTest	timing
+
+# slow: StopWorkTest's four sweeps, 36 to 92 s each (220 s together).
+cz.caver.nma.workspace.StopWorkTest#s1SweepModesStructureRemoved	slow
+cz.caver.nma.workspace.StopWorkTest#s2SweepModesCancel	slow
+cz.caver.nma.workspace.StopWorkTest#s3SweepModeLoadStructureRemoved	slow
+cz.caver.nma.workspace.StopWorkTest#s4SweepCorrelationsStructureRemoved	slow
+# slow: the 4TPO batch oracle, golden data, 55 s.
+cz.caver.nma.batch.AllAtomGateEstimatorOracleTest	slow
+# slow: over 30 s: save and reopen of the network workspaces, 46 s.
+cz.caver.nma.workspace.NetworkSaveReopenTest	slow
+# slow: over 30 s: the ranking in fresh JVMs, 37 s.
+cz.caver.nma.workspace.AlphaCarbonsFilledTest	slow
+# slow: over 30 s: a structure over a thousand residues, 31 s.
+cz.caver.nma.LargeStructureThresholdListsTest	slow
+# slow: over 30 s with its set-up (31.1 s in apply 103's first fast run; 28 s inside its tests): correlations per structure.
+cz.caver.nma.workspace.CorrelationNodeRuleTest	slow
+# slow: golden data: the SI workspaces and the corpus's gate-scan rows, bit for bit, 25 s.
+cz.caver.nma.workspace.CorpusAndSiFilesTest	slow
+# slow: golden data: the chart comparison against a candidate (skips without one).
+cz.caver.nma.verify.NMAChartGoldenRegressionTest	slow

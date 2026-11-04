@@ -25,6 +25,15 @@
 #   RELEASE_CLUSTER=/abs/path/nmanalyst.app/Contents/Resources/nmanalyst/nmanalyst MODULE=NMA bash build-nma.sh test
 # List what a workspace holds before choosing:
 #   MODULE=NMA bash build-nma.sh list-charts /abs/path/saved.cws
+# Test tiers (Pierre's decision H1, 3 November 2026), from NMA/test/unit/tiers.tsv; an unlisted class is fast:
+#   NMA_TEST_TIER=fast MODULE=NMA bash build-nma.sh test     # the default check, under 5 minutes
+#   NMA_TEST_TIER=slow ...                                   # long classes, StopWorkTest's sweeps, golden data
+#   NMA_TEST_TIER=timing ...                                 # elapsed-time bounds; refused while another test JVM runs
+#   NMA_TEST_TIER=all (the default) runs the whole suite, as before.
+# No test runs unless the module build and the test-source compile both exit 0 and no NMA class file is older
+# than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, round,
+# clean or dirty tree) to the ledger NMA_LEDGER, by default ~/bz_scratch/verified_heads.tsv when that file
+# exists; NMA_ROUND names the round in the row.
 #
 # Place at the suite root (caver_analyst/).
 set -euo pipefail
@@ -127,13 +136,26 @@ fi
 if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_WORKSPACE" ]; }; then
   echo "JAVA_HOME:  $JAVA_HOME"
   echo "Mode:       NMA standalone JUnit runner"
+  TIER="${NMA_TEST_TIER:-all}"
+  case "$TIER" in
+    fast|slow|timing|all) echo "Tier:       $TIER" ;;
+    *) echo "ERROR: NMA_TEST_TIER must be fast, slow, timing or all, not '$TIER'." >&2; exit 2 ;;
+  esac
   echo
 
-  # 1) Refresh the module's compiled classes against the current sources.
+  # 1) Refresh the module's compiled classes against the current sources. Its exit code is checked here, not left
+  #    to set -e: a failed build must never be followed by tests on the classes of an earlier one.
+  set +e
   "$ANT" -f "$SUITE_DIR/NMA/build.xml" \
     -Dnbplatform.default.netbeans.dest.dir="$NB_DEST" \
     -Dnbplatform.default.harness.dir="$HARNESS" \
     compile
+  BUILD_STATUS=$?
+  set -e
+  if [ "$BUILD_STATUS" -ne 0 ]; then
+    echo "ERROR: the NMA module's build failed (exit $BUILD_STATUS): no test runs." >&2
+    exit "$BUILD_STATUS"
+  fi
 
   JUNIT="$NB_DEST/platform/modules/ext/junit-4.13.1.jar"
   HAMCREST="$NB_DEST/platform/modules/ext/hamcrest-core-1.3.jar"
@@ -195,11 +217,21 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     printf '"%s"\n' "$(topath "$f")" >> "$SOURCES_FILE"
   done
   [ -s "$SOURCES_FILE" ] || { echo "ERROR: no test sources under $TESTSRC" >&2; exit 1; }
+  # The tier runner is compiled with the tests; it lives outside src/, so it is neither a test nor counted as one.
+  TIER_RUNNER_SRC="$SUITE_DIR/NMA/test/unit/runner/TierRunner.java"
+  printf '"%s"\n' "$(topath "$TIER_RUNNER_SRC")" >> "$SOURCES_FILE"
   echo "Compiling test sources..."
   # -proc:none: the classpath includes NB modules that register annotation
   # processors; we don't want javac auto-running them while compiling tests.
+  set +e
   "$JAVA_HOME/bin/javac" -proc:none -source 1.8 -target 1.8 -nowarn \
     -cp "$CP" -d "$OUT_N" "@$(topath "$SOURCES_FILE")"
+  JAVAC_STATUS=$?
+  set -e
+  if [ "$JAVAC_STATUS" -ne 0 ]; then
+    echo "ERROR: the test sources did not compile (javac exit $JAVAC_STATUS): no test runs." >&2
+    exit "$JAVAC_STATUS"
+  fi
 
   # 3b) list-charts: show every exported CNMV chart a workspace holds, with its
   #     structure, tunnel index and mode set, so the right one can be chosen
@@ -305,9 +337,50 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   echo "      builds an NMAController). They are not failures."
   echo
   TEST_LOG="$SUITE_DIR/NMA/build/test-standalone/junit-output.txt"
+  TIER_REPORT="$SUITE_DIR/NMA/build/test-standalone/tier-report.tsv"
+  TIERS_FILE="$SUITE_DIR/NMA/test/unit/tiers.tsv"
+  rm -f "$TIER_REPORT"
+
+  # 5a) No test runs on a class file older than its source, or missing for it (package-info aside). Ant recompiles
+  #     what it sees as changed, so after a good build this finds what Ant cannot see: a source dated in the future
+  #     (a copy from a machine with another clock) or a build that left a class out.
+  stale_classes() {
+    (cd "$1" && find . -name '*.java' -print) | while IFS= read -r f; do
+      c="$2/${f%.java}.class"
+      case "$f" in */package-info.java) [ -e "$c" ] || continue ;; esac
+      if [ ! -e "$c" ] || [ "$1/$f" -nt "$c" ]; then echo "    ${f#./}"; fi
+    done
+  }
+  STALE_APP="$(stale_classes "$SUITE_DIR/NMA/src" "$SUITE_DIR/NMA/build/classes")"
+  STALE_TESTS="$(stale_classes "$TESTSRC" "$OUT")"
+  if [ -n "$STALE_APP$STALE_TESTS" ]; then
+    echo "ERROR: class files older than their sources, or missing: no test runs." >&2
+    [ -z "$STALE_APP" ] || { echo "  NMA/src:" >&2; echo "$STALE_APP" >&2; }
+    [ -z "$STALE_TESTS" ] || { echo "  NMA/test/unit/src:" >&2; echo "$STALE_TESTS" >&2; }
+    exit 4
+  fi
+
+  # 5b) The timing tier asserts elapsed times, so it runs alone: it refuses while another test JVM runs, and the
+  #     load average at its start goes into the log and the ledger row.
+  LOAD_NOTE=""
+  if [ "$TIER" = "timing" ]; then
+    if command -v pgrep >/dev/null 2>&1; then
+      OTHER_TEST_JVMS="$(pgrep -f 'java.*(org\.junit|TierRunner|TimedRunner|JUnitTestRunner)' || true)"
+      if [ -n "$OTHER_TEST_JVMS" ]; then
+        echo "ERROR: the timing tier runs alone, and another test JVM is running (pid $(echo $OTHER_TEST_JVMS)): no test runs." >&2
+        exit 5
+      fi
+    else
+      echo "WARNING: pgrep is missing here, so the timing tier cannot check that no other test JVM runs." >&2
+    fi
+    LOAD_NOTE="$( { sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg 2>/dev/null || echo unknown; } \
+      | tr -d '{}' | awk '{print $1, $2, $3}')"
+    echo "Load average at the timing tier's start: $LOAD_NOTE"
+  fi
+
   set +e
   "$JAVA_HOME/bin/java" -cp "${OUT_N}${CPSEP}${CP}" "${TEST_JVM_ARGS[@]+"${TEST_JVM_ARGS[@]}"}" \
-    org.junit.runner.JUnitCore $TEST_CLASSES 2>&1 | tee "$TEST_LOG"
+    TierRunner "$(topath "$TIERS_FILE")" "$TIER" "$(topath "$TIER_REPORT")" $TEST_CLASSES 2>&1 | tee "$TEST_LOG"
   TEST_STATUS=${PIPESTATUS[0]}
   set -e
 
@@ -328,6 +401,14 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     | wc -l | tr -d '[:space:]')
   EXECUTED_TESTS=$(sed -nE 's/^OK \(([0-9]+) tests?\)$/\1/p; s/^Tests run: ([0-9]+),.*/\1/p' \
     "$TEST_LOG" | tail -1)
+  #    One tier: the declared count is the tier's own selection of those @Test methods, as the runner printed it.
+  if [ "$TIER" != "all" ]; then
+    DECLARED_TESTS=$(sed -nE 's/^Tier [a-z]+: ([0-9]+) of [0-9]+ tests selected, in [0-9]+ classes\.$/\1/p' "$TEST_LOG" | tail -1)
+    DECLARED_FILES=$(sed -nE 's/^Tier [a-z]+: [0-9]+ of [0-9]+ tests selected, in ([0-9]+) classes\.$/\1/p' "$TEST_LOG" | tail -1)
+    DECLARED_TESTS=${DECLARED_TESTS:-0}; DECLARED_FILES=${DECLARED_FILES:-0}
+    echo
+    echo "Tier $TIER: the declared count below is this tier's selection ($DECLARED_TESTS tests in $DECLARED_FILES classes)."
+  fi
   echo
   if [ -z "$EXECUTED_TESTS" ]; then
     echo "################################################################################"
@@ -373,7 +454,9 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   #    no candidate means the golden regression skipped, which is easy to read as
   #    "the chart is unchanged" when nothing was read at all.
   echo
-  if [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
+  if [ "$TIER" != "all" ] && ! grep -q "^cz\.caver\.nma\.verify\.NMAChartGoldenRegressionTest"$'\t' "$TIER_REPORT" 2>/dev/null; then
+    echo "Golden chart comparison: NOT IN TIER $TIER (NMAChartGoldenRegressionTest did not run)."
+  elif [ -n "${CANDIDATE_WORKSPACE:-}" ]; then
     echo "Golden chart comparison: RAN against workspace $CANDIDATE_WORKSPACE"
   elif [ -n "${CANDIDATE:-}" ]; then
     echo "Golden chart comparison: RAN against $CANDIDATE"
@@ -387,6 +470,36 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     echo "#                                                                              #"
     echo "#  Add CANDIDATE_REQUIRED=1 to make a missing candidate a hard failure.         #"
     echo "################################################################################"
+  fi
+
+  # 8) The tier's totals, one ledger row for this run, and any fast-tier class over 30 s named last.
+  RUN_LINE="$(grep '^#run' "$TIER_REPORT" 2>/dev/null | tail -1 || true)"
+  RUN_TESTS="$(printf '%s\n' "$RUN_LINE" | sed -nE 's/.*[[:space:]]tests ([0-9]+).*/\1/p')"
+  RUN_FAILURES="$(printf '%s\n' "$RUN_LINE" | sed -nE 's/.*[[:space:]]failures ([0-9]+).*/\1/p')"
+  RUN_SECONDS="$(printf '%s\n' "$RUN_LINE" | sed -nE 's/.*[[:space:]]seconds ([0-9]+).*/\1/p')"
+  echo
+  echo "Tier $TIER: ${RUN_TESTS:-no count} tests, ${RUN_FAILURES:-no count} failures, ${RUN_SECONDS:-?} s (per class: $TIER_REPORT)."
+  LEDGER="${NMA_LEDGER:-$HOME/bz_scratch/verified_heads.tsv}"
+  if [ -f "$LEDGER" ]; then
+    LEDGER_COMMIT="$(git -C "$SUITE_DIR" rev-parse --short=9 HEAD 2>/dev/null || echo unknown)"
+    if [ -z "$(git -C "$SUITE_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+      LEDGER_TREE=clean
+    else
+      LEDGER_TREE=dirty
+    fi
+    LEDGER_JDK_IMPL="$(sed -nE 's/^IMPLEMENTOR="(.*)"$/\1/p' "$JAVA_HOME/release" 2>/dev/null | head -1)"
+    case "$LEDGER_JDK_IMPL" in *Azul*) LEDGER_JDK_IMPL=Zulu ;; *Adoptium*) LEDGER_JDK_IMPL=Temurin ;; "") LEDGER_JDK_IMPL=JDK ;; esac
+    LEDGER_JDK_VER="$(sed -nE 's/^JAVA_VERSION="1\.8\.0_([0-9]+)"$/8u\1/p' "$JAVA_HOME/release" 2>/dev/null | head -1)"
+    LEDGER_SCOPE="tier $TIER, build-nma.sh${LOAD_NOTE:+, load $LOAD_NOTE}"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$LEDGER_COMMIT" "$LEDGER_JDK_IMPL ${LEDGER_JDK_VER:-unknown}" \
+      "$LEDGER_SCOPE" "${RUN_TESTS:--}" "${RUN_FAILURES:-no count}" "$(date '+%Y-%m-%d %H:%M')" \
+      "${NMA_ROUND:--}" "$LEDGER_TREE" >> "$LEDGER"
+    echo "Ledger: a row for $LEDGER_COMMIT ($LEDGER_TREE tree) appended to $LEDGER."
+  else
+    echo "Ledger: none at $LEDGER (set NMA_LEDGER to keep one); no row written."
+  fi
+  if [ "$TIER" = "fast" ] && [ -f "$TIER_REPORT" ]; then
+    awk -F'\t' '!/^#/ && $2 + 0 > 30 { printf "WARNING: the fast-tier class %s took %s s (over 30 s): move it to slow in NMA/test/unit/tiers.tsv?\n", $1, $2 }' "$TIER_REPORT"
   fi
   exit $TEST_STATUS
 fi
