@@ -145,9 +145,6 @@ public class AllAtomGateEstimatorOracleTest {
      * legitimately have no 32-folder conformer corpus. A permanently red suite is
      * one nobody reads. So the default run is green but LOUD, and this flag is what
      * a release gate sets to make the absence fatal.</p>
-     *
-     * <p>Since round BZ apply 105 build-nma.sh, the only runner of these tests, always sets it: a slow tier
-     * must never pass without its data. The default here stays a skip for AllAtomGateEstimatorOracleGateTest.</p>
      */
     private static final String BATCH_REQUIRED_PROPERTY = "nma.batch.required";
 
@@ -224,8 +221,8 @@ public class AllAtomGateEstimatorOracleTest {
                 .append("#  The only trace is that the executed total is lower than the declared        #\n")
                 .append("#  @Test total -- which is visible only to a reader who reconciles the two.    #\n")
                 .append("#                                                                              #\n")
-                .append("#  build-nma.sh always sets -Dnma.batch.required=true, so this FAILS:          #\n")
-                .append("#  a slow tier never passes without its data (round BZ apply 105).             #\n")
+                .append("#  The batch corpus is not committed, so this SKIPS rather than fails.         #\n")
+                .append("#  To make the absence fatal (release gate): BATCH_REQUIRED=1                  #\n")
                 .append("################################################################################\n")
                 .append("  missing:\n");
         for (File f : missing) {
@@ -261,7 +258,7 @@ public class AllAtomGateEstimatorOracleTest {
                 + "#  inside 'OK (N tests)'. The executed total does not move, and without this   #\n"
                 + "#  banner nothing whatsoever would mark the absence.                           #\n"
                 + "#                                                                              #\n"
-                + "#  a slow tier never passes without its data (round BZ apply 105).             #\n"
+                + "#  To make the absence fatal (release gate): BATCH_REQUIRED=1                  #\n"
                 + "################################################################################\n"
                 + "  looked for: " + folder.getAbsolutePath() + "\n";
         System.err.println(banner);

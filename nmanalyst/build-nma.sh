@@ -15,14 +15,16 @@
 #   CANDIDATE=/abs/path/outp_combine-nma_tunnel_2.dat ...   # explicit chart instead
 #   CANDIDATE_REQUIRED=1 ...                # absent candidate fails instead of skipping
 #   GOLDEN=/abs/path/other.dat ...          # compare against a different fixture
-# The 4TPO batch ORACLE (AllAtomGateEstimatorOracleTest) and CorpusAndSiFilesTest FAIL when their data is absent
-# (round BZ apply 105: a slow tier never passes without its data); BATCH_REQUIRED is no longer needed.
-# Test homes and the corpus (round BZ apply 105, after a clean followed the test home's links into ~/nmanalyst on
-# 4 November 2026 and emptied two corpus folders): each test run's home is a fresh folder under
-# ~/bz_scratch/test-homes/ (NMA_TEST_HOMES), outside every build folder, removed at the run's end, failed or not,
-# without following a link. Its corpus entries are links to a read-only fixture copy under
-# ~/bz_scratch/fixtures/nmanalyst/ (NMA_FIXTURES), never to ~/nmanalyst; a writable fixture stops the run. A clean is
-# refused while any symbolic link remains under a build folder of the tree, and each one is named.
+# The 4TPO batch ORACLE (AllAtomGateEstimatorOracleTest) and CorpusAndSiFilesTest skip, announced, when their data is
+# absent; with NMA_CORPUS_REQUIRED=1 (or BATCH_REQUIRED=1) a missing corpus fails instead.
+# Machine settings: build-nma.local.sh beside this script is read first if present. It is never tracked (keep it out
+# of git with .git/info/exclude). It may set NMA_TEST_HOMES (the folder test homes are made in), NMA_FIXTURES (a folder
+# holding read-only copies of the corpus under nmanalyst/, linked into each test home), NMA_LEDGER (a file that gets a
+# row per test run), NMA_CORPUS_REQUIRED and NMA_ROUND (the ledger row's label). Without it: test homes in the
+# system's temporary folder, no corpus, no ledger, and the corpus tests skip, so any clone builds and tests.
+# Each test home is a fresh mktemp folder outside the tree, removed when the script ends, failed or not, its links
+# first, never following a link. Before a test run or a clean the script refuses while a symbolic link under the tree
+# points outside it (other than into NMA_FIXTURES); a clean is also refused while any link is under a build folder.
 # Every test run also reconciles the runner's executed count against the @Test count
 # in the sources, because a class-level skip removes tests from the count silently.
 # The release gate for the development windows reads a packaged artifact's own cluster
@@ -37,13 +39,47 @@
 #   NMA_TEST_TIER=all (the default) runs the whole suite, as before.
 # No test runs unless the module build and the test-source compile both exit 0 and no NMA class file is older
 # than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, round,
-# clean or dirty tree) to the ledger NMA_LEDGER, by default ~/bz_scratch/verified_heads.tsv when that file
-# exists; NMA_ROUND names the round in the row.
+# clean or dirty tree) to the ledger NMA_LEDGER when it is set and that file exists; NMA_ROUND names the round in
+# the row.
 #
 # Place at the suite root (caver_analyst/).
 set -euo pipefail
 
 SUITE_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# --- Machine settings (optional, untracked) ---------------------------------------
+if [ -f "$SUITE_DIR/build-nma.local.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$SUITE_DIR/build-nma.local.sh"
+  echo "Settings:   build-nma.local.sh"
+fi
+
+# --- Symbolic links under the tree that point outside it --------------------------
+# A clean deletes what a link to a folder points at, and a test may write through one, so no link under the tree
+# may point outside it, except into the configured fixtures. Prints each offending link with its target.
+outside_links() {
+  local root fxroot="" l t abs d
+  root="$(cd "$SUITE_DIR" && pwd -P)"
+  if [ -n "${NMA_FIXTURES:-}" ] && [ -d "$NMA_FIXTURES" ]; then fxroot="$(cd "$NMA_FIXTURES" && pwd -P)"; fi
+  find -P "$SUITE_DIR" -name .git -prune -o -type l -print 2>/dev/null | while IFS= read -r l; do
+    t="$(readlink "$l")"
+    case "$t" in /*) abs="$t" ;; *) abs="$(dirname "$l")/$t" ;; esac
+    if d="$(cd "$(dirname "$abs")" 2>/dev/null && pwd -P)"; then abs="$d/$(basename "$abs")"; fi
+    case "$abs/" in "$root/"*) continue ;; esac
+    if [ -n "$fxroot" ]; then case "$abs/" in "$fxroot/"*) continue ;; esac; fi
+    printf '%s -> %s\n' "$l" "$t"
+  done
+}
+refuse_outside_links() {
+  local found
+  found="$(outside_links)"
+  if [ -n "$found" ]; then
+    echo "ERROR: $1 refused: symbolic links under the tree point outside it:" >&2
+    printf '%s\n' "$found" | sed 's/^/  /' >&2
+    echo "Remove each link with unlink (which never follows it), then try again." >&2
+    exit 8
+  fi
+}
 
 # --- Platform shim: classpath separator + POSIX->native path conversion --------
 # Under Git Bash/MSYS the shell hands POSIX paths to NATIVE java.exe/javac.exe,
@@ -147,6 +183,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     *) echo "ERROR: NMA_TEST_TIER must be fast, slow, timing or all, not '$TIER'." >&2; exit 2 ;;
   esac
   echo
+  refuse_outside_links "test run"
 
   # 1) Refresh the module's compiled classes against the current sources. Its exit code is checked here, not left
   #    to set -e: a failed build must never be followed by tests on the classes of an earlier one.
@@ -272,19 +309,15 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   if [ -n "${NMA_TEST_XMX:-}" ]; then
     TEST_JVM_ARGS+=("-Xmx${NMA_TEST_XMX}")
   fi
-  # The test JVM's home folder, so that no test writes into the real one: a fresh folder under NMA_TEST_HOMES
-  # (~/bz_scratch/test-homes) at each run, never under a build folder, unless NMA_TEST_HOME names another.
-  # WHY (round BZ apply 105): until then the home lived in NMA/build and linked ~/nmanalyst's corpus; on 4 November
-  # 2026 a clean build followed those links and emptied the real corpus folders. Now its corpus entries link only to a
-  # read-only fixture copy under NMA_FIXTURES (~/bz_scratch/fixtures)/nmanalyst/, the same layout as ~/nmanalyst, and
-  # the home is removed when this script ends, failed or not, links first, by find -P, which never follows a link.
-  # NMA_FIXTURE_ITEMS ('|' between items) replaces the corpus list, e.g. for a dummy fixture. Under Git Bash the links
-  # may be copies.
+  # The test JVM's home folder, so that no test writes into the real one: a fresh mktemp folder in NMA_TEST_HOMES, by
+  # default the system's temporary folder, never inside the tree, unless NMA_TEST_HOME names another. It is removed when
+  # this script ends, failed or not, its links first, by find -P, which never follows a link. When NMA_FIXTURES is set,
+  # the corpus entries link to its read-only copies (NMA_FIXTURES/nmanalyst/<item>, the layout of ~/nmanalyst);
+  # NMA_FIXTURE_ITEMS ('|' between items) replaces the corpus list. Under Git Bash the links may be copies.
   if [ -n "${NMA_TEST_HOME:-}" ]; then
     TEST_HOME="$NMA_TEST_HOME"
   else
-    TEST_HOMES="${NMA_TEST_HOMES:-$HOME/bz_scratch/test-homes}"
-    FIXTURES="${NMA_FIXTURES:-$HOME/bz_scratch/fixtures}"
+    TEST_HOMES="${NMA_TEST_HOMES:-${TMPDIR:-/tmp}}"
     mkdir -p "$TEST_HOMES"
     TEST_HOMES="$(cd "$TEST_HOMES" && pwd -P)"
     case "$TEST_HOMES/" in
@@ -292,8 +325,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
         echo "ERROR: the test homes' folder $TEST_HOMES is inside the tree: it must stay outside every build folder." >&2
         exit 7 ;;
     esac
-    TEST_HOME="$TEST_HOMES/$(date '+%Y%m%d-%H%M%S')-$$"
-    mkdir "$TEST_HOME"
+    TEST_HOME="$(mktemp -d "$TEST_HOMES/nma-test-home.XXXXXX")"
     TEST_HOME_MADE="$TEST_HOME"
     mkdir -p "$TEST_HOME/nmanalyst/caver3"
     remove_test_home() {
@@ -305,14 +337,15 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     trap remove_test_home EXIT
     trap 'exit 130' INT TERM HUP
     IFS='|' read -r -a FIXTURE_LIST <<< "${NMA_FIXTURE_ITEMS:-4tpo_sing-scan_batch|output(1)_4tpo-2-2.pdb|caver3/out_20260815230618_outp}"
-    for item in "${FIXTURE_LIST[@]}"; do
-      fx="$FIXTURES/nmanalyst/$item"
+    [ -n "${NMA_FIXTURES:-}" ] || { FIXTURE_LIST=(); echo "Fixtures:   none configured (the corpus tests skip unless NMA_CORPUS_REQUIRED is set)."; }
+    for item in ${FIXTURE_LIST[@]+"${FIXTURE_LIST[@]}"}; do
+      fx="$NMA_FIXTURES/nmanalyst/$item"
       if [ -L "$fx" ] || { [ -e "$fx" ] && [ -n "$(find -P "$fx" -type l -print 2>/dev/null | head -1)" ]; }; then
         echo "ERROR: the fixture $fx is or holds a symbolic link: a fixture must be a real, read-only copy." >&2
         exit 7
       fi
       if [ ! -e "$fx" ]; then
-        echo "Fixture:    $fx is absent: a test that needs it fails."
+        echo "Fixture:    $fx is absent: a test that needs it skips, or fails under NMA_CORPUS_REQUIRED."
         continue
       fi
       case "$(cd "$(dirname "$fx")" && pwd -P)/" in
@@ -346,10 +379,12 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   if [ -n "${CANDIDATE_REQUIRED:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.candidate.required=true")
   fi
-  # The 4TPO batch corpus is not committed. AllAtomGateEstimatorOracleTest's absent-data gate fails, not skips, under
-  # this flag, which is now always set (round BZ apply 105: a slow tier must never pass without its data; before, it
-  # was set only by BATCH_REQUIRED=1). AllAtomGateEstimatorOracleGateTest sets and restores the flag for its own checks.
-  TEST_JVM_ARGS+=("-Dnma.batch.required=true")
+  # The 4TPO batch corpus is not committed, so AllAtomGateEstimatorOracleTest and CorpusAndSiFilesTest skip, announced,
+  # when it is absent. NMA_CORPUS_REQUIRED=1 (or BATCH_REQUIRED=1) makes the absence a failure, for a machine that holds
+  # the corpus. AllAtomGateEstimatorOracleGateTest sets and restores the flag for its own checks.
+  if [ -n "${NMA_CORPUS_REQUIRED:-}" ] || [ -n "${BATCH_REQUIRED:-}" ]; then
+    TEST_JVM_ARGS+=("-Dnma.batch.required=true")
+  fi
   # ReleaseSystemFilesystemTest reads build/cluster with release-config/ laid over it, as
   # build-zip and build-mac lay it out. RELEASE_CLUSTER points it at a packaged artifact's
   # own cluster instead, masks and all, which is the release gate of RELEASING.md 3.5.
@@ -525,8 +560,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   RUN_SECONDS="$(printf '%s\n' "$RUN_LINE" | sed -nE 's/.*[[:space:]]seconds ([0-9]+).*/\1/p')"
   echo
   echo "Tier $TIER: ${RUN_TESTS:-no count} tests, ${RUN_FAILURES:-no count} failures, ${RUN_SECONDS:-?} s (per class: $TIER_REPORT)."
-  LEDGER="${NMA_LEDGER:-$HOME/bz_scratch/verified_heads.tsv}"
-  if [ -f "$LEDGER" ]; then
+  LEDGER="${NMA_LEDGER:-}"
+  if [ -z "$LEDGER" ]; then
+    echo "Ledger: not configured (NMA_LEDGER); no row written."
+  elif [ -f "$LEDGER" ]; then
     LEDGER_COMMIT="$(git -C "$SUITE_DIR" rev-parse --short=9 HEAD 2>/dev/null || echo unknown)"
     if [ -z "$(git -C "$SUITE_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
       LEDGER_TREE=clean
@@ -551,11 +588,11 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
 fi
 
 # --- No clean while a symbolic link remains under a build folder ----------------
-# WHY (round BZ apply 105): Ant's clean deletes what a link to a folder points at. On 4 November 2026 a clean build
-# followed the test home's links (then under NMA/build) into ~/nmanalyst and emptied two corpus folders. So a clean is
-# refused while any symbolic link exists under a build or dist folder of the tree (or is one), and each is named.
+# Ant's clean deletes what a link to a folder points at, so a clean is refused while any symbolic link under the tree
+# points outside it, and while any symbolic link exists under a build or dist folder (or is one); each is named.
 case " $TARGET " in
   *clean*)
+    refuse_outside_links "clean"
     LINKS_IN_BUILD="$( { find -P "$SUITE_DIR" -name .git -prune -o \( -name build -o -name dist \) -type l -print
       find -P "$SUITE_DIR" -name .git -prune -o \( -name build -o -name dist \) -type d -prune -print \
         | while IFS= read -r d; do find -P "$d" -type l -print; done; } 2>/dev/null || true)"
