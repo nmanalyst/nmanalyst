@@ -37,8 +37,6 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import lombok.NonNull;
-import org.jfree.svg.SVGGraphics2D;
-import org.jfree.svg.SVGUtils;
 import org.openide.util.Exceptions;
 import cz.visitlab.visualization.editable.IEditableEventListener;
 import cz.visitlab.visualization.editable.variables.IEditableVariable;
@@ -316,11 +314,7 @@ public abstract class CanvasPanel extends JPanel implements IEditableComponent, 
      * This method is invoked when a "Save as.." menu item is pressed in the popup menu.
      */
     protected void onSaveAsMenuItemPressed() {
-        final SaveAsDialog dialog;
-        // creates a shallow copy using the current layout
-//        CanvasPanel panel = new CanvasPanel(this.layout, "Preview");
-//        dialog = new SaveAsDialog(panel, JOptionPane.getFrameForComponent(this), true);
-//        dialog.setVisible(true);
+        // its SVG export (SaveAsDialog, exportSVG) was removed with JFreeSVG; the dialog was never opened
     }
 
     /**
@@ -338,26 +332,6 @@ public abstract class CanvasPanel extends JPanel implements IEditableComponent, 
      * This method is invoked when a Reset Zoom" menu item is pressed in the popup menu.
      */
     protected abstract void onZoomResetmenuItemPressed();
-
-    /**
-     * Exports the visualization to SVG file.
-     *
-     * @param width  the width of the exported image
-     * @param height the height of the exported image
-     * @param file   the file used for the export
-     */
-    public void exportSVG(int width, int height, @NonNull File file) {
-        SVGGraphics2D g2 = new SVGGraphics2D(width, height);
-
-        RenderArea available = new RenderArea(width, height);
-        layout.paint(g2, available, generateRenderState(), cursor);
-
-        try {
-            SVGUtils.writeToSVG(file, g2.getSVGElement());
-        } catch (IOException ex) {
-            Exceptions.printStackTrace(ex);
-        }
-    }
 
     /**
      * Generates and shows a new filter panel.

@@ -14,8 +14,6 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.Preferences;
-import javax.help.HelpBroker;
-import javax.help.HelpSet;
 import org.openide.awt.ActionID;
 import org.openide.awt.ActionReference;
 import org.openide.awt.ActionRegistration;
@@ -62,8 +60,6 @@ public final class UserGuideAction implements ActionListener {
     private static final String CAVER_USER_GUIDE_NAME = "caver_user_guide.jar";
     
     private File CAVER_USER_GUIDE_FILE;
-    private HelpSet helpSet = null;
-    private HelpBroker helpBroker = null;
 
     private UserGuideAction() {
         Preferences pref = NbPreferences.forModule(FileUtilities.class);
@@ -93,37 +89,6 @@ public final class UserGuideAction implements ActionListener {
                 Logger.getLogger(UserGuideAction.class.getName()).log(Level.SEVERE, "Failed to open User Guide", ex);
             }
         }
-    }
-    
-    // AJ: not used currently, as we don't have HTML user guide for 2.0 BETA
-    private void showHtmlUserGuide() {
-        try {
-            // testing purposes for building the user_guide.jar file!
-            File defaultFile = new File("C:/caver_user_guide.jar");
-
-            if (defaultFile.exists()) {
-                String path = "jar:file:/" + defaultFile.getAbsolutePath().replace("\\", "/") + "!/help.hs";
-                helpSet = new HelpSet(null, new URL(path));
-            } else {
-
-                //if (!CAVER_USER_GUIDE_FILE.exists()) {
-                this.saveUserGuide(); // in case of updating CAVER - replace the old user_guide
-                //}
-
-                String path = "jar:file:/" + CAVER_USER_GUIDE_FILE.getAbsolutePath().replace("\\", "/") + "!/help.hs";
-                path = path.replace("//", "/"); // UNIX path issue!
-                helpSet = new HelpSet(null, new URL(path));
-            }
-        } catch (Exception ex) {
-            //ex.printStackTrace();
-        }
-
-        helpSet.setTitle("NMAnalyst user guide");
-        helpBroker = helpSet.createHelpBroker();
-
-        helpBroker.initPresentation();
-        helpBroker.setViewDisplayed(true);
-        helpBroker.setDisplayed(true);
     }
     
     /**
