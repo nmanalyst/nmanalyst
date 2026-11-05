@@ -18,8 +18,7 @@ import com.caversoft.statistics.controls.CheckComboListener;
 import com.caversoft.statistics.table.AbstractStatisticsTableModel;
 import com.caversoft.statistics.table.StatisticsCharCellRenderer;
 import com.caversoft.statistics.table.StatisticsFloatCellRenderer;
-import com.caversoft.statistics.table.StatisticsRowSorter;
-import com.caversoft.statistics.table.StatisticsTableRowSorter;
+import com.caversoft.statistics.table.StatisticsTableSorter;
 import cz.caver.renderer.RenderManager;
 import cz.caver.renderer.RenderingRefresher;
 import java.awt.event.ActionEvent;
@@ -45,6 +44,7 @@ import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableModel;
+import javax.swing.table.TableRowSorter;
 import org.openide.util.Lookup;
 
 /**
@@ -66,7 +66,7 @@ public abstract class AbstractStatisticsPanel extends JPanel implements CheckCom
     private JPopupMenu removeColumnPopupMenu = null;
     protected int columnToRemove = -1;
     private JMenuItem hideMenuItem = null;
-    protected StatisticsRowSorter<TableModel, Integer> sorter;
+    protected TableRowSorter<TableModel> sorter;
     protected StatisticsTable dataTable;
     private SelectionController selectionController = null;
     protected DynamicsController dynamicsController = null;
@@ -283,8 +283,8 @@ public abstract class AbstractStatisticsPanel extends JPanel implements CheckCom
      * @param column
      * @return 
      */
-    protected StatisticsRowSorter<TableModel, Integer> createRowSorter(TableModel model, int column) {
-        StatisticsRowSorter<TableModel, Integer> sort = new StatisticsTableRowSorter<>(model);
+    protected TableRowSorter<TableModel> createRowSorter(TableModel model, int column) {
+        TableRowSorter<TableModel> sort = new StatisticsTableSorter(model);
         if (column < model.getColumnCount() && model.getColumnCount() > 0) {
             // default sort by the very first column (residue id)
             ArrayList<RowSorter.SortKey> list = new ArrayList<>();
