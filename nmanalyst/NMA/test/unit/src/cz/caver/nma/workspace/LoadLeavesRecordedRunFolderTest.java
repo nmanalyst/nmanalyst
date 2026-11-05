@@ -1,6 +1,9 @@
 package cz.caver.nma.workspace;
 
 import com.caversoft.caverapi.caver3.api.Caver3;
+import com.caversoft.color.ColorSchemeListener;
+import com.caversoft.color.ColorSchemeManager;
+import com.caversoft.configuration.Configuration;
 import com.caversoft.sites.Site;
 import com.caversoft.sites.SiteSource;
 import com.caversoft.structure.Structure;
@@ -53,11 +56,10 @@ import org.openide.util.Lookup;
  * them (cluster id, rank, CAVER's name), so the comparison holds whichever way the load got its tunnels. Without the data repository the test is skipped (it fails
  * instead under nma.batch.required).
  * <p>
- * How far it goes: the load runs CAVER's reload of the run, whose recompute writes warnings.txt, data/times.txt and
- * log_loading.txt into the folder it reloads. Run alone, the reload then stops where it colours the tunnels (the
- * colour services fail to build before the colour module's installer has run), and the tunnels come from the stored
- * state, as the tunnel controller restores them when a reload fails; after a test that built the colour services in
- * the same JVM, the reload completes. The output says which. The application's load is checked in stage C.
+ * Each load runs CAVER's full reload of the run (its recompute writes warnings.txt, data/times.txt and log_loading.txt
+ * into the folder it reloads): the colour services it colours the tunnels with are set up as the colour module's
+ * installer sets them up at each start, so the reload completes whether the test runs alone or after others, and the
+ * test fails if a reload stops (the tunnel controller would then restore the tunnels from the stored state).
  *
  * @author Pierre Bedoucha
  */
@@ -71,9 +73,29 @@ public class LoadLeavesRecordedRunFolderTest {
 
     private static TunnelController tunnels;
 
+    /**
+     * The session's colour schemes, which CAVER's reload colours the tunnels with, set up as the colour module's
+     * installer sets them up at each start: the folder of user schemes in the caver3 home, given before the schemes are
+     * read (the loader, built while the controllers install, asks for them before a test could give it). A test has no
+     * colour window, so no colouring panel listens to the schemes (a panel the stand-in window manager builds at once,
+     * before its controller's strategies, would fail on each scheme added).
+     */
+    public static final class ColoursOfATest extends ColorSchemeManager {
+
+        static {
+            Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
+            configuration.introduceParameter("CAVER_COLORS_DIR",
+                    new File((String) configuration.getParameter(Configuration.PARAM_CAVER_HOME_DIR), "colors").toString());
+        }
+
+        @Override
+        public void addListener(ColorSchemeListener listener) {
+        }
+    }
+
     @BeforeClass
     public static void installTheControllers() throws Exception {
-        RoundTrip.install(TunnelController.class, CaverRunFoldersRoundTripTest.AnsweringDialogs.class,
+        RoundTrip.install(TunnelController.class, ColoursOfATest.class, CaverRunFoldersRoundTripTest.AnsweringDialogs.class,
                 FailedSaveIsNotSavedTest.RecordingLifecycleManager.class);
         tunnels = Lookup.getDefault().lookup(TunnelController.class);
         assertNotNull(tunnels);
@@ -165,7 +187,7 @@ public class LoadLeavesRecordedRunFolderTest {
                 + RUN + "_" + firstLoad + "); the second load read " + secondFolder.getName());
         System.out.println("LoadLeavesRecordedRunFolderTest: tunnels " + expected.size() + " in the run, " + first.size()
                 + " first load, " + secondTunnels.size() + " second load; CAVER reloads stopped, tunnels restored from "
-                + "the stored state: " + (stoppedReloads() - reloadsStopped));
+                + "the stored state: " + (stoppedReloads() - reloadsStopped) + " (0: CAVER reloaded the tunnels)");
         System.out.println("LoadLeavesRecordedRunFolderTest: first load's tunnels: " + first);
 
         assertEquals("the files of the recorded run folder", before.keySet(), after.keySet());
@@ -176,6 +198,8 @@ public class LoadLeavesRecordedRunFolderTest {
                 secondFolder);
         assertEquals("the first load's tunnels", expected, first);
         assertEquals("the second load's tunnels", expected, secondTunnels);
+        assertEquals("CAVER's reload stopped and the tunnels came from the stored state:\n"
+                + RoundTrip.linesWith("Could not reload CAVER 3 results"), reloadsStopped, stoppedReloads());
     }
 
     /** The log's lines so far saying a CAVER reload stopped, its tunnels then restored from the stored state. */
