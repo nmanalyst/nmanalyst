@@ -49,14 +49,15 @@ import org.openide.util.Lookup;
  * folder under the run's name, as a run computed on this machine does. The test records that folder's sha256 list
  * before and after a load, the folder the loaded result reads, and the loaded tunnels (count, and each tunnel's id,
  * name and length, the length as that folder's tunnel_characteristics.csv gives it), against the run's own and those
- * of a second load made without the recorded folder. Without the data repository the test is skipped (it fails
+ * of a second load made without the recorded folder. The workspace stores the run's tunnels as CAVER's reload builds
+ * them (cluster id, rank, CAVER's name), so the comparison holds whichever way the load got its tunnels. Without the data repository the test is skipped (it fails
  * instead under nma.batch.required).
  * <p>
  * How far it goes: the load runs CAVER's reload of the run, whose recompute writes warnings.txt, data/times.txt and
- * log_loading.txt into the folder it reloads. In a test JVM the reload then stops where it colours the tunnels (the
- * colour services and their panels need the application), and the tunnels come from the workspace's stored state, as
- * the tunnel controller restores them when a reload fails. The tunnels CAVER itself reloads are checked in the
- * application (stage C).
+ * log_loading.txt into the folder it reloads. Run alone, the reload then stops where it colours the tunnels (the
+ * colour services fail to build before the colour module's installer has run), and the tunnels come from the stored
+ * state, as the tunnel controller restores them when a reload fails; after a test that built the colour services in
+ * the same JVM, the reload completes. The output says which. The application's load is checked in stage C.
  *
  * @author Pierre Bedoucha
  */
@@ -66,6 +67,7 @@ public class LoadLeavesRecordedRunFolderTest {
     private static final String PDB = "output(1)_4tpo-2-2.pdb";
     private static final String STRUCTURE = "outp";
     private static final String CHARACTERISTICS = "analysis/tunnel_characteristics.csv";
+    private static final String IDS = "analysis/ids_and_clusters.csv";
 
     private static TunnelController tunnels;
 
@@ -108,16 +110,16 @@ public class LoadLeavesRecordedRunFolderTest {
         Files.copy(frozenPdb.toPath(), pdb.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
         Structure structure = RoundTrip.open(pdb, STRUCTURE);
 
-        // the run's tunnels, as its CAVER output lists them; the workspace records the run's folder in the caver3
-        // folder, as a computation on this machine leaves it
-        Map<Integer, String> lengths = lengths(frozenRun);
+        // the run's tunnels as CAVER's reload builds them from its output (cluster id, rank, and the name CAVER gives
+        // by rank), stored in the workspace; the workspace records the run's folder in the caver3 folder, as a
+        // computation on this machine leaves it
         File recorded = copyOf(frozenRun, new File(caver3(), RUN));
         TunnelResult result = new TunnelResult(1, new Site(structure, SiteSource.PDB), new HashSet<String>());
         result.setName("Tunnels 1");
-        for (int id : lengths.keySet()) {
-            Tunnel tunnel = new Tunnel(id);
-            tunnel.setPriority(id);
-            tunnel.setName("Tunnel " + id);
+        for (Map.Entry<Integer, Integer> cluster : clusters(frozenRun).entrySet()) {
+            Tunnel tunnel = new Tunnel(cluster.getValue());
+            tunnel.setPriority(cluster.getKey());
+            tunnel.setName(String.format(Locale.ROOT, "tun_cl_%03d_1", cluster.getKey()));
             result.addTunnel(tunnel);
         }
         result.setComputationDirectory(recorded);
@@ -187,17 +189,32 @@ public class LoadLeavesRecordedRunFolderTest {
         return count;
     }
 
-    /** Each tunnel as "id name length", its length in Angstrom to three decimals as the folder's CAVER output gives it. */
+    /**
+     * Each tunnel as "rank id name length", by rank: its length in Angstrom to three decimals as the folder's CAVER
+     * output gives it for that rank. The same whether CAVER reloaded the tunnels or they came from the stored state.
+     */
     private static List<String> tunnelsOf(TunnelResult result, File folder) throws IOException {
         Map<Integer, String> lengths = lengths(folder);
-        List<String> lines = new ArrayList<>();
+        Map<Integer, String> lines = new TreeMap<>();
         for (Tunnel t : result) {
-            lines.add(t.getId() + " " + t.getName() + " " + lengths.getOrDefault(t.getId(), "no length"));
+            lines.put(t.getPriority(), t.getPriority() + " " + t.getId() + " " + t.getName() + " "
+                    + lengths.getOrDefault(t.getPriority(), "no length"));
         }
-        return lines;
+        return new ArrayList<>(lines.values());
     }
 
-    /** Each tunnel cluster's length in the run folder's tunnel_characteristics.csv, by cluster id (one snapshot). */
+    /** Each tunnel cluster's id in the run folder's ids_and_clusters.csv, by its rank (cluster priority). */
+    private static Map<Integer, Integer> clusters(File folder) throws IOException {
+        Map<Integer, Integer> ids = new TreeMap<>();
+        List<String> lines = Files.readAllLines(new File(folder, IDS).toPath(), StandardCharsets.US_ASCII);
+        for (String line : lines.subList(1, lines.size())) {
+            String[] cells = line.split(",");
+            ids.put(Integer.parseInt(cells[1].trim()), Integer.parseInt(cells[2].trim()));
+        }
+        return ids;
+    }
+
+    /** Each tunnel cluster's length in the run folder's tunnel_characteristics.csv, by its rank (one snapshot). */
     private static Map<Integer, String> lengths(File folder) throws IOException {
         Map<Integer, String> lengths = new TreeMap<>();
         File csv = new File(folder, CHARACTERISTICS);
