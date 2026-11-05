@@ -1,6 +1,0 @@
-Manifest-Version: 1.0
-AutoUpdate-Show-In-Client: true
-OpenIDE-Module: org.jfree.svg
-OpenIDE-Module-Localizing-Bundle: org/jfree/svg/Bundle.properties
-OpenIDE-Module-Specification-Version: 3.0.0
-
