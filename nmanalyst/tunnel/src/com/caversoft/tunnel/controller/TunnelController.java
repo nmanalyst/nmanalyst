@@ -1382,15 +1382,14 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                     tr.setComputationDirectory(str.computationDirectory);
                     if (tr.getComputationDirectory() != null) {
                         // NULL are separated tunnels, which were loaded directly from PDB.
-                        // Resolve the actual on-disk CAVER3 output dir: workspace load
-                        // relocates the bundled folder to caver3Dir/<name>_<timestamp>,
-                        // so the original name/path may not exist on another machine.
-                        File resolvedCompDir = Caver3OutputDirResolver.resolve(caver3Dir, str.computationDirectory);
-                        if (resolvedCompDir != null) {
-                            tr.setComputationDirectory(resolvedCompDir);
-                        } else {
-                            // keep original-name path under the local caver3 dir as a hint
-                            tr.setComputationDirectory(new File(caver3Dir, str.computationDirectory.getName()));
+                        // A load reads a CAVER run only from its own copy, extracted from the workspace's data to
+                        // caver3Dir/<name>_<this load's time suffix>, on every machine: the folder the workspace
+                        // recorded is never read or written by a load, and later residue or bottleneck runs use the
+                        // same copy. Without a copy (saved without the run) the tunnels come from the stored state.
+                        File loadCopy = Caver3OutputDirResolver.loadCopy(caver3Dir, str.computationDirectory,
+                                context.getObject(LoadContext.class, String.class));
+                        if (loadCopy != null) {
+                            tr.setComputationDirectory(loadCopy);
                         }
                     }
                     tr.setExternalConfigFile(str.externalConfigFile);
@@ -1404,7 +1403,9 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                         // avoids Caver3.reload popping a blocking "Select a config.txt"
                         // file chooser during workspace load. If absent, fall through to
                         // restoring the tunnels from the saved workspace state below.
-                        boolean configPresent = reloadDir != null
+                        // CAVER 3 reloads only from this load's copy, never from the recorded folder.
+                        boolean configPresent = reloadDir != null && !reloadDir.equals(str.computationDirectory)
+                                && reloadDir.isDirectory()
                                 && (new File(reloadDir, Caver3.CONFIG_FILE).exists()
                                 || (str.externalConfigFile != null && str.externalConfigFile.exists()));
                         if (configPresent) {

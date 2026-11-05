@@ -1075,7 +1075,7 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
             // Load workspace state (using the deserialized state map)
             log.info("Loading workspace state into modules...");
-            loadState(state, file, lastLoadNotRestored);
+            loadState(state, file, lastLoadNotRestored, timestamp);
             log.info("Workspace state loading complete.");
 
             // *** NEW STEP: Trigger Post-Load Processing ***
@@ -1390,13 +1390,16 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         }
     }
 
-    private void loadState(Map<String, Object> state, File file, List<String> notRestored) throws Exception {
+    private void loadState(Map<String, Object> state, File file, List<String> notRestored, String timestamp) throws Exception {
         LoadContext context = new LoadContext();
         // Shared with the members through the context, keyed by workspace-api classes both sides know: the workspace
-        // file being loaded (the loader's missing-file picker opens in its folder) and the list into which the loader
-        // puts the name of each structure it could not restore (named in the status and the log at the end)
+        // file being loaded (the loader's missing-file picker opens in its folder), the list into which the loader
+        // puts the name of each structure it could not restore (named in the status and the log at the end), and the
+        // time suffix of this load's copies of the workspace's data folders in the caver3 folder (the tunnel
+        // controller reads a CAVER run only from this load's copy, never from the folder the workspace recorded)
         context.addObject(WorkspaceController.class, file);
         context.addObject(ExtraDataSourceRegistry.class, notRestored);
+        context.addObject(LoadContext.class, timestamp);
         log.debug("Loading modules: ");
         for (WorkspaceListener listener : workspaceListeners) {
             printListener(listener);
