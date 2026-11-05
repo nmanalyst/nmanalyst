@@ -167,8 +167,9 @@ TARGET="${*:-$DEFAULT_TGT}"
 
 # --- NMA unit tests: standalone JUnit runner (NOT the NB harness `test`) -------
 # NMA depends on asymmetric/renderer/ojalgo by implementation version (build
-# number) — REQUIRED at runtime (e.g. the healpix classes asymmetric bundles,
-# which are not public packages). The harness `test` target rejects build-number
+# number). Every package NMA imports from the three is a public one, and
+# asymmetric bundles no library, so no package access needs it; the dependency
+# is kept as declared. The harness `test` target rejects build-number
 # implementation deps for test modules, so it cannot run NMA's tests. Instead we
 # compile the module normally, then compile and run the JUnit tests directly
 # against the built cluster + platform classpath, bypassing the harness check.

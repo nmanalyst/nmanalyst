@@ -287,10 +287,9 @@ public class LiningResidues {
                 float[] modifiedData = searchDepths.getData().clone();
                 for (int pixel = 0; pixel < searchDepths.size(); pixel++) {
                     if (searchDepths.get(pixel) > 0 && searchDepths.get(pixel) != PT_NOTHING_VISIBLE) {
-                        double[] centre = RingPixelMap.centre(pixel);
-
                         float maxdepth = Float.MIN_VALUE, mindepth = Float.MAX_VALUE;
-                        for (int pix : RingPixelMap.queryDisc(centre[0], centre[1], centre[2], 60 * Math.PI / 180)) {
+                        // the pixels within 60 degrees of this pixel's centre
+                        for (int pix : RingPixelMap.cone(pixel)) {
                             float value = searchDepths.get(pix);
                             if (value > maxdepth && value != PT_NOTHING_VISIBLE) {
                                 maxdepth = value;

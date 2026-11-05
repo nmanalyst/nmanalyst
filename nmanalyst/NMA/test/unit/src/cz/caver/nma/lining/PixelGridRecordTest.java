@@ -53,6 +53,25 @@ public class PixelGridRecordTest {
         assertEquals("the queries that differ from the library's record", expected, new TreeSet<>(differing));
     }
 
+    /** The cone filter's table, built once, is the direct 60-degree query around each of the 3,072 centres. */
+    @Test
+    public void theConeTableIsTheDirectQuery() {
+        int differing = 0;
+        for (int p = 0; p < RingPixelMap.NPIX; p++) {
+            double[] c = RingPixelMap.centre(p);
+            int[] direct = RingPixelMap.queryDisc(c[0], c[1], c[2], RingPixelMap.CONE_RADIUS);
+            short[] table = RingPixelMap.cone(p);
+            boolean same = direct.length == table.length;
+            for (int i = 0; same && i < direct.length; i++) {
+                same = direct[i] == table[i];
+            }
+            if (!same) {
+                differing++;
+            }
+        }
+        assertEquals("centres whose table entry differs from the direct query", 0, differing);
+    }
+
     @Test
     public void theLiningResiduesAreTheRecordedOnes() throws Exception {
         PixelGridFixture.requireFrozenData();

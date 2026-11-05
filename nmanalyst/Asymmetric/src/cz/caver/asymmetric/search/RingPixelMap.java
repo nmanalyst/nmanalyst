@@ -32,9 +32,19 @@ public final class RingPixelMap {
     private static final double[] X = new double[NPIX];
     private static final double[] Y = new double[NPIX];
     private static final double[] Z = new double[NPIX];
-    /** For each ring (0-based), its first pixel and its colatitude; RING_START[RINGS] is NPIX. */
+    /**
+     * For each ring (0-based): its first pixel (RING_START[RINGS] is NPIX), z, sine of the colatitude, the
+     * phi step between its centres and the offset of its first centre (phi_j = step (j - offset), j from 1).
+     */
     private static final int[] RING_START = new int[RINGS + 1];
-    private static final double[] RING_THETA = new double[RINGS];
+    private static final double[] RING_Z = new double[RINGS];
+    private static final double[] RING_SIN = new double[RINGS];
+    private static final double[] RING_STEP = new double[RINGS];
+    private static final double[] RING_OFFSET = new double[RINGS];
+    /** Each thread's buffer for a query's pixels, before they are copied out at their number. */
+    private static final ThreadLocal<int[]> FOUND = ThreadLocal.withInitial(() -> new int[NPIX]);
+    /** The radius of the cone filter's discs, 60 degrees. */
+    public static final double CONE_RADIUS = 60 * Math.PI / 180;
 
     static {
         double nside = NSIDE;
@@ -62,8 +72,11 @@ public final class RingPixelMap {
                 offset = (i - NSIDE + 1) % 2 == 1 ? 0.5 : 1.0;
             }
             RING_START[i - 1] = pixel;
-            RING_THETA[i - 1] = StrictMath.acos(z);
             double sinTheta = StrictMath.sqrt((1.0 - z) * (1.0 + z));
+            RING_Z[i - 1] = z;
+            RING_SIN[i - 1] = sinTheta;
+            RING_STEP[i - 1] = step;
+            RING_OFFSET[i - 1] = offset;
             for (int j = 1; j <= count; j++) {
                 double phi = step * (j - offset);
                 X[pixel] = sinTheta * StrictMath.cos(phi);
@@ -116,8 +129,9 @@ public final class RingPixelMap {
     /**
      * The pixels whose centres lie within the angular radius of the direction, in ascending order. The direction need
      * not be a unit vector; it is normalised. A centre c is kept when c . u &gt;= cos(radius), u the unit direction, so
-     * the test is made on the vectors themselves. Only the rings whose colatitude lies within the radius of the
-     * direction's are tested.
+     * the test is made on the vectors themselves. On each ring only the centres within the disc's phi window are
+     * tested, widened by a pixel on each side, and a ring the disc cannot reach is skipped: the dot product decides,
+     * the window only skips centres that cannot pass.
      *
      * @param radius the angular radius in radians, 0 to pi
      * @return the pixel numbers, ascending; empty for a zero direction
@@ -131,22 +145,88 @@ public final class RingPixelMap {
         double uy = y / length;
         double uz = z / length;
         double cosRadius = StrictMath.cos(radius);
-        double theta = StrictMath.acos(Math.max(-1.0, Math.min(1.0, uz)));
-        // a ring's centres are no nearer the direction than the difference of colatitudes; the margin keeps a ring
-        // whose difference rounds to just over the radius, the dot product deciding
-        double reach = radius + 1e-9;
-        int[] found = new int[NPIX];
+        double sinU = StrictMath.sqrt(ux * ux + uy * uy);
+        double phi = StrictMath.atan2(uy, ux);
+        if (phi < 0) {
+            phi += 2 * Math.PI;
+        }
+        int[] found = FOUND.get();
         int n = 0;
         for (int ring = 0; ring < RINGS; ring++) {
-            if (Math.abs(RING_THETA[ring] - theta) > reach) {
+            int first = RING_START[ring];
+            int count = RING_START[ring + 1] - first;
+            // on the ring, c . u = z_r u_z + sin_r sin_u cos(dphi) >= cos(radius) bounds |dphi| by acos of bound; a
+            // bound over 1 leaves no centre of the ring in the disc (the margin keeps a ring whose bound rounds just
+            // over 1, the dot product deciding)
+            double bound;
+            if (sinU > 1e-12) {
+                bound = (cosRadius - RING_Z[ring] * uz) / (RING_SIN[ring] * sinU);
+            } else {
+                bound = RING_Z[ring] * uz >= cosRadius - 1e-9 ? -2.0 : 2.0;
+            }
+            if (bound > 1.0 + 1e-9) {
                 continue;
             }
-            for (int p = RING_START[ring]; p < RING_START[ring + 1]; p++) {
-                if (X[p] * ux + Y[p] * uy + Z[p] * uz >= cosRadius) {
-                    found[n++] = p;
-                }
+            if (bound <= -1.0) {
+                n = scan(first, 0, count - 1, ux, uy, uz, cosRadius, found, n);
+                continue;
+            }
+            // acos(bound), from above without a trigonometric call: acos(b) = 2 asin(sqrt((1 - b) / 2)), and
+            // asin(x) <= (pi / 2) x on [0, 1], so acos(b) <= pi sqrt((1 - b) / 2); a wider window only tests more
+            double window = Math.PI * Math.sqrt(Math.max(0.0, (1.0 - bound) / 2.0));
+            double step = RING_STEP[ring];
+            // the 0-based indices k (phi = step (k + 1 - offset)) within the window, a pixel wider on each side
+            int lo = (int) Math.floor((phi - window) / step + RING_OFFSET[ring]) - 2;
+            int hi = (int) Math.ceil((phi + window) / step + RING_OFFSET[ring]);
+            if (hi - lo + 1 >= count) {
+                n = scan(first, 0, count - 1, ux, uy, uz, cosRadius, found, n);
+            } else if (lo < 0) {
+                n = scan(first, 0, hi, ux, uy, uz, cosRadius, found, n);
+                n = scan(first, lo + count, count - 1, ux, uy, uz, cosRadius, found, n);
+            } else if (hi >= count) {
+                n = scan(first, 0, hi - count, ux, uy, uz, cosRadius, found, n);
+                n = scan(first, lo, count - 1, ux, uy, uz, cosRadius, found, n);
+            } else {
+                n = scan(first, lo, hi, ux, uy, uz, cosRadius, found, n);
             }
         }
         return Arrays.copyOf(found, n);
+    }
+
+    /** Tests the ring's centres from index from to index to, ascending, and appends those within the disc. */
+    private static int scan(int first, int from, int to, double ux, double uy, double uz, double cosRadius,
+            int[] found, int n) {
+        for (int p = first + from; p <= first + to; p++) {
+            if (X[p] * ux + Y[p] * uy + Z[p] * uz >= cosRadius) {
+                found[n++] = p;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * The pixels within 60 degrees of a pixel's centre, ascending: the cone filter's disc, the same as
+     * {@code queryDisc} on the centre at {@link #CONE_RADIUS}. The 3,072 sets are computed once, when first needed;
+     * the array returned is shared and must not be changed.
+     */
+    public static short[] cone(int pixel) {
+        return Cones.TABLE[pixel];
+    }
+
+    /** The cone filter's discs around every centre, built when first used. */
+    private static final class Cones {
+
+        static final short[][] TABLE = new short[NPIX][];
+
+        static {
+            for (int p = 0; p < NPIX; p++) {
+                int[] disc = queryDisc(X[p], Y[p], Z[p], CONE_RADIUS);
+                short[] pixels = new short[disc.length];
+                for (int i = 0; i < disc.length; i++) {
+                    pixels[i] = (short) disc[i];
+                }
+                TABLE[p] = pixels;
+            }
+        }
     }
 }
