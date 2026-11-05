@@ -37,6 +37,11 @@
 #   NMA_TEST_TIER=slow ...                                   # long classes, StopWorkTest's sweeps, golden data
 #   NMA_TEST_TIER=timing ...                                 # elapsed-time bounds; refused while another test JVM runs
 #   NMA_TEST_TIER=all (the default) runs the whole suite, as before.
+# Named test classes instead of a tier, run after SuiteBootstrapTest with the same guards, count check and ledger row:
+#   NMA_TEST_CLASSES="StatisticsTableSortingTest cz.caver.nma.workspace.CorpusAndSiFilesTest" MODULE=NMA bash build-nma.sh test
+# A class named in the timing tier then runs alone, as the timing tier does.
+# NMA_SI_WORKSPACES names the folder holding the three Supporting Information workspaces that CorpusAndSiFilesTest
+# reads; unset, that test skips, or fails under NMA_CORPUS_REQUIRED.
 # No test runs unless the module build and the test-source compile both exit 0 and no NMA class file is older
 # than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, round,
 # clean or dirty tree) to the ledger NMA_LEDGER when it is set and that file exists; NMA_ROUND names the round in
@@ -182,6 +187,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     fast|slow|timing|all) echo "Tier:       $TIER" ;;
     *) echo "ERROR: NMA_TEST_TIER must be fast, slow, timing or all, not '$TIER'." >&2; exit 2 ;;
   esac
+  if [ -n "${NMA_TEST_CLASSES:-}" ]; then
+    [ "$TIER" = "all" ] || { echo "ERROR: NMA_TEST_CLASSES and NMA_TEST_TIER=$TIER together: name classes or a tier, not both." >&2; exit 2; }
+    echo "Classes:    $NMA_TEST_CLASSES (after SuiteBootstrapTest)"
+  fi
   echo
   refuse_outside_links "test run"
 
@@ -385,6 +394,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   if [ -n "${NMA_CORPUS_REQUIRED:-}" ] || [ -n "${BATCH_REQUIRED:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.batch.required=true")
   fi
+  # CorpusAndSiFilesTest reads the Supporting Information workspaces only from the folder NMA_SI_WORKSPACES names.
+  if [ -n "${NMA_SI_WORKSPACES:-}" ]; then
+    TEST_JVM_ARGS+=("-Dnma.si.workspaces=$(topath "$NMA_SI_WORKSPACES")")
+  fi
   # ReleaseSystemFilesystemTest reads build/cluster with release-config/ laid over it, as
   # build-zip and build-mac lay it out. RELEASE_CLUSTER points it at a packaged artifact's
   # own cluster instead, masks and all, which is the release gate of RELEASING.md 3.5.
@@ -398,6 +411,27 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   #    Sorted: the file system's order differs per machine, and the classes share one JVM.
   TEST_CLASSES=$(cd "$TESTSRC" && find . -name '*Test.java' | LC_ALL=C sort \
     | sed 's|^\./||; s|\.java$||; s|/|.|g')
+  #    Named classes (NMA_TEST_CLASSES, spaces or commas between them, simple or full names): SuiteBootstrapTest first,
+  #    then each named class once; a name that matches no test class, or more than one, stops the run.
+  NAMED_FILES=("$TESTSRC/cz/caver/nma/SuiteBootstrapTest.java")
+  NAMED_TIMING=""
+  if [ -n "${NMA_TEST_CLASSES:-}" ]; then
+    NAMED="cz.caver.nma.SuiteBootstrapTest"
+    for name in $(printf '%s' "$NMA_TEST_CLASSES" | tr ',' ' '); do
+      MATCHES="$(printf '%s\n' $TEST_CLASSES | grep -E "(^|\.)${name//./\\.}\$" || true)"
+      if [ "$(printf '%s' "$MATCHES" | grep -c .)" -ne 1 ]; then
+        echo "ERROR: NMA_TEST_CLASSES: '$name' matches $(printf '%s' "$MATCHES" | grep -c .) test classes, not one: no test runs." >&2
+        exit 2
+      fi
+      case " $NAMED " in *" $MATCHES "*) continue ;; esac
+      NAMED="$NAMED $MATCHES"
+      NAMED_FILES+=("$TESTSRC/${MATCHES//.//}.java")
+      if grep -qE "^${MATCHES//./\\.}(#[^[:space:]]+)?[[:space:]]+timing" "$SUITE_DIR/NMA/test/unit/tiers.tsv"; then
+        NAMED_TIMING="$NAMED_TIMING $MATCHES"
+      fi
+    done
+    TEST_CLASSES="$NAMED"
+  fi
   echo "Running: $TEST_CLASSES"
   echo
   # EXPECTED NOISE, so it does not teach anyone to stop reading this output:
@@ -421,6 +455,18 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   TIER_REPORT="$SUITE_DIR/NMA/build/test-standalone/tier-report.tsv"
   TIERS_FILE="$SUITE_DIR/NMA/test/unit/tiers.tsv"
   rm -f "$TIER_REPORT"
+  #    Named classes: the runner reads only their lines of the tiers file, since it stops on a line naming a class it
+  #    was not given.
+  if [ -n "${NMA_TEST_CLASSES:-}" ]; then
+    NAMED_TIERS="$SUITE_DIR/NMA/build/test-standalone/tiers-named.tsv"
+    : > "$NAMED_TIERS"
+    while IFS= read -r line; do
+      case "$line" in "#"*|"") continue ;; esac
+      cls="${line%%[[:space:]]*}"; cls="${cls%%#*}"
+      case " $TEST_CLASSES " in *" $cls "*) printf '%s\n' "$line" >> "$NAMED_TIERS" ;; esac
+    done < "$TIERS_FILE"
+    TIERS_FILE="$NAMED_TIERS"
+  fi
 
   # 5a) No test runs on a class file older than its source, or missing for it (package-info aside). Ant recompiles
   #     what it sees as changed, so after a good build this finds what Ant cannot see: a source dated in the future
@@ -444,7 +490,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # 5b) The timing tier asserts elapsed times, so it runs alone: it refuses while another test JVM runs, and the
   #     load average at its start goes into the log and the ledger row.
   LOAD_NOTE=""
-  if [ "$TIER" = "timing" ]; then
+  if [ "$TIER" = "timing" ] || [ -n "$NAMED_TIMING" ]; then
     if command -v pgrep >/dev/null 2>&1; then
       OTHER_TEST_JVMS="$(pgrep -f 'java.*(org\.junit|TierRunner|TimedRunner|JUnitTestRunner)' || true)"
       if [ -n "$OTHER_TEST_JVMS" ]; then
@@ -482,6 +528,13 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     | wc -l | tr -d '[:space:]')
   EXECUTED_TESTS=$(sed -nE 's/^OK \(([0-9]+) tests?\)$/\1/p; s/^Tests run: ([0-9]+),.*/\1/p' \
     "$TEST_LOG" | tail -1)
+  #    Named classes: the declared count is their own @Test methods, SuiteBootstrapTest's included.
+  if [ -n "${NMA_TEST_CLASSES:-}" ]; then
+    DECLARED_TESTS=$(grep -hE '^[[:space:]]*@Test\b' "${NAMED_FILES[@]}" | wc -l | tr -d '[:space:]')
+    DECLARED_FILES=$(grep -lE '^[[:space:]]*@Test\b' "${NAMED_FILES[@]}" | wc -l | tr -d '[:space:]')
+    echo
+    echo "Named classes: the declared count below is theirs ($DECLARED_TESTS tests in $DECLARED_FILES classes)."
+  fi
   #    One tier: the declared count is the tier's own selection of those @Test methods, as the runner printed it.
   if [ "$TIER" != "all" ]; then
     DECLARED_TESTS=$(sed -nE 's/^Tier [a-z]+: ([0-9]+) of [0-9]+ tests selected, in [0-9]+ classes\.$/\1/p' "$TEST_LOG" | tail -1)
@@ -574,6 +627,9 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     case "$LEDGER_JDK_IMPL" in *Azul*) LEDGER_JDK_IMPL=Zulu ;; *Adoptium*) LEDGER_JDK_IMPL=Temurin ;; "") LEDGER_JDK_IMPL=JDK ;; esac
     LEDGER_JDK_VER="$(sed -nE 's/^JAVA_VERSION="1\.8\.0_([0-9]+)"$/8u\1/p' "$JAVA_HOME/release" 2>/dev/null | head -1)"
     LEDGER_SCOPE="tier $TIER, build-nma.sh${LOAD_NOTE:+, load $LOAD_NOTE}"
+    if [ -n "${NMA_TEST_CLASSES:-}" ]; then
+      LEDGER_SCOPE="classes $(printf '%s\n' $TEST_CLASSES | sed 's/.*\.//' | tr '\n' ' ' | sed 's/ $//'), build-nma.sh${LOAD_NOTE:+, load $LOAD_NOTE}"
+    fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$LEDGER_COMMIT" "$LEDGER_JDK_IMPL ${LEDGER_JDK_VER:-unknown}" \
       "$LEDGER_SCOPE" "${RUN_TESTS:--}" "${RUN_FAILURES:-no count}" "$(date '+%Y-%m-%d %H:%M')" \
       "${NMA_ROUND:--}" "$LEDGER_TREE" >> "$LEDGER"

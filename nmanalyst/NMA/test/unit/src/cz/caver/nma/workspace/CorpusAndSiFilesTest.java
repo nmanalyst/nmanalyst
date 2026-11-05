@@ -35,8 +35,9 @@ import org.junit.Test;
  * What lives outside the repository, checked where it is present and skipped where it is not, as the oracle's tests do:
  * the three Supplementary workspaces as stored, member by member and through the reader; and the corpus's gate-scan rows,
  * the 32 stored frame sets through the estimator. Neither depends on the arithmetic of modes: they must stay bit for bit
- * through every stage. {@code NMA_SI_WORKSPACES} names the workspaces' folder, by default the case study's. Under
- * {@code -Dnma.batch.required=true} (build-nma.sh's NMA_CORPUS_REQUIRED) an absent workspace or corpus fails instead.
+ * through every stage. Only the setting {@code NMA_SI_WORKSPACES} names the workspaces' folder (build-nma.sh hands it
+ * on as {@code nma.si.workspaces}); unset, the workspace tests skip. Under {@code -Dnma.batch.required=true}
+ * (build-nma.sh's NMA_CORPUS_REQUIRED) an unset folder, an absent workspace or an absent corpus fails instead.
  */
 public class CorpusAndSiFilesTest {
 
@@ -64,18 +65,21 @@ public class CorpusAndSiFilesTest {
         }
     }
 
+    /** The folder the setting NMA_SI_WORKSPACES names, as build-nma.sh hands it on or from the environment; null if unset. */
     private static File siFolder() {
-        String named = System.getenv("NMA_SI_WORKSPACES");
-        return new File(named != null ? named : System.getenv("HOME") + "/nmanalyst-case-study/si_workspaces");
+        String named = System.getProperty("nma.si.workspaces", System.getenv("NMA_SI_WORKSPACES"));
+        return named == null || named.isEmpty() ? null : new File(named);
     }
 
     private static File siFile(String tag) {
-        File[] files = siFolder().listFiles((d, n) -> n.startsWith("NMAnalyst_" + tag) && n.endsWith(".cws"));
+        File folder = siFolder();
+        File[] files = folder == null ? null : folder.listFiles((d, n) -> n.startsWith("NMAnalyst_" + tag) && n.endsWith(".cws"));
         boolean present = files != null && files.length == 1;
+        String absent = folder == null ? "NMA_SI_WORKSPACES is not set" : "no " + tag + " workspace in " + folder;
         if (Boolean.getBoolean("nma.batch.required")) {
-            assertTrue("no " + tag + " workspace in " + siFolder(), present);
+            assertTrue(absent, present);
         }
-        assumeTrue("no " + tag + " workspace in " + siFolder(), present);
+        assumeTrue(absent, present);
         return files[0];
     }
 
