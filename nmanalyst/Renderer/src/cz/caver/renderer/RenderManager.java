@@ -1329,7 +1329,7 @@ public class RenderManager extends AbstractController implements StructureListen
             framebuffer.unbind(gl);
         }
 
-        // invoke rendering post processors, e.g., ScreenshotManager, VideoCapture
+        // invoke rendering post processors, e.g., ScreenshotManager
         for (RenderingPostProcessor processor : postProcessors) {
             processor.postProcess(gl);
         }
