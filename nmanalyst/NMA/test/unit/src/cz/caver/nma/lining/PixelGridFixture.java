@@ -1,12 +1,14 @@
 package cz.caver.nma.lining;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.controller.StructureEvent;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.structure.primary.Residue;
 import com.caversoft.structure.tertiary.FastAtomPositions;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
+import cz.caver.asymmetric.macrogrid.MacroGridController;
 import cz.caver.asymmetric.search.LiningResidues;
 import cz.caver.asymmetric.search.RingPixelMap;
 import java.io.DataInputStream;
@@ -24,12 +26,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.CRC32;
 import javax.vecmath.Vector3f;
 import javax.vecmath.Vector4f;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Assume;
+import org.openide.util.Lookup;
 
 /**
  * What the pixel-grid tests share: the case study's structures and tunnel from the frozen data, the sweep of disc
@@ -66,6 +70,12 @@ final class PixelGridFixture {
     static final String LINING_FILE = "lining_residues.tsv";
     static final String SWEEP_DIFFERENCES_FILE = "disc_sweep_differences.txt";
     static final int SWEEP_MAGIC = 0x50475331;
+
+    /**
+     * The ids of the structures read here: a structure's id is its identity (Structure.equals), and the surface
+     * controller keeps a structure's surface by it, so each structure gets its own, apart from other tests' ids.
+     */
+    private static final AtomicInteger NEXT_ID = new AtomicInteger(1_100_000);
 
     private PixelGridFixture() {
     }
@@ -110,6 +120,7 @@ final class PixelGridFixture {
     /** A structure read from a PDB file: every non-solvent ATOM and HETATM record (altloc blank or A), one frame. */
     static Structure structure(File pdb) throws IOException {
         Structure structure = new Structure();
+        structure.setId(NEXT_ID.getAndIncrement());
         Map<String, Chain> chains = new HashMap<>();
         Map<String, Residue> residues = new HashMap<>();
         List<Atom> atoms = new ArrayList<>();
@@ -231,11 +242,19 @@ final class PixelGridFixture {
         return out;
     }
 
-    /** The lining residues the search returns, as "chain:name number", sorted. */
+    /**
+     * The lining residues the search returns, as "chain:name number", sorted. The structure's surface, which the search
+     * has the surface controller compute and keep, is then dropped as the structure's removal drops it, so it neither
+     * stays in memory nor reaches another test.
+     */
     static String liningResidues(Structure structure, Tunnel tunnel) {
         Set<String> names = new TreeSet<>();
         for (Residue r : new LiningResidues().getResidues(structure, tunnel, 0)) {
             names.add(r.getChain().getIdentifier() + ":" + r.getIdentifier() + " " + r.getSequenceNumber());
+        }
+        MacroGridController surfaces = Lookup.getDefault().lookup(MacroGridController.class);
+        if (surfaces != null) {
+            surfaces.structureRemoved(new StructureEvent(PixelGridFixture.class, structure));
         }
         return String.join(",", names);
     }

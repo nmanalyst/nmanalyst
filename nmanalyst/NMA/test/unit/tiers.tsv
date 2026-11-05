@@ -32,3 +32,6 @@ cz.caver.nma.workspace.CorrelationNodeRuleTest	slow
 cz.caver.nma.workspace.CorpusAndSiFilesTest	slow
 # slow: golden data: the chart comparison against a candidate (skips without one).
 cz.caver.nma.verify.NMAChartGoldenRegressionTest	slow
+# slow: golden data: the lining residues of the case study's tunnel on 33 structures against the record made with
+# Java HEALPix, each structure's surface computed, 77 s.
+cz.caver.nma.lining.PixelGridRecordTest#theLiningResiduesAreTheRecordedOnes	slow
