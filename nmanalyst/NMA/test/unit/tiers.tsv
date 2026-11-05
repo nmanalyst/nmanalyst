@@ -2,10 +2,10 @@
 #   NMA_TEST_TIER=fast|slow|timing|all MODULE=NMA bash build-nma.sh test     (all is the default)
 # One line per entry: a class, or class#method, then its tier (slow or timing). A method's line wins over its
 # class's line. An unlisted class is fast. A line naming nothing in the suite stops the run.
-# WHY (Pierre's decision H1, 3 November 2026): fast is the default check, under 5 minutes; slow holds what is
+# The tiers: fast is the default check, under 5 minutes; slow holds what is
 # long (over 30 s alone, the sweeps, 1CQZ computations, golden data); timing holds every test asserting an elapsed
 # time against a bound, always run alone (the runner refuses while another test JVM runs).
-# Seconds below: the whole suite on Zulu 8 on Pierre's Mac, the sum of each class's tests.
+# Seconds below: the sum of each class's tests, from a run of the whole suite on Zulu 8.
 
 # timing: StopWorkTest bounds how long each stopped worker takes to end (BOUND_MS, pauses counted); 173 s
 # without its sweeps, 54 s of it m10 on 1CQZ, kept here because it asserts the bound too.

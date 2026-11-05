@@ -23905,7 +23905,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The file Mustang aligns for a structure with these sources, at this structure reference (
-     * Pierre's decision of 30 Sep 2026: Mustang aligns the input structure). A mode sweep appends to the sources, for
+     * Mustang aligns the input structure). A mode sweep appends to the sources, for
      * each coefficient, a name built from the input file (source 0) that is not a file (compTrajectoryUnified); such a
      * name gives the input file. Any other source is a frame's own file (a multi-file structure, MD or imported, whose
      * source i is snapshot i) and is aligned as it is.
