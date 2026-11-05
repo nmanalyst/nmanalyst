@@ -35,7 +35,7 @@ import org.junit.Test;
 
 /**
  * The save, with the real workspace controller: a correlation dataset that is not there never stops it (fix 5); it writes
- * no CSV of the datasets into extra, which nothing reads (check 95); and a correlation file's bytes do not depend on the
+ * no CSV of the datasets into extra, which nothing reads; and a correlation file's bytes do not depend on the
  * order a hash set happens to hold its items in (two saves of the same data, the same bytes). Old files still load.
  */
 public class NetworkWorkspaceSaveTest {

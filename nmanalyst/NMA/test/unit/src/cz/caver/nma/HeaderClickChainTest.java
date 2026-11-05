@@ -42,7 +42,7 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * What a click on an SNMV mode-column header does (round BZ check 10, B1; option 1 chosen on 29 Sep 2026: the selection
+ * What a click on an SNMV mode-column header does (the selection
  * click (Option-click on macOS) adds or removes a mode, a plain click changes nothing and says so in the status bar),
  * through the REAL classes: the real SingleNMAPanel.mouseClicked (a header registered in its spatial index, a
  * MouseEvent with the modifiers a click carries), the real NMA.toggleSelect / onSelectionChanged, the real
@@ -157,7 +157,7 @@ public class HeaderClickChainTest {
         controller.setNmaListByStruct(structure, new ArrayList<NMA>(modes));
         controller.getGuiSateMapByStruct().put(structure, new GUIState());
 
-        // the SNMV dataset: columns = mode NUMBERS FIRST_SHOWN..MODE_COUNT-1 (as check 9's clutter harness)
+        // the SNMV dataset: columns = mode NUMBERS FIRST_SHOWN..MODE_COUNT-1
         final List<PropertyValue_OLD> columns = new ArrayList<>();
         for (int n = FIRST_SHOWN; n < MODE_COUNT; n++) {
             columns.add(new PropertyValue_OLD((double) n));

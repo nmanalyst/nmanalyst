@@ -107,7 +107,7 @@ public class CorpusAndSiFilesTest {
         return ReferenceNetData.sha(out -> out.write(bytes));
     }
 
-    /** The members' bytes, then the reader's placement of the modes: bit-identical on both JDKs, as stage 0 measured. */
+    /** The members' bytes, then the reader's placement of the modes: bit-identical on both JDKs. */
     private static void assertSiFile(String tag, String key, String structureName, File pdb) throws Exception {
         File cws = siFile(tag);
         byte[] data = member(Files.readAllBytes(cws.toPath()), "data");

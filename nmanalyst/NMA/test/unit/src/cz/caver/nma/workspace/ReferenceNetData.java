@@ -44,7 +44,7 @@ import org.apache.commons.math3.linear.RealMatrix;
 
 /**
  * The safety net's values of one structure, through the code the application runs: hashes of the bits where only bits
- * can tell (each byte laid out as round BZ apply 97's references lay it out, so the two can be compared), and small
+ * can tell (each byte laid out as the reference files lay it out, so the two can be compared), and small
  * slices of text a reader can check. Its main writes them into {@code NMA/test/unit/data/reference_net.properties}; it
  * is run deliberately, on each JDK, when a change is meant to move them.
  */

@@ -25,7 +25,7 @@ import org.junit.Test;
 
 /**
  * Chain.getAlphaCarbons assigns its list, then fills it, with no lock, and the ranking's workers reach it. NMA fills it
- * once on the calling thread before any workers start; the structure module is not changed. Stage 0 saw a
+ * once on the calling thread before any workers start; the structure module is not changed. Without that fill, a run met a
  * NullPointerException once and one mode's score 12% off once in a JVM where nothing had drawn the structure.
  */
 public class AlphaCarbonsFilledTest {

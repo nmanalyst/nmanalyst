@@ -41,7 +41,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * Apply 102 stage A: a computation no longer wanted stops its work (decision M6). Each test starts a real computation,
+ * A computation no longer wanted stops its work. Each test starts a real computation,
  * waits until its worker is inside the call it cannot leave before its next safe point, raises one trigger, and checks:
  * the worker ends within BOUND_MS of leaving that call; nothing is stored for it; nothing is logged at SEVERE and no
  * exception goes uncaught; what it held is released; the next computation runs and gives the normal result. The

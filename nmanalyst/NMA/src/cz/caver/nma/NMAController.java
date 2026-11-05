@@ -11097,7 +11097,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public Map<Structure, Map<Atom, Vector3f>> getInitialPositionMapByStruct(Structure struct, int referenceSnapshotCount) {
         // Filled once per structure, atomically, from ONE position store: a workspace load fills the base on one thread
         // while the trajectory it restores replaces the structure's store on another (applyTrajectoryDataBatchedOptimized);
-        // read atom by atom through the structure, the base mixed the two stores (round BZ apply 15).
+        // read atom by atom through the structure, the base would mix the two stores.
         posInitMapByStruct.computeIfAbsent(struct, s -> {
             AtomPositions store = s.getAtomPositions();
             HashMap<Atom, Vector3f> newInitialPositions = new HashMap<>();
@@ -23904,7 +23904,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private static final Pattern COEFFICIENT_NAME_SUFFIX = Pattern.compile("(_2_)?-?\\d+\\.\\d+(E-?\\d+)?");
 
     /**
-     * The file Mustang aligns for a structure with these sources, at this structure reference (round BZ apply 18;
+     * The file Mustang aligns for a structure with these sources, at this structure reference (
      * Pierre's decision of 30 Sep 2026: Mustang aligns the input structure). A mode sweep appends to the sources, for
      * each coefficient, a name built from the input file (source 0) that is not a file (compTrajectoryUnified); such a
      * name gives the input file. Any other source is a frame's own file (a multi-file structure, MD or imported, whose
@@ -23985,7 +23985,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Map<Structure, double[][]> translationMatrices = mustangParser.getTranslations();
 
         // A structure Mustang returned no alignment for is not moved: stop here rather than read its missing rotation
-        // (round BZ apply 18). A run the wrapper abandoned (null) has already shown its own message.
+        // from the alignment. A run the wrapper abandoned (null) has already shown its own message.
         List<String> unaligned = inputStructList.stream()
                 .filter(s -> !s.equals(inputStructList.get(0)))
                 .filter(s -> rotationMatrices.get(s) == null || translationMatrices.get(s) == null)
@@ -24857,7 +24857,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * After a workspace load has replaced the structure's positions by its stored mode trajectory: the structure
      * reference is the trajectory's zero-coefficient frame, by the rule setActiveInitialStructureSnapshotIdFromModeTraj
      * applies after an in-session compute (ceil(trajRange / 4) when the structure holds trajRange + 1 snapshots, else
-     * 0). Round BZ apply 16: the load never set it, so it read 0, the sweep's most negative conformer.
+     * 0). A load that left it unset would read 0, the sweep's most negative conformer.
      */
     void restoreStructureReferenceAfterTrajectoryLoad(Structure structure, int snapshotCount, int trajRangeNegPos) {
         int trajRange = 2 * trajRangeNegPos;
@@ -34263,14 +34263,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // The C-alpha base is the structure as loaded: fill it before the trajectory replaces its positions, so a
-            // concurrent fill (the SNMV file load) always reads the loaded store (round BZ apply 15)
+            // concurrent fill (the SNMV file load) always reads the loaded store.
             getInitialPositionMapByStruct(structure, getActiveInitialStructureSnapshotIdByStruct(structure));
             // Update structure with loaded positions
             structure.setAtomPositions(positions);
             structure.setLastFrame(positions.getSnapshotCount() - 1);
             structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
             // The structure reference is the stored sweep's zero-coefficient frame, as after an in-session compute;
-            // left unset it read 0, the sweep's most negative conformer (round BZ apply 16)
+            // left unset it would read 0, the sweep's most negative conformer.
             restoreStructureReferenceAfterTrajectoryLoad(structure, positions.getSnapshotCount(),
                     storableTrajectory.trajRangeNegPos);
 

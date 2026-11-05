@@ -19,7 +19,7 @@ import org.junit.Test;
  * The node rule: a residue is a node of the network when it is in the chosen chains, its name is an amino acid in the
  * residue table, it has a carbon named exactly CA in its preferred alternate location, and it belongs to the polymer (an
  * atom from an ATOM record, or a peptide bond, C to N under 1.8 A, to the residue before or after it). The order is the
- * atoms' order. Every list here was read from today's code (round BZ apply 97, stage 0) unless its test says it changes.
+ * atoms' order. Every list here was read from the code as it stands, unless its test says it changes.
  */
 public class NodeRuleListsTest {
 

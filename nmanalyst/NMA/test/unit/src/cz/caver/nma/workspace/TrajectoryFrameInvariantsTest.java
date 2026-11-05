@@ -33,7 +33,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * What a trajectory's frame must be, whatever the structure (round BZ apply 97, stage 0, step 7): it holds every atom
+ * What a trajectory's frame must be, whatever the structure: it holds every atom
  * once; reading it by atom id gives each atom's own place; at zero displacement every atom stays; a non-node never moves;
  * a node's CA goes where the displacement says; a merged residue moves as one; the list and the map agree; a save keeps
  * it; an export writes it. Raw 4TPO's HIS A 0, and a residue whose CA was removed, enter no frame today, and every later

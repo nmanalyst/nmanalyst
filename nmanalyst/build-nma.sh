@@ -32,7 +32,7 @@
 #   RELEASE_CLUSTER=/abs/path/nmanalyst.app/Contents/Resources/nmanalyst/nmanalyst MODULE=NMA bash build-nma.sh test
 # List what a workspace holds before choosing:
 #   MODULE=NMA bash build-nma.sh list-charts /abs/path/saved.cws
-# Test tiers (Pierre's decision H1, 3 November 2026), from NMA/test/unit/tiers.tsv; an unlisted class is fast:
+# Test tiers, from NMA/test/unit/tiers.tsv; an unlisted class is fast:
 #   NMA_TEST_TIER=fast MODULE=NMA bash build-nma.sh test     # the default check, under 5 minutes
 #   NMA_TEST_TIER=slow ...                                   # long classes, StopWorkTest's sweeps, golden data
 #   NMA_TEST_TIER=timing ...                                 # elapsed-time bounds; refused while another test JVM runs
