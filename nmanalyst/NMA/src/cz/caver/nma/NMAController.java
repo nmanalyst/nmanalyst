@@ -225,7 +225,7 @@ import cz.caver.visualization.properties.QuantitativeProperty_OLD;
 import cz.caver.visualization.workspace.old.StorableDataset;
 import cz.caver.workspace.WorkspaceStateListener;
 import cz.caver.workspace.impl.PostLoadProcessor;
-import healpix.essentials.HealpixMapFloat;
+import cz.caver.asymmetric.search.RingPixelMap;
 import java.awt.AlphaComposite;
 import java.awt.Component;
 import java.awt.Container;
@@ -14045,7 +14045,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Safe wrapper for LiningResidues tunnel residue identification. Protects
-     * against HealpixMapFloat array creation errors.
+     * against RingPixelMap array creation errors.
      */
     private Set<Residue> getTunnelLiningResiduesSafely(Structure structure, Tunnel tunnel, int keyframe) {
         if (structure == null || tunnel == null) {
@@ -14067,7 +14067,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return Collections.emptySet();
             }
 
-            // Create a LiningResidues instance with protected HealpixMapFloat creation
+            // Create a LiningResidues instance with protected RingPixelMap creation
             LiningResidues liningResidues = new RobustLiningResidues();
             return liningResidues.getResidues(structure, tunnel, keyframe);
         } catch (Exception e) {
@@ -14077,7 +14077,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Enhanced version of LiningResidues with more robust HealpixMapFloat
+     * Enhanced version of LiningResidues with more robust RingPixelMap
      * handling.
      */
     /**
@@ -14121,7 +14121,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 // Try to create healpixes array with protections
                 try {
-                    healpixes = new HealpixMapFloat[sphereCount];
+                    healpixes = new RingPixelMap[sphereCount];
                 } catch (OutOfMemoryError | NegativeArraySizeException e) {
                     LOG_NMA.error("Error creating healpixes array with size " + sphereCount + ": "
                             + e.getMessage(), e);
@@ -14134,7 +14134,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.warn("Retrying with reduced healpixes size: " + reducedSize);
 
                     try {
-                        healpixes = new HealpixMapFloat[reducedSize];
+                        healpixes = new RingPixelMap[reducedSize];
                     } catch (OutOfMemoryError | NegativeArraySizeException e2) {
                         LOG_NMA.error("Still failed to create healpixes array: " + e2.getMessage());
                         return Collections.emptyList();

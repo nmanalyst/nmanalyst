@@ -4,7 +4,7 @@ import cz.caver.asymmetric.renderer.AsymmetricRenderingType;
 import cz.visitlab.gui.molecule.tunnel.AbstractTunnelViewAction;
 
 /**
- * The view action for controlling the {@link TUNNEL_HEALPIX} rendering type.
+ * The view action for controlling the {@link TUNNEL_VOLUME} rendering type.
  *
  * @author <a href="mailto:author01@nmanalyst.invalid">Jan Byška</a>
  */

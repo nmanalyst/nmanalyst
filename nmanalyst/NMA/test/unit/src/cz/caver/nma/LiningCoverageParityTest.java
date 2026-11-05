@@ -9,7 +9,7 @@ import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.asymmetric.macrogrid.MacroGridController;
 import cz.caver.asymmetric.search.LiningResidues;
-import healpix.essentials.HealpixMapFloat;
+import cz.caver.asymmetric.search.RingPixelMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -48,7 +48,7 @@ import org.netbeans.junit.MockServices;
  *
  * <p><b>The exclusive loop was the off-by-one.</b> The base allocated
  * {@code healpixes} at {@code count} and filled {@code count-1}, leaving a hole
- * {@code writeHelpixesPoints} has to null-guard; it searched sphere 0's outward
+ * a reader of the maps had to null-guard; it searched sphere 0's outward
  * cap but never the last sphere's, so the tunnel's two ends were treated
  * differently; and no comment anywhere justified a skip. Inherited CAVER code
  * from the initial import, apparently never reviewed.</p>
@@ -189,7 +189,7 @@ public class LiningCoverageParityTest {
     /** Which sphere indices this implementation actually searched. */
     private Set<Integer> searchedSpheres(LiningResidues impl, int kf) {
         impl.getAtomSearchResults(structure, tunnel, kf);
-        HealpixMapFloat[] maps = impl.getHealpixes();
+        RingPixelMap[] maps = impl.getHealpixes();
         assertNotNull("no healpix array at all — the search never ran", maps);
         assertEquals("the healpix array must be sized to the sphere count",
                 SPHERES, maps.length);

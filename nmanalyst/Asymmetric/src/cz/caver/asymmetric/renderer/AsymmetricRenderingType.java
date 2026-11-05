@@ -8,6 +8,5 @@ import cz.caver.renderer.RenderingType;
  */
 public enum AsymmetricRenderingType implements RenderingType {
     TUNNEL_ASYMMETRIC,
-    TUNNEL_HEALPIX,
     TUNNEL_VOLUME,
 }

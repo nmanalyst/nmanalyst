@@ -89,8 +89,8 @@ public class CorrelationBufferPolicyTest {
 
     /**
      * A configuration handed in by the painting Graphics2D is still usable when
-     * headless — figure export draws through SVGGraphics2D, whose
-     * SVGGraphicsConfiguration needs no display.
+     * headless: a paint that hands in its own Graphics2D's configuration needs no
+     * display.
      */
     @Test
     public void headlessStillUsesTheConfigurationItWasHandedForExport() {

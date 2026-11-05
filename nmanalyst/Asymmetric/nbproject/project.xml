@@ -197,10 +197,6 @@
                 <package>cz.caver.asymmetric.tools</package>
                 <package>cz.visitlab.asymmetric.crosssection</package>
             </public-packages>
-            <class-path-extension>
-                <runtime-relative-path>ext/jhealpix_compat.jar</runtime-relative-path>
-                <binary-origin>release/modules/ext/jhealpix_compat.jar</binary-origin>
-            </class-path-extension>
         </data>
     </configuration>
 </project>

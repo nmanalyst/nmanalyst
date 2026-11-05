@@ -13,17 +13,7 @@ import com.caversoft.core.utilities.Tools;
 import cz.caver.controller.algorithm.lsms.LevelSetSurface;
 import cz.visitlab.core.math.geometry.Intersection;
 import cz.visitlab.core.math.geometry.Plane3f;
-import healpix.essentials.FastMath;
-import healpix.essentials.HealpixMapFloat;
-import healpix.essentials.Pointing;
-import healpix.essentials.RangeSet;
-import healpix.essentials.Scheme;
-import healpix.essentials.Vec3;
-import java.io.File;
-import java.io.FileWriter;
-import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,7 +33,7 @@ import org.openide.util.Lookup;
  */
 public class LiningResidues {
 
-    protected HealpixMapFloat[] healpixes;
+    protected RingPixelMap[] healpixes;
     private Set<Atom> mask;
     public List<Point3f> points;
     public float cellsize;
@@ -153,14 +143,14 @@ public class LiningResidues {
 
     public List<SearchResult> getAtomSearchResults(Structure structure, Tunnel tunnel, int keyframe) {
         TunnelSnapshot ts = tunnel.getTunnelSnapshotById(keyframe);
-        healpixes = new HealpixMapFloat[ts.getSphereCount()];
+        healpixes = new RingPixelMap[ts.getSphereCount()];
 
         Map<Atom, SearchResult> result = new HashMap<>();
         List<SearchResult> oneSphereResults = new ArrayList<>();
         // EVERY sphere, the last one included. This used to read
         // "index < ts.getSphereCount() - 1", which silently skipped the final
         // sphere: the array above is allocated at getSphereCount() and was filled
-        // one short, leaving a hole that writeHelpixesPoints still null-guards.
+        // one short, leaving a hole a reader of the maps had to null-guard.
         //
         // It was an off-by-one, not a boundary rule. It searched sphere 0's
         // outward cap but never the last sphere's, so the tunnel's two ends were
@@ -229,30 +219,25 @@ public class LiningResidues {
         keyframe = snapshotInRange(structure, keyframe);
         // create list of spheres) {
         List<SearchResult> result = new ArrayList<>();
-        HealpixMapFloat searchDepths;
-        try {
-            searchDepths = new HealpixMapFloat(resolution, Scheme.RING);
-        } catch (Exception e) {
-            Exceptions.printStackTrace(e);
-            return Collections.emptyList();
-        }
+        // the HEALPix RING pixels at Nside 16, one depth each
+        RingPixelMap searchDepths = new RingPixelMap();
 
         searchDepths.fill(PT_NOTHING_VISIBLE);
-        Atom atoms[] = new Atom[(int) searchDepths.getNpix()];
+        Atom atoms[] = new Atom[searchDepths.size()];
 
         Map<Atom, SearchEntry> searchEntries = new HashMap<>();
 
         // remove intersection points
-        for (int pixel = 0; pixel < searchDepths.getNpix(); pixel++) {
+        for (int pixel = 0; pixel < searchDepths.size(); pixel++) {
             try {
-                Vec3 vec = searchDepths.pix2vec(pixel);
-                vec.normalize();
-                vec.scale(sphere.w);
+                // the pixel centre's unit vector, scaled to the sphere's radius
+                double[] vec = RingPixelMap.centre(pixel);
 
-                Point3f point = new Point3f(sphere.x + (float) vec.x, sphere.y + (float) vec.y, sphere.z + (float) vec.z);
+                Point3f point = new Point3f(sphere.x + (float) (vec[0] * sphere.w), sphere.y + (float) (vec[1] * sphere.w),
+                        sphere.z + (float) (vec[2] * sphere.w));
                 for (int index = 0; index < others.size(); index++) {
                     if (sphereIndex != index && Sphere3f.contains(others.get(index), point)) {
-                        searchDepths.setPixel(pixel, PT_INSIDE);
+                        searchDepths.set(pixel, PT_INSIDE);
                         break;
                     }
                 }
@@ -261,7 +246,6 @@ public class LiningResidues {
         }
 
         // determine visible atoms
-        Pointing ptg = new Pointing();
         Vector3f toAtom = new Vector3f();
         for (Atom atom : structure.getAtoms()) {
             if (!atom.getResidue().isSolvent()) {
@@ -278,17 +262,8 @@ public class LiningResidues {
                     // constraint below never sees it either.
                     continue;
                 }
+                // the direction from the sphere's centre to the atom, normalised by the query
                 toAtom.set(pos.x - sphere.x, pos.y - sphere.y, pos.z - sphere.z);
-
-                // code from HEALPix Pointing constructor
-                ptg.theta = FastMath.atan2(Math.sqrt(toAtom.x * toAtom.x + toAtom.y * toAtom.y), toAtom.z);
-                ptg.phi = FastMath.atan2(toAtom.y, toAtom.x);
-                if (ptg.phi < 0.) {
-                    ptg.phi += 2 * Math.PI;
-                }
-                if (ptg.phi >= 2 * Math.PI) {
-                    ptg.phi -= 2 * Math.PI;
-                }
 
                 float distance = VecmathUtils.distance(pos, sphere);
                 float atomRadius = atom.getType().getVDWRadius()/* + controller.getProbe()*/;
@@ -296,21 +271,11 @@ public class LiningResidues {
                 float depth = Math.max(0.0f, distance - atomRadius - sphere.w);
                 double angle = Math.atan(atomRadius / distance);
 
-                RangeSet pixels;
-                try {
-                    pixels = searchDepths.queryDisc(ptg, angle);
-                } catch (Exception e) {
-                    Exceptions.printStackTrace(e);
-                    continue;
-                }
-
-                RangeSet.ValueIterator itPixels = pixels.valueIterator();
-                while (itPixels.hasNext()) {
-                    long pixel = itPixels.next();
-                    float currentDepth = searchDepths.getPixel(pixel);
+                for (int pixel : RingPixelMap.queryDisc(toAtom.x, toAtom.y, toAtom.z, angle)) {
+                    float currentDepth = searchDepths.get(pixel);
                     if (depth < currentDepth) {
-                        searchDepths.setPixel(pixel, depth);
-                        atoms[(int) pixel] = atom;
+                        searchDepths.set(pixel, depth);
+                        atoms[pixel] = atom;
                     }
                 }
             }
@@ -320,16 +285,13 @@ public class LiningResidues {
         if (mask == null) {
             try {
                 float[] modifiedData = searchDepths.getData().clone();
-                for (int pixel = 0; pixel < searchDepths.getNpix(); pixel++) {
-                    if (searchDepths.getPixel(pixel) > 0 && searchDepths.getPixel(pixel) != PT_NOTHING_VISIBLE) {
-                        ptg = new Pointing(searchDepths.pix2vec(pixel));
-                        RangeSet pixels = searchDepths.queryDisc(ptg, 60 * Math.PI / 180);
+                for (int pixel = 0; pixel < searchDepths.size(); pixel++) {
+                    if (searchDepths.get(pixel) > 0 && searchDepths.get(pixel) != PT_NOTHING_VISIBLE) {
+                        double[] centre = RingPixelMap.centre(pixel);
 
                         float maxdepth = Float.MIN_VALUE, mindepth = Float.MAX_VALUE;
-                        RangeSet.ValueIterator itPixels = pixels.valueIterator();
-                        while (itPixels.hasNext()) {
-                            long pix = itPixels.next();
-                            float value = searchDepths.getPixel(pix);
+                        for (int pix : RingPixelMap.queryDisc(centre[0], centre[1], centre[2], 60 * Math.PI / 180)) {
+                            float value = searchDepths.get(pix);
                             if (value > maxdepth && value != PT_NOTHING_VISIBLE) {
                                 maxdepth = value;
                             }
@@ -337,12 +299,12 @@ public class LiningResidues {
                                 mindepth = value;
                             }
                         }
-                        if (searchDepths.getPixel(pixel) /* maxdist*/ >= mindepth + 2.f) {
+                        if (searchDepths.get(pixel) /* maxdist*/ >= mindepth + 2.f) {
                             modifiedData[pixel] = PT_FILTER_CONE;
                         }
                     }
                 }
-                searchDepths.setDataAndScheme(modifiedData, Scheme.RING);
+                searchDepths.setData(modifiedData);
             } catch (Exception ex) {
                 Exceptions.printStackTrace(ex);
             }
@@ -350,15 +312,15 @@ public class LiningResidues {
             //filter pixels corresponds to atoms that are not in the mask set
             try {
                 float[] modifiedData = searchDepths.getData().clone();
-                for (int pixel = 0; pixel < searchDepths.getNpix(); pixel++) {
-                    if (searchDepths.getPixel(pixel) > 0 && searchDepths.getPixel(pixel) != PT_NOTHING_VISIBLE) {
+                for (int pixel = 0; pixel < searchDepths.size(); pixel++) {
+                    if (searchDepths.get(pixel) > 0 && searchDepths.get(pixel) != PT_NOTHING_VISIBLE) {
                         if (!mask.contains(atoms[pixel])) {
                             modifiedData[pixel] = PT_FILTER_NOT_MOLE;
 
                         }
                     }
                 }
-                searchDepths.setDataAndScheme(modifiedData, Scheme.RING);
+                searchDepths.setData(modifiedData);
             } catch (Exception ex) {
                 Exceptions.printStackTrace(ex);
             }
@@ -366,8 +328,8 @@ public class LiningResidues {
 
         // create search entries
         Map<Atom, List<Integer>> pixels = new HashMap<>();
-        for (int pixel = 0; pixel < searchDepths.getNpix(); pixel++) {
-            if (searchDepths.getPixel(pixel) >= 0) {
+        for (int pixel = 0; pixel < searchDepths.size(); pixel++) {
+            if (searchDepths.get(pixel) >= 0) {
                 Atom element = atoms[pixel];
                 if (element == null) {
                     continue; // this solves distance == NOTHING_VISIBLE;
@@ -379,7 +341,7 @@ public class LiningResidues {
                 pixels.get(element).add(pixel);
 
                 SearchEntry entry = searchEntries.get(element);
-                float depth = searchDepths.getPixel(pixel);
+                float depth = searchDepths.get(pixel);
                 if (entry != null) {
                     entry.incrementArea();
                     entry.minDistance(depth);
@@ -462,7 +424,7 @@ public class LiningResidues {
                 result.add(new SearchResult(atom, entry.getSphereIndex(), entry.getArea(), entry.getDepth()));
             } else {
                 for (int pix : pixels.get(atom)) {
-                    searchDepths.setPixel(pix, PT_FILTER_SURFACE);
+                    searchDepths.set(pix, PT_FILTER_SURFACE);
                 }
             }
         }
@@ -471,8 +433,8 @@ public class LiningResidues {
             for (Atom a : sr.getAtom().getResidue().getAtoms()) {
                 if (pixels.get(a) != null) {
                     for (int pix : pixels.get(a)) {
-                        if (searchDepths.getPixel(pix) == PT_FILTER_CONE || searchDepths.getPixel(pix) == PT_FILTER_SURFACE) {
-                            searchDepths.setPixel(pix, PT_RESIDUE);
+                        if (searchDepths.get(pix) == PT_FILTER_CONE || searchDepths.get(pix) == PT_FILTER_SURFACE) {
+                            searchDepths.set(pix, PT_RESIDUE);
                         }
                     }
                 }
@@ -521,51 +483,7 @@ public class LiningResidues {
         return false;
     }
 
-    public HealpixMapFloat[] getHealpixes() {
+    public RingPixelMap[] getHealpixes() {
         return healpixes;
-    }
-
-    public void writeHelpixesPoints(Structure structure, String string) {
-        int nothing_visible = 0, filter_cone = 0, filter_surface = 0, residues = 0, lining = 0, not_mole = 0;
-
-        for (HealpixMapFloat map : healpixes) {
-            if (map != null) {
-                for (int pixel = 0; pixel < map.getNpix(); pixel++) {
-                    if (map.getPixel(pixel) == PT_NOTHING_VISIBLE) {
-                        nothing_visible++;
-                    } else if (map.getPixel(pixel) == PT_RESIDUE) {
-                        residues++;
-                    } else if (map.getPixel(pixel) == PT_FILTER_CONE) {
-                        filter_cone++;
-                    } else if (map.getPixel(pixel) == PT_FILTER_SURFACE) {
-                        filter_surface++;
-                    } else if (map.getPixel(pixel) == PT_FILTER_NOT_MOLE) {
-                        not_mole++;
-                    } else if (map.getPixel(pixel) >= 0) {
-                        lining++;
-                    }
-                }
-            }
-        }
-
-        float total = filter_cone + filter_surface + residues + lining + not_mole;
-        float covered = 100.f * (lining + residues) / total;
-        float filtered = 100.f * (filter_cone + filter_surface) / total;
-        float filtered_cone = 100.f * (filter_cone) / total;
-        float filtered_surface = 100.f * (filter_surface) / total;
-        float filtered_not_mole = 100.f * (not_mole) / total;
-
-        try {
-            FileWriter writer = new FileWriter(new File("results - points.csv"), true);
-            writer.write(
-                    string + ";" + structure.getName() + ";"
-                    + nothing_visible + ";" + filter_cone + ";" + filter_surface + ";"
-                    + residues + ";" + lining + ";" + not_mole + ";" + total + ";"
-                    + covered + ";" + filtered + ";" + filtered_cone + ";" + filtered_surface + ";" + filtered_not_mole + "\n");
-            writer.close();
-        } catch (IOException ex) {
-            Exceptions.printStackTrace(ex);
-        }
-
     }
 }

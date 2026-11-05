@@ -66,9 +66,8 @@ public final class CorrelationBufferPolicy {
      * <p>{@code headless} gates only the default screen device, because
      * {@code GraphicsEnvironment.getDefaultScreenDevice()} throws
      * HeadlessException — reaching for it there would replace one crash with
-     * another. A configuration already in hand stays usable when headless, which
-     * is what figure export relies on: SVGGraphics2D supplies an
-     * SVGGraphicsConfiguration that needs no display.</p>
+     * another. A configuration already in hand stays usable when headless: a
+     * paint that hands in its own Graphics2D's configuration needs no display.</p>
      */
     public static GcSource chooseGcSource(boolean paintGcUsable, boolean nmaWindowGcUsable,
             boolean correlationWindowGcUsable, boolean headless) {
