@@ -5,12 +5,8 @@ import java.awt.Desktop;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URL;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.prefs.Preferences;
@@ -54,17 +50,8 @@ public final class UserGuideAction implements ActionListener {
      * {@code {$CAVER_HOME}/user_guide} on the next start.
      */
     public static final String USER_GUIDE_PDF_RESOURCE = "NMAnalyst_User_Guide.pdf";
-    /**
-     * HTML user guide JAR file.
-     */
-    private static final String CAVER_USER_GUIDE_NAME = "caver_user_guide.jar";
-    
-    private File CAVER_USER_GUIDE_FILE;
 
     private UserGuideAction() {
-        Preferences pref = NbPreferences.forModule(FileUtilities.class);
-        String homeDir = pref.get("CAVER_HOME_DIR", FileUtilities.CAVER_HOME_FOLDER);
-        CAVER_USER_GUIDE_FILE = CAVER_USER_GUIDE_FILE = new File(homeDir, CAVER_USER_GUIDE_NAME);
         //SwingHelpUtilities.setContentViewerUI("javax.help.plaf.basic.BasicNativeContentViewerUI");
     }
 
@@ -90,29 +77,5 @@ public final class UserGuideAction implements ActionListener {
             }
         }
     }
-    
-    /**
-     * Stores the user guide from the package into defined folder.
-     */
-    private void saveUserGuide() {
-        List<String> resources = new ArrayList<>();
-        resources.add("/resources/files/" + CAVER_USER_GUIDE_NAME);
 
-        for (String res : resources) {
-            InputStream is = getClass().getResourceAsStream(res);
-            try {
-                FileOutputStream fos = new FileOutputStream(CAVER_USER_GUIDE_FILE);
-                byte[] buffer = new byte[1024];
-                int read;
-                while ((read = is.read(buffer)) != -1) {
-                    fos.write(buffer, 0, read);
-                }
-                fos.flush();
-                fos.close();
-            } catch (IOException ex) {
-                //System.out.println("caver3 init error");
-            }
-        }
-    }
-    
 }
