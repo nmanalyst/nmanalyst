@@ -3,6 +3,9 @@ package cz.caver.nma.workspace;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Chain;
+import cz.caver.nma.computation.ComputationHandle;
+import cz.caver.nma.computation.ComputationRegistry;
+import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMAResult;
 import java.awt.Dialog;
@@ -12,8 +15,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Vector3f;
@@ -29,10 +37,11 @@ import org.junit.Test;
  * and the trajectory's context (the modes its labels name, getActiveTrajectoryModes) change together, only for the
  * latest request, and a stopped or superseded run writes neither, nor any shared map.
  * <p>
- * The trajectory is the mode panel's (computeTraj), on the outp structure with its normal modes. A run is caught in its
- * sweep by its worker's stack (StopWorkTest.Worker, inside compTrajectoryUnified) before the trigger. "Applied" is the
- * application's own log line for a trajectory applied to the structure; the frames are compared by a fingerprint of
- * every frame's positions. No elapsed-time bound: the tests wait for the run's end.
+ * The trajectory is the mode panel's (computeTraj), on the outp structure with its normal modes. Driven by events: the
+ * run is held at a named safe point (SafePoints: the sweep's first coefficient, or after its last check before the
+ * apply), the trigger is given, the test waits until the run's token is cancelled, then releases it, and reads where
+ * the stopped run ended. "Applied" is the application's own log line for a trajectory applied to the structure; the
+ * frames are compared by a fingerprint of every frame's positions. No elapsed-time bound: the tests wait for events.
  *
  * @author Pierre Bedoucha
  */
@@ -99,6 +108,7 @@ public class TrajectoryStopTest {
 
     @After
     public void close() throws Exception {
+        SafePoints.clear();
         waitForWorkers();
         for (Structure s : opened) {
             if (RoundTrip.structures.getStructures().contains(s)) {
@@ -118,19 +128,48 @@ public class TrajectoryStopTest {
         int applied = lines(APPLIED);
         int ends = lines(RUN_END);
         int dialogs = DIALOGS.size();
-        request(p, 7);
-        StopWorkTest.Worker.inside("compTrajectoryUnified", "rebuildSCKabsch", none());
-        request(p, 8);
+        SafePoints.Hold held = hold(p, "sweep.coefficient", 7);
+        stopWhileHeld(p, held, () -> {
+            request(p, 8);
+            return null;
+        });
         waitForLines(RUN_END, ends + 2);
         waitForWorkers();
+        assertEquals("A stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_a"));
         assertEquals("trajectories applied: only the latest request's", 1, lines(APPLIED) - applied);
         assertEquals("the context its labels show", "8", NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
         assertEquals("the displayed frames are the latest request's", cleanB, frames(p.structure));
-        Thread.sleep(500);
+        waitForWorkers();
         assertEquals("and stay so: the context", "8", NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
         assertEquals("and stay so: the frames", cleanB, frames(p.structure));
         assertEquals("the trajectory's frame map is the latest request's, complete", p.mapOf8, sweepMap(p));
         assertEquals("no dialog", dialogs, DIALOGS.size());
+        assertNoRunningEntry(p.structure);
+    }
+
+    /**
+     * Request A held after its last token check, before its apply is posted; request B; A released: B's display and
+     * context are shown, and A is never shown.
+     */
+    @Test
+    public void aRunPastItsLastCheckIsNotShownOnceSuperseded() throws Exception {
+        Prepared p = prepare("traj_a2");
+        String cleanB = run(p, 8);
+        int applied = lines(APPLIED);
+        int ends = lines(RUN_END);
+        SafePoints.Hold held = hold(p, "trajectory.before-apply", 7);
+        stopWhileHeld(p, held, () -> {
+            request(p, 8);
+            return null;
+        });
+        waitForLines(RUN_END, ends + 2);
+        waitForWorkers();
+        assertEquals("A was not shown", "trajectory.not-shown", SafePoints.stoppedAt("traj_a2"));
+        assertEquals("trajectories applied: only B's", 1, lines(APPLIED) - applied);
+        assertEquals("the context its labels show is B's", "8",
+                NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("the displayed frames are B's", cleanB, frames(p.structure));
+        assertEquals("the trajectory's frame map is B's, complete", p.mapOf8, sweepMap(p));
         assertNoRunningEntry(p.structure);
     }
 
@@ -144,11 +183,14 @@ public class TrajectoryStopTest {
         String previousMap = sweepMap(p);
         int applied = lines(APPLIED);
         int ends = lines(RUN_END);
-        request(p, 7);
-        StopWorkTest.Worker.inside("compTrajectoryUnified", "rebuildSCKabsch", none());
-        NetworkFixture.nma.cancelRunningComputations();
+        SafePoints.Hold held = hold(p, "sweep.coefficient", 7);
+        stopWhileHeld(p, held, () -> {
+            NetworkFixture.nma.cancelRunningComputations();
+            return null;
+        });
         waitForLines(RUN_END, ends + 1);
         waitForWorkers();
+        assertEquals("stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_b"));
         assertEquals("nothing applied after Cancel", 0, lines(APPLIED) - applied);
         assertEquals("the context stays the previous one", "9", NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
         assertEquals("the frames stay the previous ones", previous, frames(p.structure));
@@ -171,11 +213,14 @@ public class TrajectoryStopTest {
         int skipped = lines("skipped snapshots");
         int errors = errorLines();
         int dialogs = DIALOGS.size();
-        request(p, 7);
-        StopWorkTest.Worker.inside("compTrajectoryUnified", "rebuildSCKabsch", none());
-        NetworkFixture.close(p.structure);
+        SafePoints.Hold held = hold(p, "sweep.coefficient", 7);
+        stopWhileHeld(p, held, () -> {
+            NetworkFixture.close(p.structure);
+            return null;
+        });
         waitForLines(RUN_END, ends + 1);
         waitForWorkers();
+        assertEquals("stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_c"));
         assertEquals("nothing applied to the removed structure", 0, lines(APPLIED) - applied);
         assertEquals("no skipped-frame count", 0, lines("skipped snapshots") - skipped);
         assertEquals("no dialog", dialogs, DIALOGS.size());
@@ -191,15 +236,15 @@ public class TrajectoryStopTest {
     /** A workspace load while the trajectory sweeps: the worker ends, and its token was seen. */
     @Test
     public void aWorkspaceLoadStopsIt() throws Exception {
-        // the large structure: its sweep outlasts the load's own preparation, so the load's stop finds it running
-        Prepared p = prepare("traj_d1", NetworkFixture.cqz());
+        Prepared p = prepare("traj_d1");
         int ends = lines(RUN_END);
         int applied = lines(APPLIED);
-        request(p, 7);
-        StopWorkTest.Worker.inside("compTrajectoryUnified", "rebuildSCKabsch", none());
-        assertTrue("the workspace loaded", load());
+        SafePoints.Hold held = hold(p, "sweep.coefficient", 7);
+        Object loaded = stopWhileHeld(p, held, () -> load());
+        assertEquals("the workspace loaded", Boolean.TRUE, loaded);
         waitForLines(RUN_END, ends + 1);
         waitForWorkers();
+        assertEquals("stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_d1"));
         assertEquals("the stop's own line; the load's lines:\n" + RoundTrip.linesWith("workspace generation")
                 + RoundTrip.linesWith("from previous workspace") + RoundTrip.linesWith("Stopped ")
                 + RoundTrip.linesWith("traj_d1").replaceAll("(?m)^.*(JUMP_DIAG|CONFORMER|PROVENANCE|Kabsch).*\\n?", ""),
@@ -218,14 +263,17 @@ public class TrajectoryStopTest {
         Prepared p = prepare("traj_d2");
         int ends = lines(RUN_END);
         int applied = lines(APPLIED);
-        request(p, 7);
-        StopWorkTest.Worker.inside("compTrajectoryUnified", "rebuildSCKabsch", none());
-        cz.caver.nma.Installer installer = new cz.caver.nma.Installer();
-        if (installer.closing()) {
-            installer.close();
-        }
+        SafePoints.Hold held = hold(p, "sweep.coefficient", 7);
+        stopWhileHeld(p, held, () -> {
+            cz.caver.nma.Installer installer = new cz.caver.nma.Installer();
+            if (installer.closing()) {
+                installer.close();
+            }
+            return null;
+        });
         waitForLines(RUN_END, ends + 1);
         waitForWorkers();
+        assertEquals("stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_d2"));
         assertEquals("the stop's own line", 1, StopWorkTest.stopLines("traj_d2", "trajectory"));
         assertEquals("nothing applied", 0, lines(APPLIED) - applied);
         assertNoRunningEntry(p.structure);
@@ -270,6 +318,60 @@ public class TrajectoryStopTest {
             p.mapOf8 = sweepMap(p);
         }
         return frames(p.structure);
+    }
+
+    /** A request for the mode, its run held at the named safe point; returns once the run is held there. */
+    private static SafePoints.Hold hold(Prepared p, String point, int mode) throws Exception {
+        SafePoints.Hold held = SafePoints.hold(point, p.structure.getName());
+        request(p, mode);
+        assertTrue("the run reached " + point, held.awaitReached(300));
+        return held;
+    }
+
+    /**
+     * The trigger, on its own thread (it may wait for the held run); once the held run's token is cancelled, the run is
+     * released. Returns the trigger's result.
+     */
+    private static Object stopWhileHeld(Prepared p, SafePoints.Hold held, Callable<Object> trigger) throws Exception {
+        ComputationHandle handle = runningHandle(p.structure);
+        ExecutorService thread = Executors.newSingleThreadExecutor();
+        try {
+            Future<Object> done = thread.submit(trigger);
+            waitUntil("the held run's token cancelled by the trigger", handle::isCancelled, done);
+            held.release();
+            return done.get(300, TimeUnit.SECONDS);
+        } finally {
+            held.release();
+            thread.shutdown();
+        }
+    }
+
+    /** The structure's running trajectory handle (the held run's). */
+    private static ComputationHandle runningHandle(Structure s) throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("computationRegistry");
+        f.setAccessible(true);
+        ComputationHandle found = null;
+        for (ComputationHandle h : ((ComputationRegistry) f.get(NetworkFixture.nma)).getComputationsForStructure(s)) {
+            if (h.getType().equals("Trajectory") && !h.isEnded()) {
+                assertTrue("one running trajectory handle", found == null);
+                found = h;
+            }
+        }
+        assertTrue("the held run's trajectory handle", found != null);
+        return found;
+    }
+
+    /** Waits for the event; fails with the trigger's own failure, if it ended with one, or after five minutes. */
+    private static void waitUntil(String event, BooleanSupplier happened, Future<?> trigger) throws Exception {
+        long end = System.currentTimeMillis() + 300_000;
+        while (!happened.getAsBoolean() && System.currentTimeMillis() < end) {
+            if (trigger.isDone()) {
+                trigger.get();   // its failure, if any
+                assertTrue(event + ": the trigger ended without it", happened.getAsBoolean());
+            }
+            Thread.sleep(20);
+        }
+        assertTrue(event, happened.getAsBoolean());
     }
 
     private static void request(Prepared p, int mode) throws Exception {
@@ -372,9 +474,5 @@ public class TrajectoryStopTest {
             RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
             RoundTrip.workspace.removeWorkspaceStateListener(NetworkFixture.nma);
         }
-    }
-
-    private static java.util.Set<Thread> none() {
-        return java.util.Collections.<Thread>emptySet();
     }
 }

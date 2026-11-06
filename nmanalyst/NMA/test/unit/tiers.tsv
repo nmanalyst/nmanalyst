@@ -35,5 +35,3 @@ cz.caver.nma.verify.NMAChartGoldenRegressionTest	slow
 # slow: golden data: the lining residues of the case study's tunnel on 33 structures against the record made with
 # Java HEALPix, each structure's surface computed, 77 s.
 cz.caver.nma.lining.PixelGridRecordTest#theLiningResiduesAreTheRecordedOnes	slow
-# slow: the trajectory stopped by a workspace load, on 1CQZ (its sweep outlasts the load's start), 25 s.
-cz.caver.nma.workspace.TrajectoryStopTest#aWorkspaceLoadStopsIt	slow
