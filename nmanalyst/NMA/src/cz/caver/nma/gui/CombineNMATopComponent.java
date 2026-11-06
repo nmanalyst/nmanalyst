@@ -1379,11 +1379,12 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             return;
         }
         if (nmaController.getActiveCombinationByStruct(structure) == null) {
-            // Not defensive padding: the DESELECT branch of onSelectionChanged
-            // nulls the active combination, and only the mode panel ever sets it
-            // again. Deselect a column and this stays null while a new selection
-            // makes the button look ready, so a silent no-op is a state the
-            // operator can actually reach.
+            // Not defensive padding: the active combination comes from the mode
+            // panel only, so it is null until modes are chosen there, while a
+            // selected chart column makes the button look ready. Deselecting a
+            // column does not clear it: the DESELECT branch of onSelectionChanged
+            // passes null, which setActiveCombinationByStruct ignores, and only
+            // the CNMV phase selection is cleared.
             LOG.warn("Compute conformer trajectory: no active combination for "
                     + structure.getName() + "; nothing to build.");
             StatusDisplayer.getDefault().setStatusText(
