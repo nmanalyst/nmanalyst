@@ -314,7 +314,8 @@ public class EDTStructureModifier {
                 AtomPositions ap = structure.getAtomPositions();
                 while (ap.getSnapshotCount() > 1) {
                     if (ap.getSnapshotCount() == result.getMainIndex() + 1) {
-                        continue;
+                        // the last snapshot is the main one, kept: the clearing ends here (it used to loop forever)
+                        break;
                     }
                     ap.removeSnapshot(ap.getSnapshotCount() - 1);
                 }
