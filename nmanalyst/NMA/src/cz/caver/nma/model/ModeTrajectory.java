@@ -15,6 +15,7 @@ import cz.caver.controller.algorithm.alignment.CombinatorialExtensions;
 import cz.caver.controller.algorithm.alignment.StructureAlignment;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.computation.KabschAlignment;
+import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.util.EDTStructureModifier;
 import cz.caver.renderer.filter.StructureFilterManager;
 import cz.visitlab.gui.molecule.structure.StructureTopComponent;
@@ -666,10 +667,18 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    /** Ends the sweep at a safe point once its trajectory is no longer wanted (no token: nothing stops it). */
-    private void stopIfCancelled() {
+    /**
+     * Ends the sweep at the named safe point once its trajectory is no longer wanted (no token: nothing stops it). A
+     * test may hold the sweep there (SafePoints); a stop records the point where it took effect.
+     */
+    private void stopIfCancelled(String point) {
         CancellationToken token = sweepToken;
-        if (token != null && token.isCancelled()) {
+        if (token == null) {
+            return;
+        }
+        SafePoints.pass(point, structure.getName());
+        if (token.isCancelled()) {
+            SafePoints.stopped(point, structure.getName());
             throw new CancellationException(token.getCancellationReason());
         }
     }
@@ -911,7 +920,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // this sweep's frame maps, kept apart until the sweep is complete
         Map<Integer, Map<Atom, Vector3f>> sweepMaps = new HashMap<>();
         for (double coeff : coeffArray) {
-            stopIfCancelled();
+            stopIfCancelled("sweep.coefficient");
             if (Thread.currentThread().isInterrupted()) {
                 log.info("Trajectory computation interrupted at coefficient " + coeff);
                 break;
@@ -967,7 +976,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 currSnapMap = this.computeSnapshot(calphaAtomsByChain, orderedModes, coeffFloatList);
             } catch (IOException | IncompleteDataException ex) {
                 // a stopped sweep's failure (of what the stop cleared) is its stop, not a skipped frame
-                stopIfCancelled();
+                stopIfCancelled("sweep.failed-frame");
                 log.error("Error computing CA snapshot at coeff=" + coeff + " for " + this.structure.getName(), ex);
                 skippedSnapshots.incrementAndGet();
                 skippedCoeffDetails.add("coeff=" + coeff + " (CA displacement failed)");
@@ -989,7 +998,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 currSnapMap, calphaAtomsByChain, 2, 4);
                 }*/
             } catch (IOException ex) {
-                stopIfCancelled();
+                stopIfCancelled("sweep.failed-frame");
                 log.error("Error rebuilding side chains at coeff=" + coeff + " for " + this.structure.getName(), ex);
                 skippedSnapshots.incrementAndGet();
                 skippedCoeffDetails.add("coeff=" + coeff + " (side-chain alignment failed: " + ex.getMessage() + ")");
@@ -1022,7 +1031,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // ============ Post-loop validation ============
-        stopIfCancelled();
+        stopIfCancelled("sweep.after-loop");
         if (sweepToken == null) {
             // a sweep no request stops (the gate ranking, the batches): its frame maps are the trajectory's at once
             pendingSweepMaps = sweepMaps;
@@ -1759,7 +1768,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         int rebuilt = 0;
         for (Atom atom : structureAllAtoms) {
             if ((++rebuilt & 255) == 0) {
-                stopIfCancelled();
+                stopIfCancelled("sweep.rebuild");
             }
             Residue currentResidue = atom.getResidue();
 

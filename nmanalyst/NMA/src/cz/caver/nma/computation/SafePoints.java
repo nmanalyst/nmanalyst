@@ -1,0 +1,88 @@
+package cz.caver.nma.computation;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The named safe points of a computation, where a test can hold its worker and see where a stopped worker ended. A
+ * worker passes a safe point with {@link #pass}; in the application no hold is set and it returns at once. A test
+ * holds the next worker that passes a point for a subject (a structure's name), waits until it is held, triggers what
+ * it tests, and releases it. A worker that stops at a safe point records it ({@link #stopped}), so a test can name
+ * where the stop took effect.
+ *
+ * @author Pierre Bedoucha
+ */
+public final class SafePoints {
+
+    private static final Map<String, Hold> HOLDS = new ConcurrentHashMap<>();
+    private static final Map<String, String> STOPPED_AT = new ConcurrentHashMap<>();
+
+    private SafePoints() {
+    }
+
+    /** A worker at the named safe point of the subject: held there while a test holds the point. */
+    public static void pass(String point, String subject) {
+        if (HOLDS.isEmpty()) {
+            return;
+        }
+        Hold hold = HOLDS.remove(key(point, subject));
+        if (hold != null) {
+            hold.reached.countDown();
+            try {
+                hold.released.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** A worker of the subject stopped at the named safe point. */
+    public static void stopped(String point, String subject) {
+        STOPPED_AT.put(subject, point);
+    }
+
+    /** The safe point where the subject's last stopped worker ended, or null. */
+    public static String stoppedAt(String subject) {
+        return STOPPED_AT.get(subject);
+    }
+
+    /** Holds the next worker that passes the point for the subject (one worker, once). */
+    public static Hold hold(String point, String subject) {
+        Hold hold = new Hold();
+        HOLDS.put(key(point, subject), hold);
+        STOPPED_AT.remove(subject);
+        return hold;
+    }
+
+    /** Lets every held worker go and forgets every hold not yet reached (a test's end). */
+    public static void clear() {
+        for (Hold hold : HOLDS.values()) {
+            hold.released.countDown();
+        }
+        HOLDS.clear();
+        STOPPED_AT.clear();
+    }
+
+    private static String key(String point, String subject) {
+        return point + "\u0000" + subject;
+    }
+
+    /** A worker held at a safe point. */
+    public static final class Hold {
+
+        private final CountDownLatch reached = new CountDownLatch(1);
+        private final CountDownLatch released = new CountDownLatch(1);
+
+        /** Waits until a worker is held here; false if none came within the wait. */
+        public boolean awaitReached(long seconds) throws InterruptedException {
+            return reached.await(seconds, TimeUnit.SECONDS);
+        }
+
+        /** Lets the held worker go on. */
+        public void release() {
+            released.countDown();
+        }
+    }
+}

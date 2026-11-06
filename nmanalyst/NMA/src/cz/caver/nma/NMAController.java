@@ -300,6 +300,7 @@ import cz.caver.nma.computation.EnhancementContextKey;
 import cz.caver.nma.computation.KabschAlignment;
 import cz.caver.nma.computation.OverlapComputationContext;
 import cz.caver.nma.computation.ParallelModeComputation;
+import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.computation.SpatialAtomGrid;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.Tier1Result;
@@ -2290,7 +2291,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } catch (CancellationException stopped) {
                         // ends below
                     }
-                    stopIfCancelled(token);
+                    stopTrajectoryIfCancelled(token, "trajectory.start", struct);
 
                     boolean isTrajectoryAborted = false;
                     EDTStructureModifier.TrajectoryModificationResult result = null;
@@ -2316,7 +2317,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             LOG_NMA.info("Thread interrupted after saving tunnel snapshot");
                             throw new InterruptedException("Computation interrupted");
                         }
-                        stopIfCancelled(token);
+                        stopTrajectoryIfCancelled(token, "trajectory.before-sweep", struct);
 
                         if (activeNma != null) {
                             LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
@@ -2331,7 +2332,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             context = activeCombination.getNmaSet().stream()
                                     .map(m -> m.getNumber() + 1).collect(Collectors.toList());
                         }
-                        stopIfCancelled(token);
+                        stopTrajectoryIfCancelled(token, "trajectory.after-sweep", struct);
 
                         if (Thread.currentThread().isInterrupted()) {
                             LOG_NMA.info("Thread interrupted after trajectory computation");
@@ -2387,13 +2388,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 });
                             }
 
+                            // after the last check, before the apply is posted: a test may hold the run here
+                            SafePoints.pass("trajectory.before-apply", struct.getName());
                             LOG_NMA.info("Applying computed trajectory modifications on EDT");
                             if (!showTrajectoryIfLatest(struct, request, token, result, modeTraj, context)) {
                                 // not shown: no longer the latest request, stopped, or its structure removed
                                 if (!token.isCancelled()) {
                                     handle.cancel("no longer the structure's latest trajectory request");
                                 }
-                                stopIfCancelled(token);
+                                stopTrajectoryIfCancelled(token, "trajectory.not-shown", struct);
                             }
                             try {
                                 LOG_NMA.info("Trajectory modifications applied successfully");
@@ -2411,7 +2414,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Handle tunnel snapshot fixing
-                        stopIfCancelled(token);
+                        stopTrajectoryIfCancelled(token, "trajectory.before-tunnel-fix", struct);
                         if (activeTunnel != null && !isTrajectoryAborted) {
                             Tunnel currentActiveTunnel = getActiveTunnelByStruct(struct);
                             if (currentActiveTunnel == null || !currentActiveTunnel.equals(activeTunnel)) {
@@ -18908,6 +18911,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** Ends a computation that is no longer wanted at one of its safe points (no token: nothing stops it). */
     private static void stopIfCancelled(CancellationToken token) {
         if (token != null && token.isCancelled()) {
+            throw new CancellationException(token.getCancellationReason());
+        }
+    }
+
+    /** A trajectory request no longer wanted ends at the named safe point of computeTraj, which is recorded. */
+    private static void stopTrajectoryIfCancelled(CancellationToken token, String point, Structure struct) {
+        if (token != null && token.isCancelled()) {
+            SafePoints.stopped(point, struct.getName());
             throw new CancellationException(token.getCancellationReason());
         }
     }
