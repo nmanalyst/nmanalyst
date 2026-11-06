@@ -1900,6 +1900,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             existingTask.cancel(true);
         }
 
+        // The CNMV conformer trajectory takes the structure's trajectory request numbering with the mode panel's
+        // (computeTraj): it stops at its safe points once no longer wanted (its promise's cancel, a newer request of
+        // either path, its structure's removal, a workspace load, quitting), and only the structure's latest request
+        // shows its frames, with the labels of what it was built with (showTrajectoryIfLatest).
+        final long request = trajectoryRequests.incrementAndGet();
+        latestTrajectoryRequestByStruct.put(structure, request);
+        final ComputationHandle handle = computationRegistry.startComputation("Trajectory", structure).stopOnEveryTrigger();
+        final CancellationToken token = handle.getToken();
+        final RunningWork work = new RunningWork(handle);
+        // the structure's trajectory still working is superseded, and this one waits for its end
+        final RunningWork previous = trajectoryWorkByStruct.put(structure, work);
+        if (previous != null) {
+            previous.handle.cancel("superseded by a newer trajectory request");
+        }
+        // set by the worker when it starts, or by the waiter for a run cancelled before it started
+        final AtomicBoolean started = new AtomicBoolean(false);
+
         // Create and store the new task
         CompletableFuture<Void> currentTask = new CompletableFuture<>();
         activeTrajectoryTasks.put(structure, currentTask);
@@ -1910,17 +1927,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
         ListenableRunnable runnable = new ListenableRunnable(workunits) {
             @Override
-            public void run() throws InterruptedException, IncompleteDataException, IOException {
+            public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
                 try {
                     LOG_NMA.info("Starting chart-based trajectory computation for " + structure.getName());
+                    try {
+                        waitForStoppedWork(previous, token, structure, "trajectory");
+                    } catch (CancellationException stopped) {
+                        // ends below
+                    }
+                    // before the sweep and its structure lock: a test may hold the run here
+                    SafePoints.pass("chart.start", structure.getName());
+                    stopTrajectoryIfCancelled(token, "chart.start", structure);
 
                     if (getActiveCombinationByStruct(structure) != null) {
                         // Compute trajectory but don't apply changes yet
                         EDTStructureModifier.TrajectoryModificationResult result = null;
+                        // the modes, signed as the sweep signs them: its labels, set with its frames
+                        List<Integer> context = new ArrayList<>();
 
                         try {
                             // Compute trajectory modifications (off EDT)
-                            result = computeCombineFromChart(modeTraj, this::progress);
+                            result = computeCombineFromChart(modeTraj, this::progress, token, context);
+                            stopTrajectoryIfCancelled(token, "chart.after-sweep", structure);
 
                             // Check for interruption before applying changes
                             if (Thread.currentThread().isInterrupted()) {
@@ -1929,15 +1960,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
 
                             if (result != null) {
+                                // after the last check, before the apply is posted: a test may hold the run here
+                                SafePoints.pass("chart.before-apply", structure.getName());
                                 LOG_NMA.info("Applying chart-based trajectory modifications on EDT");
-                                // Apply changes on EDT
-                                if (result.getSnapshots().size() > 20) {
-                                    // Apply in batches for large trajectories
-                                    EDTStructureModifier.applyTrajectoryModificationsInBatches(
-                                            structure, result, 10, this::progress).get();
-                                } else {
-                                    // Apply all at once for small trajectories
-                                    EDTStructureModifier.applyTrajectoryModifications(structure, result).get();
+                                // only the structure's latest request is shown: its frames, frame map and labels in
+                                // one EDT step, as the mode panel's
+                                if (!showTrajectoryIfLatest(structure, request, token, result, modeTraj, context)) {
+                                    // not shown: no longer the latest request, stopped, or its structure removed
+                                    if (!token.isCancelled()) {
+                                        handle.cancel("no longer the structure's latest trajectory request");
+                                    }
+                                    stopTrajectoryIfCancelled(token, "chart.not-shown", structure);
                                 }
                                 LOG_NMA.info("Chart trajectory modifications applied successfully");
 
@@ -1949,7 +1982,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
                         } catch (InterruptedException ex) {
                             throw ex;
+                        } catch (CancellationException stopped) {
+                            throw stopped;
                         } catch (Exception ex) {
+                            if (token.isCancelled()) {
+                                // a failure after the stop, of what the stop cleared: the stop's own end
+                                throw new CancellationException(token.getCancellationReason());
+                            }
                             // Show dialog on EDT
                             SwingUtilities.invokeLater(() -> {
                                 Dialogs.showMessageDialog(
@@ -1965,6 +2004,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Handle tunnel modifications
+                        stopTrajectoryIfCancelled(token, "chart.before-tunnel-fix", structure);
                         if (getActiveTunnelByStruct(modeTraj.getStructure()) != null
                                 || (isTrajToAllTunnels() && !tunnelController.getTunnelResults(modeTraj.getStructure()).isEmpty())) {
                             try {
@@ -2006,49 +2046,38 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
                     });
 
-                    // ============ FIX: Track active trajectory modes with phase signs ============
-                    NMACombination trajComb = getActiveCombinationByStruct(structure);
-                    if (trajComb != null) {
-                        NMACombination phaseSource = activeCnmvPhaseSelection;
-                        List<Integer> modeNumbers = new ArrayList<>();
-
-                        if (phaseSource != null
-                                && phaseSource.getPhases() != null
-                                && !phaseSource.getPhases().isEmpty()
-                                && phaseSource.getNmaSet().size() == trajComb.getNmaSet().size()) {
-                            // CNMV header click: include phase signs
-                            Iterator<NMA> modeIt = trajComb.getNmaSet().iterator();
-                            Iterator<Float> phaseIt = phaseSource.getPhases().iterator();
-                            while (modeIt.hasNext() && phaseIt.hasNext()) {
-                                int modeNum = modeIt.next().getNumber() + 1;
-                                float phase = phaseIt.next();
-                                modeNumbers.add(Math.signum(phase) == -1 ? -modeNum : modeNum);
-                            }
-                        } else {
-                            // SNMV/GUI: unsigned mode numbers
-                            for (NMA nma : trajComb.getNmaSet()) {
-                                modeNumbers.add(nma.getNumber() + 1);
-                            }
-                        }
-                        setActiveTrajectoryModes(structure, modeNumbers);
-                    }
+                    // its labels were set with its frames (showTrajectoryIfLatest), from the modes and signs it was
+                    // built with, not from the column selected by now
 
                     // Complete the task
                     currentTask.complete(null);
                     LOG_NMA.info("Chart-based trajectory computation completed successfully");
 
+                } catch (CancellationException stopped) {
+                    // no longer wanted: it ends at this safe point, its frames and their labels not shown
+                    logStopped("trajectory", structure, token);
+                    currentTask.complete(null);
                 } catch (InterruptedException ex) {
                     LOG_NMA.error("Chart-based trajectory computation was interrupted", ex);
                     currentTask.completeExceptionally(ex);
                     throw ex;
                 } catch (Exception ex) {
+                    if (token.isCancelled()) {
+                        // a failure after the stop, of what the stop cleared: the stop's own end
+                        logStopped("trajectory", structure, token);
+                        currentTask.complete(null);
+                        return;
+                    }
                     LOG_NMA.error("Error in chart-based trajectory computation", ex);
                     currentTask.completeExceptionally(ex);
                     throw ex;
                 } finally {
-                    // Always mark computation as complete and remove the task
-                    computationInProgress.remove(structure);
-                    activeTrajectoryTasks.remove(structure);
+                    // this run's entries only: a newer request's stay
+                    activeTrajectoryTasks.remove(structure, currentTask);
+                    if (!activeTrajectoryTasks.containsKey(structure)) {
+                        computationInProgress.remove(structure);
+                    }
+                    endWork(trajectoryWorkByStruct, structure, work);
                     LOG_NMA.info("Chart-based computation runnable finished");
                 }
             }
@@ -2062,7 +2091,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Run the computation and return a promise
         LOG_NMA.info("Starting async task for chart-based trajectory computation");
-        return computeAsyncTask("Computing Normal Mode trajectory.", runnable).thenApply(r -> null);
+        Promise<Void> promise = computeAsyncTask("Computing Normal Mode trajectory.", runnable).thenApply(r -> null);
+        handle.setPromise(promise);
+        work.track(promise, runningWorkByPromise);
+        promise.whenComplete((r, e) -> {
+            if (token.isCancelled()) {
+                if (started.compareAndSet(false, true)) {
+                    // cancelled before its worker started: it never runs
+                    activeTrajectoryTasks.remove(structure, currentTask);
+                    if (!activeTrajectoryTasks.containsKey(structure)) {
+                        computationInProgress.remove(structure);
+                    }
+                    endWork(trajectoryWorkByStruct, structure, work);
+                } else {
+                    work.showStopping("trajectory of " + structure.getName());
+                }
+            }
+        });
+        return promise;
     }
 
     /**
@@ -5568,7 +5614,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @throws IncompleteDataException If the data is incomplete
      */
     private EDTStructureModifier.TrajectoryModificationResult computeCombineFromChart(
-            ModeTrajectory modeTraj, Consumer<Integer> progress)
+            ModeTrajectory modeTraj, Consumer<Integer> progress, CancellationToken token, List<Integer> context)
             throws InterruptedException, IOException, IncompleteDataException, Exception {
 
         if (Thread.interrupted()) {
@@ -5590,7 +5636,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         structureController.lockStructureWrite(structure);
         try {
-            NMACombination activeComb = getActiveCombinationByStruct(getSelectedStructure());
+            // the request's structure, not the one selected by now
+            NMACombination activeComb = getActiveCombinationByStruct(structure);
 
             // ============ FIX: Apply CNMV phases to active combination before trajectory ============
             // CNMV header clicks set activeCnmvPhaseSelection but do NOT update the active 
@@ -5621,9 +5668,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + modeTraj.getAmplitude() + " (chart, unchanged), trajectory amplitude "
                     + getConformerAmplitude() + " (conformers)");
 
+            // what this trajectory is built with, for its labels: its modes, signed as buildSignMap signs them (a
+            // phase list of another size signs none)
+            List<Float> builtPhases = activeComb.getPhases();
+            boolean signed = builtPhases != null && builtPhases.size() == activeComb.getNmaSet().size();
+            int index = 0;
+            for (NMA nma : activeComb.getNmaSet()) {
+                Float phase = signed ? builtPhases.get(index++) : null;
+                int number = nma.getNumber() + 1;
+                context.add(phase != null && Math.signum(phase) == -1f ? -number : number);
+            }
+
             return modeTraj.compTrajectoryUnified(
                     activeComb.getNmaSet(),
-                    progress);
+                    progress,
+                    token);
+        } catch (CancellationException stopped) {
+            throw stopped;
         } catch (Exception ex) {
             LOG_NMA.error("Error in chart-based trajectory computation", ex);
             throw ex;

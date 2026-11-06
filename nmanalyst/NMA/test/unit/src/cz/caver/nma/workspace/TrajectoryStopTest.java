@@ -7,12 +7,15 @@ import cz.caver.nma.computation.ComputationHandle;
 import cz.caver.nma.computation.ComputationRegistry;
 import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import java.awt.Dialog;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -49,6 +52,13 @@ public class TrajectoryStopTest {
 
     private static final String APPLIED = "Trajectory modifications applied successfully";
     private static final String RUN_END = "Runnable execution finished";
+    /** The CNMV conformer trajectory's own lines: applied, and its run's end. */
+    private static final String CHART_APPLIED = "Chart trajectory modifications applied successfully";
+    private static final String CHART_END = "Chart-based computation runnable finished";
+    /** Two CNMV columns' phases for modes 7 and 8, and the labels a trajectory built with each names. */
+    private static final float[] X = {1f, -1f};
+    private static final float[] Y = {-1f, 1f};
+    private static final String X_LABELS = "7,-8";
     /** The dialogs the trajectory path opens, closed by a daemon and counted. */
     private static final List<String> DIALOGS = new CopyOnWriteArrayList<>();
     private static Thread closer;
@@ -279,6 +289,173 @@ public class TrajectoryStopTest {
         assertNoRunningEntry(p.structure);
     }
 
+    // ---------------------------------------------------------------- the CNMV conformer trajectory (B2b-4)
+
+    /** A mode-panel request held in its sweep, then a CNMV conformer request: the CNMV's is shown with its labels, and stays. */
+    @Test
+    public void aChartRequestSupersedesTheModePanelsRun() throws Exception {
+        Prepared p = prepare("traj_ca");
+        String chart = runChart(p, X);
+        String chartMap = sweepMap(p);
+        int ends = lines(RUN_END);
+        int chartEnds = lines(CHART_END);
+        int applied = lines(APPLIED);
+        int chartApplied = lines(CHART_APPLIED);
+        SafePoints.Hold held = hold(p, "sweep.coefficient", 9);
+        stopWhileHeld(p, held, () -> {
+            chartRequest(p, X);
+            return null;
+        });
+        waitForLines(RUN_END, ends + 1);
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForWorkers();
+        assertEquals("the mode panel's run stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_ca"));
+        assertEquals("the mode panel's never applied", 0, lines(APPLIED) - applied);
+        assertEquals("the CNMV's applied", 1, lines(CHART_APPLIED) - chartApplied);
+        assertEquals("its labels", X_LABELS, NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("its frames", chart, frames(p.structure));
+        waitForWorkers();
+        assertEquals("and stay so: the labels", X_LABELS, NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("and stay so: the frames", chart, frames(p.structure));
+        assertEquals("the frame map is the CNMV's", chartMap, sweepMap(p));
+        assertNoRunningEntry(p.structure);
+    }
+
+    /** A CNMV conformer request held, then a mode-panel request: the mode panel's is shown. */
+    @Test
+    public void aModePanelRequestSupersedesTheChartsRun() throws Exception {
+        Prepared p = prepare("traj_cb");
+        String mode9 = run(p, 9);
+        String map9 = sweepMap(p);
+        int ends = lines(RUN_END);
+        int chartEnds = lines(CHART_END);
+        int applied = lines(APPLIED);
+        int chartApplied = lines(CHART_APPLIED);
+        SafePoints.Hold held = holdChart(p, "chart.start", X);
+        stopWhileHeld(p, held, () -> {
+            request(p, 9);
+            return null;
+        });
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForLines(RUN_END, ends + 1);
+        waitForWorkers();
+        assertEquals("the CNMV's run stopped", "chart.start", SafePoints.stoppedAt("traj_cb"));
+        assertEquals("the CNMV's never applied", 0, lines(CHART_APPLIED) - chartApplied);
+        assertEquals("the mode panel's applied", 1, lines(APPLIED) - applied);
+        assertEquals("its labels", "9", NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("its frames", mode9, frames(p.structure));
+        assertEquals("its frame map", map9, sweepMap(p));
+        assertNoRunningEntry(p.structure);
+    }
+
+    /** A CNMV conformer request held in its sweep, then its Cancel: the previous trajectory and its labels stay (T5). */
+    @Test
+    public void aCancelledChartRequestLeavesThePreviousTrajectory() throws Exception {
+        Prepared p = prepare("traj_cc");
+        String previous = run(p, 9);
+        String previousMap = sweepMap(p);
+        int chartEnds = lines(CHART_END);
+        int chartApplied = lines(CHART_APPLIED);
+        SafePoints.Hold held = holdChart(p, "sweep.coefficient", X);
+        stopWhileHeld(p, held, () -> {
+            // the CNMV progress bar's Cancel
+            NetworkFixture.nma.cancelAsyncTask();
+            return null;
+        });
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForWorkers();
+        assertEquals("stopped in its sweep", "sweep.coefficient", SafePoints.stoppedAt("traj_cc"));
+        assertEquals("nothing applied after Cancel", 0, lines(CHART_APPLIED) - chartApplied);
+        assertEquals("the labels stay the previous ones", "9", NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("the frames stay the previous ones", previous, frames(p.structure));
+        assertEquals("the frame map stays the previous one", previousMap, sweepMap(p));
+        assertNoRunningEntry(p.structure);
+    }
+
+    /** A CNMV conformer request held, then its structure removed: stopped, nothing applied, no labels, no error. */
+    @Test
+    public void aRemovedStructureStopsTheChartsRun() throws Exception {
+        Prepared p = prepare("traj_cd1");
+        int chartEnds = lines(CHART_END);
+        int chartApplied = lines(CHART_APPLIED);
+        int errors = errorLines();
+        SafePoints.Hold held = holdChart(p, "chart.start", X);
+        stopWhileHeld(p, held, () -> {
+            NetworkFixture.close(p.structure);
+            return null;
+        });
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForWorkers();
+        assertEquals("stopped", "chart.start", SafePoints.stoppedAt("traj_cd1"));
+        assertEquals("nothing applied to the removed structure", 0, lines(CHART_APPLIED) - chartApplied);
+        assertEquals("the stop's own line", 1, StopWorkTest.stopLines("traj_cd1", "trajectory"));
+        assertEquals("no labels for the removed structure", null, NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("no error logged: " + RoundTrip.linesWith("ERROR|"), errors, errorLines());
+        assertNoRunningEntry(p.structure);
+    }
+
+    /** A CNMV conformer request held, then a workspace load: stopped, nothing applied. */
+    @Test
+    public void aWorkspaceLoadStopsTheChartsRun() throws Exception {
+        Prepared p = prepare("traj_cd2");
+        int chartEnds = lines(CHART_END);
+        int chartApplied = lines(CHART_APPLIED);
+        SafePoints.Hold held = holdChart(p, "chart.start", X);
+        Object loaded = stopWhileHeld(p, held, () -> load());
+        assertEquals("the workspace loaded", Boolean.TRUE, loaded);
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForWorkers();
+        assertEquals("stopped", "chart.start", SafePoints.stoppedAt("traj_cd2"));
+        assertEquals("nothing applied", 0, lines(CHART_APPLIED) - chartApplied);
+        assertEquals("the stop's own line", 1, StopWorkTest.stopLines("traj_cd2", "trajectory"));
+        assertNoRunningEntry(p.structure);
+        Structure back = RoundTrip.structure("traj_saved");
+        if (back != null) {
+            opened.add(back);
+        }
+    }
+
+    /** A CNMV conformer request held, then the application quitting: stopped, nothing applied. */
+    @Test
+    public void quittingStopsTheChartsRun() throws Exception {
+        Prepared p = prepare("traj_cd3");
+        int chartEnds = lines(CHART_END);
+        int chartApplied = lines(CHART_APPLIED);
+        SafePoints.Hold held = holdChart(p, "chart.start", X);
+        stopWhileHeld(p, held, () -> {
+            cz.caver.nma.Installer installer = new cz.caver.nma.Installer();
+            if (installer.closing()) {
+                installer.close();
+            }
+            return null;
+        });
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForWorkers();
+        assertEquals("stopped", "chart.start", SafePoints.stoppedAt("traj_cd3"));
+        assertEquals("nothing applied", 0, lines(CHART_APPLIED) - chartApplied);
+        assertEquals("the stop's own line", 1, StopWorkTest.stopLines("traj_cd3", "trajectory"));
+        assertNoRunningEntry(p.structure);
+    }
+
+    /** After a CNMV apply, the labels name what that trajectory was built with, whatever column is selected by then. */
+    @Test
+    public void theChartsLabelsNameWhatItWasBuiltWith() throws Exception {
+        Prepared p = prepare("traj_cf");
+        String chart = runChart(p, X);
+        run(p, 9);
+        int chartEnds = lines(CHART_END);
+        SafePoints.Hold held = holdChart(p, "chart.before-apply", X);
+        // another column selected before it shows
+        chartSelection(p, Y);
+        held.release();
+        waitForLines(CHART_END, chartEnds + 1);
+        waitForWorkers();
+        assertEquals("the labels name what it was built with", X_LABELS,
+                NetworkFixture.nma.getActiveTrajectoryModes(p.structure));
+        assertEquals("its frames", chart, frames(p.structure));
+        assertNoRunningEntry(p.structure);
+    }
+
     // ---------------------------------------------------------------- the fixture
 
     /** A structure with its modes and its trajectory, the trajectory of mode 8 known complete. */
@@ -372,6 +549,54 @@ public class TrajectoryStopTest {
             Thread.sleep(20);
         }
         assertTrue(event, happened.getAsBoolean());
+    }
+
+    /** The CNMV's state for a conformer request: the structure selected, modes 7 and 8 combined, a column's phases. */
+    private static void chartSelection(Prepared p, float[] phases) throws Exception {
+        RoundTrip.structures.setActiveStructure(p.structure);
+        assertEquals("the selected structure", p.structure, NetworkFixture.nma.getSelectedStructure());
+        if (NetworkFixture.nma.getActiveCombinationByStruct(p.structure) == null) {
+            NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure,
+                    Arrays.asList(NetworkFixture.mode(p.result, 7), NetworkFixture.mode(p.result, 8)));
+        }
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        assertTrue("the active combination of modes 7 and 8", combination != null && combination.getNmaSet().size() == 2);
+        NMACombination column = new NMACombination(-1, p.structure, new LinkedHashSet<>(combination.getNmaSet()),
+                java.awt.Color.GRAY);
+        column.setPhases(new ArrayList<>(Arrays.asList(phases[0], phases[1])));
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(column);
+    }
+
+    /** The CNMV's conformer trajectory button, with the column's phases selected. */
+    private static void chartRequest(Prepared p, float[] phases) throws Exception {
+        chartSelection(p, phases);
+        assertTrue("the CNMV request started", NetworkFixture.nma.computeCombineTrajFromChart() != null);
+    }
+
+    /** One CNMV conformer trajectory to its end; the displayed frames' fingerprint. */
+    private static String runChart(Prepared p, float[] phases) throws Exception {
+        int ends = lines(CHART_END);
+        chartRequest(p, phases);
+        waitForLines(CHART_END, ends + 1);
+        waitForWorkers();
+        return frames(p.structure);
+    }
+
+    /**
+     * A CNMV conformer request held at the named safe point; returns once it is held there. A run that ends without
+     * reaching the point (a path without it) fails at once.
+     */
+    private static SafePoints.Hold holdChart(Prepared p, String point, float[] phases) throws Exception {
+        SafePoints.Hold held = SafePoints.hold(point, p.structure.getName());
+        int ends = lines(CHART_END);
+        chartRequest(p, phases);
+        long end = System.currentTimeMillis() + 300_000;
+        while (!held.awaitReached(0) && lines(CHART_END) == ends && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+        }
+        assertTrue("the CNMV run reached " + point + " (it ended without it: " + (lines(CHART_END) > ends) + ")",
+                held.awaitReached(0));
+        return held;
     }
 
     private static void request(Prepared p, int mode) throws Exception {
