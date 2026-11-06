@@ -54,6 +54,8 @@ import org.ojalgo.matrix.decomposition.Eigenvalue;
 import org.ojalgo.matrix.store.MatrixStore;
 import org.ojalgo.matrix.store.Primitive64Store;
 import org.openide.util.Lookup;
+import cz.caver.nma.computation.CancellationToken;
+import java.util.concurrent.CancellationException;
 import org.openide.windows.WindowManager;
 
 /**
@@ -78,6 +80,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private static final StructureFilterManager filterManager = Lookup.getDefault().lookup(StructureFilterManager.class);
     private static final TunnelController tunnelController = Lookup.getDefault().lookup(TunnelController.class);
     private final Map<Integer, Map<Atom, Vector3f>> currSnapMapBySnapId = new HashMap<>();
+    /** The token of the sweep running for a trajectory request, read at its safe points; null when none stops it. */
+    private volatile CancellationToken sweepToken;
+    /** A sweep's frame maps, complete, waiting for its frames to be shown (publishSweepFrames). */
+    private volatile Map<Integer, Map<Atom, Vector3f>> pendingSweepMaps;
     protected static Boolean isTrajAlreadyComputed = false;
 
     List<String> skippedCoeffDetails = new ArrayList<>();
@@ -632,6 +638,42 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * @return Computation result containing snapshots and metadata
      * @throws Exception If computation fails
      */
+    /**
+     * The sweep of a trajectory request that may no longer be wanted: it stops at its safe points (each coefficient,
+     * the side-chain rebuild's atoms) once the token is cancelled, with a CancellationException, not as skipped frames.
+     * Its frame map is kept apart until the frames are shown (publishSweepFrames), so a stopped sweep leaves the
+     * trajectory's map as it was.
+     */
+    public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
+            Set<NMA> nmaList, Consumer<Integer> progressCallback, CancellationToken token) throws Exception {
+        sweepToken = token;
+        try {
+            return compTrajectoryUnified(nmaList, progressCallback);
+        } finally {
+            sweepToken = null;
+        }
+    }
+
+    /** The complete sweep's frame maps become the trajectory's, when its frames are shown. */
+    public void publishSweepFrames() {
+        Map<Integer, Map<Atom, Vector3f>> maps = pendingSweepMaps;
+        pendingSweepMaps = null;
+        if (maps != null) {
+            synchronized (currSnapMapBySnapId) {
+                currSnapMapBySnapId.clear();
+                currSnapMapBySnapId.putAll(maps);
+            }
+        }
+    }
+
+    /** Ends the sweep at a safe point once its trajectory is no longer wanted (no token: nothing stops it). */
+    private void stopIfCancelled() {
+        CancellationToken token = sweepToken;
+        if (token != null && token.isCancelled()) {
+            throw new CancellationException(token.getCancellationReason());
+        }
+    }
+
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
 
@@ -866,7 +908,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
         // ===== end provenance record =====
 
+        // this sweep's frame maps, kept apart until the sweep is complete
+        Map<Integer, Map<Atom, Vector3f>> sweepMaps = new HashMap<>();
         for (double coeff : coeffArray) {
+            stopIfCancelled();
             if (Thread.currentThread().isInterrupted()) {
                 log.info("Trajectory computation interrupted at coefficient " + coeff);
                 break;
@@ -921,6 +966,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             try {
                 currSnapMap = this.computeSnapshot(calphaAtomsByChain, orderedModes, coeffFloatList);
             } catch (IOException | IncompleteDataException ex) {
+                // a stopped sweep's failure (of what the stop cleared) is its stop, not a skipped frame
+                stopIfCancelled();
                 log.error("Error computing CA snapshot at coeff=" + coeff + " for " + this.structure.getName(), ex);
                 skippedSnapshots.incrementAndGet();
                 skippedCoeffDetails.add("coeff=" + coeff + " (CA displacement failed)");
@@ -942,6 +989,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 currSnapMap, calphaAtomsByChain, 2, 4);
                 }*/
             } catch (IOException ex) {
+                stopIfCancelled();
                 log.error("Error rebuilding side chains at coeff=" + coeff + " for " + this.structure.getName(), ex);
                 skippedSnapshots.incrementAndGet();
                 skippedCoeffDetails.add("coeff=" + coeff + " (side-chain alignment failed: " + ex.getMessage() + ")");
@@ -965,7 +1013,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
                 snapshotsToAdd.add(currSnapTransList);
                 successfulCoeffs.add(coeff);
-                this.currSnapMapBySnapId.put(snapshotsToAdd.size(), currSnapTransMap);
+                sweepMaps.put(snapshotsToAdd.size(), currSnapTransMap);
             }
 
             if (progressCallback != null) {
@@ -974,6 +1022,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         // ============ Post-loop validation ============
+        stopIfCancelled();
+        if (sweepToken == null) {
+            // a sweep no request stops (the gate ranking, the batches): its frame maps are the trajectory's at once
+            pendingSweepMaps = sweepMaps;
+            publishSweepFrames();
+        } else {
+            pendingSweepMaps = sweepMaps;
+        }
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Trajectory computation was interrupted during snapshot generation");
         }
@@ -1700,7 +1756,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Every atom enters the frame: a node's CA (NetworkNodes) runs the Kabsch window and places every atom of its
         // residue; every atom of a residue that is no node is copied at its initial place.
+        int rebuilt = 0;
         for (Atom atom : structureAllAtoms) {
+            if ((++rebuilt & 255) == 0) {
+                stopIfCancelled();
+            }
             Residue currentResidue = atom.getResidue();
 
             if (NetworkNodes.isNodeCa(atom, chainIds)) {
