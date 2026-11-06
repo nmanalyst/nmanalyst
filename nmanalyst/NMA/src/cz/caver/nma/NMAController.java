@@ -1006,6 +1006,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, RunningWork> correlationWorkByStruct = new ConcurrentHashMap<>();
     /** The fluctuation computation of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> fluctuationWorkByStruct = new ConcurrentHashMap<>();
+    /** The trajectory of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> trajectoryWorkByStruct = new ConcurrentHashMap<>();
+    /** Each structure's latest trajectory request: only it may show its frames and their context. */
+    private final Map<Structure, Long> latestTrajectoryRequestByStruct = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong trajectoryRequests = new java.util.concurrent.atomic.AtomicLong();
 
     // For incremental progress reporting
     private final Map<Structure, Consumer<ComputationProgressInfo>> progressReporters = new ConcurrentHashMap<>();
@@ -2210,6 +2215,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             existingTask.cancel(true);
         }
 
+        // The run stops at its safe points once its token is cancelled: by its promise's cancel (the progress
+        // Cancel), a newer trajectory request for the structure, its structure's removal, a workspace load, or
+        // quitting. Only the structure's latest request shows its frames and their context (showTrajectoryIfLatest).
+        final long request = trajectoryRequests.incrementAndGet();
+        latestTrajectoryRequestByStruct.put(struct, request);
+        final ComputationHandle handle = computationRegistry.startComputation("Trajectory", struct).stopOnEveryTrigger();
+        final CancellationToken token = handle.getToken();
+        final RunningWork work = new RunningWork(handle);
+        // the structure's trajectory still working is superseded, and this one waits for its end
+        final RunningWork previous = trajectoryWorkByStruct.put(struct, work);
+        if (previous != null) {
+            previous.handle.cancel("superseded by a newer trajectory request");
+        }
+        // set by the worker when it starts, or by the waiter for a run cancelled before it started
+        final AtomicBoolean started = new AtomicBoolean(false);
+
         CompletableFuture<Void> currentTask = new CompletableFuture<>();
         activeTrajectoryTasks.put(struct, currentTask);
 
@@ -2259,11 +2280,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
                 try {
                     LOG_NMA.info("Starting trajectory computation runnable for " + struct.getName());
+                    try {
+                        waitForStoppedWork(previous, token, struct, "trajectory");
+                    } catch (CancellationException stopped) {
+                        // ends below
+                    }
+                    stopIfCancelled(token);
 
                     boolean isTrajectoryAborted = false;
                     EDTStructureModifier.TrajectoryModificationResult result = null;
+                    // the modes the trajectory shows, its context: set with its frames, only when they are shown
+                    List<Integer> context = null;
 
                     if (Thread.currentThread().isInterrupted()) {
                         LOG_NMA.info("Thread interrupted at start of computation");
@@ -2284,22 +2316,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             LOG_NMA.info("Thread interrupted after saving tunnel snapshot");
                             throw new InterruptedException("Computation interrupted");
                         }
+                        stopIfCancelled(token);
 
                         if (activeNma != null) {
                             LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
                             result = modeTraj.compTrajectoryUnified(
-                                    new LinkedHashSet<>(Arrays.asList(activeNma)), this::progress);   // was new HashSet<>
+                                    new LinkedHashSet<>(Arrays.asList(activeNma)), this::progress, token);   // was new HashSet<>
                             LOG_NMA.info("Single mode trajectory computation completed");
-                            setActiveTrajectoryModes(struct, Arrays.asList(activeNma.getNumber() + 1));
+                            context = Arrays.asList(activeNma.getNumber() + 1);
                         } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
                             LOG_NMA.info("Computing trajectory for combined modes");
                             result = modeTraj.compTrajectoryUnified(
-                                    new LinkedHashSet<>(activeCombination.getNmaSet()), this::progress);   // was new HashSet<>
-                            List<Integer> listActiveModeNumbers = activeCombination.getNmaSet().stream()
+                                    new LinkedHashSet<>(activeCombination.getNmaSet()), this::progress, token);   // was new HashSet<>
+                            context = activeCombination.getNmaSet().stream()
                                     .map(m -> m.getNumber() + 1).collect(Collectors.toList());
-                            setActiveTrajectoryModes(struct, listActiveModeNumbers);
-                            LOG_NMA.info("Active trajectory modes set");
                         }
+                        stopIfCancelled(token);
 
                         if (Thread.currentThread().isInterrupted()) {
                             LOG_NMA.info("Thread interrupted after trajectory computation");
@@ -2308,7 +2340,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         if (result != null) {
                             // ============ FIX 3: Notify user about skipped snapshots ============
-                            if (result.hasSkippedSnapshots()) {
+                            // (only for the latest request still wanted: a stopped or superseded one shows nothing)
+                            if (result.hasSkippedSnapshots() && !token.isCancelled()
+                                    && Long.valueOf(request).equals(latestTrajectoryRequestByStruct.get(struct))) {
                                 final int skipped = result.getSkippedSnapshotCount();
                                 final int total = result.getTotalExpectedSnapshots();
                                 final int succeeded = total - skipped;
@@ -2354,8 +2388,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
 
                             LOG_NMA.info("Applying computed trajectory modifications on EDT");
+                            if (!showTrajectoryIfLatest(struct, request, token, result, modeTraj, context)) {
+                                // not shown: no longer the latest request, stopped, or its structure removed
+                                if (!token.isCancelled()) {
+                                    handle.cancel("no longer the structure's latest trajectory request");
+                                }
+                                stopIfCancelled(token);
+                            }
                             try {
-                                EDTStructureModifier.applyTrajectoryModifications(struct, result).get();
                                 LOG_NMA.info("Trajectory modifications applied successfully");
 
                                 SwingUtilities.invokeLater(() -> {
@@ -2371,6 +2411,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Handle tunnel snapshot fixing
+                        stopIfCancelled(token);
                         if (activeTunnel != null && !isTrajectoryAborted) {
                             Tunnel currentActiveTunnel = getActiveTunnelByStruct(struct);
                             if (currentActiveTunnel == null || !currentActiveTunnel.equals(activeTunnel)) {
@@ -2468,24 +2509,93 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.info("Trajectory computation completed successfully");
 
                     currentTask.complete(null);
+                } catch (CancellationException stopped) {
+                    // no longer wanted: it ends at this safe point, its frames and their context not shown
+                    logStopped("trajectory", struct, token);
+                    currentTask.complete(null);
                 } catch (InterruptedException ex) {
                     LOG_NMA.error("Trajectory computation was interrupted");
                     currentTask.completeExceptionally(ex);
                     throw ex;
                 } catch (Exception ex) {
+                    if (token.isCancelled()) {
+                        // a failure after the stop, of what the stop cleared: the stop's own end
+                        logStopped("trajectory", struct, token);
+                        currentTask.complete(null);
+                        return;
+                    }
                     LOG_NMA.error("Error in trajectory computation", ex);
                     currentTask.completeExceptionally(ex);
                     throw ex;
                 } finally {
-                    computationInProgress.remove(struct);
-                    activeTrajectoryTasks.remove(struct);
+                    // this run's entries only: a newer request's stay
+                    activeTrajectoryTasks.remove(struct, currentTask);
+                    if (!activeTrajectoryTasks.containsKey(struct)) {
+                        computationInProgress.remove(struct);
+                    }
+                    endWork(trajectoryWorkByStruct, struct, work);
                     LOG_NMA.info("Runnable execution finished");
                 }
             }
         };
 
         LOG_NMA.info("Starting async task for trajectory computation");
-        return trajControler.runAsyncTask("run trajetory", runnable).thenApply(r -> null);
+        Promise<List<Void>> promise = trajControler.runAsyncTask("run trajetory", runnable);
+        handle.setPromise(promise);
+        work.track(promise, runningWorkByPromise);
+        promise.whenComplete((r, e) -> {
+            if (token.isCancelled()) {
+                if (started.compareAndSet(false, true)) {
+                    // cancelled before its worker started: it never runs
+                    activeTrajectoryTasks.remove(struct, currentTask);
+                    if (!activeTrajectoryTasks.containsKey(struct)) {
+                        computationInProgress.remove(struct);
+                    }
+                    endWork(trajectoryWorkByStruct, struct, work);
+                } else {
+                    work.showStopping("trajectory of " + struct.getName());
+                }
+            }
+        });
+        return promise.thenApply(r -> null);
+    }
+
+    /**
+     * Shows a computed trajectory in one step on the EDT: the structure's frames, the trajectory's frame map and the
+     * context its labels name (its modes) change together, and only for the structure's latest trajectory request
+     * still wanted, on a structure not removed. Returns whether it was shown.
+     */
+    private boolean showTrajectoryIfLatest(Structure struct, long request, CancellationToken token,
+            EDTStructureModifier.TrajectoryModificationResult result, ModeTrajectory modeTraj, List<Integer> context)
+            throws Exception {
+        AtomicBoolean shown = new AtomicBoolean(false);
+        AtomicReference<Exception> failed = new AtomicReference<>();
+        Runnable step = () -> {
+            Long latest = latestTrajectoryRequestByStruct.get(struct);
+            if (token.isCancelled() || latest == null || latest != request || isStructureRemoved(struct)) {
+                return;
+            }
+            try {
+                // on the EDT the modifications are applied at once
+                EDTStructureModifier.applyTrajectoryModifications(struct, result).get();
+                modeTraj.publishSweepFrames();
+                if (context != null) {
+                    setActiveTrajectoryModes(struct, context);
+                }
+                shown.set(true);
+            } catch (Exception e) {
+                failed.set(e);
+            }
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            step.run();
+        } else {
+            SwingUtilities.invokeAndWait(step);
+        }
+        if (failed.get() != null) {
+            LOG_NMA.error("Error applying trajectory modifications", failed.get());
+        }
+        return shown.get();
     }
 
     /**
@@ -2702,6 +2812,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void onWorkspaceLoadStarted() {
+        // A workspace load starting: the trajectories still running are no longer wanted (they stop at their next
+        // safe point; the load's later stop of the old generation comes after the structures' own load)
+        for (RunningWork running : trajectoryWorkByStruct.values()) {
+            running.handle.cancel("workspace load");
+        }
         // Clear trajectory tracking state
         trajectoryLoadStatus.clear();
         pendingTrajectories.clear();
