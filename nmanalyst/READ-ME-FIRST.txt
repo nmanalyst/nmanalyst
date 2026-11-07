@@ -190,6 +190,9 @@ Notes
       -J-Dlog.cz.caver.nma=ALL
     to the default_options line in the .conf file located in STEP 1, relaunch,
     and send the log.
+  * Known limitation of this version: open workspace files (.cws) only from
+    sources you trust. This version does not limit what a workspace file may
+    contain.
 
 
 ====================================================================
