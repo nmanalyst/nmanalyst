@@ -116,6 +116,9 @@ final class RoundTrip {
         services.addAll(Arrays.asList(more));
         home = TestWorkspace.install(services.toArray(new Class<?>[0]));
         workspace = TestWorkspace.controller();
+        // the application's start-up registration (initWorkspace) does not run in a test JVM: the session's workspace is
+        // taken as registered, so that its loads and saves go on (T18)
+        TestWorkspace.markRegistered(workspace);
         structures = Lookup.getDefault().lookup(StructureController.class);
         loader = Lookup.getDefault().lookup(LoaderController.class);
         assertNotNull("StructureController did not install", structures);

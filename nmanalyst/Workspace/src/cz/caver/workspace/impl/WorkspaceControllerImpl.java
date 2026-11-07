@@ -76,9 +76,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -183,6 +185,14 @@ public class WorkspaceControllerImpl implements WorkspaceController {
      */
     private RequestProcessor rp = new RequestProcessor("CA-Workspace", 1, true);
     private RequestProcessor.Task task = null;
+    /**
+     * Counted down when initWorkspace has registered the workspace's types, migrations and members. A load asked at
+     * start-up (the command line's --workspace) waits for it; File, Load Workspace, a console load and Save before it
+     * are refused with a message, the screen thread never held.
+     */
+    private volatile CountDownLatch registration = new CountDownLatch(1);
+    /** How long a load asked at start-up waits for the registration. */
+    private static final long REGISTRATION_WAIT_MINUTES = 5;
 
     @Override
     public boolean structuresModified() {
@@ -232,6 +242,13 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     // TODO: remove parameter versioned
     public boolean save(File file, boolean includeInput, boolean versioned) {
+        if (registration.getCount() != 0) {
+            // before the start-up registration ends: refused, nothing written, nothing marked saved
+            refuseWhileStarting("Saving workspace to file " + file.getPath());
+            // the refusal is its own message: the save action adds none
+            lastSaveCancelled = true;
+            return false;
+        }
         this.includeInput = includeInput;
         workspaceTempDir = null;
         lastSaveCancelled = false;
@@ -929,6 +946,11 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     }
 
     public void loadAsync(File file) {
+        if (registration.getCount() != 0 && EventQueue.isDispatchThread()) {
+            // File, Load Workspace before the start-up registration ends: refused, the screen thread not held
+            refuseWhileStarting("Opening workspace from file " + file.getPath());
+            return;
+        }
         // progress handle for the workspace saving thread is created
         ProgressHandle ph = ProgressHandleFactory.createHandle(
                 "Opening workspace from file " + file.getPath() + "...", this::cancelTask);
@@ -936,6 +958,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         // create workspace loading thread
         Runnable run = () -> {
             ph.start();
+            // a load asked at start-up (--workspace) waits for the registration of the workspace's types and members
+            if (!awaitRegistration("Opening workspace from file " + file.getPath())) {
+                return;
+            }
             if (file.exists() == false) {
                 JOptionPane.showMessageDialog(null, "Opening workspace from file " + file.getPath() + " failed. File does not exist!");
                 return;
@@ -971,6 +997,11 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     @SuppressWarnings("unchecked")
     public boolean load(File file) {
+        if (registration.getCount() != 0) {
+            // a load before the start-up registration ends (a console load): refused, nothing loaded
+            refuseWhileStarting("Opening workspace from file " + file.getPath());
+            return false;
+        }
         workspaceTempDir = null;
         File tempDirForCleanup = null; // Keep track for potential cleanup
         lastLoadNotRestored = new ArrayList<>();
@@ -1591,6 +1622,27 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         // Init members (controllers) and register listeners
         List<MemberInfo> foundMembers = initMembers(allMembers);
         registerMembers(foundMembers);
+        registration.countDown();
+    }
+
+    /** Waits for the start-up registration; false, the user told why, if it did not end in time. */
+    private boolean awaitRegistration(String what) {
+        try {
+            if (registration.await(REGISTRATION_WAIT_MINUTES, TimeUnit.MINUTES)) {
+                return true;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        refuseWhileStarting(what);
+        return false;
+    }
+
+    /** What is asked before the start-up registration ends is refused, with a message that waits for no one. */
+    private void refuseWhileStarting(String what) {
+        String message = what + " was refused: the workspace is still being prepared at start-up. Try again in a moment.";
+        log.warn(message);
+        DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(message, NotifyDescriptor.WARNING_MESSAGE));
     }
 
     private void registerTypes(Set<TypeNode> allTypes) {

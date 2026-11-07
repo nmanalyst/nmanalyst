@@ -95,6 +95,43 @@ final class TestWorkspace {
     }
 
     /**
+     * The workspace's start-up registration taken as ended, as the application's initWorkspace ends it (T18); a tree
+     * without it has nothing to end.
+     */
+    static void markRegistered(WorkspaceControllerImpl workspace) throws Exception {
+        java.util.concurrent.CountDownLatch registration = registration(workspace);
+        if (registration != null) {
+            registration.countDown();
+        }
+    }
+
+    /**
+     * The workspace's start-up registration made to run again, held until the returned latch is counted down (T18's
+     * tests); null in a tree without it.
+     */
+    static java.util.concurrent.CountDownLatch holdRegistration(WorkspaceControllerImpl workspace) throws Exception {
+        try {
+            Field f = WorkspaceControllerImpl.class.getDeclaredField("registration");
+            f.setAccessible(true);
+            java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+            f.set(workspace, held);
+            return held;
+        } catch (NoSuchFieldException none) {
+            return null;
+        }
+    }
+
+    private static java.util.concurrent.CountDownLatch registration(WorkspaceControllerImpl workspace) throws Exception {
+        try {
+            Field f = WorkspaceControllerImpl.class.getDeclaredField("registration");
+            f.setAccessible(true);
+            return (java.util.concurrent.CountDownLatch) f.get(workspace);
+        } catch (NoSuchFieldException none) {
+            return null;
+        }
+    }
+
+    /**
      * What the application's start does (WorkspaceControllerImpl.initWorkspace) and {@link #install} leaves out, for the
      * tests that open a workspace the application saved: every module's META-INF/workspace.xml read; its types, dead
      * types and migrations registered, so the reading XStream knows each type's aliases (a workspace stores
