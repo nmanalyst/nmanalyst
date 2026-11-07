@@ -2864,10 +2864,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (found == null) {
             found = new ModeTrajectory.Builder(struct, null).chains(chains).amplitude(record.amplitude).build();
             addActiveModeTrajectorySet(struct, found);
-        } else if (!found.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList())
-                .equals(record.chains)) {
-            // the reopened trajectory's chains are its record's
-            found.setChains(chains);
+        } else {
+            List<String> loadedChains = found.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
+            if (!loadedChains.equals(record.chains)) {
+                // the reopened trajectory's chains are its record's
+                LOG_NMA.info("The reopened trajectory of " + struct.getName() + " takes its record's chains "
+                        + record.chains + ", not the loaded " + loadedChains);
+                found.setChains(chains);
+            }
         }
         final ModeTrajectory sweep = found;
         if (record.trajRangeNegPos != sweep.getTrajRangeNegPos()) {

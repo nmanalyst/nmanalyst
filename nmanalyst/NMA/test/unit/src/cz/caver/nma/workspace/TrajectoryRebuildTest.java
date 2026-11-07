@@ -1,6 +1,7 @@
 package cz.caver.nma.workspace;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.dynamics.DynamicsController;
 import cz.caver.nma.NMAConfiguration;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.ShownTrajectory;
@@ -67,10 +68,34 @@ public class TrajectoryRebuildTest {
     /** d's file: a signed trajectory saved above the limit, made once. */
     private static Saved held;
 
+    /** The trajectory dialogs (the skipped-frames message), closed by a daemon and counted. */
+    private static final List<String> DIALOGS = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static Thread closer;
+
     @BeforeClass
     public static void install() throws Exception {
         TrajectoryReopenRecordTest.install();
         nma = NetworkFixture.nma;
+        closer = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    for (java.awt.Window w : java.awt.Window.getWindows()) {
+                        if (w instanceof java.awt.Dialog && w.isShowing() && ((java.awt.Dialog) w).getTitle() != null
+                                && ((java.awt.Dialog) w).getTitle().contains("rajector")) {
+                            DIALOGS.add(((java.awt.Dialog) w).getTitle());
+                            javax.swing.SwingUtilities.invokeAndWait(() -> w.dispose());
+                        }
+                    }
+                    Thread.sleep(50);
+                } catch (InterruptedException stop) {
+                    return;
+                } catch (Exception again) {
+                    // look again
+                }
+            }
+        }, "rebuild-dialog-closer");
+        closer.setDaemon(true);
+        closer.start();
         Structure small = NetworkFixture.open(NetworkFixture.t3r(), "rebuild_small", "A");
         NetworkFixture.modes(small);
         smallWorkspace = new File(RoundTrip.folder("rebuild/small"), "small.cws");
@@ -92,6 +117,9 @@ public class TrajectoryRebuildTest {
 
     @AfterClass
     public static void uninstall() throws Exception {
+        if (closer != null) {
+            closer.interrupt();
+        }
         TrajectoryReopenRecordTest.uninstall();
     }
 
@@ -566,6 +594,282 @@ public class TrajectoryRebuildTest {
         });
         assertEquals("nothing applied", 1, again.getSnapshotCount());
         assertNull("no labels", nma.getActiveTrajectoryModes(again));
+    }
+
+    // ---------------------------------------------------------------- h, the record alone decides
+
+    /**
+     * Case h: the record alone decides. Between the show and the reopen, the settings a trajectory request reads change:
+     * the panel trajectory's amplitude (saved with the file), then the trajectory side-chain span (set from the mode
+     * panel) and the CNMV conformer amplitude. Thermal weighting is not a setting (NMAController.isThermalAmplitudeWeighting
+     * returns a constant), and the screen sets no frame count (ModeTrajectory's trajRangeNegPos is final; setTrajRange has
+     * no caller). outp has one chain, so its chains cannot differ: h2 does that on 1T3R. The rebuild matches the record,
+     * labels as shown, and leaves the changed settings as the reopen found them.
+     */
+    @Test
+    public void hTheRecordAloneDecides() throws Exception {
+        int span = ModeTrajectory.getTrajectoryNeighborSpan();
+        float conformer = nma.getConformerAmplitude();
+        Saved saved = savedAboveTheLimit("h", TrajectoryReopenRecordTest::signedPanel, (s, r) -> {
+            // mode 9 selected, the panel trajectory's amplitude 9
+            TrajectoryReopenRecordTest.otherSelection(s, r);
+        });
+        ShownTrajectory savedRecord = (ShownTrajectory) saved.record;
+        String chainsLine = saved.name + " takes its record's chains";
+        int c0 = lines(chainsLine), r0 = lines(saved.name + " " + REBUILT);
+        int otherSpan = span == ModeTrajectory.MAX_NEIGHBOR_SPAN ? ModeTrajectory.MIN_NEIGHBOR_SPAN
+                : ModeTrajectory.MAX_NEIGHBOR_SPAN;
+        try {
+            ModeTrajectory.setTrajectoryNeighborSpan(otherSpan);
+            nma.setConformerAmplitude(conformer + 7.5f);
+            Structure again = TrajectoryReopenRecordTest.reopen(saved.cws, saved.name);
+            Frames reopened = frames(again);
+            double largest = largest(saved.shown, reopened);
+            ModeTrajectory loaded = nma.getLatestActiveModeTrajectoryByStruct(again);
+            record(String.format("h record: span %d, amplitude %.1f, chains %s; changed: span %d, conformer amplitude"
+                    + " %.1f, the file's panel amplitude 9.0; rebuilt: frames=%d labels=[%s] largest"
+                    + " displacement=%.4f A (%.3e); after: span %d, conformer %.1f, loaded amplitude %.1f, loaded"
+                    + " conformer %s, chains line %d: %s", savedRecord.sideChainSpan, savedRecord.amplitude,
+                    savedRecord.chains, otherSpan, conformer + 7.5f, reopened.count, reopened.labels, largest, largest,
+                    ModeTrajectory.getTrajectoryNeighborSpan(), nma.getConformerAmplitude(), loaded.getAmplitude(),
+                    loaded.getConformerAmplitude(), lines(chainsLine) - c0, RoundTrip.linesWith(chainsLine).trim()));
+            assertEquals("not shown: " + notShown(saved.name), "", notShown(saved.name));
+            assertEquals("rebuilt", r0 + 1, lines(saved.name + " " + REBUILT));
+            assertEquals("frames", saved.shown.count, reopened.count);
+            assertTrue("largest displacement " + largest, largest <= ShownTrajectory.REOPEN_TOLERANCE);
+            assertEquals("labels as shown", "7,-8", reopened.labels);
+            assertEquals("the record's chains", savedRecord.chains, nma.getShownTrajectory(again).chains);
+            assertEquals("the chains agree: no line", c0, lines(chainsLine));
+            assertEquals("the side-chain span stays as the reopen found it", otherSpan,
+                    ModeTrajectory.getTrajectoryNeighborSpan());
+            assertEquals("the conformer amplitude stays", conformer + 7.5f, nma.getConformerAmplitude(), 0f);
+            assertEquals("the loaded panel trajectory keeps the file's amplitude", 9f, loaded.getAmplitude(), 0f);
+            assertNull("no conformer amplitude written on it", loaded.getConformerAmplitude());
+        } finally {
+            ModeTrajectory.setTrajectoryNeighborSpan(span);
+            nma.setConformerAmplitude(conformer);
+        }
+    }
+
+    /**
+     * Case h2: the file's chains are not the record's. On 1T3R (two chains), modes and the trajectory of chain A; then the
+     * panel trajectory takes both chains, and the save writes them. The reopen loads both, the rebuild takes the record's
+     * (chain A, the modes' own), says so in one line, and matches the record.
+     */
+    @Test
+    public void hTheFilesChainsAreNotTheRecords() throws Exception {
+        NMAConfiguration configuration = NMAConfiguration.getDefault();
+        Object threshold = configuration.getParameter(THRESHOLD);
+        String name = "rebuild_h2";
+        Frames shown;
+        ShownTrajectory savedRecord;
+        File cws = new File(RoundTrip.folder("rebuild/h2"), "h2.cws");
+        Structure s = NetworkFixture.open(NetworkFixture.t3r(), name, "A");
+        NMAResult result = NetworkFixture.modes(s);
+        List<com.caversoft.structure.primary.Chain> chainA = s.getChains().stream()
+                .filter(c -> "A".equals(c.getIdentifier())).collect(Collectors.toList());
+        nma.getInitialPositionMapByStruct(s, 0);
+        ModeTrajectory panel = new ModeTrajectory.Builder(s, null).chains(chainA).amplitude(5f).build();
+        nma.addActiveModeTrajectorySet(s, panel);
+        TrajectoryReopenRecordTest.oneMode(s, result);
+        shown = frames(s);
+        savedRecord = nma.getShownTrajectory(s);
+        assertNotNull("a record", savedRecord);
+        assertTrue("1T3R has more chains than A", s.getChains().size() > 1);
+        panel.setChains(new ArrayList<>(s.getChains()));
+        configuration.setParameter(THRESHOLD, 1000);
+        try {
+            assertTrue("saved", TrajectoryReopenRecordTest.save(cws));
+        } finally {
+            configuration.setParameter(THRESHOLD, threshold);
+        }
+        String state = TrajectoryReopenRecordTest.state(cws);
+        assertFalse("the frames are not saved", state.contains("atomPositionsData"));
+        NetworkFixture.close(s);
+        RoundTrip.clearSession();
+        String chainsLine = name + " takes its record's chains";
+        int c0 = lines(chainsLine), r0 = lines(name + " " + REBUILT);
+        Structure again = TrajectoryReopenRecordTest.reopen(cws, name);
+        Frames reopened = frames(again);
+        double largest = largest(shown, reopened);
+        record(String.format("h2 record chains %s, the file's %s; rebuilt=%d frames=%d labels=[%s] largest"
+                + " displacement=%.4f A (%.3e); chains line %d: %s", savedRecord.chains,
+                s.getChains().stream().map(c -> c.getIdentifier()).collect(Collectors.toList()),
+                lines(name + " " + REBUILT) - r0, reopened.count, reopened.labels, largest, largest,
+                lines(chainsLine) - c0, RoundTrip.linesWith(chainsLine).trim()));
+        assertEquals("not shown: " + notShown(name), "", notShown(name));
+        assertEquals("rebuilt", r0 + 1, lines(name + " " + REBUILT));
+        assertEquals("the line saying it takes the record's chains, once", c0 + 1, lines(chainsLine));
+        assertEquals("frames", shown.count, reopened.count);
+        assertTrue("largest displacement " + largest, largest <= ShownTrajectory.REOPEN_TOLERANCE);
+        assertEquals("labels as shown", "7", reopened.labels);
+        assertEquals("the rebuilt trajectory's chains are the record's", savedRecord.chains,
+                nma.getShownTrajectory(again).chains);
+    }
+
+    // ---------------------------------------------------------------- i, saved while the player shows another frame
+
+    /** The chain selection of the structure's loaded modes, as a load leaves it for a new NMA (as check 113 set it). */
+    @SuppressWarnings("unchecked")
+    private static void chooseTheModesChains(Structure s) throws Exception {
+        NMAResult loaded = nma.getLatestCompletedNMAResultByStructure(s).get();
+        List<String> chains = loaded.getNMAs().getComputedForChainList();
+        List<String> all = new ArrayList<>();
+        for (com.caversoft.structure.primary.Chain c : s.getChains()) {
+            all.add(c.getIdentifier());
+        }
+        Field lists = NMAController.class.getDeclaredField("activeChainCompSelListByStruct");
+        lists.setAccessible(true);
+        ((java.util.Map<Structure, List<String>>) lists.get(nma)).put(s, new ArrayList<>(all));
+        java.util.Set<Integer> indices = new java.util.HashSet<>();
+        for (int i = 0; i < all.size(); i++) {
+            if (chains.contains(all.get(i))) {
+                indices.add(i);
+            }
+        }
+        nma.getIsStructAlternateMap().put(s, s.getAllAtoms().size() != s.getAtoms().size());
+        nma.setActiveSelectedChainCompSelListIndicesByStruct(s, indices, false);
+    }
+
+    /**
+     * Case i: a save made while the player shows another frame (paused on frame 11, or playing), with frames not saved
+     * (the rebuild) or saved. After the reopen: the trajectory and labels shown; the starting frame (the shared initial
+     * snapshot id) holds the positions the NMA was computed on; a new NMA computed after the reopen reads those
+     * positions: its eigenvalues are the first NMA's, bit for bit.
+     */
+    private static void savedWhileThePlayerShowsAnotherFrame(String tag, boolean playing, boolean framesSaved)
+            throws Exception {
+        List<List<Double>> first = new ArrayList<>();
+        int[] frameAtSave = new int[1];
+        Show show = (s, r) -> {
+            first.add(new ArrayList<>(r.getNMAs().getEigenvalues()));
+            TrajectoryReopenRecordTest.oneMode(s, r);
+        };
+        Show player = (s, r) -> {
+            TrajectoryReopenRecordTest.otherSelection(s, r);
+            DynamicsController dynamics = DynamicsController.getDefault();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                dynamics.setStructure(s);
+                if (playing) {
+                    dynamics.play();
+                } else {
+                    dynamics.setCurentFrame(11);
+                }
+            });
+            if (playing) {
+                // the player has moved on from its starting frame
+                long end = System.currentTimeMillis() + 30_000;
+                while (Math.round(s.getCurrentFrame()) == 0 && System.currentTimeMillis() < end) {
+                    Thread.sleep(5);
+                }
+            }
+            frameAtSave[0] = Math.round(s.getCurrentFrame());
+        };
+        Saved saved = framesSaved ? TrajectoryReopenRecordTest.showAndSave(tag, show, player)
+                : savedAboveTheLimit(tag, show, player);
+        RoundTrip.clearSession();
+        int r0 = lines(saved.name + " " + REBUILT);
+        Structure again = TrajectoryReopenRecordTest.reopen(saved.cws, saved.name);
+        Frames reopened = frames(again);
+        double largest = largest(saved.shown, reopened);
+        int id = nma.getActiveInitialStructureSnapshotIdByStruct(again);
+        double startFromNma = Double.NaN;
+        if (id < reopened.count) {
+            startFromNma = 0;
+            for (int k = 0; k < reopened.names.size(); k++) {
+                startFromNma = Math.max(startFromNma, TrajectoryReopenRecordTest.dist(reopened.positions.get(k)[id],
+                        saved.reference.positions.get(k)[0]));
+            }
+        }
+        int current = Math.round(again.getCurrentFrame());
+        chooseTheModesChains(again);
+        NMAResult fresh = nma.compNormalModes(again);
+        List<Double> eigen = new ArrayList<>(fresh.getNMAs().getEigenvalues());
+        double eigenLargest = Double.NaN;
+        if (eigen.size() == first.get(0).size()) {
+            eigenLargest = 0;
+            for (int i = 0; i < eigen.size(); i++) {
+                eigenLargest = Math.max(eigenLargest, Math.abs(eigen.get(i) - first.get(0).get(i)));
+            }
+        }
+        record(String.format("%s (%s, frames %s): saved on frame %d; reopened: frames=%d labels=[%s] rebuilt=%d largest"
+                + " displacement=%.4f A (%.3e); starting frame %d from the NMA's positions %.4f A; current frame %d;"
+                + " a new NMA: %d eigenvalues, largest difference %.3e, bit-equal %b", tag,
+                playing ? "playing" : "paused on 11", framesSaved ? "saved" : "not saved", frameAtSave[0],
+                reopened.count, reopened.labels, lines(saved.name + " " + REBUILT) - r0, largest, largest, id,
+                startFromNma, current, eigen.size(), eigenLargest, eigen.equals(first.get(0))));
+        assertEquals("not shown: " + notShown(saved.name), "", notShown(saved.name));
+        assertEquals("rebuilt only when the frames were not saved", framesSaved ? r0 : r0 + 1,
+                lines(saved.name + " " + REBUILT));
+        assertEquals("frames", saved.shown.count, reopened.count);
+        assertTrue("the frames shown: " + largest, framesSaved ? bitEqual(saved.shown, reopened)
+                : largest <= ShownTrajectory.REOPEN_TOLERANCE);
+        assertEquals("labels as shown", "7", reopened.labels);
+        assertTrue("the starting frame holds the NMA's positions: " + startFromNma, startFromNma <= 0.00005);
+        assertTrue("a new NMA reads those positions: " + eigenLargest, eigen.equals(first.get(0)));
+    }
+
+    @Test
+    public void iSavedPausedOnFrame11Rebuilt() throws Exception {
+        savedWhileThePlayerShowsAnotherFrame("i1", false, false);
+    }
+
+    @Test
+    public void iSavedPausedOnFrame11FramesSaved() throws Exception {
+        savedWhileThePlayerShowsAnotherFrame("i2", false, true);
+    }
+
+    @Test
+    public void iSavedWhilePlayingRebuilt() throws Exception {
+        savedWhileThePlayerShowsAnotherFrame("i3", true, false);
+    }
+
+    @Test
+    public void iSavedWhilePlayingFramesSaved() throws Exception {
+        savedWhileThePlayerShowsAnotherFrame("i4", true, true);
+    }
+
+    // ---------------------------------------------------------------- k, the margin at the screen's largest amplitude
+
+    /**
+     * Case k (apply 115 A3): the margin at the largest amplitude the mode panel allows (25 A: its slider spans -50 to 50
+     * in steps of 0.5 A), on outp (3,173 atoms, 407 network nodes: the largest structure the fixtures hold with a saved
+     * NMA; 1z8o has 3,168 protein atoms, 402 nodes), for one mode and for a signed pair: the rebuild's largest
+     * displacement from the frames shown, and the record's check. Above 0.0002 A (a margin under 5) is a finding.
+     */
+    private static void marginAtTheLargestAmplitude(String tag, Show show, String labels) throws Exception {
+        int dialogs = DIALOGS.size();
+        Saved saved = savedAboveTheLimit(tag, (s, r) -> {
+            nma.getLatestActiveModeTrajectoryByStruct(s).setAmplitude(25f);
+            show.show(s, r);
+        }, null);
+        ShownTrajectory savedRecord = (ShownTrajectory) saved.record;
+        int r0 = lines(saved.name + " " + REBUILT);
+        Structure again = TrajectoryReopenRecordTest.reopen(saved.cws, saved.name);
+        Frames reopened = frames(again);
+        double largest = largest(saved.shown, reopened);
+        String check = RoundTrip.linesWith(saved.name + " " + REBUILT).trim();
+        record(String.format("k %s: amplitude %.1f, frames %d (skipped-frame dialogs %d), labels [%s]; rebuilt=%d,"
+                + " largest displacement from the frames shown %.4f A (%.3e), margin %.1f; check: %s", tag,
+                savedRecord.amplitude, savedRecord.frameCount, DIALOGS.size() - dialogs, reopened.labels,
+                lines(saved.name + " " + REBUILT) - r0, largest, largest, ShownTrajectory.REOPEN_TOLERANCE / largest,
+                check.isEmpty() ? notShown(saved.name) : check.substring(check.lastIndexOf('\n') + 1)));
+        assertEquals("the sweep's amplitude", 25f, savedRecord.amplitude, 0f);
+        assertEquals("not shown: " + notShown(saved.name), "", notShown(saved.name));
+        assertEquals("rebuilt", r0 + 1, lines(saved.name + " " + REBUILT));
+        assertEquals("frames", saved.shown.count, reopened.count);
+        assertTrue("within the record: " + largest, largest <= ShownTrajectory.REOPEN_TOLERANCE);
+        assertEquals("labels as shown", labels, reopened.labels);
+    }
+
+    @Test
+    public void kOneModeAtTheLargestAmplitude() throws Exception {
+        marginAtTheLargestAmplitude("k1", TrajectoryReopenRecordTest::oneMode, "7");
+    }
+
+    @Test
+    public void kASignedPairAtTheLargestAmplitude() throws Exception {
+        marginAtTheLargestAmplitude("k2", TrajectoryReopenRecordTest::signedPanel, "7,-8");
     }
 
     // ---------------------------------------------------------------- e, f, as before
