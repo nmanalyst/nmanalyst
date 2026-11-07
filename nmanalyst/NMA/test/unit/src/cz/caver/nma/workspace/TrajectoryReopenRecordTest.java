@@ -30,6 +30,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Vector3f;
+import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Assume;
 import org.junit.BeforeClass;
@@ -57,8 +58,18 @@ public class TrajectoryReopenRecordTest {
     @BeforeClass
     public static void install() throws Exception {
         // the tunnel coloring the load's restore step reaches (NMAController looks it up when built)
-        NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
+        // the load's restore step colours as it restores a mode selection
+        NetworkFixture.installColouring(AsyncTrackingTest.RecordingDialogs.class);
         nma = NetworkFixture.nma;
+    }
+
+    /** Whatever a case opened is closed after it, failed or not, so that one case cannot hold up the next. */
+    @After
+    public void closeWhatWasOpened() throws Exception {
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        RoundTrip.clearSession();
     }
 
     @AfterClass
@@ -327,15 +338,9 @@ public class TrajectoryReopenRecordTest {
         waitForWorkers();
     }
 
-    /**
-     * Selects other modes (a combination of 9 and 10) and moves the amplitude slider, without computing. A combination,
-     * not a single mode: a test session's load cannot restore a single mode (the restore step stops at the tunnel
-     * coloring, NMAController's fireActiveNMAsChangedEvent, which a test session never sets).
-     */
+    /** Selects another mode (9) and moves the amplitude slider, without computing. */
     private static void otherSelection(Structure s, NMAResult result) throws Exception {
-        noActiveMode(s);
-        nma.setActiveCombinationByStruct(s, new NMACombination(-1, s, new LinkedHashSet<>(Arrays.asList(
-                NetworkFixture.mode(result, 9), NetworkFixture.mode(result, 10))), java.awt.Color.GRAY), false, false);
+        nma.setActiveModeByStruct(s, NetworkFixture.mode(result, 9), false);
         ModeTrajectory latest = nma.getLatestActiveModeTrajectoryByStruct(s);
         if (latest != null) {
             latest.setAmplitude(9f);
@@ -386,7 +391,7 @@ public class TrajectoryReopenRecordTest {
         assertEquals("frames", saved.shown.count, reopened.count);
         assertTrue("largest displacement " + largest, largest < 0.00005);
         assertEquals("labels as shown", labels, reopened.labels);
-        assertEquals("the selection is the selection", "9,10", selection(again));
+        assertEquals("the selection is the selection", "mode 9", selection(again));
         assertNotNull("the record came back", record);
         assertEquals("the record's snapshot id", field(saved.record, "initialSnapshotId"), field(record, "initialSnapshotId"));
         assertEquals("the snapshot id is the record's", ((Integer) field(record, "initialSnapshotId")).intValue(), snapshotId);
@@ -442,8 +447,7 @@ public class TrajectoryReopenRecordTest {
 
     @Test
     public void fOldFilesWithSavedFramesOpenAsBefore() throws Exception {
-        // i (a single-mode selection) is left out: a test session's load cannot restore a single mode (see otherSelection)
-        String[][] cases = {{"ii", "7,8"}, {"iii", "7,8"}};
+        String[][] cases = {{"i", "7"}, {"ii", "7,8"}, {"iii", "7,8"}};
         for (String[] c : cases) {
             File cws = oldSave(c[0]);
             Structure again = reopen(cws, "reopen_" + c[0]);

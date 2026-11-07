@@ -41,6 +41,20 @@ final class TestWorkspace {
     private TestWorkspace() {
     }
 
+    /** Whether the next install colours as the application does (see {@link #colourAsTheApplicationDoes}). */
+    private static boolean colours;
+
+    /**
+     * For the next {@link #install} only: what the color module's installer introduces at the application's start
+     * (com.caversoft.color.Installer), the colors folder under the home. Without it no ColorSchemeManager, and so no
+     * TunnelColorController, can be built, and the lookup keeps that failure; NMAController, built later, then holds no
+     * tunnel coloring (NMAController 1812) and a load's restore step stops where it colours (fireActiveNMAsChangedEvent).
+     * Only for the tests that need that step to run to its end: coloring adds work to every other test's session.
+     */
+    static void colourAsTheApplicationDoes() {
+        colours = true;
+    }
+
     /** Installs the configuration and the workspace controller, with the given further services, and a new home. */
     static File install(Class<?>... more) throws Exception {
         List<Class<?>> services = new ArrayList<>();
@@ -56,6 +70,15 @@ final class TestWorkspace {
         workspaces.mkdirs();
         // what the Workspace module's installer introduces at start
         configuration.introduceParameter(WorkspaceController.PARAM_WORKSPACE_DIR, workspaces.getPath());
+        if (colours) {
+            colours = false;
+            // what the color module's installer introduces at start
+            configuration.introduceParameter("CAVER_COLORS_DIR", new File(home, "colors").getPath());
+            // the tunnel coloring built now, as the application builds it when its modules start: before any coloring
+            // panel (made when the window system is ready) listens to the color schemes it adds
+            assertNotNull("the tunnel coloring could not be built",
+                    Lookup.getDefault().lookup(com.caversoft.tunnel.color.TunnelColorController.class));
+        }
         WorkspaceControllerImpl workspace = controller();
         assertNotNull("WorkspaceControllerImpl did not install", workspace);
         // what the controller's initialisation reads from the modules' workspace registrations

@@ -99,6 +99,19 @@ final class NetworkFixture {
         ((AtomicBoolean) loaded.get(null)).set(true);
     }
 
+    /**
+     * Installs as {@link #install} does, coloring as the application does (TestWorkspace.colourAsTheApplicationDoes):
+     * NMAController then holds the tunnel coloring it looks up when built (NMAController 1812), as in the application,
+     * and a load's restore step runs to its end. For the tests whose load restores a mode selection.
+     */
+    static void installColouring(Class<?>... more) throws Exception {
+        TestWorkspace.colourAsTheApplicationDoes();
+        install(more);
+        Field held = NMAController.class.getDeclaredField("tunnelColorController");
+        held.setAccessible(true);
+        assertNotNull("NMAController holds no tunnel coloring", held.get(nma));
+    }
+
     static void uninstall() throws Exception {
         // a real correlation computation leaves its chart's dataset in the CORRELATION slot (onCorrelationsComputed,
         // ensureCleanDataset): the next class starts without it
