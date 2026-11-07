@@ -607,4 +607,42 @@ public class TrajectoryReopenRecordTest {
             RoundTrip.clearSession();
         }
     }
+
+    @Test
+    public void gCompressionIsLossless() throws Exception {
+        NMAConfiguration configuration = NMAConfiguration.getDefault();
+        Object setting = configuration.getParameter(NMAConfiguration.PARAM_COMPRESS_TRAJECTORIES);
+        File on = new File(RoundTrip.folder("reopen-record/g"), "g_on.cws");
+        File off = new File(RoundTrip.folder("reopen-record/g"), "g_off.cws");
+        Frames shown;
+        try {
+            Saved first = showAndSave("g", TrajectoryReopenRecordTest::oneMode, (s, r) -> {
+                otherSelection(s, r);
+                assertTrue("saved with the setting as it stands", save(on));
+                configuration.setParameter(NMAConfiguration.PARAM_COMPRESS_TRAJECTORIES, Boolean.FALSE);
+                assertTrue("saved with compression off", save(off));
+            });
+            shown = first.shown;
+        } finally {
+            configuration.setParameter(NMAConfiguration.PARAM_COMPRESS_TRAJECTORIES, setting);
+        }
+        String stateOn = state(on), stateOff = state(off);
+        record("g default setting=" + setting + " on: bytes=" + on.length() + " compressed="
+                + stateOn.contains("compressedAtomPositionsData") + " off: bytes=" + off.length()
+                + " compressed=" + stateOff.contains("compressedAtomPositionsData"));
+        assertEquals("the default is stored under its name", Boolean.TRUE, setting);
+        assertTrue("compressed by default", stateOn.contains("compressedAtomPositionsData"));
+        assertFalse("compressed by default", stateOn.contains("atomPositionsData"));
+        assertTrue("not compressed when off", stateOff.contains("atomPositionsData"));
+        Frames reopenedOn = frames(reopen(on, "reopen_g"));
+        NetworkFixture.close(RoundTrip.structure("reopen_g"));
+        Frames reopenedOff = frames(reopen(off, "reopen_g"));
+        NetworkFixture.close(RoundTrip.structure("reopen_g"));
+        record("g reopened: on frames=" + reopenedOn.count + " off frames=" + reopenedOff.count + " on bit-equal to shown=" + bitEqual(shown, reopenedOn) + " off bit-equal to shown="
+                + bitEqual(shown, reopenedOff) + " on bit-equal to off=" + bitEqual(reopenedOn, reopenedOff));
+        assertTrue("compressed: the frames shown, bit for bit", bitEqual(shown, reopenedOn));
+        assertTrue("uncompressed: the frames shown, bit for bit", bitEqual(shown, reopenedOff));
+        assertTrue("on and off: the same frames, bit for bit", bitEqual(reopenedOn, reopenedOff));
+        RoundTrip.clearSession();
+    }
 }

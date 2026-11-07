@@ -35056,7 +35056,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Almost always compress to save space
         Boolean compressTrajectories = Boolean.FALSE;
         try {
-            Object value = nmaConfiguration.getParameter("PARAM_COMPRESS_TRAJECTORIES");
+            Object value = nmaConfiguration.getParameter(NMAConfiguration.PARAM_COMPRESS_TRAJECTORIES);
             if (value != null) {
                 compressTrajectories = Boolean.valueOf(value.toString());
             }
