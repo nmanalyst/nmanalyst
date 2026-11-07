@@ -116,16 +116,28 @@ public final class ShownTrajectory {
         }
     }
 
-    /** Compares frames with the record's sample, every sampled atom of every frame. */
+    /** Compares saved frames with the record's sample, every sampled atom of every frame. */
     public Difference compare(AtomPositions positions) {
-        int frames = positions.getSnapshotCount();
-        if (frames != frameCount) {
-            return new Difference(Double.NaN, -1, -1, "the saved frames are " + frames + ", the record's " + frameCount);
+        List<List<Vector3f>> frames = new ArrayList<>(positions.getSnapshotCount());
+        for (int f = 0; f < positions.getSnapshotCount(); f++) {
+            frames.add(positions.getSnapshot(f));
         }
-        int atoms = frames == 0 ? 0 : positions.getSnapshot(0).size();
+        return compare(frames, "the saved frames");
+    }
+
+    /**
+     * Compares frames, each the positions of every atom by atom index (a rebuild's, before they are shown), with the
+     * record's sample, every sampled atom of every frame; what names them in a mismatch.
+     */
+    public Difference compare(List<List<Vector3f>> positions, String what) {
+        int frames = positions.size();
+        if (frames != frameCount) {
+            return new Difference(Double.NaN, -1, -1, what + " are " + frames + ", the record's " + frameCount);
+        }
+        int atoms = frames == 0 ? 0 : positions.get(0).size();
         int sampled = (atoms + sampleStep - 1) / sampleStep;
         if (sample.length != frames * sampled * 3) {
-            return new Difference(Double.NaN, -1, -1, "the saved frames hold " + atoms + " atoms, which the record's"
+            return new Difference(Double.NaN, -1, -1, what + " hold " + atoms + " atoms, which the record's"
                     + " sample does not fit (" + sample.length + " values, " + frames * sampled * 3 + " expected)");
         }
         int i = 0;
@@ -133,7 +145,11 @@ public final class ShownTrajectory {
         int atFrame = 0;
         int atAtom = 0;
         for (int f = 0; f < frames; f++) {
-            List<Vector3f> frame = positions.getSnapshot(f);
+            List<Vector3f> frame = positions.get(f);
+            if (frame.size() != atoms) {
+                return new Difference(Double.NaN, -1, -1, what + ": frame " + f + " holds " + frame.size()
+                        + " atoms, frame 0 " + atoms);
+            }
             for (int a = 0; a < atoms; a += sampleStep) {
                 Vector3f p = frame.get(a);
                 double dx = p.x - sample[i++];

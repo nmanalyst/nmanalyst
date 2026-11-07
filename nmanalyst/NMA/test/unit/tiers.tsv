@@ -39,3 +39,5 @@ cz.caver.nma.verify.NMAChartGoldenRegressionTest	slow
 cz.caver.nma.lining.PixelGridRecordTest#theLiningResiduesAreTheRecordedOnes	slow
 # slow: TrajectoryReopenRecordTest shows, saves and reopens trajectories on outp in fresh sessions.
 cz.caver.nma.workspace.TrajectoryReopenRecordTest	slow
+# slow: TrajectoryRebuildTest shows, saves and reopens trajectories on outp, rebuilding them from their records.
+cz.caver.nma.workspace.TrajectoryRebuildTest	slow

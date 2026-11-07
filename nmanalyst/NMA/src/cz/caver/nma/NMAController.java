@@ -1305,6 +1305,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, Object> reopenOutcomeByStruct = new ConcurrentHashMap<>();
     /** The outcome of a reopen that shows no trajectory for the structure. */
     private static final Object NOT_SHOWN_ON_REOPEN = new Object();
+    /** The outcome of a reopen whose trajectory is being rebuilt from its record, until it is shown or not. */
+    private static final Object REBUILDING_ON_REOPEN = new Object();
 
     private final Object correlationUpdateLock = new Object();
 
@@ -2802,6 +2804,209 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + ". No trajectory is shown; the combination's phases are kept.");
         shownTrajectoryByStruct.remove(structure);
         reopenOutcomeByStruct.put(structure, NOT_SHOWN_ON_REOPEN);
+    }
+
+    /**
+     * A reopen whose frames are not saved, or cannot be loaded, rebuilds its trajectory from the record of what was
+     * shown (rebuildFromRecord); a file saved before records shows none, and the log says why, as before.
+     */
+    private void rebuildFromRecordOrSayWhy(Structure structure, ModeTrajectory modeTraj,
+            StorableNMATrajectory storable, String why) {
+        ShownTrajectory record = ShownTrajectory.readFrom(storable);
+        if (record == null) {
+            notShownOnReopen(structure, why);
+            return;
+        }
+        rebuildFromRecord(structure, modeTraj, record, why);
+    }
+
+    /**
+     * Rebuilds a reopened trajectory from its record (T16): the sweep the screen uses (compTrajectoryUnified), with the
+     * record's modes in its order, its signs, amplitude, chains, side-chain span and frame count, on the structure's
+     * reference as base, on its own structure whatever is selected. It is a trajectory request like the screen's: the
+     * structure's request numbering, a handle every stop trigger cancels (a newer request, Cancel, the structure's
+     * removal, a workspace load, quitting), its safe points and showTrajectoryIfLatest; no structure lock is held. Its
+     * frames are compared with the record's sample before they are shown, and shown only within
+     * ShownTrajectory.REOPEN_TOLERANCE, with the record's labels; otherwise none is shown and the log says why.
+     */
+    private Promise<Void> rebuildFromRecord(Structure struct, ModeTrajectory given, ShownTrajectory record,
+            String why) {
+        // read by the load's last step (the labels): none until the rebuild is shown
+        reopenOutcomeByStruct.put(struct, REBUILDING_ON_REOPEN);
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(struct);
+        if (!nmaResult.isPresent()) {
+            rebuildNotShown(struct, why + "; there are no normal modes to rebuild it from");
+            return null;
+        }
+        Map<Integer, NMA> byNumber = new HashMap<>();
+        for (NMA nma : nmaResult.get().getNMAs().getNMAList()) {
+            byNumber.put(nma.getNumber() + 1, nma);
+        }
+        final LinkedHashSet<NMA> modes = new LinkedHashSet<>();
+        for (Integer number : record.modes) {
+            NMA nma = byNumber.get(number);
+            if (nma == null) {
+                rebuildNotShown(struct, why + "; its mode " + number + " is not among the structure's normal modes");
+                return null;
+            }
+            modes.add(nma);
+        }
+        List<Chain> chains = new ArrayList<>();
+        for (String id : record.chains) {
+            Chain chain = struct.getChain(id);
+            if (chain == null) {
+                rebuildNotShown(struct, why + "; its chain " + id + " is not in the structure");
+                return null;
+            }
+            chains.add(chain);
+        }
+        ModeTrajectory found = given != null ? given : getLatestActiveModeTrajectoryByStruct(struct);
+        if (found == null) {
+            found = new ModeTrajectory.Builder(struct, null).chains(chains).amplitude(record.amplitude).build();
+            addActiveModeTrajectorySet(struct, found);
+        } else if (!found.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList())
+                .equals(record.chains)) {
+            // the reopened trajectory's chains are its record's
+            found.setChains(chains);
+        }
+        final ModeTrajectory sweep = found;
+        if (record.trajRangeNegPos != sweep.getTrajRangeNegPos()) {
+            rebuildNotShown(struct, why + "; its record's frame range " + record.trajRangeNegPos
+                    + " is not the sweep's " + sweep.getTrajRangeNegPos());
+            return null;
+        }
+        // the base is the structure's reference, as a request from the screen takes it; the rest is the record's
+        final ModeTrajectory.RequestInputs inputs = new ModeTrajectory.RequestInputs(record.signs,
+                requestInputs(struct, null, false).initialSnapshotId, record.amplitude, record.sideChainSpan);
+        final List<Integer> context = reopenedLabels(record, nmaResult);
+
+        CompletableFuture<?> existingTask = activeTrajectoryTasks.get(struct);
+        if (existingTask != null && !existingTask.isDone()) {
+            existingTask.cancel(true);
+        }
+        final long request = trajectoryRequests.incrementAndGet();
+        latestTrajectoryRequestByStruct.put(struct, request);
+        final ComputationHandle handle = computationRegistry.startComputation("Trajectory", struct).stopOnEveryTrigger();
+        final CancellationToken token = handle.getToken();
+        final RunningWork work = new RunningWork(handle);
+        // the structure's trajectory still working is superseded, and this one waits for its end
+        final RunningWork previous = trajectoryWorkByStruct.put(struct, work);
+        if (previous != null) {
+            previous.handle.cancel("superseded by a newer trajectory request");
+        }
+        // set by the worker when it starts, or by the waiter for a run cancelled before it started
+        final AtomicBoolean started = new AtomicBoolean(false);
+        final CompletableFuture<Void> currentTask = new CompletableFuture<>();
+        activeTrajectoryTasks.put(struct, currentTask);
+        computationInProgress.add(struct);
+        LOG_NMA.info("Rebuilding the trajectory of " + struct.getName() + " from its record (" + why + "): modes "
+                + record.signedModes() + ", amplitude " + record.amplitude + ", chains " + record.chains
+                + ", side-chain span " + record.sideChainSpan + ", base frame " + inputs.initialSnapshotId);
+
+        ListenableRunnable runnable = new ListenableRunnable(1) {
+            @Override
+            public void run() throws Exception {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
+                try {
+                    try {
+                        waitForStoppedWork(previous, token, struct, "trajectory");
+                    } catch (CancellationException stopped) {
+                        // ends below
+                    }
+                    // before the sweep: a test may hold the run here
+                    SafePoints.pass("rebuild.start", struct.getName());
+                    stopTrajectoryIfCancelled(token, "rebuild.start", struct);
+                    EDTStructureModifier.TrajectoryModificationResult result
+                            = sweep.compTrajectoryUnified(modes, this::progress, token, inputs);
+                    stopTrajectoryIfCancelled(token, "rebuild.after-sweep", struct);
+                    // checked against the record before it is shown
+                    ShownTrajectory.Difference difference = record.compare(result.getSnapshots(), "the rebuilt frames");
+                    if (!difference.within(ShownTrajectory.REOPEN_TOLERANCE)) {
+                        rebuildNotShown(struct, "its rebuild differs from the record of what was shown (" + difference
+                                + ", limit " + ShownTrajectory.REOPEN_TOLERANCE + " A)");
+                    } else {
+                        // after the last check, before the apply is posted: a test may hold the run here
+                        SafePoints.pass("rebuild.before-apply", struct.getName());
+                        if (showTrajectoryIfLatest(struct, request, token, result, sweep, context,
+                                () -> reopenOutcomeByStruct.replace(struct, REBUILDING_ON_REOPEN, record),
+                                record.button)) {
+                            LOG_NMA.info("Trajectory of " + struct.getName() + " rebuilt from its record and shown ("
+                                    + difference + ", limit " + ShownTrajectory.REOPEN_TOLERANCE + " A)");
+                            SwingUtilities.invokeLater(() -> {
+                                DynamicsController dynamicsController = Lookup.getDefault().lookup(DynamicsController.class);
+                                if (dynamicsController != null && struct.isDynamic()) {
+                                    dynamicsController.setStructure(struct);
+                                }
+                                RenderingRefresher.requestRefresh();
+                            });
+                        } else {
+                            // not shown: no longer the latest request, stopped, or its structure removed
+                            if (!token.isCancelled()) {
+                                handle.cancel("no longer the structure's latest trajectory request");
+                            }
+                            stopTrajectoryIfCancelled(token, "rebuild.not-shown", struct);
+                        }
+                    }
+                    currentTask.complete(null);
+                } catch (CancellationException stopped) {
+                    // no longer wanted: it ends at this safe point, its frames and their labels not shown
+                    logStopped("trajectory", struct, token);
+                    rebuildNotShown(struct, "its rebuild was stopped (" + token.getCancellationReason() + ")");
+                    currentTask.complete(null);
+                } catch (Exception ex) {
+                    if (token.isCancelled()) {
+                        // a failure after the stop, of what the stop cleared: the stop's own end
+                        logStopped("trajectory", struct, token);
+                        rebuildNotShown(struct, "its rebuild was stopped (" + token.getCancellationReason() + ")");
+                        currentTask.complete(null);
+                        return;
+                    }
+                    LOG_NMA.error("Error rebuilding the trajectory of " + struct.getName() + " from its record", ex);
+                    rebuildNotShown(struct, "its rebuild failed (" + ex + ")");
+                    currentTask.completeExceptionally(ex);
+                    throw ex;
+                } finally {
+                    // this run's entries only: a newer request's stay
+                    activeTrajectoryTasks.remove(struct, currentTask);
+                    if (!activeTrajectoryTasks.containsKey(struct)) {
+                        computationInProgress.remove(struct);
+                    }
+                    endWork(trajectoryWorkByStruct, struct, work);
+                }
+            }
+        };
+        Promise<List<Void>> promise = trajControler.runAsyncTask("rebuild trajectory", runnable);
+        handle.setPromise(promise);
+        work.track(promise, runningWorkByPromise);
+        promise.whenComplete((r, e) -> {
+            if (token.isCancelled()) {
+                if (started.compareAndSet(false, true)) {
+                    // cancelled before its worker started: it never runs
+                    rebuildNotShown(struct, "its rebuild was stopped (" + token.getCancellationReason() + ")");
+                    activeTrajectoryTasks.remove(struct, currentTask);
+                    if (!activeTrajectoryTasks.containsKey(struct)) {
+                        computationInProgress.remove(struct);
+                    }
+                    endWork(trajectoryWorkByStruct, struct, work);
+                } else {
+                    work.showStopping("trajectory of " + struct.getName());
+                }
+            }
+        });
+        return promise.thenApply(r -> null);
+    }
+
+    /**
+     * A rebuild from the record that is not shown (off its record, stopped or failed) says why; the reopened
+     * trajectory's labels show none, and the combination's phases stay as loaded.
+     */
+    private void rebuildNotShown(Structure structure, String why) {
+        LOG_NMA.warn("Trajectory of " + structure.getName() + " not shown on reopen: " + why
+                + ". Its rebuild is not shown; the combination's phases are kept.");
+        // read by the load's last step, unless it has run: it then left no labels for the rebuild
+        reopenOutcomeByStruct.replace(structure, REBUILDING_ON_REOPEN, NOT_SHOWN_ON_REOPEN);
     }
 
     /** The record of what the structure's trajectory shows, or null. */
@@ -35111,9 +35316,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param trajectory The stored trajectory parameters
      */
     private void scheduleTrajectoryRecomputation(Structure structure, StorableNMATrajectory trajectory) {
-        // a rebuild (after a memory error, or the large-trajectory dialog's Recompute) would show another trajectory
-        // than the one saved: none is shown for now
-        notShownOnReopen(structure, "a rebuild was asked (after a memory error, or the dialog's Recompute)");
+        // after a memory error, or the large-trajectory dialog's Recompute: rebuilt from the record of what was shown,
+        // on its own structure whatever is selected (none without a record)
+        rebuildFromRecordOrSayWhy(structure, null, trajectory,
+                "a rebuild was asked (after a memory error, or the dialog's Recompute)");
     }
 
     /**
@@ -39459,6 +39665,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Verify trajectory data integrity
         if (!verifyTrajectoryData(structure, storableTrajectory)) {
             LOG_NMA.error("Trajectory data verification failed for: " + structureName);
+            if (ShownTrajectory.readFrom(storableTrajectory) != null) {
+                // its saved frames cannot be read: rebuilt from the record of what was shown
+                rebuildFromRecordOrSayWhy(structure, modeTrajForThisLoad, storableTrajectory,
+                        "its saved frames cannot be read");
+                return Promises.success(null);
+            }
             setTrajectoryComputationState(structure, ComputationState.FAILED);
             return Promises.failure(new IllegalStateException("Invalid trajectory data for " + structureName));
         }
@@ -39485,8 +39697,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     updateTrajectoryProcessingUI(structure, shouldRecompute);
 
                     if (shouldRecompute) {
-                        // a rebuild would show another trajectory than the one saved: none is shown for now
-                        notShownOnReopen(structure, storableTrajectory.persistAtomPositions
+                        // rebuilt from the record of what was shown, shown only if it matches it (none without one)
+                        rebuildFromRecordOrSayWhy(structure, modeTrajForThisLoad, storableTrajectory,
+                                storableTrajectory.persistAtomPositions
                                 ? "a memory estimate asks to rebuild it instead of loading its saved frames"
                                 : "its frames were not saved (above the atom limit), so it would be rebuilt");
                         status.markCompleted();
@@ -39563,7 +39776,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
                         } catch (Exception retryEx) {
                             LOG_NMA.error("Recovery attempt failed", retryEx);
-                            future.completeExceptionally(retryEx);
+                            if (ShownTrajectory.readFrom(storableTrajectory) != null) {
+                                // its saved frames cannot be read: rebuilt from the record of what was shown
+                                rebuildFromRecordOrSayWhy(structure, modeTrajForThisLoad, storableTrajectory,
+                                        "its saved frames cannot be read");
+                                future.complete(null);
+                            } else {
+                                future.completeExceptionally(retryEx);
+                            }
                         }
                     } else {
                         LOG_NMA.error("Error during workspace trajectory processing for: " + structureName, e);
@@ -41785,7 +42005,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // the labels of a reopened trajectory are the ones shown when it was saved (its record), and none
                 // when the reopen shows no trajectory; without a record they name the restored selection, as before
                 Object reopened = reopenOutcomeByStruct.remove(structure);
-                if (reopened == NOT_SHOWN_ON_REOPEN) {
+                if (reopened == NOT_SHOWN_ON_REOPEN || reopened == REBUILDING_ON_REOPEN) {
+                    // none shown, or not yet: a rebuild from the record sets its labels when it is shown
                     removeActiveTrajectoryModes(structure);
                 } else if (reopened instanceof ShownTrajectory) {
                     setActiveTrajectoryModes(structure, reopenedLabels((ShownTrajectory) reopened, nmaResult));

@@ -702,15 +702,27 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return shownSweepRecord;
     }
 
-    /** A trajectory request's own inputs: the phases of its signs (null: unsigned) and its initial snapshot id. */
+    /**
+     * A trajectory request's own inputs: the phases of its signs (null: unsigned) and its initial snapshot id; for a
+     * rebuild from a saved record, also its amplitude and side-chain span (null: the trajectory's own, as a request
+     * from the screen takes them).
+     */
     public static final class RequestInputs {
 
         public final List<Float> phases;
         public final int initialSnapshotId;
+        public final Float amplitude;
+        public final Integer sideChainSpan;
 
         public RequestInputs(List<Float> phases, int initialSnapshotId) {
+            this(phases, initialSnapshotId, null, null);
+        }
+
+        public RequestInputs(List<Float> phases, int initialSnapshotId, Float amplitude, Integer sideChainSpan) {
             this.phases = phases == null ? null : java.util.Collections.unmodifiableList(new ArrayList<>(phases));
             this.initialSnapshotId = initialSnapshotId;
+            this.amplitude = amplitude;
+            this.sideChainSpan = sideChainSpan;
         }
     }
 
@@ -718,6 +730,18 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private int initialSnapshotId() {
         RequestInputs inputs = sweepInputs;
         return inputs != null ? inputs.initialSnapshotId : nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+    }
+
+    /** The running request's own amplitude (a rebuild's), or the trajectory's sweep amplitude. */
+    private float requestAmplitude() {
+        RequestInputs inputs = sweepInputs;
+        return inputs != null && inputs.amplitude != null ? inputs.amplitude : effectiveSweepAmplitude();
+    }
+
+    /** The running request's own side-chain span (a rebuild's), or the trajectory span set from the screen. */
+    private int requestSideChainSpan() {
+        RequestInputs inputs = sweepInputs;
+        return inputs != null && inputs.sideChainSpan != null ? inputs.sideChainSpan : getTrajectoryNeighborSpan();
     }
 
     /** The complete sweep's frame maps become the trajectory's, when its frames are shown. */
@@ -788,7 +812,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // SNMV chart and the CNMV cells were computed at, and it is part of the
         // chart cache identity via TunnelChartResult. Conformer generation must not
         // be able to invalidate the chart the column was chosen from.
-        final float sweepAmplitude = effectiveSweepAmplitude();
+        final float sweepAmplitude = requestAmplitude();
 
         DoubleStream coeffListNeg = DoubleStream.iterate(-sweepAmplitude,
                 i -> i + (sweepAmplitude / (this.trajRangeNegPos / 2.)))
@@ -970,7 +994,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                             this.amplitude / Math.sqrt(orderedModes.size()))
                     + " trajectoryAmplitude=" + sweepAmplitude
                     + " trajectoryAmplitudeSource="
-                    + (this.conformerAmplitude != null ? "CNMV conformer control" : "screening (fallback)")
+                    + (inputs != null && inputs.amplitude != null ? "the reopened record"
+                            : this.conformerAmplitude != null ? "CNMV conformer control" : "screening (fallback)")
                     + String.format(" K_PREDICTED=%.6f", k)
                     + String.format(" rmsdAtFullAmplitude_PREDICTED=%.4f", sweepAmplitude * k)
                     + " forwardFrames=" + coeffArray.length
@@ -984,7 +1009,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     // diverge within a session. trajectorySpan governs THIS conformer's
                     // side-chain reconstruction; kabschSpan governs the chart's. A
                     // conformer is not reproducible without both.
-                    + " trajectorySpan=" + getTrajectoryNeighborSpan()
+                    + " trajectorySpan=" + requestSideChainSpan()
                     + " kabschSpan=" + getKabschNeighborSpan());
         } catch (RuntimeException ex) {
             log.warn("[CONFORMER_PROVENANCE] not computed: " + ex);
@@ -1062,7 +1087,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
             try {
                 currSnapTransMap = this.rebuildSCKabsch(
-                        currSnapMap, calphaAtomsByChain, getTrajectoryNeighborSpan());
+                        currSnapMap, calphaAtomsByChain, requestSideChainSpan());
                 /*if (nmaController.isScRebuildReworkedKonradQuaternion()) {
                     currSnapTransMap = this.rebuildSCReloadedRMSReworked(
                             currSnapMap, calphaAtomsByChain, 1, 1);
@@ -1215,7 +1240,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     + " tunnel=" + (this.tunnel == null ? "none" : this.tunnel.getName())
                     // Named to match [CONFORMER_PROVENANCE]. This is the amplitude the
                     // sweep ran at, never the screening amplitude.
-                    + " trajectoryAmplitude=" + effectiveSweepAmplitude()
+                    + " trajectoryAmplitude=" + sweepAmplitude
                     + " intendedFrames=" + coeffArray.length
                     + " achievedFrames=" + successfulCoeffs.size()
                     + " skipped=" + skippedSnapshots.get()
@@ -1258,7 +1283,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     frameCoefficients.add(successfulCoeffs.get(i).floatValue());
                 }
             }
-            pendingSweepRecord = new SweepRecord(frameCoefficients, sweepAmplitude, getTrajectoryNeighborSpan(), mainindex);
+            pendingSweepRecord = new SweepRecord(frameCoefficients, sweepAmplitude, requestSideChainSpan(), mainindex);
         }
         return new EDTStructureModifier.TrajectoryModificationResult(
                 allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot,
