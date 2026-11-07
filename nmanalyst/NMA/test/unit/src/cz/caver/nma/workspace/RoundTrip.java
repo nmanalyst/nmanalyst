@@ -9,6 +9,8 @@ import com.caversoft.loader.util.ManifestManager;
 import com.caversoft.loader.util.PathResolutionEngine;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
+import com.caversoft.structure.dynamics.DynamicsController;
+import com.caversoft.structure.dynamics.DynamicsListener;
 import cz.caver.nma.StubWindowManager;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.awt.Dialog;
@@ -148,6 +150,15 @@ final class RoundTrip {
             Field f = WorkspaceControllerImpl.class.getDeclaredField(name);
             f.setAccessible(true);
             ((List<?>) f.get(workspace)).removeIf(l -> l != loader);
+        }
+        // The renderer's listeners on the dynamics controller (RenderManager, LSMSurfaceManager), built half in some test
+        // JVMs and not in others, fail on its every event; a trajectory's save stops its playback, which tells them, so
+        // that save failed in the JVMs that built them (B2b-6c).
+        DynamicsController dynamics = Lookup.getDefault().lookup(DynamicsController.class);
+        if (dynamics != null) {
+            for (DynamicsListener l : new ArrayList<>(dynamics.getSpecificListeners(DynamicsListener.class))) {
+                dynamics.removeListener(l);
+            }
         }
     }
 
