@@ -13,6 +13,8 @@ cz.caver.nma.workspace.StopWorkTest	timing
 # timing: the worker ends within 500 ms of the pool being free; 2 s.
 cz.caver.nma.workspace.ModeLoadSetupStopTest	timing
 
+# slow: WorkspaceOpensTest opens copies of the SI workspaces (and the frozen one when named), about 7 s each.
+cz.caver.nma.workspace.WorkspaceOpensTest	slow
 # slow: StopWorkTest's four sweeps, 36 to 92 s each (220 s together).
 cz.caver.nma.workspace.StopWorkTest#s1SweepModesStructureRemoved	slow
 cz.caver.nma.workspace.StopWorkTest#s2SweepModesCancel	slow
