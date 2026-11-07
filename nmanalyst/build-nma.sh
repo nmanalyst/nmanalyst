@@ -42,6 +42,8 @@
 # A class named in the timing tier then runs alone, as the timing tier does.
 # NMA_SI_WORKSPACES names the folder holding the three Supporting Information workspaces that CorpusAndSiFilesTest
 # reads; unset, that test skips, or fails under NMA_CORPUS_REQUIRED.
+# NMA_FROZEN_WORKSPACE names the frozen workspace file that WorkspaceOpensTest copies into its test home and opens;
+# unset, that test skips, or fails under NMA_CORPUS_REQUIRED.
 # No test runs unless the module build and the test-source compile both exit 0 and no NMA class file is older
 # than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, round,
 # clean or dirty tree) to the ledger NMA_LEDGER when it is set and that file exists; NMA_ROUND names the round in
@@ -398,6 +400,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # CorpusAndSiFilesTest reads the Supporting Information workspaces only from the folder NMA_SI_WORKSPACES names.
   if [ -n "${NMA_SI_WORKSPACES:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.si.workspaces=$(topath "$NMA_SI_WORKSPACES")")
+  fi
+  # WorkspaceOpensTest copies the frozen workspace only from the file NMA_FROZEN_WORKSPACE names.
+  if [ -n "${NMA_FROZEN_WORKSPACE:-}" ]; then
+    TEST_JVM_ARGS+=("-Dnma.frozen.workspace=$(topath "$NMA_FROZEN_WORKSPACE")")
   fi
   # ReleaseSystemFilesystemTest reads build/cluster with release-config/ laid over it, as
   # build-zip and build-mac lay it out. RELEASE_CLUSTER points it at a packaged artifact's

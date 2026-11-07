@@ -31,7 +31,7 @@ import static org.junit.Assume.assumeTrue;
  * start (TestWorkspace.registerAsTheApplicationDoes); without them, every workspace the application saved fails here.
  * The SI files come from the folder NMA_SI_WORKSPACES names (unset: the class skips, or fails under
  * NMA_CORPUS_REQUIRED, as CorpusAndSiFilesTest); the frozen workspace from the file NMA_FROZEN_WORKSPACE names
- * (system property nma.frozen.workspace or the environment; unset: that test skips).
+ * (build-nma.sh hands it on as nma.frozen.workspace; unset, that test skips, or fails under NMA_CORPUS_REQUIRED).
  *
  * @author Pierre Bedoucha
  */
@@ -249,13 +249,20 @@ public class WorkspaceOpensTest {
         assertOpens(siFile("Figure-S1-2_"), "1Z8O", 3515);
     }
 
-    /** The frozen workspace (the frozen set's copy), named by NMA_FROZEN_WORKSPACE; unset, this test skips. */
+    /**
+     * The frozen workspace (the frozen set's copy), the file NMA_FROZEN_WORKSPACE names (build-nma.sh hands it on as
+     * nma.frozen.workspace); unset or absent, this test skips, or fails under NMA_CORPUS_REQUIRED, as the SI files.
+     */
     @Test
     public void frozenWorkspaceOpens() throws Exception {
         String named = System.getProperty("nma.frozen.workspace", System.getenv("NMA_FROZEN_WORKSPACE"));
-        assumeTrue("NMA_FROZEN_WORKSPACE is not set", named != null && !named.isEmpty());
-        File file = new File(named);
-        assertTrue("no frozen workspace at " + file, file.isFile());
+        File file = named == null || named.isEmpty() ? null : new File(named);
+        boolean present = file != null && file.isFile();
+        String absent = file == null ? "NMA_FROZEN_WORKSPACE is not set" : "no frozen workspace at " + file;
+        if (Boolean.getBoolean("nma.batch.required")) {
+            assertTrue(absent, present);
+        }
+        assumeTrue(absent, present);
         assertOpens(file, "outp", 3173);
     }
 }
