@@ -146,8 +146,9 @@ public class StorableNMATrajectory implements Serializable {
     @XStreamAlias("shownSampleStep")
     public Integer shownSampleStep;
 
+    // floats, as the frames are: a byte array comes back empty from a workspace load (its array converter reads none)
     @XStreamAlias("shownSample")
-    public byte[] shownSample;
+    public List<Float> shownSample;
 
     /**
      * Default constructor for deserialization

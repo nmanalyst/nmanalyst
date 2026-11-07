@@ -1,7 +1,6 @@
 package cz.caver.nma;
 
 import com.caversoft.structure.tertiary.AtomPositions;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -38,12 +37,12 @@ public final class ShownTrajectory {
     public final int nmaResultId;
     public final int initialSnapshotId;
     public final int sampleStep;
-    /** frameCount x sampled atoms x (x, y, z), floats, big-endian. */
-    private final byte[] sample;
+    /** frameCount x sampled atoms x (x, y, z). */
+    private final float[] sample;
 
     public ShownTrajectory(String button, List<Integer> modes, List<Float> signs, float amplitude, int trajRangeNegPos,
             List<String> chains, int sideChainSpan, List<Float> coefficients, int nmaResultId, int initialSnapshotId,
-            int sampleStep, int frameCount, byte[] sample) {
+            int sampleStep, int frameCount, float[] sample) {
         this.button = button;
         this.modes = Collections.unmodifiableList(new ArrayList<>(modes));
         this.signs = Collections.unmodifiableList(new ArrayList<>(signs));
@@ -60,22 +59,25 @@ public final class ShownTrajectory {
     }
 
     /** The sample of every frame: the positions of every step-th atom by atom index, the first included. */
-    public static byte[] sample(AtomPositions positions, int step) {
+    public static float[] sample(AtomPositions positions, int step) {
         int frames = positions.getSnapshotCount();
         int atoms = frames == 0 ? 0 : positions.getSnapshot(0).size();
         int sampled = (atoms + step - 1) / step;
-        ByteBuffer buffer = ByteBuffer.allocate(frames * sampled * 3 * Float.BYTES);
+        float[] out = new float[frames * sampled * 3];
+        int i = 0;
         for (int f = 0; f < frames; f++) {
             List<Vector3f> frame = positions.getSnapshot(f);
             for (int a = 0; a < atoms; a += step) {
                 Vector3f p = frame.get(a);
-                buffer.putFloat(p.x).putFloat(p.y).putFloat(p.z);
+                out[i++] = p.x;
+                out[i++] = p.y;
+                out[i++] = p.z;
             }
         }
-        return buffer.array();
+        return out;
     }
 
-    public byte[] getSample() {
+    public float[] getSample() {
         return sample.clone();
     }
 
@@ -122,11 +124,11 @@ public final class ShownTrajectory {
         }
         int atoms = frames == 0 ? 0 : positions.getSnapshot(0).size();
         int sampled = (atoms + sampleStep - 1) / sampleStep;
-        if (sample.length != frames * sampled * 3 * Float.BYTES) {
-            return new Difference(Double.NaN, -1, -1, "the saved frames hold " + atoms
-                    + " atoms, which the record's sample does not fit");
+        if (sample.length != frames * sampled * 3) {
+            return new Difference(Double.NaN, -1, -1, "the saved frames hold " + atoms + " atoms, which the record's"
+                    + " sample does not fit (" + sample.length + " values, " + frames * sampled * 3 + " expected)");
         }
-        ByteBuffer buffer = ByteBuffer.wrap(sample);
+        int i = 0;
         double largest = 0;
         int atFrame = 0;
         int atAtom = 0;
@@ -134,9 +136,9 @@ public final class ShownTrajectory {
             List<Vector3f> frame = positions.getSnapshot(f);
             for (int a = 0; a < atoms; a += sampleStep) {
                 Vector3f p = frame.get(a);
-                double dx = p.x - buffer.getFloat();
-                double dy = p.y - buffer.getFloat();
-                double dz = p.z - buffer.getFloat();
+                double dx = p.x - sample[i++];
+                double dy = p.y - sample[i++];
+                double dz = p.z - sample[i++];
                 double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
                 if (!(d <= largest)) {
                     largest = d;
@@ -162,7 +164,10 @@ public final class ShownTrajectory {
         trajectory.shownNmaResultId = nmaResultId;
         trajectory.shownInitialSnapshotId = initialSnapshotId;
         trajectory.shownSampleStep = sampleStep;
-        trajectory.shownSample = sample.clone();
+        trajectory.shownSample = new ArrayList<>(sample.length);
+        for (float value : sample) {
+            trajectory.shownSample.add(value);
+        }
     }
 
     /** The record a saved trajectory carries, or null (a file saved before records, or an incomplete one). */
@@ -174,8 +179,16 @@ public final class ShownTrajectory {
                 || t.shownSample == null) {
             return null;
         }
+        float[] sample = new float[t.shownSample.size()];
+        for (int i = 0; i < sample.length; i++) {
+            Float value = t.shownSample.get(i);
+            if (value == null) {
+                return null;
+            }
+            sample[i] = value;
+        }
         return new ShownTrajectory(t.shownBy, t.shownModes, t.shownSigns, t.shownAmplitude, t.shownTrajRangeNegPos,
                 t.shownChains, t.shownSideChainSpan, t.shownCoefficients, t.shownNmaResultId, t.shownInitialSnapshotId,
-                t.shownSampleStep, t.shownFrameCount, t.shownSample);
+                t.shownSampleStep, t.shownFrameCount, sample);
     }
 }

@@ -2790,6 +2790,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 positions.getSnapshotCount(), ShownTrajectory.sample(positions, ShownTrajectory.SAMPLE_STEP)));
     }
 
+    /** A reopen that shows no trajectory for the structure says why; the combination's phases stay as loaded. */
+    private void notShownOnReopen(Structure structure, String why) {
+        LOG_NMA.warn("Trajectory of " + structure.getName() + " not shown on reopen: " + why
+                + ". No trajectory is shown; the combination's phases are kept.");
+        shownTrajectoryByStruct.remove(structure);
+        reopenOutcomeByStruct.put(structure, NOT_SHOWN_ON_REOPEN);
+    }
+
     /** The record of what the structure's trajectory shows, or null. */
     public ShownTrajectory getShownTrajectory(Structure structure) {
         return shownTrajectoryByStruct.get(structure);
@@ -34568,6 +34576,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             ShownTrajectory shown = ShownTrajectory.readFrom(storableTrajectory);
+            if (shown != null) {
+                // saved frames are shown only if they match the record of what was shown
+                ShownTrajectory.Difference difference = shown.compare(positions);
+                if (!difference.within(ShownTrajectory.REOPEN_TOLERANCE)) {
+                    notShownOnReopen(structure, "its saved frames differ from the record of what was shown ("
+                            + difference + ", limit " + ShownTrajectory.REOPEN_TOLERANCE + " A)");
+                    return;
+                }
+            }
             // The C-alpha base is the structure as loaded: fill it before the trajectory replaces its positions, so a
             // concurrent fill (the SNMV file load) always reads the loaded store.
             getInitialPositionMapByStruct(structure, getActiveInitialStructureSnapshotIdByStruct(structure));
@@ -34642,6 +34659,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @throws IncompleteDataException If required data is missing
      * @throws InterruptedException If the process is interrupted
      */
+    // No caller since B2b-6b (a reopen that would rebuild shows none); B2b-6c replaces it with the screen's own sweep.
     private boolean computeTrajectory(Structure structure, List<NMA> activeModes,
             float amplitude, int trajRangeNegPos)
             throws IOException, IncompleteDataException, InterruptedException {
@@ -35087,128 +35105,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param trajectory The stored trajectory parameters
      */
     private void scheduleTrajectoryRecomputation(Structure structure, StorableNMATrajectory trajectory) {
-        // Create a runnable task for recomputation
-        Runnable recomputeTask = () -> {
-            try {
-                LOG_NMA.info("Recomputing trajectory for structure: " + structure.getName());
-
-                // Set structure state for computation
-                structureController.lockStructureWrite(structure);
-
-                try {
-                    // Find or create ModeTrajectory for this structure
-                    ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
-                    if (modeTraj == null) {
-
-                        float amplitude = 0.0f;
-                        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                        if (ntc != null) {
-                            amplitude = ntc.getAmplitudeSliderValue();
-                        }
-
-                        modeTraj = new ModeTrajectory.Builder(structure, getActiveTunnelByStruct(structure))
-                                .chains(getActiveChainListByStruct(structure))
-                                .amplitude(amplitude)
-                                .build();
-                        addActiveModeTrajectorySet(structure, modeTraj);
-                    }
-
-                    // Set properties from stored trajectory
-                    modeTraj.setAmplitude(trajectory.amplitude);
-                    modeTraj.setTrajRange(trajectory.trajRangeNegPos);
-
-                    // Determine active modes/combinations for computation
-                    boolean computed = false;
-
-                    // Try with active mode first
-                    if (getActiveModeByStruct(structure) != null) {
-                        // Compute single mode trajectory
-                        LOG_NMA.info("Computing single mode trajectory for " + structure.getName());
-                        computed = !computeSingle(modeTraj, getActiveModeByStruct(structure), null);
-                    } // If no active mode, try with active combination
-                    else if (getActiveCombinationByStruct(structure) != null) {
-                        // Compute combined mode trajectory
-                        LOG_NMA.info("Computing combined mode trajectory for " + structure.getName());
-                        computed = !computeCombine(modeTraj, null);
-                    } // If neither exists, try to restore from active trajectory modes
-                    else if (trajectory.activeTrajectoryModes != null && !trajectory.activeTrajectoryModes.isEmpty()) {
-                        LOG_NMA.info("Attempting to restore from active trajectory modes");
-
-                        // Try to find modes corresponding to stored mode numbers
-                        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
-                        if (nmaResult.isPresent()) {
-                            /* List<NMA> modes = nmaResult.get().getNMAs().getNMAList().stream()
-                            .filter(mode -> {
-                            String modeNumberStr = String.valueOf(mode.getNumber() + 1);
-                            // This pattern looks for the exact number surrounded by non-digit characters or string boundaries
-                            Pattern pattern = Pattern.compile("(^|\\D)" + modeNumberStr + "(\\D|$)");
-                            Matcher matcher = pattern.matcher(trajectory.activeTrajectoryModes);
-                            return matcher.find();
-                            })
-                            .collect(Collectors.toList());*/
-                            List<NMA> modes = nmaResult.get().getNMAs().getNMAList().stream()
-                                    .filter(mode -> trajectory.activeTrajectoryModes.contains(mode.getNumber() + 1))
-                                    .collect(Collectors.toList());
-
-                            if (!modes.isEmpty()) {
-                                // If only one mode, set as active mode
-                                if (modes.size() == 1) {
-                                    setActiveModeByStruct(structure, modes.get(0), true);
-                                    computed = !computeSingle(modeTraj, modes.get(0), null);
-                                } else {
-                                    // Otherwise create a combination
-                                    addModeInActiveCombinationOrCreate(structure, modes);
-                                    computed = !computeCombine(modeTraj, null);
-                                }
-                            }
-                        }
-                    }
-
-                    // If computation was successful
-                    if (computed) {
-                        // Set source files
-                        List<File> sources = trajectory.generateSourceFiles();
-                        structure.setSources(sources);
-
-                        // Set initial snapshot ID
-                        activeInitialStructureSnapshotIdMapByStruct.put(structure, trajectory.initialSnapshotId);
-
-                        // Update the structure to notify visualization components
-                        structureController.updateStructure(structure);
-
-                        LOG_NMA.info("Trajectory recomputation completed for: " + structure.getName());
-                    } else {
-                        LOG_NMA.warn("Failed to compute trajectory for " + structure.getName());
-                    }
-
-                } finally {
-                    structureController.unlockStructureWrite(structure);
-                }
-
-                // Update related visualizations
-                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    RenderingRefresher.requestRefresh();
-
-                    // Notify user of completion
-                    StatusDisplayer.getDefault().setStatusText(
-                            "Trajectory recomputation completed for " + structure.getName());
-                });
-
-            } catch (Exception ex) {
-                LOG_NMA.error("Error recomputing trajectory for " + structure.getName(), ex);
-
-                // Notify user of error
-                WindowManager.getDefault().invokeWhenUIReady(() -> {
-                    Dialogs.showMessageDialog(
-                            "Error recomputing trajectory for " + structure.getName() + ": " + ex.getMessage(),
-                            "Trajectory Recomputation Error",
-                            NotifyDescriptor.ERROR_MESSAGE);
-                });
-            }
-        };
-
-        // Schedule the task for async execution
-        RequestProcessor.getDefault().post(recomputeTask);
+        // a rebuild (after a memory error, or the large-trajectory dialog's Recompute) would show another trajectory
+        // than the one saved: none is shown for now
+        notShownOnReopen(structure, "a rebuild was asked (after a memory error, or the dialog's Recompute)");
     }
 
     /**
@@ -39580,59 +39479,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     updateTrajectoryProcessingUI(structure, shouldRecompute);
 
                     if (shouldRecompute) {
-                        LOG_NMA.info("Recomputing trajectory for (Workspace Load): " + structureName);
-                        status.startProcessing(true, 0);
-                        List<NMA> activeModes = findActiveModesFromTrajectory(structure, storableTrajectory); // Needs Stored NMA numbers
-                        if (activeModes.isEmpty() && nmaResultOpt.isPresent()) {
-                            LOG_NMA.warn("No specific active modes found from storableTrajectory for recomputation of " + structureName + ". Will attempt to use all modes from NMAResult.");
-                            // Fallback: if storableTrajectory didn't persist active modes, use all from NMAResult (or a default set)
-                            // This part needs to be robust. For now, assuming findActiveModesFromTrajectory can handle it.
-                            // If it returns empty and NMAResult is present, it implies storableTrajectory might be missing mode numbers.
-                            // For now, if activeModes is empty, we might have to fail or use a default.
-                            if (nmaResultOpt.get().getNMAs().getNMAList() != null && !nmaResultOpt.get().getNMAs().getNMAList().isEmpty()) {
-                                activeModes.addAll(nmaResultOpt.get().getNMAs().getNMAList().subList(7, 34)); // -- Example: use all modes 7 to 33
-                                LOG_NMA.info("Using all " + activeModes.size() + " modes from NMAResult for recomputation of " + structureName);
-                            } else {
-                                LOG_NMA.error("No active modes in storableTrajectory and no modes in NMAResult for " + structureName + ". Cannot recompute.");
-                                future.completeExceptionally(new IllegalStateException("No modes available for trajectory recomputation: " + structureName));
-                                return;
-                            }
-                        } else if (activeModes.isEmpty() && !nmaResultOpt.isPresent()) {
-                            LOG_NMA.error("No active modes in storableTrajectory and no NMAResult for " + structureName + ". Cannot recompute.");
-                            future.completeExceptionally(new IllegalStateException("No modes or NMAResult for trajectory recomputation: " + structureName));
-                            return;
-                        }
-
-                        // Use the StorableNMATrajectory's amplitude and trajRangeNegPos for consistency
-                        success = computeTrajectory( // This is your NMAController.computeTrajectory
-                                structure,
-                                activeModes,
-                                storableTrajectory.amplitude,
-                                storableTrajectory.trajRangeNegPos); // Use persisted trajRangeNegPos
-
-                        if (success) {
-                            LOG_NMA.info("Trajectory recomputation (Workspace) successful for " + structureName);
-                            // `computeTrajectory` already calls structureController.updateStructure
-                            // and sets current/last frame. We might need to ensure
-                            // storableTrajectory.initialSnapshotId is honored if different from default.
-                            if (structure.getSnapshotCount() > storableTrajectory.initialSnapshotId && storableTrajectory.initialSnapshotId >= 0) {
-                                structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
-                                // No need to call updateStructure again if computeTrajectory did it.
-                                LOG_NMA.info("Set current frame to stored initialSnapshotId: " + storableTrajectory.initialSnapshotId + " for " + structureName);
-                            }
-                            status.markCompleted();
-                            future.complete(null);
-
-                            // Update UI with success notification
-                            SwingUtilities.invokeLater(() -> {
-                                StatusDisplayer.getDefault().setStatusText(
-                                        "Trajectory computation completed for " + structureName);
-                            });
-                        } else {
-                            LOG_NMA.error("Trajectory recomputation (Workspace) failed for: " + structureName);
-                            setTrajectoryComputationState(structure, ComputationState.FAILED);
-                            future.completeExceptionally(new Exception("Trajectory recomputation failed for " + structureName));
-                        }
+                        // a rebuild would show another trajectory than the one saved: none is shown for now
+                        notShownOnReopen(structure, storableTrajectory.persistAtomPositions
+                                ? "a memory estimate asks to rebuild it instead of loading its saved frames"
+                                : "its frames were not saved (above the atom limit), so it would be rebuilt");
+                        status.markCompleted();
+                        future.complete(null);
+                        success = true;
                     } else { // Load persisted atom positions
                         LOG_NMA.info("Loading persisted trajectory data for (Workspace Load): " + structureName);
                         AdaptiveMemoryMonitor memoryMonitor = new AdaptiveMemoryMonitor(structure, storableTrajectory.snapshotCount);

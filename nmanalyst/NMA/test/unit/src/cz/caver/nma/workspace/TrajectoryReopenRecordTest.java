@@ -12,7 +12,6 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -222,6 +221,10 @@ public class TrajectoryReopenRecordTest {
         waitForWorkers();
         Structure again = RoundTrip.structure(name);
         assertNotNull("the structure came back: " + name, again);
+        String why = RoundTrip.linesWith(name + " " + NOT_SHOWN).trim();
+        if (!why.isEmpty()) {
+            record(name + " log: " + why.substring(why.lastIndexOf('\n') + 1));
+        }
         return again;
     }
 
@@ -237,6 +240,10 @@ public class TrajectoryReopenRecordTest {
 
     private static Object field(Object record, String name) throws Exception {
         return record.getClass().getField(name).get(record);
+    }
+
+    private static float[] sample(Object record) throws Exception {
+        return (float[]) record.getClass().getMethod("getSample").invoke(record);
     }
 
     /** The bytes of the saved workspace's state (its gzipped XStream stream), to find the names it holds. */
@@ -287,6 +294,11 @@ public class TrajectoryReopenRecordTest {
         show.show(s, result);
         saved.shown = frames(s);
         saved.record = shownRecord(s);
+        if (saved.record != null) {
+            record(tag + " record: atoms per frame " + s.getAtomPositions().getSnapshot(0).size() + ", sample values "
+                    + sample(saved.record).length + ", frames " + field(saved.record, "frameCount") + ", step "
+                    + field(saved.record, "sampleStep"));
+        }
         if (afterShown != null) {
             afterShown.show(s, result);
         }
@@ -396,6 +408,7 @@ public class TrajectoryReopenRecordTest {
         assertEquals("the record's snapshot id", field(saved.record, "initialSnapshotId"), field(record, "initialSnapshotId"));
         assertEquals("the snapshot id is the record's", ((Integer) field(record, "initialSnapshotId")).intValue(), snapshotId);
         assertEquals("the record's amplitude is the sweep's", field(saved.record, "amplitude"), field(record, "amplitude"));
+        assertTrue("the record came back whole: its sample", Arrays.equals(sample(saved.record), sample(record)));
         assertTrue("the snapshot id's frame is the NMA's positions: " + fromReference, fromReference <= 0.001);
         NetworkFixture.close(again);
         RoundTrip.clearSession();
@@ -455,6 +468,141 @@ public class TrajectoryReopenRecordTest {
             record("f " + c[0] + " reopened: frames=" + reopened.count + " labels=[" + reopened.labels + "]");
             assertEquals("frames", 17, reopened.count);
             assertEquals("labels as before", c[1], reopened.labels);
+            NetworkFixture.close(again);
+            RoundTrip.clearSession();
+        }
+    }
+
+    @Test
+    public void cAboveTheAtomLimitShowsNone() throws Exception {
+        NMAConfiguration configuration = NMAConfiguration.getDefault();
+        Object threshold = configuration.getParameter("TRAJECTORY_ATOM_THRESHOLD");
+        configuration.setParameter("TRAJECTORY_ATOM_THRESHOLD", 1000);
+        try {
+            Saved saved = showAndSave("c", TrajectoryReopenRecordTest::signedPanel, null);
+            String state = state(saved.cws);
+            record("c saved: record=" + state.contains("shownSample") + " frames=" + state.contains("atomPositionsData"));
+            assertTrue("the record is saved", state.contains("shownSample"));
+            int before = lines(NOT_SHOWN);
+            Structure again = reopen(saved.cws, saved.name);
+            showsNone("c", again, before, "reopen_c not shown on reopen: its frames were not saved");
+            assertEquals("the phases are kept", Arrays.asList(1f, -1f), nma.getActiveCombinationByStruct(again).getPhases());
+            NetworkFixture.close(again);
+        } finally {
+            configuration.setParameter("TRAJECTORY_ATOM_THRESHOLD", threshold);
+            RoundTrip.clearSession();
+        }
+    }
+
+    /** The memory-error fallback called directly, the structure itself selected: nothing shown, no wait, no error. */
+    @Test
+    public void dFallbackShowsNone() throws Exception {
+        String name = "reopen_d";
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), name);
+        NMAResult result = NetworkFixture.modes(s);
+        List<String> names = NetworkFixture.chosenChains(s);
+        List<com.caversoft.structure.primary.Chain> chains = s.getChains().stream()
+                .filter(ch -> names.contains(ch.getIdentifier())).collect(Collectors.toList());
+        nma.getInitialPositionMapByStruct(s, 0);
+        ModeTrajectory trajectory = new ModeTrajectory.Builder(s, null).chains(chains).amplitude(5f).build();
+        nma.addActiveModeTrajectorySet(s, trajectory);
+        signedPanel(s, result);
+        Frames shown = frames(s);
+        RoundTrip.structures.setActiveStructure(s);
+        cz.caver.nma.StorableNMATrajectory storable = new cz.caver.nma.StorableNMATrajectory(trajectory.getAmplitude(),
+                trajectory.getTrajRangeNegPos(), names, "", s.getSnapshotCount(),
+                nma.getActiveInitialStructureSnapshotIdByStruct(s), nma.getActiveTrajectoryModeNumbers(s));
+        Method schedule = NMAController.class.getDeclaredMethod("scheduleTrajectoryRecomputation",
+                Structure.class, cz.caver.nma.StorableNMATrajectory.class);
+        schedule.setAccessible(true);
+        String done = "Trajectory recomputation completed for: " + name;
+        String failed = "Failed to compute trajectory for " + name;
+        String error = "Error recomputing trajectory for " + name;
+        String notShown = name + " " + NOT_SHOWN;
+        int d0 = lines(done), f0 = lines(failed), e0 = lines(error), n0 = lines(notShown);
+        int timeouts0 = lines("Timed out waiting for structure update");
+        schedule.invoke(nma, s, storable);
+        long end = System.currentTimeMillis() + 180_000;
+        while (lines(done) == d0 && lines(failed) == f0 && lines(error) == e0 && lines(notShown) == n0
+                && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+        }
+        waitForWorkers();
+        Frames after = frames(s);
+        List<Float> phases = nma.getActiveCombinationByStruct(s).getPhases();
+        record("d fallback: completed=" + (lines(done) - d0) + " failed=" + (lines(failed) - f0) + " error="
+                + (lines(error) - e0) + " not shown=" + (lines(notShown) - n0) + " timeouts(10 s wait)="
+                + (lines("Timed out waiting for structure update") - timeouts0) + " frames bit-equal=" + bitEqual(shown, after)
+                + " phases=" + phases);
+        assertEquals("the fallback says why", n0 + 1, lines(notShown));
+        assertEquals("no recompute", d0, lines(done));
+        assertEquals("no failure", f0, lines(failed));
+        assertEquals("no error", e0, lines(error));
+        assertEquals("no 10 s wait", timeouts0, lines("Timed out waiting for structure update"));
+        assertTrue("nothing written", bitEqual(shown, after));
+        assertEquals("the phases are kept", Arrays.asList(1f, -1f), phases);
+        NetworkFixture.close(s);
+        RoundTrip.clearSession();
+    }
+
+    /** The record's sample moved by delta at one sampled atom of one frame, as a file whose frames differ by it. */
+    private static void shiftRecord(Structure s, float delta) throws Exception {
+        Object record = shownRecord(s);
+        assertNotNull("a record to shift", record);
+        Class<?> type = record.getClass();
+        float[] sample = sample(record);
+        int atoms = s.getAtomPositions().getSnapshot(0).size();
+        int step = (Integer) field(record, "sampleStep");
+        int sampled = (atoms + step - 1) / step;
+        sample[(3 * sampled + 7) * 3] += delta;   // frame 3, the 8th sampled atom, its x
+        Object shifted = type.getConstructors()[0].newInstance(field(record, "button"), field(record, "modes"),
+                field(record, "signs"), field(record, "amplitude"), field(record, "trajRangeNegPos"), field(record, "chains"),
+                field(record, "sideChainSpan"), field(record, "coefficients"), field(record, "nmaResultId"),
+                field(record, "initialSnapshotId"), field(record, "sampleStep"), field(record, "frameCount"), sample);
+        Field map = NMAController.class.getDeclaredField("shownTrajectoryByStruct");
+        map.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<Structure, Object> records = (Map<Structure, Object>) map.get(nma);
+        records.put(s, shifted);
+    }
+
+    @Test
+    public void eFramesOffTheRecordShowNone() throws Exception {
+        Saved saved = showAndSave("e1", TrajectoryReopenRecordTest::oneMode, (s, r) -> {
+            otherSelection(s, r);
+            shiftRecord(s, 0.01f);
+        });
+        int before = lines(NOT_SHOWN);
+        Structure again = reopen(saved.cws, saved.name);
+        showsNone("e1", again, before, "reopen_e1 not shown on reopen: its saved frames differ from the record");
+        assertTrue("the line names the frame", RoundTrip.linesWith(NOT_SHOWN).contains("at frame 3"));
+        NetworkFixture.close(again);
+        RoundTrip.clearSession();
+    }
+
+    @Test
+    public void eFramesWithinTheRecordShow() throws Exception {
+        Saved saved = showAndSave("e2", TrajectoryReopenRecordTest::oneMode, (s, r) -> {
+            otherSelection(s, r);
+            shiftRecord(s, 0.0001f);
+        });
+        Structure again = reopen(saved.cws, saved.name);
+        Frames reopened = frames(again);
+        double largest = largest(saved.shown, reopened);
+        record("e2 reopened: frames=" + reopened.count + " labels=[" + reopened.labels + "] largest=" + largest);
+        assertTrue("the frames are shown", largest < 0.00005);
+        assertEquals("labels", "7", reopened.labels);
+        NetworkFixture.close(again);
+        RoundTrip.clearSession();
+    }
+
+    @Test
+    public void fOldFilesThatWouldRebuildShowNone() throws Exception {
+        for (String tag : new String[]{"iv", "ivc", "ivs"}) {
+            File cws = oldSave(tag);
+            int before = lines(NOT_SHOWN);
+            Structure again = reopen(cws, "reopen_" + tag);
+            showsNone("f " + tag, again, before, "reopen_" + tag + " not shown on reopen: its frames were not saved");
             NetworkFixture.close(again);
             RoundTrip.clearSession();
         }
