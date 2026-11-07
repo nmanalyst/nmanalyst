@@ -494,19 +494,22 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     exit 4
   fi
 
-  # 5b) The timing tier asserts elapsed times, so it runs alone: it refuses while another test JVM runs, and the
-  #     load average at its start goes into the log and the ledger row.
+  # 5b) The timing tier asserts elapsed times, and the fast and slow tiers measure each class's time (its tier follows
+  #     it), so each runs alone: it refuses while another test JVM runs (commit-check refuses beside them too). The
+  #     timing tier's load average at its start goes into the log and the ledger row.
   LOAD_NOTE=""
-  if [ "$TIER" = "timing" ] || [ -n "$NAMED_TIMING" ]; then
+  if [ "$TIER" = "timing" ] || [ "$TIER" = "fast" ] || [ "$TIER" = "slow" ] || [ -n "$NAMED_TIMING" ]; then
     if command -v pgrep >/dev/null 2>&1; then
       OTHER_TEST_JVMS="$(pgrep -f 'java.*(org\.junit|TierRunner|TimedRunner|JUnitTestRunner)' || true)"
       if [ -n "$OTHER_TEST_JVMS" ]; then
-        echo "ERROR: the timing tier runs alone, and another test JVM is running (pid $(echo $OTHER_TEST_JVMS)): no test runs." >&2
+        echo "ERROR: the $TIER tier runs alone, and another test JVM is running (pid $(echo $OTHER_TEST_JVMS)): no test runs." >&2
         exit 5
       fi
     else
-      echo "WARNING: pgrep is missing here, so the timing tier cannot check that no other test JVM runs." >&2
+      echo "WARNING: pgrep is missing here, so the $TIER tier cannot check that no other test JVM runs." >&2
     fi
+  fi
+  if [ "$TIER" = "timing" ] || [ -n "$NAMED_TIMING" ]; then
     LOAD_NOTE="$( { sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg 2>/dev/null || echo unknown; } \
       | tr -d '{}' | awk '{print $1, $2, $3}')"
     echo "Load average at the timing tier's start: $LOAD_NOTE"
@@ -645,7 +648,12 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     echo "Ledger: none at $LEDGER (set NMA_LEDGER to keep one); no row written."
   fi
   if [ "$TIER" = "fast" ] && [ -f "$TIER_REPORT" ]; then
-    awk -F'\t' '!/^#/ && $2 + 0 > 30 { printf "WARNING: the fast-tier class %s took %s s (over 30 s): move it to slow in NMA/test/unit/tiers.tsv?\n", $1, $2 }' "$TIER_REPORT"
+    # a time measured beside another test run says nothing of the class's own: such a warning counts for nothing
+    BESIDE=""
+    if command -v pgrep >/dev/null 2>&1 && [ -n "$(pgrep -f 'java.*(org\.junit|TierRunner|TimedRunner|JUnitTestRunner)' || true)" ]; then
+      BESIDE=" [another test JVM is running now: this time counts for nothing]"
+    fi
+    awk -F'\t' -v beside="$BESIDE" '!/^#/ && $2 + 0 > 30 { printf "WARNING: the fast-tier class %s took %s s (over 30 s): move it to slow in NMA/test/unit/tiers.tsv?%s\n", $1, $2, beside }' "$TIER_REPORT"
   fi
   exit $TEST_STATUS
 fi
