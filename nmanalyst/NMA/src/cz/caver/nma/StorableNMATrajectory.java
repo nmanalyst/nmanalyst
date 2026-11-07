@@ -26,7 +26,9 @@ import com.caversoft.log.Log;
         fieldOrder = {"amplitude", "trajRangeNegPos", "chainIdentifiers", "sourceFilePattern",
             "snapshotCount", "persistAtomPositions", "isCompressed",
             "atomPositionsData", "compressedAtomPositionsData",
-            "initialSnapshotId", "externalDataFile", "activeTrajectoryModes"})
+            "initialSnapshotId", "externalDataFile", "activeTrajectoryModes",
+            "shownBy", "shownModes", "shownSigns", "shownAmplitude", "shownTrajRangeNegPos", "shownChains", "shownSideChainSpan",
+            "shownFrameCount", "shownCoefficients", "shownNmaResultId", "shownInitialSnapshotId", "shownSampleStep", "shownSample"})
 public class StorableNMATrajectory implements Serializable {
 
     private static final Log LOG = new Log(StorableNMATrajectory.class);
@@ -102,6 +104,50 @@ public class StorableNMATrajectory implements Serializable {
      */
     @XStreamAlias("activeTrajectoryModes")
     public List<Integer> activeTrajectoryModes;
+
+    /*
+     * The record of what was shown (ShownTrajectory), written when the trajectory's frames were shown; all null in a
+     * file saved before it. A reopen shows saved frames only if they match its sample.
+     */
+
+    @XStreamAlias("shownBy")
+    public String shownBy;
+
+    @XStreamAlias("shownModes")
+    public List<Integer> shownModes;
+
+    @XStreamAlias("shownSigns")
+    public List<Float> shownSigns;
+
+    @XStreamAlias("shownAmplitude")
+    public Float shownAmplitude;
+
+    @XStreamAlias("shownTrajRangeNegPos")
+    public Integer shownTrajRangeNegPos;
+
+    @XStreamAlias("shownChains")
+    public List<String> shownChains;
+
+    @XStreamAlias("shownSideChainSpan")
+    public Integer shownSideChainSpan;
+
+    @XStreamAlias("shownFrameCount")
+    public Integer shownFrameCount;
+
+    @XStreamAlias("shownCoefficients")
+    public List<Float> shownCoefficients;
+
+    @XStreamAlias("shownNmaResultId")
+    public Integer shownNmaResultId;
+
+    @XStreamAlias("shownInitialSnapshotId")
+    public Integer shownInitialSnapshotId;
+
+    @XStreamAlias("shownSampleStep")
+    public Integer shownSampleStep;
+
+    @XStreamAlias("shownSample")
+    public byte[] shownSample;
 
     /**
      * Default constructor for deserialization

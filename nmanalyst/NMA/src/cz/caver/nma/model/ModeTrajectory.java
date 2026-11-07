@@ -85,6 +85,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private volatile CancellationToken sweepToken;
     /** A sweep's frame maps, complete, waiting for its frames to be shown (publishSweepFrames). */
     private volatile Map<Integer, Map<Atom, Vector3f>> pendingSweepMaps;
+    /** A request sweep's record (each frame's coefficient, its amplitude and side-chain span), waiting with its maps. */
+    private volatile SweepRecord pendingSweepRecord;
+    /** The record of the sweep whose frames were shown last (publishSweepFrames). */
+    private volatile SweepRecord shownSweepRecord;
     /**
      * The request's own inputs while its sweep runs (a trajectory request's copy, taken at request time): the phases
      * its signs come from and its initial snapshot id. Null outside such a sweep: the shared values are read, as
@@ -674,6 +678,30 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
+    /**
+     * What a request's sweep used, frame by frame: each frame's coefficient, the amplitude, the side-chain span, and
+     * the frame of its zero coefficient (the positions the modes were computed on).
+     */
+    public static final class SweepRecord {
+
+        public final List<Float> coefficients;
+        public final float amplitude;
+        public final int sideChainSpan;
+        public final int zeroCoefficientFrame;
+
+        SweepRecord(List<Float> coefficients, float amplitude, int sideChainSpan, int zeroCoefficientFrame) {
+            this.coefficients = java.util.Collections.unmodifiableList(new ArrayList<>(coefficients));
+            this.amplitude = amplitude;
+            this.sideChainSpan = sideChainSpan;
+            this.zeroCoefficientFrame = zeroCoefficientFrame;
+        }
+    }
+
+    /** The record of the request sweep whose frames were shown last, or null. */
+    public SweepRecord getShownSweepRecord() {
+        return shownSweepRecord;
+    }
+
     /** A trajectory request's own inputs: the phases of its signs (null: unsigned) and its initial snapshot id. */
     public static final class RequestInputs {
 
@@ -696,6 +724,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public void publishSweepFrames() {
         Map<Integer, Map<Atom, Vector3f>> maps = pendingSweepMaps;
         pendingSweepMaps = null;
+        SweepRecord record = pendingSweepRecord;
+        pendingSweepRecord = null;
+        if (record != null) {
+            shownSweepRecord = record;
+        }
         if (maps != null) {
             synchronized (currSnapMapBySnapId) {
                 currSnapMapBySnapId.clear();
@@ -1214,6 +1247,19 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             appliedSigns.add(modeSign.getOrDefault(m, 1f));
         }
 
+        if (sweepToken != null) {
+            // each frame's coefficient, in the frames' order (forward, then mirrored as the snapshots are)
+            List<Float> frameCoefficients = new ArrayList<>(allSnapshots.size());
+            for (Double coeff : successfulCoeffs) {
+                frameCoefficients.add(coeff.floatValue());
+            }
+            if (forwardSnapshots.size() > 1) {
+                for (int i = successfulCoeffs.size() - 2; i >= 0; i--) {
+                    frameCoefficients.add(successfulCoeffs.get(i).floatValue());
+                }
+            }
+            pendingSweepRecord = new SweepRecord(frameCoefficients, sweepAmplitude, getTrajectoryNeighborSpan(), mainindex);
+        }
         return new EDTStructureModifier.TrajectoryModificationResult(
                 allSnapshots, filesToSet, mainindex, shouldRemoveInitialSnapshot,
                 skippedSnapshots.get(), totalSteps, skippedCoeffDetails,

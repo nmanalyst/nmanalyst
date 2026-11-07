@@ -1299,6 +1299,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private final Map<StorableStructure, StorableNMATrajectory> pendingTrajectories = new ConcurrentHashMap<>();
 
+    /** What each structure's trajectory shows (ShownTrajectory), written when its frames are shown; saved with it. */
+    private final Map<Structure, ShownTrajectory> shownTrajectoryByStruct = new ConcurrentHashMap<>();
+    /** A workspace load's trajectory outcome per structure, read when the load restores the labels. */
+    private final Map<Structure, Object> reopenOutcomeByStruct = new ConcurrentHashMap<>();
+    /** The outcome of a reopen that shows no trajectory for the structure. */
+    private static final Object NOT_SHOWN_ON_REOPEN = new Object();
+
     private final Object correlationUpdateLock = new Object();
 
     private final Map<Structure, PendingTunnelContext> pendingWorkspaceTunnelInfo = new ConcurrentHashMap<>();
@@ -1971,7 +1978,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 // only the structure's latest request is shown: its frames, frame map and labels in
                                 // one EDT step, as the mode panel's
                                 if (!showTrajectoryIfLatest(structure, request, token, result, modeTraj, context,
-                                        () -> showRequestInputs(structure, requestComb, chartOverride, inputs))) {
+                                        () -> showRequestInputs(structure, requestComb, chartOverride, inputs),
+                                        ShownTrajectory.CNMV)) {
                                     // not shown: no longer the latest request, stopped, or its structure removed
                                     if (!token.isCancelled()) {
                                         handle.cancel("no longer the structure's latest trajectory request");
@@ -2445,7 +2453,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             SafePoints.pass("trajectory.before-apply", struct.getName());
                             LOG_NMA.info("Applying computed trajectory modifications on EDT");
                             if (!showTrajectoryIfLatest(struct, request, token, result, modeTraj, context,
-                                    () -> showRequestInputs(struct, activeCombination, panelOverride, inputs))) {
+                                    () -> showRequestInputs(struct, activeCombination, panelOverride, inputs),
+                                    ShownTrajectory.MODE_PANEL)) {
                                 // not shown: no longer the latest request, stopped, or its structure removed
                                 if (!token.isCancelled()) {
                                     handle.cancel("no longer the structure's latest trajectory request");
@@ -2624,7 +2633,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private boolean showTrajectoryIfLatest(Structure struct, long request, CancellationToken token,
             EDTStructureModifier.TrajectoryModificationResult result, ModeTrajectory modeTraj, List<Integer> context,
-            Runnable requestInputsShown) throws Exception {
+            Runnable requestInputsShown, String button) throws Exception {
         AtomicBoolean shown = new AtomicBoolean(false);
         AtomicReference<Exception> failed = new AtomicReference<>();
         Runnable step = () -> {
@@ -2642,6 +2651,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (context != null) {
                     setActiveTrajectoryModes(struct, context);
                 }
+                recordShownTrajectory(struct, modeTraj, context, button);
                 shown.set(true);
             } catch (Exception e) {
                 failed.set(e);
@@ -2755,6 +2765,54 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             numbers.add(phase != null && Math.signum(phase) == -1f ? -number : number);
         }
         return numbers;
+    }
+
+    /** On the EDT, with a request's frames shown: what they show, recorded for the save (ShownTrajectory). */
+    private void recordShownTrajectory(Structure struct, ModeTrajectory modeTraj, List<Integer> context, String button) {
+        ModeTrajectory.SweepRecord sweep = modeTraj.getShownSweepRecord();
+        AtomPositions positions = struct.getAtomPositions();
+        if (sweep == null || context == null || positions == null) {
+            shownTrajectoryByStruct.remove(struct);
+            return;
+        }
+        List<Integer> modes = new ArrayList<>(context.size());
+        List<Float> signs = new ArrayList<>(context.size());
+        for (Integer number : context) {
+            modes.add(Math.abs(number));
+            signs.add(number < 0 ? -1f : 1f);
+        }
+        List<String> chains = modeTraj.getChains() == null ? new ArrayList<>()
+                : modeTraj.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
+        int resultId = getLatestCompletedNMAResultByStructure(struct).map(NMAResult::getId).orElse(-1);
+        shownTrajectoryByStruct.put(struct, new ShownTrajectory(button, modes, signs, sweep.amplitude,
+                modeTraj.getTrajRangeNegPos(), chains, sweep.sideChainSpan, sweep.coefficients, resultId,
+                sweep.zeroCoefficientFrame, ShownTrajectory.SAMPLE_STEP,
+                positions.getSnapshotCount(), ShownTrajectory.sample(positions, ShownTrajectory.SAMPLE_STEP)));
+    }
+
+    /** The record of what the structure's trajectory shows, or null. */
+    public ShownTrajectory getShownTrajectory(Structure structure) {
+        return shownTrajectoryByStruct.get(structure);
+    }
+
+    /** A reopened trajectory's labels, from its record, signed through the labels' own function. */
+    private static List<Integer> reopenedLabels(ShownTrajectory shown, Optional<NMAResult> result) {
+        if (!result.isPresent()) {
+            return shown.signedModes();
+        }
+        Map<Integer, NMA> byNumber = new HashMap<>();
+        for (NMA nma : result.get().getNMAs().getNMAList()) {
+            byNumber.put(nma.getNumber() + 1, nma);
+        }
+        List<NMA> modes = new ArrayList<>(shown.modes.size());
+        for (Integer number : shown.modes) {
+            NMA nma = byNumber.get(number);
+            if (nma == null) {
+                return shown.signedModes();
+            }
+            modes.add(nma);
+        }
+        return signedModeNumbers(modes, shown.signs);
     }
 
     public void setActiveTrajectoryModes(Structure structure, List<Integer> modeNumbers) {
@@ -31201,6 +31259,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
         posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnelByStruct(struct)));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        shownTrajectoryByStruct.keySet().removeIf(k -> k.equals(struct));
+        reopenOutcomeByStruct.keySet().removeIf(k -> k.equals(struct));
 
         precomputedCorrelationDatasetByStruct.keySet().removeIf(k -> {
             return k.getStructure().equals(struct);
@@ -34256,7 +34316,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Get ModeTrajectory for this structure
             ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
-            if (modeTraj == null) {
+            // what the trajectory shows, saved whatever the panel's selection (none selected: no ModeTrajectory here)
+            ShownTrajectory shown = shownTrajectoryByStruct.get(structure);
+            if (shown != null && shown.frameCount != snapshotCount) {
+                LOG_NMA.warn("The record of " + structure.getName() + "'s trajectory holds " + shown.frameCount
+                        + " frames, the structure " + snapshotCount + ": saved without it");
+                shown = null;
+            }
+            if (modeTraj == null && shown == null) {
                 LOG_NMA.warn("No ModeTrajectory found for " + structure.getName() + ", skipping trajectory");
                 continue;
             }
@@ -34284,9 +34351,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             boolean persistPositions = shouldPersistAtomPositions(structure);
 
             // Get trajectory parameters
-            float amplitude = modeTraj.getAmplitude();
-            int trajRangeNegPos = modeTraj.getTrajRangeNegPos();
-            List<String> chainIdentifiers = modeTraj.getChains().stream().map(c -> c.getIdentifier()).collect(Collectors.toList());
+            float amplitude = modeTraj != null ? modeTraj.getAmplitude() : shown.amplitude;
+            int trajRangeNegPos = modeTraj != null ? modeTraj.getTrajRangeNegPos() : shown.trajRangeNegPos;
+            List<String> chainIdentifiers = modeTraj != null
+                    ? modeTraj.getChains().stream().map(c -> c.getIdentifier()).collect(Collectors.toList())
+                    : new ArrayList<>(shown.chains);
 
             // Create StorableTrajectory based on persistence strategy
             StorableNMATrajectory trajectory;
@@ -34314,6 +34383,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         initialSnapshotId,
                         activeModes
                 );
+            }
+
+            if (shown != null) {
+                shown.writeTo(trajectory);
             }
 
             // Add to trajectories map
@@ -34494,6 +34567,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + String.format("%.1f%%", memoryMonitor.getCurrentMemoryUsage() * 100));
             }
 
+            ShownTrajectory shown = ShownTrajectory.readFrom(storableTrajectory);
             // The C-alpha base is the structure as loaded: fill it before the trajectory replaces its positions, so a
             // concurrent fill (the SNMV file load) always reads the loaded store.
             getInitialPositionMapByStruct(structure, getActiveInitialStructureSnapshotIdByStruct(structure));
@@ -34505,6 +34579,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // left unset it would read 0, the sweep's most negative conformer.
             restoreStructureReferenceAfterTrajectoryLoad(structure, positions.getSnapshotCount(),
                     storableTrajectory.trajRangeNegPos);
+            if (shown != null) {
+                // what was shown comes back with its record, which a later save writes again
+                shownTrajectoryByStruct.put(structure, shown);
+                reopenOutcomeByStruct.put(structure, shown);
+            }
 
             LOG_NMA.info("Successfully applied trajectory data (" + positions.getSnapshotCount()
                     + " snapshots) to: " + structureName);
@@ -41843,6 +41922,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 .collect(Collectors.toList());
                         setActiveTrajectoryModes(structure, modeNumbers);
                     }
+                }
+                // the labels of a reopened trajectory are the ones shown when it was saved (its record), and none
+                // when the reopen shows no trajectory; without a record they name the restored selection, as before
+                Object reopened = reopenOutcomeByStruct.remove(structure);
+                if (reopened == NOT_SHOWN_ON_REOPEN) {
+                    removeActiveTrajectoryModes(structure);
+                } else if (reopened instanceof ShownTrajectory) {
+                    setActiveTrajectoryModes(structure, reopenedLabels((ShownTrajectory) reopened, nmaResult));
                 }
             }
 

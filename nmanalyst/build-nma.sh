@@ -348,7 +348,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     }
     trap remove_test_home EXIT
     trap 'exit 130' INT TERM HUP
-    IFS='|' read -r -a FIXTURE_LIST <<< "${NMA_FIXTURE_ITEMS:-4tpo_sing-scan_batch|output(1)_4tpo-2-2.pdb|caver3/out_20260815230618_outp}"
+    IFS='|' read -r -a FIXTURE_LIST <<< "${NMA_FIXTURE_ITEMS:-4tpo_sing-scan_batch|output(1)_4tpo-2-2.pdb|caver3/out_20260815230618_outp|b2b6a-saved}"
     [ -n "${NMA_FIXTURES:-}" ] || { FIXTURE_LIST=(); echo "Fixtures:   none configured (the corpus tests skip unless NMA_CORPUS_REQUIRED is set)."; }
     for item in ${FIXTURE_LIST[@]+"${FIXTURE_LIST[@]}"}; do
       fx="$NMA_FIXTURES/nmanalyst/$item"
