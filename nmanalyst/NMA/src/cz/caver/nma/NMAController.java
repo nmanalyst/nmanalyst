@@ -34671,9 +34671,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Structure structure,
             StorableNMATrajectory storableTrajectory,
             AdaptiveMemoryMonitor memoryMonitor,
-            TrajectoryLoadStatus status) throws IOException {
+            TrajectoryLoadStatus status,
+            LargeTrajectoryAnswer large) throws IOException {
 
         String structureName = structure.getName();
+        // the large-trajectory question was asked before the structure's lock was taken: its answer decides here
+        if (large == LargeTrajectoryAnswer.RECOMPUTE) {
+            LOG_NMA.info("User chose to recompute the trajectory for large structure: " + structureName);
+            scheduleTrajectoryRecomputation(structure, storableTrajectory);
+            return;
+        }
+        if (large == LargeTrajectoryAnswer.SKIP) {
+            LOG_NMA.info("User chose to skip trajectory loading for large structure: " + structureName);
+            return;
+        }
         LOG_NMA.info("Applying trajectory data with optimized batching for: " + structureName);
 
         // Decompress if necessary
@@ -34685,14 +34696,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         try {
             int atomCount = structure.getAtomCount();
             int snapshotCount = storableTrajectory.snapshotCount;
-
-            // Check for extremely large structure case
-            if (atomCount > 100000 || snapshotCount > 1000) {
-                if (!handleExtremelyLargeStructure(structure, storableTrajectory)) {
-                    LOG_NMA.info("User chose to skip trajectory loading for large structure: " + structureName);
-                    return;
-                }
-            }
 
             // Calculate initial batch size based on memory and structure size
             int initialBatchSize = memoryMonitor.calculateAdaptiveBatchSize(0);
@@ -39396,7 +39399,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             try {
                 LOG_NMA.info("Attempting to apply trajectory without NMA data");
                 // Apply optimized batched loading
-                applyTrajectoryDataBatchedOptimized(structure, trajectory, memoryMonitor, status);
+                applyTrajectoryDataBatchedOptimized(structure, trajectory, memoryMonitor, status,
+                        LargeTrajectoryAnswer.NOT_ASKED);
 
                 // Set active mode numbers for future reference
                 if (trajectory.activeTrajectoryModes != null && !trajectory.activeTrajectoryModes.isEmpty()) {
@@ -39510,6 +39514,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         RequestProcessor.getDefault().post(() -> { // Using RequestProcessor directly for the main task
             boolean success = false;
             try {
+                // the large-trajectory question is asked before the structure's lock is taken (T27): no wait on the
+                // screen thread while that lock is held; its answer decides what the locked step does
+                final LargeTrajectoryAnswer large = storableTrajectory.persistAtomPositions
+                        && !shouldRecomputeTrajectory(structure, storableTrajectory)
+                        ? askAboutLargeTrajectory(structure, storableTrajectory) : LargeTrajectoryAnswer.NOT_ASKED;
                 structureController.lockStructureWrite(structure);
                 try {
                     Optional<NMAResult> nmaResultOpt = getLatestCompletedNMAResultByStructure(structure);
@@ -39542,7 +39551,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         try {
                             // Apply optimized batched loading
-                            applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status);
+                            applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status,
+                                    large);
                             // applyTrajectoryDataBatchedOptimized already sets current/last frame.
                             // Ensure storableTrajectory.initialSnapshotId is honored.
                             if (structure.getSnapshotCount() > storableTrajectory.initialSnapshotId && storableTrajectory.initialSnapshotId >= 0) {
@@ -39593,7 +39603,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             try {
                                 // Try again with minimal batch size
-                                applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status);
+                                applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor,
+                                        status, large);
 
                                 // Update structure properties
                                 structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
@@ -39647,13 +39658,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
+    /** The answer to the large-trajectory question at a workspace load (T27); NOT_ASKED when it is not due. */
+    private enum LargeTrajectoryAnswer {
+        NOT_ASKED, LOAD, RECOMPUTE, SKIP
+    }
+
     /**
-     * Handle extremely large structures that might cause OutOfMemoryError even
-     * with batched processing
+     * The large-trajectory question at a workspace load (Load, Recompute or Skip), for saved frames of a structure above
+     * the question's atom or frame count whose memory estimate is above its share of the heap. Asked before the
+     * structure's lock is taken (T27): no wait on the screen thread while that lock is held. Its answer decides what the
+     * load's locked step does (applyTrajectoryDataBatchedOptimized).
      */
-    private boolean handleExtremelyLargeStructure(Structure structure, StorableNMATrajectory trajectory) {
+    private LargeTrajectoryAnswer askAboutLargeTrajectory(Structure structure, StorableNMATrajectory trajectory) {
         int atomCount = structure.getAtomCount();
         int snapshotCount = trajectory.snapshotCount;
+        if (atomCount <= largeTrajectorySetting(NMAConfiguration.PARAM_LARGE_TRAJECTORY_ATOMS).intValue()
+                && snapshotCount <= largeTrajectorySetting(NMAConfiguration.PARAM_LARGE_TRAJECTORY_FRAMES).intValue()) {
+            return LargeTrajectoryAnswer.NOT_ASKED;
+        }
 
         // Calculate estimated memory requirements
         long estimatedMemoryPerSnapshot = atomCount * 20L + 1024; // 20 bytes per atom + overhead
@@ -39664,48 +39686,59 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         long maxMemory = runtime.maxMemory();
 
         // If structure would require more than 80% of max heap even with batching
-        if (totalMemoryRequired > maxMemory * 0.8) {
+        if (totalMemoryRequired > maxMemory
+                * largeTrajectorySetting(NMAConfiguration.PARAM_LARGE_TRAJECTORY_HEAP_SHARE).doubleValue()) {
             LOG_NMA.warn("Structure " + structure.getName() + " is extremely large and may cause memory issues");
             LOG_NMA.warn("Estimated memory requirement: " + formatBytes(totalMemoryRequired)
                     + ", available: " + formatBytes(maxMemory));
 
             // Prompt user for decision
-            AtomicBoolean proceedWithLoading = new AtomicBoolean(false);
+            AtomicReference<LargeTrajectoryAnswer> answer = new AtomicReference<>(LargeTrajectoryAnswer.SKIP);
+            Runnable question = () -> {
+                String message = "Structure " + structure.getName() + " has " + atomCount
+                        + " atoms and " + snapshotCount + " snapshots.\n"
+                        + "Loading this trajectory may require substantial memory ("
+                        + formatBytes(totalMemoryRequired) + ").\n\n"
+                        + "How would you like to proceed?";
 
+                Object[] options = {"Load Trajectory", "Recompute Trajectory", "Skip"};
+
+                int choice = JOptionPane.showOptionDialog(null, message,
+                        "Large Trajectory Warning",
+                        JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE,
+                        null, options, options[1]);
+
+                if (choice == 0) {
+                    // User chose to load anyway
+                    answer.set(LargeTrajectoryAnswer.LOAD);
+                } else if (choice == 1) {
+                    // User chose to recompute
+                    answer.set(LargeTrajectoryAnswer.RECOMPUTE);
+                }
+                // choice == 2 or -1 (closed dialog) means skip
+            };
             try {
-                SwingUtilities.invokeAndWait(() -> {
-                    String message = "Structure " + structure.getName() + " has " + atomCount
-                            + " atoms and " + snapshotCount + " snapshots.\n"
-                            + "Loading this trajectory may require substantial memory ("
-                            + formatBytes(totalMemoryRequired) + ").\n\n"
-                            + "How would you like to proceed?";
-
-                    Object[] options = {"Load Trajectory", "Recompute Trajectory", "Skip"};
-
-                    int choice = JOptionPane.showOptionDialog(null, message,
-                            "Large Trajectory Warning",
-                            JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE,
-                            null, options, options[1]);
-
-                    if (choice == 0) {
-                        // User chose to load anyway
-                        proceedWithLoading.set(true);
-                    } else if (choice == 1) {
-                        // User chose to recompute
-                        scheduleTrajectoryRecomputation(structure, trajectory);
-                    }
-                    // choice == 2 or -1 (closed dialog) means skip
-                });
+                // the question is due: a test may hold the load here
+                SafePoints.pass("trajectory.large-question", structure.getName());
+                if (SwingUtilities.isEventDispatchThread()) {
+                    question.run();
+                } else {
+                    SwingUtilities.invokeAndWait(question);
+                }
             } catch (Exception e) {
                 LOG_NMA.error("Error showing large structure warning", e);
-                return false;
+                return LargeTrajectoryAnswer.SKIP;
             }
-
-            return proceedWithLoading.get();
+            return answer.get();
         }
 
         // Structure is large but manageable with batching
-        return true;
+        return LargeTrajectoryAnswer.NOT_ASKED;
+    }
+
+    /** A setting of the large-trajectory question (NMAConfiguration.PARAM_LARGE_TRAJECTORY_*). */
+    private Number largeTrajectorySetting(String key) {
+        return Double.valueOf(nmaConfiguration.getParameter(key).toString());
     }
 
     /**

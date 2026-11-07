@@ -41,3 +41,6 @@ cz.caver.nma.lining.PixelGridRecordTest#theLiningResiduesAreTheRecordedOnes	slow
 cz.caver.nma.workspace.TrajectoryReopenRecordTest	slow
 # slow: TrajectoryRebuildTest shows, saves and reopens trajectories on outp, rebuilding them from their records.
 cz.caver.nma.workspace.TrajectoryRebuildTest	slow
+# slow: the large-trajectory question's tests (T27) save and reopen outp's trajectory.
+cz.caver.nma.workspace.TrajectoryLargeQuestionLockTest	slow
+cz.caver.nma.workspace.TrajectoryLargeQuestionAnswersTest	slow

@@ -29,6 +29,13 @@ public class NMAConfiguration {
     public static final String PARAM_PERSIST_ALL_TRAJECTORIES = "PERSIST_ALL_TRAJECTORIES";
     public static final String PARAM_TRAJECTORY_ATOM_THRESHOLD = "TRAJECTORY_ATOM_THRESHOLD";
     public static final String PARAM_COMPRESS_TRAJECTORIES = "COMPRESS_TRAJECTORIES";
+    /**
+     * The large-trajectory question at a workspace load (Load, Recompute or Skip): asked for saved frames of a structure
+     * above this many atoms or frames whose memory estimate is above this share of the heap.
+     */
+    public static final String PARAM_LARGE_TRAJECTORY_ATOMS = "LARGE_TRAJECTORY_ATOMS";
+    public static final String PARAM_LARGE_TRAJECTORY_FRAMES = "LARGE_TRAJECTORY_FRAMES";
+    public static final String PARAM_LARGE_TRAJECTORY_HEAP_SHARE = "LARGE_TRAJECTORY_HEAP_SHARE";
     public static final String PARAM_PERSIST_STORABLE_NMA = "PERSIST_STORABLE_NMA";
 
     /**
@@ -52,6 +59,9 @@ public class NMAConfiguration {
         parameters.put(PARAM_PERSIST_STORABLE_NMA, Boolean.FALSE);
         parameters.put(PARAM_TRAJECTORY_ATOM_THRESHOLD, 10000);
         parameters.put(PARAM_COMPRESS_TRAJECTORIES, Boolean.TRUE);
+        parameters.put(PARAM_LARGE_TRAJECTORY_ATOMS, 100000);
+        parameters.put(PARAM_LARGE_TRAJECTORY_FRAMES, 1000);
+        parameters.put(PARAM_LARGE_TRAJECTORY_HEAP_SHARE, 0.8);
 
     }
 
