@@ -44,3 +44,5 @@ cz.caver.nma.workspace.TrajectoryRebuildTest	slow
 # slow: the large-trajectory question's tests (T27) save and reopen outp's trajectory.
 cz.caver.nma.workspace.TrajectoryLargeQuestionLockTest	slow
 cz.caver.nma.workspace.TrajectoryLargeQuestionAnswersTest	slow
+# slow: BuildRecordTest loads an older outp workspace and saves and loads 1T3R's (123 s in apply 115's fast tier).
+cz.caver.nma.workspace.BuildRecordTest	slow
