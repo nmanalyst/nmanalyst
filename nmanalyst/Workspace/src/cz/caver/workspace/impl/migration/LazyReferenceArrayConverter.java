@@ -18,6 +18,16 @@ public class LazyReferenceArrayConverter extends ArrayConverter {
         super(mapper);
     }
 
+    /**
+     * Every array but a byte array: the save writes a byte array with XStream's own converter, as one base64 value,
+     * which this converter (reading the elements as child nodes) would read as an empty array; declined, it loads with
+     * the converter that wrote it.
+     */
+    @Override
+    public boolean canConvert(Class type) {
+        return super.canConvert(type) && type != byte[].class;
+    }
+
     @Override
     public Object unmarshal(HierarchicalStreamReader reader, UnmarshallingContext context) {
         Object array = super.unmarshal(reader, context);
