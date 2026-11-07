@@ -2652,6 +2652,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     setActiveTrajectoryModes(struct, context);
                 }
                 recordShownTrajectory(struct, modeTraj, context, button);
+                // the shared initial snapshot id is the shown frames' zero-coefficient frame, the positions the modes
+                // were computed on; the id taken at request time is 0 before a first trajectory, its -A frame after it
+                ModeTrajectory.SweepRecord sweep = modeTraj.getShownSweepRecord();
+                if (sweep != null && sweep.zeroCoefficientFrame < struct.getSnapshotCount()) {
+                    activeInitialStructureSnapshotIdMapByStruct.put(struct, sweep.zeroCoefficientFrame);
+                }
                 shown.set(true);
             } catch (Exception e) {
                 failed.set(e);
