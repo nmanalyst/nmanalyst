@@ -109,10 +109,27 @@ final class NetworkFixture {
         install(more);
         Field held = NMAController.class.getDeclaredField("tunnelColorController");
         held.setAccessible(true);
+        if (held.get(nma) == null) {
+            // the services' lookup keeps one NMAController for the whole test JVM: built by an earlier class's session,
+            // before any coloring could be built, it holds none; it gets the one its constructor finds in the application
+            colouringBefore = null;
+            colouringSet = true;
+            held.set(nma, Lookup.getDefault().lookup(com.caversoft.tunnel.color.TunnelColorController.class));
+        }
         assertNotNull("NMAController holds no tunnel coloring", held.get(nma));
     }
 
+    /** What installColouring gave NMAController, taken back at uninstall so that later classes run as before. */
+    private static Object colouringBefore;
+    private static boolean colouringSet;
+
     static void uninstall() throws Exception {
+        if (colouringSet) {
+            Field held = NMAController.class.getDeclaredField("tunnelColorController");
+            held.setAccessible(true);
+            held.set(nma, colouringBefore);
+            colouringSet = false;
+        }
         // a real correlation computation leaves its chart's dataset in the CORRELATION slot (onCorrelationsComputed,
         // ensureCleanDataset): the next class starts without it
         nma.setDataset(cz.caver.nma.NMADataType.CORRELATION, null);
