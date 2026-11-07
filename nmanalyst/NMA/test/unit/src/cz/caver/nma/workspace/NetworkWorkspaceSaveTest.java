@@ -136,7 +136,10 @@ public class NetworkWorkspaceSaveTest {
         }
     }
 
-    /** A save with results writes no NMAController member into extra; the loader's stays. */
+    /**
+     * A save with results writes no CSV of the datasets into extra: NMAController's member holds one file, the build
+     * that saved the workspace (T24); the loader's stays.
+     */
     @Test
     public void extraHoldsNoNmaControllerMember() throws Exception {
         Structure s = NetworkFixture.open(NetworkFixture.t3r(), "savedextra");
@@ -152,7 +155,10 @@ public class NetworkWorkspaceSaveTest {
             List<String> members = names(extra);
             assertTrue(members.toString(), members.stream().anyMatch(n -> n.startsWith("LoaderController/")));
             // the folder is named by the listener's class: this test's controller is a subclass of the application's
-            assertEquals(new ArrayList<String>(), members.stream().filter(n -> n.startsWith("NMAController/") || n.startsWith("Controller/")).limit(4).collect(java.util.stream.Collectors.toList()));
+            List<String> nmaFiles = members.stream().filter(n -> (n.startsWith("NMAController/") || n.startsWith("Controller/"))
+                    && !n.endsWith("/")).limit(4).collect(java.util.stream.Collectors.toList());
+            assertEquals("NMA's member holds the build record only: " + nmaFiles, 1, nmaFiles.size());
+            assertTrue(nmaFiles.toString(), nmaFiles.get(0).endsWith("/0/" + cz.caver.nma.BuildInfo.WORKSPACE_ENTRY));
         } finally {
             NetworkFixture.close(s);
         }

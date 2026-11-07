@@ -428,6 +428,7 @@ public final class SignScanVerificationBatch {
             w.write("{\n");
             w.write("  \"_about\": " + json(about) + ",\n");
             w.write("  \"generated\": " + json(iso(System.currentTimeMillis())) + ",\n");
+            w.write("  \"build\": " + json(cz.caver.nma.BuildInfo.line()) + ",\n");
             w.write("  \"parent\": " + json(parent.getAbsolutePath()) + ",\n");
             w.write("  \"all_runs_completed\": " + allCompleted + ",\n");
             w.write("  \"structure\": "

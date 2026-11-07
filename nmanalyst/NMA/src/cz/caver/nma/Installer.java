@@ -27,6 +27,8 @@ public class Installer extends ModuleInstall {
 
     @Override
     public void restored() {
+        // the build that made the application, in the session log (T24)
+        BuildInfo.log();
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
         rm.registerRenderingStrategy(NMARenderingType.NMA_VECTORFIELD, new NMAVectorfieldStrategy(5, 20, true));
         rm.registerRenderingStrategy(NMARenderingType.NMA_ARROW_VECTORFIELD, new NMAArrowVectorfieldStrategy());

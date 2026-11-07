@@ -1224,6 +1224,7 @@ public final class SignScanChainBatch {
                     + " reproducing a known one-step frame; comparisons A/B two-step vs"
                     + " one-step. Gate radius measured OFFLINE against the fixed"
                     + " production reference. Keys are (chain), not folder name.") + ",\n");
+            w.write("  \"build\": " + SignScanVerificationBatch.json(cz.caver.nma.BuildInfo.line()) + ",\n");
             w.write("  \"parent\": " + SignScanVerificationBatch.json(parent.getAbsolutePath()) + ",\n");
             w.write("  \"null_control_passed\": " + nullOk + ",\n");
             w.write("  \"chains\": [\n");

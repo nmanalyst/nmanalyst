@@ -34035,12 +34035,40 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Writes no extra data: the workspace holds NMA's results in its own files (save), and the CSV export of the
-     * datasets that AbstractVisController.saveExtraData writes is never read back (loadExtraData reads none).
+     * Writes one extra entry: the build that saved the workspace (BuildInfo.WORKSPACE_ENTRY, T24), a file of its own, so
+     * that an older build (whose loadExtraData reads no file) still opens the workspace. NMA's results are in its own
+     * files (save), and the CSV export of the datasets that AbstractVisController.saveExtraData writes is never read
+     * back.
      */
     @Override
     public List<List<File>> saveExtraData(boolean saveInputData) throws Exception {
-        return new ArrayList<>();
+        File folder = workspaceController.createTempDirectory("nma-build");
+        File record = new File(folder, BuildInfo.WORKSPACE_ENTRY);
+        java.nio.file.Files.write(record.toPath(),
+                (BuildInfo.line() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        List<List<File>> extra = new ArrayList<>();
+        extra.add(new ArrayList<>(Collections.singletonList(record)));
+        return extra;
+    }
+
+    /** The build a workspace being loaded records (its own entry, read by loadExtraData), or null; read by load. */
+    private volatile String loadedBuildRecord;
+
+    /** Reads the build the workspace records (BuildInfo.WORKSPACE_ENTRY), for load to log. */
+    @Override
+    public void loadExtraData(File directory) throws Exception {
+        super.loadExtraData(directory);
+        File[] indexed = directory.listFiles();
+        if (indexed != null) {
+            for (File folder : indexed) {
+                File record = new File(folder, BuildInfo.WORKSPACE_ENTRY);
+                if (record.isFile()) {
+                    List<String> lines = java.nio.file.Files.readAllLines(record.toPath(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    loadedBuildRecord = lines.isEmpty() ? "an empty build record" : lines.get(0).trim();
+                }
+            }
+        }
     }
 
     /**
@@ -36978,6 +37006,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     @Override
     public void load(Object data, LoadContext context) throws Exception {
         synchronized (loadLock) {
+            // the build that saved this workspace (T24): its own entry, read just before by loadExtraData, or none
+            String savedBy = loadedBuildRecord;
+            loadedBuildRecord = null;
+            BuildInfo.logSavedBy(savedBy);
             LOG_NMA.info("NMAController.load: Storing data for post-load processing.");
 
             // ============ Begin workspace transition ============

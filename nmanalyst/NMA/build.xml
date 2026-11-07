@@ -9,4 +9,73 @@
          platform/ext to application classpath -->
     <!-- <import file="nbproject/build-impl.xml"/> -->
     <import file="../common.xml"/>
+
+    <!--
+        The build that made the application (T24): the version (app.version of the suite's nbproject/project.properties),
+        the commit it was built from, and whether the tree differed from that commit: the changed tracked files' names and
+        a short hash of the difference (the difference is read into memory and hashed there, never written or printed).
+        Without git, or outside a git tree: "unknown". Written into the module's classes as
+        cz/caver/nma/build-info.properties, read by cz.caver.nma.BuildInfo.
+    -->
+    <target name="nma-build-info" depends="init">
+        <property file="${basedir}/../nbproject/project.properties" prefix="nma.suite"/>
+        <exec executable="git" dir="${basedir}" outputproperty="nma.build.commit" resultproperty="nma.build.commit.result"
+              errorproperty="nma.build.commit.error" failifexecutionfails="false">
+            <arg value="rev-parse"/>
+            <arg value="--short=9"/>
+            <arg value="HEAD"/>
+        </exec>
+        <exec executable="git" dir="${basedir}" outputproperty="nma.build.changed" resultproperty="nma.build.changed.result"
+              errorproperty="nma.build.changed.error" failifexecutionfails="false">
+            <arg value="diff"/>
+            <arg value="--name-only"/>
+            <arg value="HEAD"/>
+        </exec>
+        <exec executable="git" dir="${basedir}" outputproperty="nma.build.diff" resultproperty="nma.build.diff.result"
+              errorproperty="nma.build.diff.error" failifexecutionfails="false">
+            <arg value="diff"/>
+            <arg value="HEAD"/>
+        </exec>
+        <script language="javascript"><![CDATA[
+            var known = "0".equals(project.getProperty("nma.build.commit.result"))
+                    && "0".equals(project.getProperty("nma.build.changed.result"))
+                    && "0".equals(project.getProperty("nma.build.diff.result"));
+            var diff = project.getProperty("nma.build.diff");
+            var difference = "none";
+            if (known && diff != null && diff.length() > 0) {
+                var bytes = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(new java.lang.String(diff).getBytes("UTF-8"));
+                var hex = new java.lang.StringBuilder();
+                for (var i = 0; i < 6; i++) {
+                    hex.append(java.lang.String.format("%02x", java.lang.Byte.valueOf(bytes[i])));
+                }
+                difference = hex.toString();
+            }
+            var changed = project.getProperty("nma.build.changed");
+            project.setProperty("nma.build.commit.value", known ? project.getProperty("nma.build.commit") : "unknown");
+            project.setProperty("nma.build.changed.value", known ? (changed == null ? "" : changed) : "unknown");
+            project.setProperty("nma.build.difference.value", known ? difference : "unknown");
+            var version = project.getProperty("nma.suite.app.version");
+            project.setProperty("nma.build.version.value", version == null ? "unknown" : version);
+        ]]></script>
+        <mkdir dir="${build.classes.dir}/cz/caver/nma"/>
+        <propertyfile file="${build.classes.dir}/cz/caver/nma/build-info.properties"
+                      comment="The build that made NMAnalyst (T24), written by NMA/build.xml">
+            <entry key="version" value="${nma.build.version.value}"/>
+            <entry key="commit" value="${nma.build.commit.value}"/>
+            <entry key="changed" value="${nma.build.changed.value}"/>
+            <entry key="difference" value="${nma.build.difference.value}"/>
+        </propertyfile>
+    </target>
+    <!-- after the compile: a full rebuild of the module's sources empties the classes folder first -->
+    <target name="compile" depends="module-common.compile,nma-build-info"/>
+    <!--
+        The record into the module's jar whether or not the jar was rebuilt: the harness judges the jar up to date from
+        NMA's sources alone, and the commit can change while they do not.
+    -->
+    <target name="netbeans-extra" depends="nma-build-info">
+        <jar destfile="${cluster}/${module.jar}" update="true">
+            <fileset dir="${build.classes.dir}" includes="cz/caver/nma/build-info.properties"/>
+        </jar>
+    </target>
 </project>

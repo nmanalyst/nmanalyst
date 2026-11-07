@@ -178,6 +178,7 @@ public class WorkspaceOpensTest {
         int from = RoundTrip.log.lines.size();
         int loadedBefore = count("structure " + structureName + " " + NMA_LOADED);
         int failedBefore = count(NMA_FAILED + structureName);
+        int noBuildBefore = count("The workspace records no build");
         try {
             boolean loaded = load(copy);
             SwingUtilities.invokeAndWait(() -> {
@@ -201,12 +202,16 @@ public class WorkspaceOpensTest {
             assertEquals(what + "the NMA result's end", failedBefore, count(NMA_FAILED + structureName));
             assertTrue(what + "the NMA result loaded", NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).isPresent());
             assertEquals(what + "error lines other than the known ones", new ArrayList<String>(), unknownErrors(from));
+            // saved before builds were recorded (T24): the load says the file records none
+            assertEquals(what + "the line saying it records no build", noBuildBefore + 1,
+                    count("The workspace records no build"));
             int errors = 0;
             for (String line : new ArrayList<>(RoundTrip.log.lines).subList(from, RoundTrip.log.lines.size())) {
                 errors += line.startsWith("ERROR|") ? 1 : 0;
             }
             System.out.println("WorkspaceOpensTest: " + source.getName() + " opened: " + s.getName() + ", "
-                    + s.getAtomCount() + " atoms, NMA result loaded; " + errors + " known error lines; dialogs " + DIALOGS);
+                    + s.getAtomCount() + " atoms, NMA result loaded; " + errors + " known error lines; dialogs " + DIALOGS
+                    + "; records no build: " + (count("The workspace records no build") - noBuildBefore));
         } finally {
             RoundTrip.clearSession();
         }
