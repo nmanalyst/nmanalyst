@@ -1925,6 +1925,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         computationInProgress.add(structure);
 
         ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
+        // the request's own copy (R1 to R3): its combination, the column's phases when they fit it (otherwise the
+        // combination's own) and its initial snapshot id; the shared ones are written only when its frames are shown
+        final NMACombination requestComb = getActiveCombinationByStruct(structure);
+        final boolean chartOverride = phasesOverride(requestComb, activeCnmvPhaseSelection);
+        final ModeTrajectory.RequestInputs inputs = requestInputs(structure, requestComb, chartOverride);
         ListenableRunnable runnable = new ListenableRunnable(workunits) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
@@ -1950,7 +1955,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         try {
                             // Compute trajectory modifications (off EDT)
-                            result = computeCombineFromChart(modeTraj, this::progress, token, context);
+                            result = computeCombineFromChart(modeTraj, this::progress, token, context, requestComb, inputs);
                             stopTrajectoryIfCancelled(token, "chart.after-sweep", structure);
 
                             // Check for interruption before applying changes
@@ -1965,7 +1970,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 LOG_NMA.info("Applying chart-based trajectory modifications on EDT");
                                 // only the structure's latest request is shown: its frames, frame map and labels in
                                 // one EDT step, as the mode panel's
-                                if (!showTrajectoryIfLatest(structure, request, token, result, modeTraj, context)) {
+                                if (!showTrajectoryIfLatest(structure, request, token, result, modeTraj, context,
+                                        () -> showRequestInputs(structure, requestComb, chartOverride, inputs))) {
                                     // not shown: no longer the latest request, stopped, or its structure removed
                                     if (!token.isCancelled()) {
                                         handle.cancel("no longer the structure's latest trajectory request");
@@ -2305,12 +2311,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // The size check is what makes this safe: a stale phase selection from a
         // different mode set cannot be applied, and the panel falls back to
         // all-positive rather than pairing signs with the wrong modes.
-        NMACombination cnmvPhases = activeCnmvPhaseSelection;
-        if (activeCombination != null && cnmvPhases != null
-                && cnmvPhases.getPhases() != null && !cnmvPhases.getPhases().isEmpty()
-                && cnmvPhases.getNmaSet().size() == activeCombination.getNmaSet().size()) {
-            activeCombination.setPhases(cnmvPhases.getPhases());
-            LOG_NMA.info("NMA_TRAJ_PHASE_OVERRIDE phases=" + cnmvPhases.getPhases()
+        //
+        // The request takes its own copy (R1 to R3): the column's signs are written onto the combination only when
+        // this request's frames are shown (showTrajectoryIfLatest's step), so a stopped or superseded request leaves
+        // the combination as it was.
+        final boolean panelOverride = phasesOverride(activeCombination, activeCnmvPhaseSelection);
+        final ModeTrajectory.RequestInputs inputs = requestInputs(struct, activeCombination, panelOverride);
+        if (panelOverride) {
+            LOG_NMA.info("NMA_TRAJ_PHASE_OVERRIDE phases=" + inputs.phases
                     + " amplitudeSource=NMATopComponent");
         }
 
@@ -2368,15 +2376,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (activeNma != null) {
                             LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
                             result = modeTraj.compTrajectoryUnified(
-                                    new LinkedHashSet<>(Arrays.asList(activeNma)), this::progress, token);   // was new HashSet<>
+                                    new LinkedHashSet<>(Arrays.asList(activeNma)), this::progress, token, inputs);   // was new HashSet<>
                             LOG_NMA.info("Single mode trajectory computation completed");
                             context = Arrays.asList(activeNma.getNumber() + 1);
                         } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
                             LOG_NMA.info("Computing trajectory for combined modes");
                             result = modeTraj.compTrajectoryUnified(
-                                    new LinkedHashSet<>(activeCombination.getNmaSet()), this::progress, token);   // was new HashSet<>
-                            context = activeCombination.getNmaSet().stream()
-                                    .map(m -> m.getNumber() + 1).collect(Collectors.toList());
+                                    new LinkedHashSet<>(activeCombination.getNmaSet()), this::progress, token, inputs);   // was new HashSet<>
+                            context = signedModeNumbers(activeCombination.getNmaSet(), inputs.phases);
                         }
                         stopTrajectoryIfCancelled(token, "trajectory.after-sweep", struct);
 
@@ -2437,7 +2444,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // after the last check, before the apply is posted: a test may hold the run here
                             SafePoints.pass("trajectory.before-apply", struct.getName());
                             LOG_NMA.info("Applying computed trajectory modifications on EDT");
-                            if (!showTrajectoryIfLatest(struct, request, token, result, modeTraj, context)) {
+                            if (!showTrajectoryIfLatest(struct, request, token, result, modeTraj, context,
+                                    () -> showRequestInputs(struct, activeCombination, panelOverride, inputs))) {
                                 // not shown: no longer the latest request, stopped, or its structure removed
                                 if (!token.isCancelled()) {
                                     handle.cancel("no longer the structure's latest trajectory request");
@@ -2615,8 +2623,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * still wanted, on a structure not removed. Returns whether it was shown.
      */
     private boolean showTrajectoryIfLatest(Structure struct, long request, CancellationToken token,
-            EDTStructureModifier.TrajectoryModificationResult result, ModeTrajectory modeTraj, List<Integer> context)
-            throws Exception {
+            EDTStructureModifier.TrajectoryModificationResult result, ModeTrajectory modeTraj, List<Integer> context,
+            Runnable requestInputsShown) throws Exception {
         AtomicBoolean shown = new AtomicBoolean(false);
         AtomicReference<Exception> failed = new AtomicReference<>();
         Runnable step = () -> {
@@ -2628,6 +2636,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // on the EDT the modifications are applied at once
                 EDTStructureModifier.applyTrajectoryModifications(struct, result).get();
                 modeTraj.publishSweepFrames();
+                if (requestInputsShown != null) {
+                    requestInputsShown.run();
+                }
                 if (context != null) {
                     setActiveTrajectoryModes(struct, context);
                 }
@@ -2702,6 +2713,48 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         return true;
+    }
+
+    /** Whether a CNMV column's phases fit the combination, so its signs are the request's (as both buttons decide). */
+    private static boolean phasesOverride(NMACombination combination, NMACombination column) {
+        return combination != null && column != null && column.getPhases() != null && !column.getPhases().isEmpty()
+                && column.getNmaSet().size() == combination.getNmaSet().size();
+    }
+
+    /**
+     * A trajectory request's own inputs, taken at request time: the column's phases when they fit the combination,
+     * otherwise the combination's own (none: unsigned); and the initial snapshot id the sweep would set at its start.
+     */
+    private ModeTrajectory.RequestInputs requestInputs(Structure struct, NMACombination combination, boolean override) {
+        List<Float> phases = override ? activeCnmvPhaseSelection.getPhases()
+                : combination == null || combination.getPhases() == null ? null : combination.getPhases();
+        Integer snapshotId = initialStructureSnapshotIdFromModeTraj(struct);
+        return new ModeTrajectory.RequestInputs(phases,
+                snapshotId != null ? snapshotId : getActiveInitialStructureSnapshotIdByStruct(struct));
+    }
+
+    /** On the EDT, with the request's frames: the combination takes the column's signs it used, and its snapshot id. */
+    private void showRequestInputs(Structure struct, NMACombination combination, boolean override,
+            ModeTrajectory.RequestInputs inputs) {
+        if (override) {
+            combination.setPhases(new ArrayList<>(inputs.phases));
+        }
+        if (initialStructureSnapshotIdFromModeTraj(struct) != null) {
+            activeInitialStructureSnapshotIdMapByStruct.put(struct, inputs.initialSnapshotId);
+        }
+    }
+
+    /** The trajectory's labels: its modes' numbers, each negative where the sweep's sign is (as buildSignMap signs). */
+    static List<Integer> signedModeNumbers(Collection<NMA> modes, List<Float> phases) {
+        boolean signed = phases != null && phases.size() == modes.size();
+        List<Integer> numbers = new ArrayList<>(modes.size());
+        int index = 0;
+        for (NMA nma : modes) {
+            Float phase = signed ? phases.get(index++) : null;
+            int number = nma.getNumber() + 1;
+            numbers.add(phase != null && Math.signum(phase) == -1f ? -number : number);
+        }
+        return numbers;
     }
 
     public void setActiveTrajectoryModes(Structure structure, List<Integer> modeNumbers) {
@@ -5614,7 +5667,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @throws IncompleteDataException If the data is incomplete
      */
     private EDTStructureModifier.TrajectoryModificationResult computeCombineFromChart(
-            ModeTrajectory modeTraj, Consumer<Integer> progress, CancellationToken token, List<Integer> context)
+            ModeTrajectory modeTraj, Consumer<Integer> progress, CancellationToken token, List<Integer> context,
+            NMACombination activeComb, ModeTrajectory.RequestInputs inputs)
             throws InterruptedException, IOException, IncompleteDataException, Exception {
 
         if (Thread.interrupted()) {
@@ -5636,26 +5690,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         structureController.lockStructureWrite(structure);
         try {
-            // the request's structure, not the one selected by now
-            NMACombination activeComb = getActiveCombinationByStruct(structure);
-
-            // ============ FIX: Apply CNMV phases to active combination before trajectory ============
-            // CNMV header clicks set activeCnmvPhaseSelection but do NOT update the active 
-            // combination (setActiveCombinationByStruct is never called from CNMV headers).
-            // The active combination therefore always has empty phases.
-            // Copy the CNMV phases onto it so compTrajectoryUnified reads them correctly.
-            NMACombination phaseSource = activeCnmvPhaseSelection;
-            if (phaseSource != null
-                    && phaseSource.getPhases() != null
-                    && !phaseSource.getPhases().isEmpty()
-                    && phaseSource.getNmaSet().size() == activeComb.getNmaSet().size()) {
-                activeComb.setPhases(phaseSource.getPhases());
-                LOG_NMA.info("computeCombineFromChart: applied CNMV phases "
-                        + phaseSource.getPhases() + " to active combination");
-            } else {
-                LOG_NMA.info("computeCombineFromChart: no CNMV phases, "
-                        + (activeComb.getPhases().isEmpty() ? "unsigned" : "phases=" + activeComb.getPhases()));
-            }
+            // The request's combination and its own phases, taken at request time (computeCombineTrajFromChart): the
+            // CNMV column's when they fit the combination, otherwise the combination's own. The combination takes the
+            // column's phases only when these frames are shown (showTrajectoryIfLatest's step).
+            LOG_NMA.info("computeCombineFromChart: phases " + (inputs.phases == null || inputs.phases.isEmpty()
+                    ? "none, unsigned" : inputs.phases));
 
             // THE ONLY PLACE THE TRAJECTORY AMPLITUDE ENTERS THE MODEL.
             // Stamped onto the trajectory object immediately before the sweep, and
@@ -5668,21 +5707,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + modeTraj.getAmplitude() + " (chart, unchanged), trajectory amplitude "
                     + getConformerAmplitude() + " (conformers)");
 
-            // what this trajectory is built with, for its labels: its modes, signed as buildSignMap signs them (a
-            // phase list of another size signs none)
-            List<Float> builtPhases = activeComb.getPhases();
-            boolean signed = builtPhases != null && builtPhases.size() == activeComb.getNmaSet().size();
-            int index = 0;
-            for (NMA nma : activeComb.getNmaSet()) {
-                Float phase = signed ? builtPhases.get(index++) : null;
-                int number = nma.getNumber() + 1;
-                context.add(phase != null && Math.signum(phase) == -1f ? -number : number);
-            }
+            // what this trajectory is built with, for its labels: its modes, signed as buildSignMap signs them
+            context.addAll(signedModeNumbers(activeComb.getNmaSet(), inputs.phases));
 
             return modeTraj.compTrajectoryUnified(
                     activeComb.getNmaSet(),
                     progress,
-                    token);
+                    token,
+                    inputs);
         } catch (CancellationException stopped) {
             throw stopped;
         } catch (Exception ex) {
@@ -25064,6 +25096,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             //}
         }
+    }
+
+    /**
+     * The initial snapshot id setActiveInitialStructureSnapshotIdFromModeTraj sets (null: no trajectory, it sets
+     * none), computed without setting it: a trajectory request takes it at request time.
+     */
+    private Integer initialStructureSnapshotIdFromModeTraj(Structure struct) {
+        ModeTrajectory modeTraj = getLatestActiveModeTrajectoryByStruct(struct);
+        if (modeTraj == null) {
+            return null;
+        }
+        return modeTraj.getStructure().getSnapshotCount() == modeTraj.getTrajRange() + 1
+                ? (int) Math.ceil((double) modeTraj.getTrajRange() / 4) : 0;
     }
 
     public void setActiveInitialTunnelSnapshotId(Tunnel tunnel) {

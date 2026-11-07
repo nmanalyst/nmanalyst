@@ -85,6 +85,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     private volatile CancellationToken sweepToken;
     /** A sweep's frame maps, complete, waiting for its frames to be shown (publishSweepFrames). */
     private volatile Map<Integer, Map<Atom, Vector3f>> pendingSweepMaps;
+    /**
+     * The request's own inputs while its sweep runs (a trajectory request's copy, taken at request time): the phases
+     * its signs come from and its initial snapshot id. Null outside such a sweep: the shared values are read, as
+     * the sweeps no request owns (the gate ranking, the batches) have always read them.
+     */
+    private volatile RequestInputs sweepInputs;
     protected static Boolean isTrajAlreadyComputed = false;
 
     List<String> skippedCoeffDetails = new ArrayList<>();
@@ -647,12 +653,43 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      */
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback, CancellationToken token) throws Exception {
+        return compTrajectoryUnified(nmaList, progressCallback, token, null);
+    }
+
+    /**
+     * The sweep of a trajectory request, with the request's own copy of its inputs (null: the shared values): its
+     * signs and its initial snapshot id come from that copy, so the shared ones are written only when its frames are
+     * shown, and a stopped request leaves them as they were.
+     */
+    public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
+            Set<NMA> nmaList, Consumer<Integer> progressCallback, CancellationToken token, RequestInputs inputs)
+            throws Exception {
         sweepToken = token;
+        sweepInputs = inputs;
         try {
             return compTrajectoryUnified(nmaList, progressCallback);
         } finally {
             sweepToken = null;
+            sweepInputs = null;
         }
+    }
+
+    /** A trajectory request's own inputs: the phases of its signs (null: unsigned) and its initial snapshot id. */
+    public static final class RequestInputs {
+
+        public final List<Float> phases;
+        public final int initialSnapshotId;
+
+        public RequestInputs(List<Float> phases, int initialSnapshotId) {
+            this.phases = phases == null ? null : java.util.Collections.unmodifiableList(new ArrayList<>(phases));
+            this.initialSnapshotId = initialSnapshotId;
+        }
+    }
+
+    /** The initial snapshot id of the running request's sweep, or the shared one outside such a sweep. */
+    private int initialSnapshotId() {
+        RequestInputs inputs = sweepInputs;
+        return inputs != null ? inputs.initialSnapshotId : nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
     }
 
     /** The complete sweep's frame maps become the trajectory's, when its frames are shown. */
@@ -736,10 +773,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         AtomPositions ap = this.structure.getAtomPositions();
 
         // Ensure the proper main index is tracked in the NMAController
-        nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
+        if (sweepInputs == null) {
+            nmaController.setActiveInitialStructureSnapshotIdFromModeTraj(this.structure);
+        }
 
         // === JUMP_DIAG4: What does the controller think the reference snapshot is? ===
-        int activeInitId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int activeInitId = initialSnapshotId();
         log.info("[JUMP_DIAG4] After setActiveInitialStructureSnapshotIdFromModeTraj: "
                 + "activeInitialStructureSnapshotId = " + activeInitId
                 + " (expected 4 for 17-frame trajectory)"
@@ -747,20 +786,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Store the original positions if not already stored
         if (nmaController.getInitialPositionMapByStruct(this.structure,
-                nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure))
+                initialSnapshotId())
                 .get(this.structure) == null) {
 
             log.info("Storing original positions for structure " + this.structure.getName());
 
             nmaController.getInitialPositionMapByStruct(
                     this.structure,
-                    nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
+                    initialSnapshotId());
         }
 
         // === JUMP_DIAG5: What positions are actually in the initial position map? ===
         Map<Atom, Vector3f> initPosMap = nmaController.getInitialPositionMapByStruct(
                 this.structure,
-                nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure))
+                initialSnapshotId())
                 .get(this.structure);
         if (initPosMap != null && !initPosMap.isEmpty()) {
             Object firstKey = initPosMap.keySet().iterator().next();
@@ -816,7 +855,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         final Map<NMA, Float> modeWeight = thermalWeighting
                 ? computeThermalWeights(orderedModes)
                 : uniformWeights(orderedModes);
-        final Map<NMA, Float> modeSign = buildSignMap(orderedModes, activeComb);
+        final RequestInputs inputs = sweepInputs;
+        final Map<NMA, Float> modeSign = buildSignMap(orderedModes,
+                inputs != null ? inputs.phases : (activeComb == null ? null : activeComb.getPhases()));
 
         // One-time verification line (doubles as the Part-4 phase check, see below):
         StringBuilder verify = new StringBuilder("[");
@@ -1245,15 +1286,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * chart's scaling into the conformer path. See the two AMPLITUDE SCALING
      * SITE comments, in compTrajectoryUnified and in NMAController.
      */
-    private Map<NMA, Float> buildSignMap(List<NMA> orderedModes, NMACombination comb) {
+    private Map<NMA, Float> buildSignMap(List<NMA> orderedModes, List<Float> phases) {
         Map<NMA, Float> sign = new HashMap<>(orderedModes.size() * 2);
-        if (comb == null || comb.getPhases() == null || comb.getPhases().isEmpty()) {
+        if (phases == null || phases.isEmpty()) {
             for (NMA m : orderedModes) {
                 sign.put(m, 1f);                    // all in-phase
             }
             return sign;
         }
-        List<Float> phases = comb.getPhases();
         if (phases.size() != orderedModes.size()) {
             log.warn("buildSignMap: phase/mode count mismatch (phases=" + phases.size()
                     + ", modes=" + orderedModes.size() + ") — falling back to all-positive. "
@@ -1315,7 +1355,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public double computeRMSD2(HashMap<Atom, Vector3f> atoms, HashMap<Atom, Vector3f> reconstructed) {
         List<Float> dist = new ArrayList<>();
         for (Atom atom : atoms.keySet()) {
-            Vector3f p1 = atom.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure));
+            Vector3f p1 = atom.getPosition(initialSnapshotId());
             Vector3f p2 = reconstructed.get(atom);
             dist.add(VecmathUtils.distance(p1, p2));
         }
@@ -1406,7 +1446,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Vector3f> listModeVec = getAtomModeVecList(at, nmaList);
             Vector3f modeDispl = compLinearCombVec(listModeVec, coeffList);
             //TODO : at.getPosition(X) per atom is slow? Fix for performance
-            Vector3f tempVec = new Vector3f(at.getPosition(nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure)));
+            Vector3f tempVec = new Vector3f(at.getPosition(initialSnapshotId()));
             Vector3f displTempVec = new Vector3f((tempVec.x * 0.1f + modeDispl.x) / 0.1f,
                     (tempVec.y * 0.1f + modeDispl.y) / 0.1f,
                     (tempVec.z * 0.1f + modeDispl.z) / 0.1f);
@@ -1468,7 +1508,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Atom> otherChainAtoms = new ArrayList<>(
                     CollectionUtils.disjunction(atomList, relevantAtoms));
 
-            int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+            int initialSnapId = initialSnapshotId();
             for (Atom atom : otherChainAtoms) {
                 atomVectors.put(atom, atom.getPosition(initialSnapId));
             }
@@ -1506,7 +1546,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             return resultMap;
         }
 
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int initialSnapId = initialSnapshotId();
 
         Map<Structure, Map<Atom, Vector3f>> posMap = nmaController.getInitialPositionMapByStruct(
                 this.structure, initialSnapId);
@@ -1603,7 +1643,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int initialSnapId = initialSnapshotId();
         for (Atom atom : selCalphaTunnelList) {
             // ============ NEW: Null check for atom ============
             if (atom == null) {
@@ -1757,7 +1797,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         HashMap<Atom, Vector3f> returnVecMap = new HashMap<>();
         List<Atom> structureAllAtoms = nmaController.getStructureAllAtoms(this.structure);
         Residue previousResidue = getPreviousResidue(structureAllAtoms);
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int initialSnapId = initialSnapshotId();
         List<String> chainIds = this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
 
         // Mass data once for the whole structure; null-safe downstream.
@@ -1975,7 +2015,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
 
         HashMap<Atom, Vector3f> resultVecMap = new HashMap<>();
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int initialSnapId = initialSnapshotId();
 
         // ========== IMPROVEMENT 1: Pre-build Cα index map for O(1) lookup ==========
         Map<Atom, Integer> cAlphaIndexMap = new HashMap<>(cAlphaCount * 2);
@@ -2434,7 +2474,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Residue resPrev = Residue.newInstance(
                 allAtoms.get(allAtoms.size() - 1).getResidue(),
                 allAtoms.get(allAtoms.size() - 1).getChain());
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int initialSnapId = initialSnapshotId();
 
         for (Atom atom : allAtoms) {
             res = atom.getResidue();
@@ -2940,7 +2980,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Residue resPrev = Residue.newInstance(structureAllAtoms.get(structureAllAtoms.size() - 1)
                 .getResidue(), structureAllAtoms.get(structureAllAtoms.size() - 1).getChain());
 
-        int initialSnapId = nmaController.getActiveInitialStructureSnapshotIdByStruct(this.structure);
+        int initialSnapId = initialSnapshotId();
 
         for (Atom atom : structureAllAtoms) {
             res = atom.getResidue();
