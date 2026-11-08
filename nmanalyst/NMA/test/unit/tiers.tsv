@@ -20,6 +20,8 @@ cz.caver.nma.workspace.StopWorkTest#s1SweepModesStructureRemoved	slow
 cz.caver.nma.workspace.StopWorkTest#s2SweepModesCancel	slow
 cz.caver.nma.workspace.StopWorkTest#s3SweepModeLoadStructureRemoved	slow
 cz.caver.nma.workspace.StopWorkTest#s4SweepCorrelationsStructureRemoved	slow
+# slow: ChartStopTest computes outp's SNMV and CNMV charts, to their end and stopped by each trigger, 19 tests, 150 s.
+cz.caver.nma.workspace.ChartStopTest	slow
 # slow: the 4TPO batch oracle, golden data, 55 s.
 cz.caver.nma.batch.AllAtomGateEstimatorOracleTest	slow
 # slow: over 30 s: save and reopen of the network workspaces, 46 s.

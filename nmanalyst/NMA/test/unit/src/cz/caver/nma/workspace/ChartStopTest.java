@@ -1,0 +1,1292 @@
+package cz.caver.nma.workspace;
+
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Chain;
+import com.caversoft.tunnel.model.Tunnel;
+import cz.caver.nma.NMADataItem;
+import cz.caver.nma.NMADataType;
+import cz.caver.nma.computation.ComputationHandle;
+import cz.caver.nma.computation.ComputationRegistry;
+import cz.caver.nma.computation.SafePoints;
+import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.model.NMAResult;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.dataset.IDataset;
+import java.awt.Dialog;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.PrintWriter;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import javax.swing.SwingUtilities;
+import javax.vecmath.Vector4f;
+import net.tascalate.concurrent.Promise;
+import org.junit.After;
+import org.junit.Assume;
+import org.junit.AfterClass;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TestName;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+/**
+ * The SNMV and CNMV charts stop when no longer wanted, and a chart is shown only for its own request, with its own
+ * labels (round BZ apply 102 B2c).
+ * <p>
+ * Each test starts a real chart computation on outp, with its normal modes and the case study's tunnel (ReferenceNetData:
+ * its spheres), the fixture's modes 7 to {@link #MODE_RANGE} for the SNMV and the combination of its modes 7 to 12 (64
+ * sign combinations) for the CNMV. It
+ * finds the worker from outside by its stack, inside SNMV's per-mode function (processModeForLocalSpheresChart) or
+ * CNMV's combination loop (computeCombination), raises one trigger as the application raises it, and checks what the
+ * B2c brief asks: the worker ends, its stop seen (its "Stopped" line); nothing displayed, stored or cached for it; no
+ * exception; the chart permit back to 1 and never above; the state COMPLETED only after a finished run; a superseded
+ * run ends before the new one works (S3) and only the new one's chart is shown, with its labels. A chart's labels are
+ * the request's own: its tunnel, amplitude and modes, read from the displayed items, the displayed chart's record and,
+ * for the CNMV, the structure's column list. "The bar's Cancel" is the progress bar's own Cancel, found by its text in
+ * the platform's progress model. Every check is made and listed, one row per test in the file named by -Dchart.out or
+ * CHART_OUT (or chart_out/chart.tsv), and a test fails with the list of those that did not hold.
+ *
+ * @author Pierre Bedoucha
+ */
+public class ChartStopTest {
+
+    /** The SNMV's mode range: modes 7 to 26, twenty modes. */
+    static final int MODE_RANGE = 26;
+    static final float SNMV_AMPLITUDE = 3f;
+    static final float SNMV_AMPLITUDE_B = 4f;
+    static final float CNMV_AMPLITUDE = 6f;
+    static final String SNMV_BAR = "Computing Single Normal Mode View.";
+    static final String CNMV_BAR = "Computing Normal Mode combination.";
+    static final String SNMV_SHOWN = "createAndDisplayDataset: Successfully set dataset";
+    static final String CNMV_SHOWN = "CNMV: Successfully displayed dataset for ";
+
+    private static final List<String> FAILURES = new CopyOnWriteArrayList<>();
+    /** Dialogs a headless JVM cannot show (HeadlessException): counted, not failures. */
+    private static final List<String> DIALOGS = new CopyOnWriteArrayList<>();
+    private static final Handler SEVERE = new Handler() {
+        @Override
+        public void publish(LogRecord r) {
+            if (r.getLevel().intValue() >= Level.SEVERE.intValue()) {
+                FAILURES.add(r.getMessage() + (r.getThrown() != null ? ": " + r.getThrown() : ""));
+            }
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    };
+    private static Thread.UncaughtExceptionHandler previousHandler;
+    private static Thread closer;
+    private static PrintWriter out;
+    private static File savedWorkspace;
+    /** The clean runs' charts, each request run alone: their data, bit for bit. */
+    private static String referenceSnmv;
+    private static String referenceCnmv;
+
+    /**
+     * A test that may hang runs alone (the B2c rule): CHART_STOP_ONLY names the tests to run, CHART_STOP_SKIP those to
+     * leave, each a comma-separated list of method names. Unset, every test runs.
+     */
+    @Rule
+    public final TestName name = new TestName();
+
+    private final List<Structure> opened = new ArrayList<>();
+    private final List<String> checks = new ArrayList<>();
+    private final List<String> failed = new ArrayList<>();
+
+    @BeforeClass
+    public static void install() throws Exception {
+        NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
+        Logger.getLogger("").addHandler(SEVERE);
+        previousHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            java.io.StringWriter trace = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(trace));
+            if (e instanceof java.awt.HeadlessException) {
+                DIALOGS.add(t.getName() + ": " + e);
+            } else if (trace.toString().contains("at cz.caver.nma.") || trace.toString().contains("at cz.visitlab.core.controller.")) {
+                FAILURES.add("uncaught in " + t.getName() + ": " + e);
+            }
+            System.err.print(trace);
+        });
+        closer = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    for (java.awt.Window w : java.awt.Window.getWindows()) {
+                        if (w instanceof Dialog && w.isShowing() && "NMA Computation".equals(((Dialog) w).getTitle())) {
+                            SwingUtilities.invokeAndWait(() -> ModalDriver.press((Dialog) w, "Yes"));
+                        } else if (w instanceof Dialog && w.isShowing() && ((Dialog) w).getTitle() != null
+                                && ((Dialog) w).getTitle().contains("Tunnel Changed")) {
+                            DIALOGS.add(((Dialog) w).getTitle());
+                            SwingUtilities.invokeAndWait(() -> w.dispose());
+                        }
+                    }
+                    Thread.sleep(50);
+                } catch (InterruptedException stop) {
+                    return;
+                } catch (Exception again) {
+                    // look again
+                }
+            }
+        }, "chart-dialog-closer");
+        closer.setDaemon(true);
+        closer.start();
+        String path = System.getProperty("chart.out") != null ? System.getProperty("chart.out") : System.getenv("CHART_OUT");
+        out = new PrintWriter(new FileWriter(path != null ? path : new File(RoundTrip.folder("chart_out"), "chart.tsv").getPath(), true), true);
+
+        // a small saved workspace for the load trigger
+        Structure small = NetworkFixture.open(NetworkFixture.t3r(), "chart_saved", "A");
+        NetworkFixture.modes(small);
+        savedWorkspace = new File(RoundTrip.folder("chart_load"), "saved.cws");
+        RoundTrip.isolate();
+        RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
+        try {
+            assertTrue("the workspace was saved", RoundTrip.workspace.save(savedWorkspace, true, true));
+        } finally {
+            RoundTrip.workspace.removeWorkspaceListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
+        }
+        NetworkFixture.close(small);
+
+        // the clean runs, each alone: the SNMV, then the CNMV, on one structure
+        ChartStopTest t = new ChartStopTest();
+        try {
+            Prepared p = t.prepare("chart_ref");
+            long a = System.currentTimeMillis();
+            Promise<?> s = snmv(p, p.tunnel, SNMV_AMPLITUDE);
+            settle(s);
+            referenceSnmv = fingerprint(cached(p.structure, false));
+            long b = System.currentTimeMillis();
+            Promise<?> c = cnmv(p, p.tunnel);
+            settle(c);
+            referenceCnmv = fingerprint(cached(p.structure, true));
+            long e = System.currentTimeMillis();
+            out.println("reference\tSNMV " + (b - a) + " ms, " + referenceSnmv + "\tCNMV " + (e - b) + " ms, " + referenceCnmv);
+        } finally {
+            t.release();
+        }
+        assertTrue("the clean SNMV gave a chart", referenceSnmv != null && !referenceSnmv.startsWith("0 "));
+        assertTrue("the clean CNMV gave a chart", referenceCnmv != null && !referenceCnmv.startsWith("0 "));
+    }
+
+    @AfterClass
+    public static void uninstall() throws Exception {
+        if (closer != null) {
+            closer.interrupt();
+        }
+        Logger.getLogger("").removeHandler(SEVERE);
+        Thread.setDefaultUncaughtExceptionHandler(previousHandler);
+        if (out != null) {
+            out.close();
+        }
+        NetworkFixture.nma.setDataset(NMADataType.NMA, null);
+        NetworkFixture.nma.setDataset(NMADataType.COMBINE, null);
+        NetworkFixture.uninstall();
+    }
+
+    @Before
+    public void clean() {
+        String only = System.getenv("CHART_STOP_ONLY");
+        String skip = System.getenv("CHART_STOP_SKIP");
+        Assume.assumeTrue("not named in CHART_STOP_ONLY", only == null || Arrays.asList(only.split(",")).contains(name.getMethodName()));
+        Assume.assumeTrue("named in CHART_STOP_SKIP", skip == null || !Arrays.asList(skip.split(",")).contains(name.getMethodName()));
+        FAILURES.clear();
+        DIALOGS.clear();
+        SafePoints.clear();
+    }
+
+    @After
+    public void release() throws Exception {
+        SafePoints.clear();
+        waitForCharts();
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        opened.clear();
+        waitForCharts();
+    }
+
+    // ---------------------------------------------------------------- a, the structure removed mid-run
+
+    /** SNMV, its structure removed mid-run. */
+    @Test
+    public void a1SnmvStructureRemoved() throws Exception {
+        Prepared p = prepare("chart_a1");
+        Run r = startSnmv(p);
+        trigger(r, () -> NetworkFixture.close(p.structure));
+        stoppedChecks(p, r, false);
+        finish("a1 SNMV, structure removed", r);
+    }
+
+    /** CNMV, its structure removed mid-run. */
+    @Test
+    public void a2CnmvStructureRemoved() throws Exception {
+        Prepared p = prepare("chart_a2");
+        Run r = startCnmv(p);
+        trigger(r, () -> NetworkFixture.close(p.structure));
+        stoppedChecks(p, r, true);
+        finish("a2 CNMV, structure removed", r);
+    }
+
+    // ---------------------------------------------------------------- b, a superseding request mid-run
+
+    /** SNMV: a second request (another amplitude) while the first runs. */
+    @Test
+    public void b1SnmvSuperseded() throws Exception {
+        Prepared p = prepare("chart_b1");
+        Run r = startSnmv(p);
+        int shown = lines(SNMV_SHOWN + " with", p.structure.getName());
+        Promise<?> second = triggerWith(r, () -> snmv(p, p.tunnel, SNMV_AMPLITUDE_B));
+        // sampled until no worker of the computation is left: the first's and the second's
+        r.watchOverlap = true;
+        r.watch();
+        settle(second);
+        waitForCharts();
+        check("the first worker ended before the second worked (S3; most at once " + r.mostAtOnce
+                + (r.overlapSeen == null ? "" : ", seen:" + r.overlapSeen) + ")", r.mostAtOnce <= 1);
+        stopLine(p, r, "SNMV");
+        int nowShown = lines(SNMV_SHOWN + " with", p.structure.getName()) - shown;
+        check("one chart shown, the second request's (" + nowShown + " shown)", nowShown == 1);
+        Shown s = shown(p.structure, false);
+        check("the chart shown has the second request's labels: " + s, s != null && s.labelsAre(p.tunnel, SNMV_AMPLITUDE_B, null));
+        check("its record names the second request: " + record(p.structure, p.tunnel, false),
+                recordIs(p.structure, p.tunnel, false, SNMV_AMPLITUDE_B, null));
+        check("the cache holds no chart of the first request", cachedAt(p.structure, false, SNMV_AMPLITUDE) == null);
+        quiet();
+        permits("after");
+        finish("b1 SNMV, superseded", r);
+    }
+
+    /** CNMV: a second request (another amplitude) while the first runs. */
+    @Test
+    public void b2CnmvSuperseded() throws Exception {
+        Prepared p = prepare("chart_b2");
+        Run r = startCnmv(p);
+        int shown = lines(CNMV_SHOWN, p.structure.getName());
+        Promise<?> second = triggerWith(r, () -> {
+            NetworkFixture.nma.setCnmvChartAmplitude(CNMV_AMPLITUDE + 1);
+            NetworkFixture.nma.testModeExploration(p.structure, true);
+            return NetworkFixture.nma.computeCompositionChart_2(p.result, p.tunnel);
+        });
+        // sampled until no worker of the computation is left: the first's and the second's
+        r.watchOverlap = true;
+        r.watch();
+        settle(second);
+        // a queued request starts when the first ends
+        waitForShown(CNMV_SHOWN, p.structure.getName(), shown + 1);
+        waitForCharts();
+        check("the first worker ended before the second worked (S3; most at once " + r.mostAtOnce
+                + (r.overlapSeen == null ? "" : ", seen:" + r.overlapSeen) + ")", r.mostAtOnce <= 1);
+        stopLine(p, r, "CNMV");
+        int nowShown = lines(CNMV_SHOWN, p.structure.getName()) - shown;
+        check("one chart shown, the second request's (" + nowShown + " shown)", nowShown == 1);
+        Shown s = shown(p.structure, true);
+        check("the chart shown has the second request's labels: " + s,
+                s != null && s.labelsAre(p.tunnel, scaled(CNMV_AMPLITUDE + 1, 6), p.combined));
+        check("its record names the second request: " + record(p.structure, p.tunnel, true),
+                recordIs(p.structure, p.tunnel, true, CNMV_AMPLITUDE + 1, p.combined));
+        check("the cache holds no chart of the first request", cachedAt(p.structure, true, CNMV_AMPLITUDE) == null);
+        quiet();
+        finish("b2 CNMV, superseded", r);
+    }
+
+    // ---------------------------------------------------------------- c, quit and a workspace load mid-run
+
+    @Test
+    public void c1SnmvQuit() throws Exception {
+        Prepared p = prepare("chart_c1");
+        Run r = startSnmv(p);
+        trigger(r, () -> quit());
+        stoppedChecks(p, r, false);
+        finish("c1 SNMV, quit", r);
+    }
+
+    @Test
+    public void c2CnmvQuit() throws Exception {
+        Prepared p = prepare("chart_c2");
+        Run r = startCnmv(p);
+        trigger(r, () -> quit());
+        stoppedChecks(p, r, true);
+        finish("c2 CNMV, quit", r);
+    }
+
+    @Test
+    public void c3SnmvWorkspaceLoad() throws Exception {
+        Prepared p = prepare("chart_c3");
+        Run r = startSnmv(p);
+        trigger(r, () -> {
+            load();
+        });
+        stoppedChecks(p, r, false);
+        finish("c3 SNMV, workspace load", r);
+    }
+
+    @Test
+    public void c4CnmvWorkspaceLoad() throws Exception {
+        Prepared p = prepare("chart_c4");
+        Run r = startCnmv(p);
+        trigger(r, () -> {
+            load();
+        });
+        stoppedChecks(p, r, true);
+        finish("c4 CNMV, workspace load", r);
+    }
+
+    // ---------------------------------------------------------------- d, the bar's Cancel
+
+    /** SNMV's bar Cancel while a CNMV of the same structure runs: the SNMV stops, the CNMV gives its chart. */
+    @Test
+    public void d1SnmvBarCancel() throws Exception {
+        Prepared p = prepare("chart_d1");
+        Promise<?> other = cnmv(p, p.tunnel);
+        Run r = startSnmv(p);
+        int cnmvShown = lines(CNMV_SHOWN, p.structure.getName());
+        trigger(r, () -> cancelBar(SNMV_BAR));
+        stoppedChecks(p, r, false);
+        settle(other);
+        check("the CNMV of the same structure ran on to its chart", cachedAt(p.structure, true, CNMV_AMPLITUDE) != null);
+        finish("d1 SNMV, bar Cancel", r);
+    }
+
+    /**
+     * CNMV's bar Cancel while another structure's CNMV conformer trajectory runs (a task of the controller the CNMV ran on
+     * at the tip): the CNMV stops, the trajectory applies.
+     */
+    @Test
+    public void d2CnmvBarCancel() throws Exception {
+        Prepared other = prepare("chart_d2t", NetworkFixture.t3r());
+        trajectory(other);
+        columnSelected(other);
+        SafePoints.Hold held = SafePoints.hold("sweep.coefficient", other.structure.getName());
+        int applied = lines("Chart trajectory modifications applied successfully", null);
+        assertTrue("the other structure's CNMV conformer request started", NetworkFixture.nma.computeCombineTrajFromChart() != null);
+        assertTrue("the other structure's trajectory reached its sweep", held.awaitReached(300));
+        ComputationHandle trajectoryHandle = handle(other.structure, "Trajectory");
+        Prepared p = prepare("chart_d2");
+        Run r = startCnmv(p);
+        int otherStopped = StopWorkTest.stopLines(other.structure.getName(), "trajectory");
+        try {
+            trigger(r, () -> cancelBar(CNMV_BAR));
+            r.watch();
+            check("the other structure's trajectory was not stopped", trajectoryHandle != null && !trajectoryHandle.isCancelled());
+        } finally {
+            held.release();
+        }
+        waitUntil(() -> lines("Chart trajectory modifications applied successfully", null) > applied
+                || StopWorkTest.stopLines(other.structure.getName(), "trajectory") > otherStopped, 300);
+        check("the other structure's trajectory applied", lines("Chart trajectory modifications applied successfully", null) > applied);
+        stoppedChecks(p, r, true);
+        finish("d2 CNMV, bar Cancel", r);
+    }
+
+    // ---------------------------------------------------------------- e, the permit and the state
+
+    /** The SNMV's cached branch: a second identical request shows the cached chart, and the permit stays 1. */
+    @Test
+    public void e1SnmvCachedBranchPermit() throws Exception {
+        Prepared p = prepare("chart_e1");
+        Run r = new Run(p, false);
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        permits("after the first run");
+        check("the state COMPLETED after the run that finished", "COMPLETED".equals(state(p.structure, false, SNMV_AMPLITUDE)));
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        permits("after the cached request");
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        permits("after a second cached request");
+        quiet();
+        finish("e1 SNMV, cached branch", r);
+    }
+
+    // ---------------------------------------------------------------- f, SNMV and CNMV together
+
+    /** SNMV and CNMV of one structure at once: each chart equals, bit for bit, the same request run alone. */
+    @Test
+    public void f1SnmvAndCnmvTogether() throws Exception {
+        Prepared p = prepare("chart_f1");
+        Run r = new Run(p, false);
+        Promise<?> s = snmv(p, p.tunnel, SNMV_AMPLITUDE);
+        Promise<?> c = cnmv(p, p.tunnel);
+        settle(s);
+        settle(c);
+        waitForCharts();
+        String snmv = fingerprint(cached(p.structure, false));
+        String cnmv = fingerprint(cached(p.structure, true));
+        check("the SNMV equals the same request run alone (" + snmv + " against " + referenceSnmv + ")", referenceSnmv.equals(snmv));
+        check("the CNMV equals the same request run alone (" + cnmv + " against " + referenceCnmv + ")", referenceCnmv.equals(cnmv));
+        quiet();
+        permits("after");
+        finish("f1 SNMV and CNMV together", r);
+    }
+
+    // ---------------------------------------------------------------- g, stopped, then the same request
+
+    @Test
+    public void g1SnmvStoppedThenSame() throws Exception {
+        Prepared p = prepare("chart_g1");
+        Run r = startSnmv(p);
+        trigger(r, () -> cancelBar(SNMV_BAR));
+        waitForCharts();
+        check("the stopped run left no chart in the cache", cachedAt(p.structure, false, SNMV_AMPLITUDE) == null);
+        check("the stopped run's state is not COMPLETED (" + state(p.structure, false, SNMV_AMPLITUDE) + ")",
+                !"COMPLETED".equals(state(p.structure, false, SNMV_AMPLITUDE)));
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        String again = fingerprint(cached(p.structure, false));
+        check("the same request equals a clean run (" + again + ")", referenceSnmv.equals(again));
+        Shown s = shown(p.structure, false);
+        check("its chart shown with its labels: " + s, s != null && s.labelsAre(p.tunnel, SNMV_AMPLITUDE, null)
+                && referenceSnmv.equals(fingerprint(s.items)));
+        quiet();
+        permits("after");
+        finish("g1 SNMV, stopped then the same request", r);
+    }
+
+    @Test
+    public void g2CnmvStoppedThenSame() throws Exception {
+        Prepared p = prepare("chart_g2");
+        Run r = startCnmv(p);
+        trigger(r, () -> cancelBar(CNMV_BAR));
+        waitForCharts();
+        check("the stopped run left no chart in the cache", cachedAt(p.structure, true, CNMV_AMPLITUDE) == null);
+        check("the stopped run's state is not COMPLETED (" + state(p.structure, true, CNMV_AMPLITUDE) + ")",
+                !"COMPLETED".equals(state(p.structure, true, CNMV_AMPLITUDE)));
+        settle(cnmv(p, p.tunnel));
+        waitForCharts();
+        String again = fingerprint(cached(p.structure, true));
+        check("the same request equals a clean run (" + again + ")", referenceCnmv.equals(again));
+        Shown s = shown(p.structure, true);
+        check("its chart shown with its labels: " + s, s != null && s.labelsAre(p.tunnel, scaled(CNMV_AMPLITUDE, 6), p.combined)
+                && referenceCnmv.equals(fingerprint(s.items)));
+        quiet();
+        finish("g2 CNMV, stopped then the same request", r);
+    }
+
+    // ---------------------------------------------------------------- h, the selection changed before the chart ends
+
+    /** SNMV for tunnel T1; T2 made active mid-run: its chart is shown only with T1's labels, or not shown. */
+    @Test
+    public void h1SnmvTunnelChanged() throws Exception {
+        Prepared p = prepare("chart_h1");
+        Tunnel second = secondTunnel(p);
+        Run r = startSnmv(p);
+        trigger(r, () -> {
+            NetworkFixture.nma.setActiveTunnel(second, true);
+        });
+        r.watch();
+        waitForCharts();
+        ownLabelsOrNone(p, false, p.tunnel, SNMV_AMPLITUDE, null, second);
+        IDataset<?> kept = cachedAt(p.structure, false, SNMV_AMPLITUDE);
+        checks.add("(cached for the request's tunnel, not shown: " + (kept == null ? "no" : kept.getDataItems().size() + " items") + ")");
+        quiet();
+        permits("after");
+        finish("h1 SNMV, tunnel changed", r);
+    }
+
+    /** SNMV; the chain selection changed mid-run: its chart is shown only with its request's chains, or not shown. */
+    @Test
+    public void h2SnmvChainsChanged() throws Exception {
+        Prepared p = prepare("chart_h2", NetworkFixture.outp(), "A", "B");
+        List<String> chains = NetworkFixture.chosenChains(p.structure);
+        Run r = startSnmv(p);
+        trigger(r, () -> {
+            Set<Integer> onlyFirst = new HashSet<>(Collections.singletonList(0));
+            NetworkFixture.nma.setActiveSelectedChainCompSelListIndicesByStruct(p.structure, onlyFirst, true);
+        });
+        r.watch();
+        waitForCharts();
+        Object shownRecord = record(p.structure, p.tunnel, false);
+        List<String> recorded = shownRecord == null ? null : ((cz.caver.nma.model.TunnelChartResult) shownRecord).getChainIds();
+        check("the chart's record names the request's chains " + chains + " (" + recorded + ")",
+                recorded == null || new TreeSet<>(recorded).equals(new TreeSet<>(chains)));
+        Shown s = shown(p.structure, false);
+        check("the chart shown, if any, is the request's: " + s, s == null || referenceOf(p, s));
+        quiet();
+        permits("after");
+        finish("h2 SNMV, chains changed", r);
+    }
+
+    /** CNMV for modes 7 to 12; mode 13 added to the combination mid-run: its columns name 7 to 12, or it is not shown. */
+    @Test
+    public void h3CnmvCombinationChanged() throws Exception {
+        Prepared p = prepare("chart_h3");
+        Run r = startCnmv(p);
+        trigger(r, () -> {
+            NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure,
+                    Collections.singletonList(NetworkFixture.mode(p.result, 13)));
+        });
+        r.watch();
+        waitForCharts();
+        ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, null);
+        List<NMACombination> columns = cz.caver.nma.NMAController.getNMACombinationListByStruct(p.structure);
+        Set<String> named = new TreeSet<>();
+        if (columns != null) {
+            for (NMACombination c : columns) {
+                named.add(numbers(c.getNmaSet()).toString());
+            }
+        }
+        check("the structure's column list names the request's modes " + named,
+                named.isEmpty() || named.equals(Collections.singleton(p.combined.toString())));
+        quiet();
+        finish("h3 CNMV, combination changed", r);
+    }
+
+    /** CNMV for tunnel T1; T2 made active mid-run: its chart is shown only with T1's labels, or not shown. */
+    @Test
+    public void h4CnmvTunnelChanged() throws Exception {
+        Prepared p = prepare("chart_h4");
+        Tunnel second = secondTunnel(p);
+        Run r = startCnmv(p);
+        trigger(r, () -> {
+            NetworkFixture.nma.setActiveTunnel(second, true);
+        });
+        r.watch();
+        waitForCharts();
+        ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, second);
+        quiet();
+        finish("h4 CNMV, tunnel changed", r);
+    }
+
+    // ---------------------------------------------------------------- i, the chart sweep and the screen's steps
+
+    /** While the CNMV conformer sweep runs, a screen step that takes the structure's lock does not wait. */
+    @Test
+    public void i1ChartSweepHoldsNoLock() throws Exception {
+        Prepared p = prepare("chart_i1");
+        Run r = new Run(p, true);
+        trajectory(p);
+        columnSelected(p);
+        SafePoints.Hold held = SafePoints.hold("sweep.coefficient", p.structure.getName());
+        CountDownLatch ran = new CountDownLatch(1);
+        try {
+            assertTrue("the CNMV conformer request started", NetworkFixture.nma.computeCombineTrajFromChart() != null);
+            assertTrue("the sweep reached its first coefficient", held.awaitReached(300));
+            boolean free = RoundTrip.structures.tryLockStructureRead(p.structure);
+            if (free) {
+                RoundTrip.structures.unlockStructureRead(p.structure);
+            }
+            check("another thread can take the structure's lock while the sweep runs", free);
+            SwingUtilities.invokeLater(() -> {
+                RoundTrip.structures.lockStructureWrite(p.structure);
+                try {
+                    ran.countDown();
+                } finally {
+                    RoundTrip.structures.unlockStructureWrite(p.structure);
+                }
+            });
+            boolean answered = ran.await(5, TimeUnit.SECONDS);
+            check("a screen step taking the structure's write lock ran while the sweep was held (within 5 s)", answered);
+        } finally {
+            held.release();
+        }
+        assertTrue("the screen step ran once the sweep went on", ran.await(300, TimeUnit.SECONDS));
+        waitUntil(() -> lines("Chart-based computation runnable finished", p.structure.getName()) > 0
+                || lines("Chart-based computation runnable finished", null) > 0, 300);
+        waitForCharts();
+        quiet();
+        finish("i1 the chart sweep holds no structure lock", r);
+    }
+
+    // ---------------------------------------------------------------- the fixture
+
+    /** A structure with its modes, the case study's tunnel active, its modes 7 to 12 combined, the structure selected. */
+    private static final class Prepared {
+        Structure structure;
+        NMAResult result;
+        Tunnel tunnel;
+        /** The combined modes' numbers. */
+        Set<Integer> combined;
+    }
+
+    private Prepared prepare(String name) throws Exception {
+        return prepare(name, NetworkFixture.outp());
+    }
+
+    private Prepared prepare(String name, File pdb, String... chains) throws Exception {
+        Prepared p = new Prepared();
+        p.structure = NetworkFixture.open(pdb, name, chains);
+        opened.add(p.structure);
+        // the selection controller hears the structure, as in the application (the lining residues' selection needs it)
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
+        p.result = NetworkFixture.modes(p.structure);
+        NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
+        RoundTrip.structures.setActiveStructure(p.structure);
+        if (pdb.equals(NetworkFixture.outp())) {
+            p.tunnel = ReferenceNetData.caseStudyTunnel(p.structure);
+            // a run's tunnel belongs to a result (Tunnel.equals reads it)
+            p.tunnel.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            assertTrue("the tunnel is active", NetworkFixture.nma.getActiveTunnelByStruct(p.structure) == p.tunnel);
+        }
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        p.combined = numbers(six);
+        return p;
+    }
+
+    /** A second tunnel of the structure: the case study's first 20 spheres, new objects. */
+    private static Tunnel secondTunnel(Prepared p) {
+        List<Vector4f> spheres = new ArrayList<>();
+        for (Vector4f v : p.tunnel.getTunnelSnapshotById(0).getSpheres().subList(0, 20)) {
+            spheres.add(new Vector4f(v));
+        }
+        Tunnel second = NetworkFixture.tunnel(p.structure, "tun_b2c_second", spheres);
+        second.setTunnelResult(p.tunnel.getTunnelResult());
+        return second;
+    }
+
+    /** The mode panel's trajectory set of the structure, as TrajectoryStopTest prepares it. */
+    private static ModeTrajectory trajectory(Prepared p) {
+        List<String> names = NetworkFixture.chosenChains(p.structure);
+        List<Chain> chains = p.structure.getChains().stream().filter(c -> names.contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+        ModeTrajectory t = new ModeTrajectory.Builder(p.structure, null).chains(chains).amplitude(5f).build();
+        NetworkFixture.nma.addActiveModeTrajectorySet(p.structure, t);
+        return t;
+    }
+
+    /** A CNMV column of the structure's combination selected (alternate signs), as a click on its header selects it. */
+    private static void columnSelected(Prepared p) {
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        NMACombination column = new NMACombination(-1, p.structure, new java.util.LinkedHashSet<>(combination.getNmaSet()),
+                java.awt.Color.GRAY);
+        List<Float> phases = new ArrayList<>();
+        for (int k = 0; k < combination.getNmaSet().size(); k++) {
+            phases.add(k % 2 == 0 ? 1f : -1f);
+        }
+        column.setPhases(phases);
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(column);
+    }
+
+    /** The SNMV window's Compute, as the window asks: the amplitude and mode range set, the exploration updated. */
+    static Promise<?> snmv(Prepared p, Tunnel tunnel, float amplitude) {
+        NetworkFixture.nma.setAmplitude2SliderValue(amplitude);
+        NetworkFixture.nma.setModeSliderValue(MODE_RANGE);
+        NetworkFixture.nma.testModeExploration(p.structure, false);
+        return NetworkFixture.nma.computeLocalSpheresChart(p.result, tunnel, false, false, false, false, false);
+    }
+
+    /** The CNMV window's Compute. */
+    static Promise<?> cnmv(Prepared p, Tunnel tunnel) {
+        NetworkFixture.nma.setCnmvChartAmplitude(CNMV_AMPLITUDE);
+        NetworkFixture.nma.setModeSliderValue(MODE_RANGE);
+        NetworkFixture.nma.testModeExploration(p.structure, true);
+        return NetworkFixture.nma.computeCompositionChart_2(p.result, tunnel);
+    }
+
+    private Run startSnmv(Prepared p) throws Exception {
+        Run r = new Run(p, false);
+        r.promise = snmv(p, p.tunnel, SNMV_AMPLITUDE);
+        r.find();
+        return r;
+    }
+
+    private Run startCnmv(Prepared p) throws Exception {
+        Run r = new Run(p, true);
+        r.promise = cnmv(p, p.tunnel);
+        r.find();
+        return r;
+    }
+
+    /** A chart computation's run, watched from outside by its worker's stack. */
+    private final class Run {
+
+        final Prepared p;
+        final boolean combined;
+        Promise<?> promise;
+        /** The worker's class: the anonymous runnable whose run() is the computation. */
+        String runClass;
+        long triggerAt = -1;
+        long endAt = -1;
+        int stopLinesBefore;
+        int shownBefore;
+        boolean watchOverlap;
+        int mostAtOnce;
+        int mostPermits = -1;
+
+        Run(Prepared p, boolean combined) {
+            this.p = p;
+            this.combined = combined;
+        }
+
+        /** Waits (a minute at most) for the worker inside its per-mode function or its combination loop. */
+        void find() throws Exception {
+            String frame = combined ? "computeCombination" : "processModeForLocalSpheresChart";
+            long end = System.currentTimeMillis() + 60_000;
+            while (runClass == null && System.currentTimeMillis() < end) {
+                for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+                    for (int i = 0; i < stack.length; i++) {
+                        if (stack[i].getMethodName().equals(frame)) {
+                            for (int j = i + 1; j < stack.length && runClass == null; j++) {
+                                String c = stack[j].getClassName();
+                                if (c.startsWith("cz.caver.nma.NMAController$") && (combined
+                                        ? stack[j].getMethodName().equals("run") : stack[j].getMethodName().startsWith("lambda$"))) {
+                                    runClass = c;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (runClass == null) {
+                    Thread.sleep(1);
+                }
+            }
+            assertNotNull("no " + (combined ? "CNMV" : "SNMV") + " worker in " + frame, runClass);
+            stopLinesBefore = StopWorkTest.stopLines(p.structure.getName(), combined ? "CNMV" : "SNMV");
+            shownBefore = lines(combined ? CNMV_SHOWN : SNMV_SHOWN + " with", p.structure.getName());
+        }
+
+        /**
+         * The worker threads at work now: those inside the computation's run() with a call of their own under way, less
+         * those waiting for a stopped one or for the permit. A thread still in run()'s own first statements, or in a
+         * synthetic accessor on its way into a wait, is not yet at work.
+         */
+        int working() {
+            int n = 0;
+            StringBuilder seen = new StringBuilder();
+            for (Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) {
+                StackTraceElement[] stack = t.getValue();
+                int run = -1;
+                boolean waiting = false;
+                for (int i = 0; i < stack.length; i++) {
+                    StackTraceElement e = stack[i];
+                    if (run < 0 && e.getClassName().equals(runClass) && e.getMethodName().equals("run")) {
+                        run = i;
+                    }
+                    waiting |= e.getMethodName().equals("waitForStoppedWork") || e.getMethodName().equals("waitForChartPermit");
+                }
+                boolean atWork = false;
+                for (int i = 0; i < run; i++) {
+                    atWork |= !stack[i].getMethodName().startsWith("access$");
+                }
+                if (run >= 0 && atWork && !waiting) {
+                    n++;
+                    seen.append(" | ").append(t.getKey().getName()).append(": ").append(StopWorkTest.Worker.top(stack, 6));
+                }
+            }
+            if (n > 1 && overlapSeen == null) {
+                overlapSeen = seen.toString();
+            }
+            return n;
+        }
+
+        /** The working threads' top frames the first time two were seen at once. */
+        String overlapSeen;
+
+        boolean alive() {
+            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+                for (StackTraceElement e : stack) {
+                    if (e.getClassName().equals(runClass)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /** Until no thread is inside the worker's class (two minutes at most). */
+        void watch() throws Exception {
+            long end = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < end) {
+                int permits = permitCount();
+                mostPermits = Math.max(mostPermits, permits);
+                if (watchOverlap) {
+                    mostAtOnce = Math.max(mostAtOnce, working());
+                }
+                if (!alive()) {
+                    endAt = System.currentTimeMillis();
+                    return;
+                }
+                Thread.sleep(2);
+            }
+        }
+    }
+
+    private interface Trigger<T> {
+
+        T raise() throws Exception;
+    }
+
+    /** Raises the trigger now (the worker is inside its loop) and returns its result. */
+    private <T> T triggerWith(Run r, Trigger<T> trigger) throws Exception {
+        r.triggerAt = System.currentTimeMillis();
+        T result = trigger.raise();
+        return result;
+    }
+
+    private void trigger(Run r, VoidTrigger trigger) throws Exception {
+        r.triggerAt = System.currentTimeMillis();
+        trigger.raise();
+    }
+
+    private interface VoidTrigger {
+
+        void raise() throws Exception;
+    }
+
+    /** What a stopped chart must show: its worker ended, its stop line, nothing shown, stored or cached, no exception. */
+    private void stoppedChecks(Prepared p, Run r, boolean combined) throws Exception {
+        r.watch();
+        waitForCharts();
+        check("the worker ended (" + (r.endAt < 0 ? "not within two minutes" : (r.endAt - r.triggerAt) + " ms after the trigger") + ")",
+                r.endAt >= 0);
+        stopLine(p, r, combined ? "CNMV" : "SNMV");
+        int shown = lines(combined ? CNMV_SHOWN : SNMV_SHOWN + " with", p.structure.getName()) - r.shownBefore;
+        check("no chart shown for it (" + shown + ")", shown == 0);
+        Shown s = shown(p.structure, combined);
+        check("no chart of the structure displayed: " + s, s == null);
+        check("nothing cached for it", cachedAt(p.structure, combined, combined ? CNMV_AMPLITUDE : SNMV_AMPLITUDE) == null);
+        check("no displayed-chart record for it", record(p.structure, p.tunnel, combined) == null);
+        if (RoundTrip.structures.getStructures().contains(p.structure)) {
+            String st = state(p.structure, combined, combined ? CNMV_AMPLITUDE : SNMV_AMPLITUDE);
+            check("its state is not COMPLETED (" + st + ")", !"COMPLETED".equals(st));
+        }
+        quiet();
+        permits("after");
+        check("the permit never above 1 while it ran (" + r.mostPermits + ")", r.mostPermits <= 1);
+    }
+
+    private void stopLine(Prepared p, Run r, String computation) {
+        int n = StopWorkTest.stopLines(p.structure.getName(), computation) - r.stopLinesBefore;
+        check("one line \"Stopped " + computation + " of " + p.structure.getName() + "\" (" + n + ")", n == 1);
+    }
+
+    private void quiet() throws Exception {
+        waitForCharts();
+        check("nothing logged at SEVERE or uncaught " + FAILURES, FAILURES.isEmpty());
+    }
+
+    private void permits(String when) throws Exception {
+        int n = permitCount();
+        check("the chart permit is 1 " + when + " (" + n + ")", n == 1);
+    }
+
+    private void ownLabelsOrNone(Prepared p, boolean combined, Tunnel tunnel, float amplitude, Set<Integer> modes,
+            Tunnel changedTo) throws Exception {
+        Shown s = shown(p.structure, combined);
+        float itemAmplitude = combined ? scaled(amplitude, modes.size()) : amplitude;
+        check("the chart shown, if any, has its request's labels: " + s, s == null || s.labelsAre(tunnel, itemAmplitude, modes));
+        Object rec = record(p.structure, tunnel, combined);
+        check("its record, if any, names its request: " + rec, rec == null || recordIs(p.structure, tunnel, combined, amplitude, modes));
+        if (changedTo != null) {
+            check("no record of it under the new tunnel: " + record(p.structure, changedTo, combined), record(p.structure, changedTo, combined) == null);
+        }
+    }
+
+    /** True when the shown items equal the clean run's. */
+    private boolean referenceOf(Prepared p, Shown s) {
+        return referenceSnmv.equals(fingerprint(s.items));
+    }
+
+    // ---------------------------------------------------------------- what is shown, stored and cached
+
+    /** A displayed chart: its items. */
+    private static final class Shown {
+
+        final List<NMADataItem> items;
+
+        Shown(List<NMADataItem> items) {
+            this.items = items;
+        }
+
+        /** Every item computed for the tunnel (its spheres), at the amplitude, for the modes (CNMV) . */
+        boolean labelsAre(Tunnel tunnel, float amplitude, Set<Integer> modes) {
+            Set<Vector4f> spheres = new HashSet<>(tunnel.getTunnelSnapshotById(0).getSpheres());
+            for (NMADataItem i : items) {
+                if (Float.compare((float) i.getAmplitude(), amplitude) != 0 || !containsIdentical(spheres, i.getSphere())) {
+                    return false;
+                }
+                if (modes != null && (i.getModeCombination() == null || !numbers(i.getModeCombination().getNmaSet()).equals(modes))) {
+                    return false;
+                }
+                if (modes == null && i.getComputedForTunnelInternalId() != tunnel.getInternalId()) {
+                    return false;
+                }
+            }
+            return !items.isEmpty();
+        }
+
+        @Override
+        public String toString() {
+            Set<String> amplitudes = new TreeSet<>();
+            Set<String> combinations = new TreeSet<>();
+            for (NMADataItem i : items) {
+                amplitudes.add(String.valueOf(i.getAmplitude()));
+                if (i.getModeCombination() != null) {
+                    combinations.add(numbers(i.getModeCombination().getNmaSet()).toString());
+                }
+            }
+            return items.size() + " items, amplitudes " + amplitudes + (combinations.isEmpty() ? "" : ", modes " + combinations);
+        }
+    }
+
+    private static boolean containsIdentical(Set<Vector4f> spheres, Vector4f sphere) {
+        for (Vector4f s : spheres) {
+            if (s == sphere) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The chart displayed now, when its items are the structure's; null otherwise. */
+    private static Shown shown(Structure s, boolean combined) {
+        IDataset<? extends IDataItem_OLD> d = NetworkFixture.nma.getDataset(combined ? NMADataType.COMBINE : NMADataType.NMA);
+        if (d == null || d.getDataItems() == null || d.getDataItems().isEmpty()) {
+            return null;
+        }
+        List<NMADataItem> items = new ArrayList<>();
+        for (IDataItem_OLD i : d.getDataItems()) {
+            if (i instanceof NMADataItem && ((NMADataItem) i).getMode() != null && s.equals(((NMADataItem) i).getMode().getStructure())) {
+                items.add((NMADataItem) i);
+            }
+        }
+        return items.isEmpty() ? null : new Shown(items);
+    }
+
+    private static Object cacheManager() throws Exception {
+        return field(NetworkFixture.nma, "chartCacheManager");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> cache(boolean combined) throws Exception {
+        Object m = cacheManager();
+        Method get = m.getClass().getDeclaredMethod(combined ? "getCnmvDatasetsMap" : "getSnmvDatasetsMap");
+        get.setAccessible(true);
+        return (Map<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>>) get.invoke(m);
+    }
+
+    /** The structure's cached chart at the screening amplitude, or null. */
+    private static IDataset<?> cachedAt(Structure s, boolean combined, float amplitude) throws Exception {
+        for (Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e : cache(combined).entrySet()) {
+            if (s.equals(e.getKey().getStructure()) && Float.compare((float) e.getKey().getAmplitude(), amplitude) == 0
+                    && e.getValue() != null && !e.getValue().getDataItems().isEmpty()) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
+    /** The structure's one cached chart's items (a clean run's), or an empty list. */
+    private static List<NMADataItem> cached(Structure s, boolean combined) throws Exception {
+        List<NMADataItem> items = new ArrayList<>();
+        for (Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e : cache(combined).entrySet()) {
+            if (s.equals(e.getKey().getStructure()) && e.getValue() != null) {
+                for (Object i : e.getValue().getDataItems()) {
+                    items.add((NMADataItem) i);
+                }
+            }
+        }
+        return items;
+    }
+
+    /** The displayed-chart record of the structure and tunnel: its key, or null. */
+    @SuppressWarnings("unchecked")
+    private static Object record(Structure s, Tunnel t, boolean combined) throws Exception {
+        Map<Structure, Map<Integer, Object>> records = (Map<Structure, Map<Integer, Object>>) field(NetworkFixture.nma,
+                combined ? "displayedCnmvRecordByStructAndTunnel" : "displayedSnmvRecordByStructAndTunnel");
+        Map<Integer, Object> byTunnel = records.get(s);
+        Object rec = byTunnel == null ? null : byTunnel.get(t.getInternalId());
+        if (rec == null) {
+            return null;
+        }
+        Field key = rec.getClass().getDeclaredField("key");
+        key.setAccessible(true);
+        return key.get(rec);
+    }
+
+    private static boolean recordIs(Structure s, Tunnel t, boolean combined, float amplitude, Set<Integer> modes) throws Exception {
+        cz.caver.nma.model.TunnelChartResult key = (cz.caver.nma.model.TunnelChartResult) record(s, t, combined);
+        return key != null && Float.compare((float) key.getAmplitude(), amplitude) == 0
+                && (modes == null || new TreeSet<>(key.getActiveModeIndices()).equals(modes));
+    }
+
+    /** The lifecycle state of the structure's chart key at the amplitude, or "none". */
+    @SuppressWarnings("unchecked")
+    private static String state(Structure s, boolean combined, float amplitude) throws Exception {
+        Map<cz.caver.nma.model.TunnelChartResult, Object> states = (Map<cz.caver.nma.model.TunnelChartResult, Object>) field(
+                NetworkFixture.nma, "computationStateNormalModeViews");
+        List<String> found = new ArrayList<>();
+        for (Map.Entry<cz.caver.nma.model.TunnelChartResult, Object> e : states.entrySet()) {
+            cz.caver.nma.model.TunnelChartResult k = e.getKey();
+            if (s.equals(k.getStructure()) && k.getIsCombined() == combined && Float.compare((float) k.getAmplitude(), amplitude) == 0) {
+                Field f = e.getValue().getClass().getDeclaredField("state");
+                f.setAccessible(true);
+                Object value = ((java.util.concurrent.atomic.AtomicReference<?>) f.get(e.getValue())).get();
+                found.add(value instanceof Enum ? ((Enum<?>) value).name() : String.valueOf(value));
+            }
+        }
+        return found.isEmpty() ? "none" : String.join(",", found);
+    }
+
+    private static int permitCount() throws Exception {
+        return ((Semaphore) field(NetworkFixture.nma, "sphereChartComputationLimiter")).availablePermits();
+    }
+
+    /** The chart's data, bit for bit: one line per item, sorted, digested; with the item count first. */
+    static String fingerprint(List<NMADataItem> items) {
+        List<String> rows = new ArrayList<>();
+        for (NMADataItem i : items) {
+            StringBuilder b = new StringBuilder();
+            b.append(i.getMode() == null ? -1 : i.getMode().getNumber()).append('|');
+            if (i.getModeCombination() != null) {
+                b.append(numbers(i.getModeCombination().getNmaSet())).append(i.getModeCombination().getPhases()).append('|');
+            }
+            Vector4f s = i.getSphere();
+            b.append(bits(s)).append('|').append(Long.toHexString(Double.doubleToLongBits(i.getAmplitude()))).append('|');
+            for (Map<Vector4f, Double> m : Arrays.asList(i.getSphereR(), i.getSphereD(), i.getSphereO())) {
+                List<String> e = new ArrayList<>();
+                if (m != null) {
+                    for (Map.Entry<Vector4f, Double> x : m.entrySet()) {
+                        e.add(bits(x.getKey()) + "=" + (x.getValue() == null ? "null" : Long.toHexString(Double.doubleToLongBits(x.getValue()))));
+                    }
+                }
+                Collections.sort(e);
+                b.append(e).append('|');
+            }
+            rows.add(b.toString());
+        }
+        Collections.sort(rows);
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            for (String r : rows) {
+                md.update(r.getBytes(StandardCharsets.UTF_8));
+                md.update((byte) '\n');
+            }
+            StringBuilder h = new StringBuilder();
+            for (byte x : md.digest()) {
+                h.append(String.format("%02x", x));
+            }
+            return rows.size() + " " + h.substring(0, 16);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String bits(Vector4f v) {
+        return v == null ? "null" : Integer.toHexString(Float.floatToIntBits(v.x)) + "," + Integer.toHexString(Float.floatToIntBits(v.y))
+                + "," + Integer.toHexString(Float.floatToIntBits(v.z)) + "," + Integer.toHexString(Float.floatToIntBits(v.w));
+    }
+
+    static Set<Integer> numbers(Collection<NMA> modes) {
+        Set<Integer> n = new TreeSet<>();
+        for (NMA m : modes) {
+            n.add(m.getNumber());
+        }
+        return n;
+    }
+
+    /** The CNMV's per-mode coefficient: the amplitude over the square root of the mode count. */
+    static float scaled(float amplitude, int modes) {
+        return (float) (amplitude / Math.sqrt(modes));
+    }
+
+    // ---------------------------------------------------------------- triggers, as the application raises them
+
+    /** The application quitting: the NMA module's installer asked to close. */
+    private static void quit() {
+        cz.caver.nma.Installer installer = new cz.caver.nma.Installer();
+        if (installer.closing()) {
+            installer.close();
+        }
+    }
+
+    /** A workspace load on its own thread, the controller listening as in the application. */
+    private static boolean load() throws Exception {
+        RoundTrip.isolate();
+        RoundTrip.structures.addStructureListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceStateListener(NetworkFixture.nma);
+        try {
+            java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                return loader.submit(() -> RoundTrip.workspace.load(savedWorkspace)).get(300, TimeUnit.SECONDS);
+            } finally {
+                loader.shutdown();
+            }
+        } finally {
+            RoundTrip.structures.removeStructureListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceStateListener(NetworkFixture.nma);
+        }
+    }
+
+    /**
+     * The progress bar's Cancel: the platform's progress model's handle with the text, its cancel requested, as a click
+     * on the bar's cross does.
+     */
+    private static void cancelBar(String text) throws Exception {
+        Class<?> controllerClass = Class.forName("org.netbeans.modules.progress.spi.Controller");
+        Object controller = controllerClass.getMethod("getDefault").invoke(null);
+        long end = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < end) {
+            controllerClass.getMethod("runNow").invoke(controller);
+            Object model = controllerClass.getMethod("getModel").invoke(controller);
+            Object[] handles = (Object[]) model.getClass().getMethod("getHandles").invoke(model);
+            for (Object h : handles) {
+                if (text.equals(h.getClass().getMethod("getDisplayName").invoke(h))) {
+                    h.getClass().getMethod("requestCancel").invoke(h);
+                    return;
+                }
+            }
+            Thread.sleep(20);
+        }
+        fail("no progress bar \"" + text + "\"");
+    }
+
+    // ---------------------------------------------------------------- waits and helpers
+
+    private static ComputationHandle handle(Structure s, String type) throws Exception {
+        for (ComputationHandle h : ((ComputationRegistry) field(NetworkFixture.nma, "computationRegistry")).getComputationsForStructure(s)) {
+            if (h.getType().equals(type) && !h.isEnded()) {
+                return h;
+            }
+        }
+        return null;
+    }
+
+    /** The promise's end (five minutes at most), then the charts' display steps. */
+    static void settle(Promise<?> p) throws Exception {
+        if (p != null) {
+            try {
+                p.get(300, TimeUnit.SECONDS);
+            } catch (Exception endedOtherwise) {
+                // a cancelled or failed promise: its work is waited for below
+            }
+        }
+        waitForCharts();
+    }
+
+    /** Until no chart worker runs (two minutes at most), the shared pool is quiet and the screen's queue is done. */
+    static void waitForCharts() throws Exception {
+        long end = System.currentTimeMillis() + 120_000;
+        while (System.currentTimeMillis() < end) {
+            boolean running = false;
+            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+                for (StackTraceElement e : stack) {
+                    running |= e.getMethodName().equals("processModeForLocalSpheresChart") || e.getMethodName().equals("computeCombination")
+                            || e.getMethodName().equals("computeCompositionChart_2") || e.getMethodName().equals("createAndDisplaySNMVDataset");
+                }
+            }
+            for (Object task : tasks(NetworkFixture.nma)) {
+                running |= !((java.util.concurrent.Future<?>) task).isDone();
+            }
+            for (Object task : tasks(field(NetworkFixture.nma, "snmvControler"))) {
+                running |= !((java.util.concurrent.Future<?>) task).isDone();
+            }
+            if (!running) {
+                break;
+            }
+            Thread.sleep(50);
+        }
+        ForkJoinPool.commonPool().awaitQuiescence(60, TimeUnit.SECONDS);
+        // the replay of a queued request waits 100 ms on a timer
+        Thread.sleep(300);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        ForkJoinPool.commonPool().awaitQuiescence(60, TimeUnit.SECONDS);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+    }
+
+    private static void waitForShown(String fragment, String name, int count) throws Exception {
+        waitUntil(() -> lines(fragment, name) >= count, 300);
+    }
+
+    private static void waitUntil(BooleanSupplier condition, int seconds) throws Exception {
+        long end = System.currentTimeMillis() + seconds * 1000L;
+        while (!condition.getAsBoolean() && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+        }
+    }
+
+    /** The log's lines with the fragment (and the name, when given). */
+    static int lines(String fragment, String name) {
+        String all = RoundTrip.linesWith(fragment);
+        if (all.isEmpty()) {
+            return 0;
+        }
+        int n = 0;
+        for (String line : all.split("\n")) {
+            n += name == null || line.contains(name) ? 1 : 0;
+        }
+        return n;
+    }
+
+    private static Set<?> tasks(Object controller) throws Exception {
+        Field f = cz.visitlab.core.controller.AbstractController.class.getDeclaredField("tasks");
+        f.setAccessible(true);
+        return (Set<?>) f.get(controller);
+    }
+
+    private static Object field(Object target, String name) throws Exception {
+        Class<?> c = target.getClass();
+        while (c != null) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException up) {
+                c = c.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    private void check(String what, boolean held) {
+        checks.add((held ? "ok " : "NO ") + what);
+        if (!held) {
+            failed.add(what);
+        }
+    }
+
+    private void finish(String test, Run r) {
+        String ms = r == null || r.endAt < 0 || r.triggerAt < 0 ? "-" : String.valueOf(r.endAt - r.triggerAt);
+        out.println(test + "\t" + (failed.isEmpty() ? "GREEN" : "RED") + "\t" + ms + "\t" + String.join("; ", checks)
+                + (DIALOGS.isEmpty() ? "" : "\tdialogs: " + DIALOGS));
+        if (!failed.isEmpty()) {
+            fail(test + ": " + failed);
+        }
+    }
+
+}

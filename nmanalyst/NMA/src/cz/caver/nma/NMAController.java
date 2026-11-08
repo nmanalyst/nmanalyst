@@ -914,6 +914,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final AtomicReference<Promise<?>> activePromise = new AtomicReference<>(null);
         volatile Object pendingParameters = null;
         final ReentrantLock stateLock = new ReentrantLock();
+        /** The request whose run sets this key's state when it ends: a superseded run of the same key leaves it. */
+        final AtomicLong ownerRequest = new AtomicLong(-1);
 
         void updateState(LifecycleState newState) {
             state.set(newState);
@@ -1012,6 +1014,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** Each structure's latest trajectory request: only it may show its frames and their context. */
     private final Map<Structure, Long> latestTrajectoryRequestByStruct = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong trajectoryRequests = new java.util.concurrent.atomic.AtomicLong();
+    /** The SNMV chart of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> snmvWorkByStruct = new ConcurrentHashMap<>();
+    /** The CNMV chart of each structure whose worker has not ended, a stopped one included. */
+    private final Map<Structure, RunningWork> cnmvWorkByStruct = new ConcurrentHashMap<>();
+    /** Each structure's latest SNMV and CNMV request: only it may show, store or cache its chart. */
+    private final Map<Structure, Long> latestSnmvRequestByStruct = new ConcurrentHashMap<>();
+    private final Map<Structure, Long> latestCnmvRequestByStruct = new ConcurrentHashMap<>();
+    private final AtomicLong chartRequests = new AtomicLong();
+    /**
+     * compSphereVecLocal's maps (sphereAtomMap, sphereDispMap, sphereSignedClearanceMap) are one set for the whole
+     * controller: an SNMV mode and a CNMV combination each hold this lock from the maps' write to their last read, so one
+     * waits for the other's step instead of reading its entries. Fair, so neither chart's steps starve the other's.
+     */
+    private final ReentrantLock sphereMapsLock = new ReentrantLock(true);
 
     // For incremental progress reporting
     private final Map<Structure, Consumer<ComputationProgressInfo>> progressReporters = new ConcurrentHashMap<>();
@@ -3389,6 +3405,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
     private SNMVController snmvControler = new SNMVController() {
     };
+
+    /** A CNMV request's own controller: its progress bar's Cancel cancels that request's promise alone. */
+    private class CNMVController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
+            return computeAsyncTask("Computing Normal Mode combination.", runnable);
+        }
+    }
 
     public class CorrelationController extends AbstractController {
 
@@ -5983,7 +6007,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             nmaResult.get().getNMAs().loadMassesDataFromFile();
         }
 
-        structureController.lockStructureWrite(structure);
+        // No structure lock across the sweep: it reads the request's own inputs, and the frames are written in the apply
+        // step, which takes the structure's write lock in its own screen step (showTrajectoryIfLatest)
         try {
             // The request's combination and its own phases, taken at request time (computeCombineTrajFromChart): the
             // CNMV column's when they fit the combination, otherwise the combination's own. The combination takes the
@@ -6015,8 +6040,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } catch (Exception ex) {
             LOG_NMA.error("Error in chart-based trajectory computation", ex);
             throw ex;
-        } finally {
-            structureController.unlockStructureWrite(structure);
         }
     }
 
@@ -6391,6 +6414,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private double modeEigenvalue(NMA m) {
         return m.getNmas().getEigenvalues().get(m.getNumber());
+    }
+
+    /**
+     * The CNMV's combination of modes, rebuilt with the exploration its request took when it was made (the overload below
+     * reads the selected structure's at call time).
+     */
+    private Map<Atom, Vector3f> computeCombination(ModeExploration rebuild, List<NMA> modes, List<Atom> calphaAtoms,
+            List<Float> coefficients) throws IOException, IncompleteDataException {
+        return rebuild == null ? new HashMap<Atom, Vector3f>() : rebuild.localCompSnapshotRebuildSC(calphaAtoms, modes, coefficients);
     }
 
     public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
@@ -10048,44 +10080,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Setup completion handler for CNMV (similar to SNMV).
      */
     private void setupCNMVCompletionHandler(Promise<?> promise, TunnelChartResult key,
-            ComputationHandle handle) {
+            ComputationHandle handle, RunningWork work, AtomicBoolean started,
+            ComputationStateNormalModeView state, long request) {
 
+        // the worker ends its own work, in its finally; a newer request is no longer queued here, it supersedes
         promise.whenComplete((result, error) -> {
-            // Check generation
-            long currentGen = computationRegistry.getCurrentGeneration();
-            long handleGen = handle.getWorkspaceGeneration();
-
-            if (currentGen != handleGen) {
-                LOG_NMA.info("CNMV completion: Workspace generation changed - minimal cleanup");
-                computationRegistry.unregister(handle);
+            Structure structure = key.getStructure();
+            if (handle.getToken().isCancelled() && started.compareAndSet(false, true)) {
+                // cancelled before its worker started: it never runs
+                logStopped("CNMV", structure, handle.getToken());
+                endChartState(state, request, false, false);
+                endWork(cnmvWorkByStruct, structure, work);
                 return;
             }
-
-            ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(key);
-
-            // Check for pending parameters
-            @SuppressWarnings("unchecked")
-            Map<String, Object> pendingParams = (Map<String, Object>) state.pendingParameters;
-
-            if (pendingParams != null) {
-                state.pendingParameters = null;
-
-                // Validate pending parameters generation
-                Long pendingGen = (Long) pendingParams.get("workspaceGeneration");
-                if (pendingGen != null && pendingGen == currentGen) {
-                    LOG_NMA.info("CNMV: Processing pending parameters");
-
-                    NMAResult nmaRes = (NMAResult) pendingParams.get("nmaRes");
-                    Tunnel tunnel = (Tunnel) pendingParams.get("tunnel");
-
-                    // Re-trigger computation
-                    computeCompositionChart_2(nmaRes, tunnel);
-                } else {
-                    LOG_NMA.info("CNMV: Discarding stale pending parameters");
-                }
+            if (handle.getToken().isCancelled()) {
+                work.showStopping("CNMV chart of " + structure.getName());
             }
-
-            computationRegistry.unregister(handle);
         });
     }
 
@@ -10833,7 +10843,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ============ Start computation with registry ============
-        final ComputationHandle handle = computationRegistry.startComputation("CNMV", structure);
+        // stops on every trigger: its structure's removal, a workspace load, quitting, a newer request of the structure,
+        // and its promise's cancel (the bar's Cancel)
+        final ComputationHandle handle = computationRegistry.startComputation("CNMV", structure).stopOnEveryTrigger();
 
         // ============ Register cleanup callbacks ============
         handle.onComplete(() -> {
@@ -10862,11 +10874,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(computationKey);
 
         // ============ Check current state and handle accordingly ============
-        if (!state.stateLock.tryLock()) {
-            LOG_NMA.info("CNMV computation already in progress for key: " + computationKey);
-            computationRegistry.unregister(handle);
-            return Promises.success(null);
-        }
+        // the request, numbered: the structure's latest, its work and its start
+        final long request = chartRequests.incrementAndGet();
+        final RunningWork work = new RunningWork(handle);
+        final AtomicBoolean started = new AtomicBoolean(false);
+
+        // a request is never dropped: another request of the key holds the lock only while it is made
+        state.stateLock.lock();
 
         try {
             LifecycleState currentState = state.state.get();
@@ -10874,17 +10888,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             switch (currentState) {
                 case RUNNING:
                 case CANCELING:
-                    // Queue this request
-                    LOG_NMA.info("CNMV computation busy, queueing request for: " + computationKey);
-                    storePendingCNMVParameters(computationKey, nmaRes, tunnel);
-                    computationRegistry.unregister(handle);
-                    return Promises.success(null);
+                    // a newer request supersedes the key's run (below): it stops, and this one waits for its end
+                    LOG_NMA.info("CNMV: superseding the running computation for: " + computationKey);
+                    break;
 
                 case COMPLETED:
                     // Check cache
                     Optional<NMACombinationDataset> cachedDataset = chartCacheManager.getCNMVDataset(computationKey);
                     if (cachedDataset.isPresent() && !cachedDataset.get().isEmpty()) {
                         LOG_NMA.info("Using cached CNMV dataset for: " + computationKey);
+                        // a request of its own: the structure's CNMV still working is superseded, its chart not shown
+                        latestCnmvRequestByStruct.put(structure, request);
+                        RunningWork running = cnmvWorkByStruct.get(structure);
+                        if (running != null) {
+                            running.handle.cancel("superseded by a newer CNMV request");
+                        }
                         recordDisplayedChartKey(computationKey, DisplayProvenance.PRECISE_KEY);
 
                         final NMACombinationDataset dataset = cachedDataset.get();
@@ -10920,10 +10938,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ============ Transition to RUNNING ============
             state.updateState(LifecycleState.RUNNING);
+            state.ownerRequest.set(request);
 
         } finally {
             state.stateLock.unlock();
         }
+
+        // the request, the structure's latest, with its own inputs (the active combination, the exploration and the
+        // snapshot ids change with the user's next choice); the structure's CNMV still working is superseded
+        latestCnmvRequestByStruct.put(structure, request);
+        final RunningWork previous = supersedeChart(cnmvWorkByStruct, structure, work, "CNMV");
+        final NMACombination requestCombination = getActiveCombinationByStruct(structure);
+        final LinkedHashSet<NMA> requestModes = requestCombination == null || requestCombination.getNmaSet() == null
+                ? null : new LinkedHashSet<>(requestCombination.getNmaSet());
+        final float requestAmplitude = (float) modeExpl.getAmplitude();
+        final int requestStructureSnapshot = getActiveInitialStructureSnapshotIdByStruct(structure);
+        final int requestTunnelSnapshot = getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel());
+        final ModeExploration requestRebuild = getOrCreateModeExploration(structure, false);
 
         // ============ FIX 2b: Invalidate stale CNMV cache entries for this structure/tunnel ============
         final Structure preCleanStructure = structure;
@@ -10942,42 +10973,81 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final ModeExploration finalModeExpl = modeExpl;
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
+            /**
+             * The request's worker: it waits for the structure's superseded CNMV to end (S3), computes and shows its
+             * chart; in its finally it sets its key's state (COMPLETED only for a chart shown or cached), logs its stop
+             * and ends its work.
+             */
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
+                boolean done = false;
+                boolean failed = false;
                 try {
+                    try {
+                        waitForStoppedWork(previous, handle.getToken(), structure, "CNMV chart");
+                    } catch (CancellationException stopped) {
+                        // ends at the first check below
+                    } catch (ExecutionException notExpected) {
+                        // the previous work's end is a plain completion
+                    }
+                    done = compute();
+                } catch (InterruptedException | IncompleteDataException | IOException | RuntimeException e) {
+                    failed = !handle.isCancelled();
+                    if (failed) {
+                        LOG_NMA.error("Error in CNMV computation: " + e.getMessage(), e);
+                        throw e;
+                    }
+                } finally {
+                    if (sphereMapsLock.isHeldByCurrentThread()) {
+                        sphereMapsLock.unlock();
+                    }
+                    if (handle.isCancelled()) {
+                        logStopped("CNMV", structure, handle.getToken());
+                    }
+                    endChartState(state, request, done && !handle.isCancelled(), failed);
+                    endWork(cnmvWorkByStruct, structure, work);
+                }
+            }
+
+            /** The request's chart: true when it was shown or cached (its display step's checks passed). */
+            private boolean compute() throws InterruptedException, IncompleteDataException, IOException {
+                {
                     // ============ Check generation at start ============
                     if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
                         LOG_NMA.info("CNMV: Aborting - workspace generation changed at start");
-                        return;
+                        return false;
                     }
 
                     // ============ Check handle cancellation ============
                     if (handle.isCancelled()) {
                         LOG_NMA.info("CNMV: Aborting - computation was cancelled at start");
-                        return;
+                        return false;
                     }
 
                     NMACombinationDataset mergedCombineSphereDataset = new NMACombinationDataset();
                     Structure struct = nmaRes.getStructure();
 
-                    // Stop computation for more than 6 modes
-                    if (getActiveCombinationByStruct(struct) != null) {
-                        int modeSize = getActiveCombinationByStruct(struct).getNmaSet().size();
+                    // Stop computation for more than 6 modes (the request's own modes, taken when it was made)
+                    if (requestModes != null) {
+                        int modeSize = requestModes.size();
                         if (modeSize > CNMV_MAX_MODES || modeSize < 2) {
                             LOG_NMA.error("Loading Normal Modes failed");
                             Dialogs.showMessageDialog(cnmvModeCountMessage(),
                                     "NMA Computation",
                                     NotifyDescriptor.ERROR_MESSAGE);
-                            return;
+                            return false;
                         }
                     } else {
-                        return;
+                        return false;
                     }
 
                     // ============ Check generation before heavy work ============
                     if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
                         LOG_NMA.info("CNMV: Aborting before heavy computation");
-                        return;
+                        return false;
                     }
 
                     // Check mass weighting
@@ -10994,15 +11064,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LiningResidues liningResidues = new LiningResidues();
                     Set<Residue> residues;
                     try {
-                        residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, getActiveInitialTunnelSnapshotIdByTunnel(finalModeExpl.getTunnel()));
+                        residues = liningResidues.getResidues(tunnel.getStructure(), tunnel, requestTunnelSnapshot);
                     } catch (NullPointerException npe) {
                         callLiningResiduesError(struct);
-                        return;
+                        return false;
                     }
                     Set<Chain> residuesChainsId = residues.stream().map(Residue::getChain).collect(Collectors.toSet());
                     if (residues.isEmpty() || Collections.disjoint(residuesChainsId, finalModeExpl.getChains())) {
                         callLiningResiduesError(struct);
-                        return;
+                        return false;
                     }
                     residues.forEach(ge::select);
                     List<Residue> remain = new ArrayList<>(residues);
@@ -11039,8 +11109,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     //
                     // Making these two agree would silently change the generated
                     // physics for every conformer the project has produced since.
-                    int combinedModeCount = getActiveCombinationByStruct(struct).getNmaSet().size();
-                    float amplitude = (float) finalModeExpl.getAmplitude();
+                    int combinedModeCount = requestModes.size();
+                    float amplitude = requestAmplitude;
                     float scaledAmplitude = (float) (amplitude / Math.sqrt(combinedModeCount));
 
                     LOG_NMA.info("CNMV amplitude scaling: raw=" + amplitude
@@ -11048,8 +11118,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + ", scaled=" + scaledAmplitude + " (1/√" + combinedModeCount + ")");
                     AtomPositions ap = struct.getAtomPositions();
                     final List<Vector3f> positions;
-                    if (getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure()) < ap.getSnapshotCount()) {
-                        positions = new ArrayList<>(ap.getSnapshot(getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure())));
+                    if (requestStructureSnapshot < ap.getSnapshotCount()) {
+                        positions = new ArrayList<>(ap.getSnapshot(requestStructureSnapshot));
                     } else {
                         positions = new ArrayList<>(0);
                     }
@@ -11062,7 +11132,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     ? new ArrayList<>(res.getAllAtoms()) : new ArrayList<>(res.getAtoms());
                             for (Atom at : allResAtoms) {
                                 if (getAtomIsAlternateLocationMatching(at)) {
-                                    tempTunnelAtomMap.put(at, at.getPosition(getActiveInitialStructureSnapshotIdByStruct(finalModeExpl.getStructure())));
+                                    tempTunnelAtomMap.put(at, at.getPosition(requestStructureSnapshot));
                                 }
                             }
                         }
@@ -11076,7 +11146,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // (also ~ 1/omega) double-counted it (-> 1/omega^2). Combine uniformly; vibVec owns
                     // thermal. Uniform weights keep Sum(w^2)=N (energy budget) intact.
                     HashMap<NMA, List<Float>> input = new HashMap<>();
-                    for (NMA nm : getActiveCombinationByStruct(struct).getNmaSet()) {
+                    for (NMA nm : requestModes) {
                         input.put(nm, Arrays.asList(scaledAmplitude, -scaledAmplitude));
                     }
 
@@ -11085,7 +11155,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // ============ Check generation before cache lookup ============
                     if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
                         LOG_NMA.info("CNMV: Aborting before cache lookup");
-                        return;
+                        return false;
                     }
 
                     // Compute snapshot per combination - check cache using the key captured at launch time.
@@ -11095,6 +11165,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Optional<NMACombinationDataset> existingDataset = chartCacheManager.getCNMVDataset(computationKey);
 
                     NMACombinationDataset sphereDataset;
+                    // the fresh chart's columns, stored with it in the display step
+                    List<NMACombination> freshColumns = null;
                     if (!existingDataset.isPresent() || existingDataset.get().isEmpty()) {
                         List<NMADataItem> dataItems = new ArrayList<>();
                         List<NMACombination> nmaCombinationList = new ArrayList<>();
@@ -11103,28 +11175,36 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // Both compSphereVecLocal and createNMADataItem must use the same sphere
                         // object references. Fetching the snapshot separately risks getting different
                         // instances if tunnel snapshots were rebuilt (deep copies from trajectory fixes).
-                        final int refSnapshotId = getActiveInitialTunnelSnapshotIdByTunnel(finalModeExpl.getTunnel());
+                        final int refSnapshotId = requestTunnelSnapshot;
                         final TunnelSnapshot refSnapshot = tunnel.getTunnelSnapshotById(refSnapshotId);
                         if (refSnapshot == null || refSnapshot.getSpheres() == null || refSnapshot.getSpheres().isEmpty()) {
                             LOG_NMA.error("CNMV: Reference tunnel snapshot is null or has no spheres. "
                                     + "SnapshotId=" + refSnapshotId + ", tunnel=" + tunnel.getName());
-                            return;
+                            return false;
                         }
                         final List<Vector4f> refSpheres = refSnapshot.getSpheres();
                         LOG_NMA.info("CNMV: Using reference snapshot ID=" + refSnapshotId
                                 + " with " + refSpheres.size() + " spheres for tunnel " + tunnel.getName());
 
                         for (HashMap<NMA, Float> combMap : out) {
+                            // a test may hold the run here, at each combination
+                            SafePoints.pass("cnmv.combination", struct.getName());
                             // ============ Check generation periodically during loop ============
                             if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
                                 LOG_NMA.info("CNMV: Aborting during computation loop");
-                                return;
+                                return false;
+                            }
+                            // the shared sphere maps, from their clear below to the overlaps' last read: one chart's
+                            // step at a time (an SNMV mode waits, or this combination waits for it); released at the
+                            // combination's end, or by run()'s finally
+                            if (!lockSphereMaps(handle.getToken())) {
+                                return false;
                             }
 
                             List<NMA> combMapNMAList = new ArrayList<>(combMap.keySet());
                             List<Float> combMapFloatList = new ArrayList<>(combMap.values());
 
-                            Map<Atom, Vector3f> testSnapMap = computeCombination(combMapNMAList, posInitTunnelCalphasList, combMapFloatList, finalModeExpl);
+                            Map<Atom, Vector3f> testSnapMap = computeCombination(requestRebuild, combMapNMAList, posInitTunnelCalphasList, combMapFloatList);
 
                             // ============ FIX: Clear shared maps before each combination ============
                             // Each phase combination produces different deformed atom positions,
@@ -11146,7 +11226,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             NMACombination modeComb = new NMACombination(
                                     generateNMACombinationId(),
                                     struct,
-                                    new LinkedHashSet<>(getActiveCombinationByStruct(struct).getNmaSet()),
+                                    new LinkedHashSet<>(requestModes),
                                     Color.CYAN);
 
                             // Phases are built by iterating the combination's OWN mode set and
@@ -11195,19 +11275,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 NMADataItem result = createNMADataItem(struct, finalModeExpl, sphere, sphereVecList, testSnapMap, positions, modeComb, scaledAmplitude);
                                 dataItems.add(result);
                             }
+                            sphereMapsLock.unlock();
                         }
 
                         // ============ Final generation check before caching ============
                         if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
                             LOG_NMA.info("CNMV: Discarding computed results - generation changed or cancelled");
-                            return;
+                            return false;
                         }
 
                         // ============ Validate structure is still valid before caching ============
-                        if (computationRegistry.getStructureCount() > 0
-                                && !computationRegistry.isStructureValid(struct)) {
+                        if (isStructureRemoved(struct) || (computationRegistry.getStructureCount() > 0
+                                && !computationRegistry.isStructureValid(struct))) {
                             LOG_NMA.info("CNMV: Discarding - structure no longer valid");
-                            return;
+                            return false;
                         }
 
                         sphereDataset = new NMACombinationDataset();
@@ -11218,9 +11299,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         sphereDataset.updateDatasetProperties();
                         sphereDataset.rebuildLookupTables();
 
-                        // ============ Cache using unified ChartCacheManager ============
-                        chartCacheManager.putCNMVDataset(computationKey, sphereDataset);
-                        setNMACombinationListByStruct(struct, nmaCombinationList);
+                        // cached, with its columns, in the display step below: only while it is the structure's latest
+                        // request and the structure is loaded
+                        freshColumns = nmaCombinationList;
                     } else {
                         // dataset is already computed and valid
                         sphereDataset = existingDataset.get();
@@ -11230,17 +11311,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // ============ Final validation before display ============
                     if (computationRegistry.getCurrentGeneration() != capturedGeneration || handle.isCancelled()) {
                         LOG_NMA.info("CNMV: Skipping display - generation changed or cancelled");
-                        return;
+                        return false;
                     }
 
                     // ============ CRITICAL: All display operations on EDT with validation ============
                     final NMACombinationDataset finalDataset = sphereDataset;
                     final Structure finalStructure = struct;
+                    final List<NMACombination> finalColumns = freshColumns;
+                    final AtomicBoolean displayed = new AtomicBoolean(false);
 
-                    WindowManager.getDefault().invokeWhenUIReady(() -> {
+                    // the chart cached, its columns stored and the chart shown in one screen step, only for the
+                    // structure's latest request, its structure still loaded
+                    Runnable step = () -> {
                         // === Validation checkpoint on EDT ===
-                        if (handle.isCancelled()) {
-                            LOG_NMA.info("CNMV: Skipping EDT display - computation was cancelled");
+                        if (handle.isCancelled()
+                                || !isLatestChartRequest(latestCnmvRequestByStruct, finalStructure, request)) {
+                            LOG_NMA.info("CNMV: Skipping EDT display - computation was cancelled or superseded");
                             return;
                         }
 
@@ -11255,6 +11341,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     + " no longer valid in workspace");
                             return;
                         }
+
+                        // ============ Cache using unified ChartCacheManager ============
+                        if (finalColumns != null) {
+                            chartCacheManager.putCNMVDataset(computationKey, finalDataset);
+                            setNMACombinationListByStruct(finalStructure, finalColumns);
+                        }
+                        displayed.set(true);
 
                         // ============ FIX 2c: Clear old chart state before setting new dataset ============
                         // If the previous dataset had different dimensions (e.g., 2³=8 columns vs 2⁴=16),
@@ -11281,25 +11374,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         LOG_NMA.info("CNMV: Successfully displayed dataset for " + finalStructure.getName()
                                 + " with " + finalDataset.getDataItems().size() + " items"
                                 + " at generation " + capturedGeneration);
-                    });
-
-                } catch (Exception e) {
-                    LOG_NMA.error("Error in CNMV computation: " + e.getMessage(), e);
-                    state.updateState(LifecycleState.FAILED);
-                    throw e;
-                } finally {
-                    // Update state on completion
-                    if (state.state.get() == LifecycleState.RUNNING) {
-                        state.updateState(LifecycleState.COMPLETED);
+                    };
+                    if (SwingUtilities.isEventDispatchThread()) {
+                        step.run();
+                    } else {
+                        try {
+                            SwingUtilities.invokeAndWait(step);
+                        } catch (java.lang.reflect.InvocationTargetException ex) {
+                            LOG_NMA.error("CNMV: display step failed: " + ex.getCause(), ex.getCause());
+                        }
                     }
+                    return displayed.get();
                 }
             }
         };
 
-        // Execute and setup completion handler
-        Promise<?> promise = computeAsyncTask("Computing Normal Mode combination.", runnable);
+        // Execute on the request's own controller, so that its progress bar's Cancel stops this request alone; the
+        // promise's cancel reaches the request's token (setPromise)
+        Promise<?> promise = new CNMVController().runComputation(runnable);
         state.activePromise.set(promise);
-        setupCNMVCompletionHandler(promise, computationKey, handle);
+        handle.setPromise(promise);
+        work.track(promise, runningWorkByPromise);
+        setupCNMVCompletionHandler(promise, computationKey, handle, work, started, state, request);
 
         return promise.thenApply(r -> null);
     }
@@ -12843,7 +12939,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ============ NEW: Start computation with registry ============
-        final ComputationHandle handle = computationRegistry.startComputation("SNMV", structure);
+        // stops on every trigger: its structure's removal, a workspace load, quitting, a newer request of the structure,
+        // and its promise's cancel (the bars' Cancel)
+        final ComputationHandle handle = computationRegistry.startComputation("SNMV", structure).stopOnEveryTrigger();
 
         // ============ NEW: Capture original tunnel ID for validation at display time ============
         final int originalTunnelId = tunnel.getInternalId();
@@ -12921,16 +13019,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // --- Enhanced lifecycle management with queueing ---
         ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(computationKey);
 
-        if (!state.stateLock.tryLock()) {
-            LOG_NMA.info("Cannot acquire lock for computation key: " + computationKey
-                    + " - storing parameters for later processing");
-            storePendingParameters(computationKey, nmaRes, tunnel, finalModeExpl.get().getModeRange(),
-                    finalModeExpl.get().getAmplitude(),
-                    isWholeVectorSet,
-                    isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
-            computationRegistry.unregister(handle);
-            return Promises.success(null);
-        }
+        // a request is never dropped: another request of the key holds the lock only while it is made
+        state.stateLock.lock();
 
         Promise<Void> resultPromise = null;
 
@@ -12954,21 +13044,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 case RUNNING:
                 case CANCELING:
-                    LOG_NMA.info("Canceling existing computation for key: " + computationKey);
-                    storePendingParameters(computationKey, nmaRes, tunnel,
-                            finalModeExpl.get().getModeRange(),
-                            finalModeExpl.get().getAmplitude(),
-                            isWholeVectorSet,
-                            isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
-
-                    if (existingPromise != null) {
-                        existingPromise.cancel(true);
-                        if (currentState == LifecycleState.RUNNING) {
-                            state.updateState(LifecycleState.CANCELING);
-                        }
-                    }
-                    computationRegistry.unregister(handle);
-                    return Promises.success(null);
+                    // a newer request supersedes the key's run (below): it stops, and this one waits for its end
+                    LOG_NMA.info("Superseding the running computation for key: " + computationKey);
+                    break;
 
                 case COMPLETED:
                     Optional<NMADataset> cachedDataset = chartCacheManager.getSNMVDataset(computationKey);
@@ -13003,7 +13081,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 }
                             }
                         }
-                        state.updateState(LifecycleState.RUNNING);
+                        // a request of its own: the structure's SNMV still working is superseded, and this chart is
+                        // shown only while it is the structure's latest request; it takes no permit, and its key's
+                        // state stays COMPLETED
+                        final long cachedRequest = chartRequests.incrementAndGet();
+                        latestSnmvRequestByStruct.put(structure, cachedRequest);
+                        RunningWork running = snmvWorkByStruct.get(structure);
+                        if (running != null) {
+                            running.handle.cancel("superseded by a newer SNMV request");
+                        }
 
                         // ============ NEW: Capture handle and create context snapshot for async chain ============
                         final ComputationHandle capturedHandle = handle;
@@ -13032,8 +13118,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             SwingUtilities.invokeLater(() -> {
                                 // ============ NEW: Final validation before display (belt & suspenders) ============
-                                if (capturedHandle.isCancelled()) {
-                                    LOG_NMA.info("Skipping cached dataset display - handle cancelled");
+                                if (capturedHandle.isCancelled()
+                                        || !isLatestChartRequest(latestSnmvRequestByStruct, structure, cachedRequest)) {
+                                    LOG_NMA.info("Skipping cached dataset display - handle cancelled or superseded");
                                     return;
                                 }
 
@@ -13045,9 +13132,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             });
                         }));
 
-                        state.activePromise.set(resultPromise);
                         handle.setPromise(resultPromise);
-                        setupPromiseCompletionHandler(resultPromise, computationKey, handle);
+                        resultPromise.whenComplete((r, e) -> computationRegistry.unregister(handle));
 
                         return resultPromise;
                     }
@@ -13058,33 +13144,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     break;
             }
 
-            // Try to acquire computation semaphore
-            if (!sphereChartComputationLimiter.tryAcquire()) {
+            // One SNMV computes at a time (the permit, taken and released by its worker). Another structure's holds it:
+            // refused, as before. This structure's still working is superseded instead, and waited for (S3).
+            RunningWork running = snmvWorkByStruct.get(structure);
+            if ((running == null || running.ended.isDone()) && sphereChartComputationLimiter.availablePermits() == 0) {
                 LOG_NMA.info("Too many sphere chart computations are already running. Please wait.");
-                storePendingParameters(computationKey, nmaRes, tunnel,
-                        finalModeExpl.get().getModeRange(),
-                        finalModeExpl.get().getAmplitude(),
-                        isWholeVectorSet,
-                        isMassWeighted, isRawModes, isOnlyCalphas, isNmNormalized);
                 computationRegistry.unregister(handle);
                 return Promises.failure(new IllegalStateException(
                         "Too many sphere chart computations are already running. Please wait."));
             }
 
+            // the request, numbered: the structure's latest, with its own amplitude and mode range (the shared
+            // exploration takes the next request's); the structure's SNMV still working is superseded
+            final long request = chartRequests.incrementAndGet();
+            latestSnmvRequestByStruct.put(structure, request);
+            final RunningWork work = new RunningWork(handle);
+            final RunningWork previous = supersedeChart(snmvWorkByStruct, structure, work, "SNMV");
+            final AtomicBoolean started = new AtomicBoolean(false);
+            final float requestAmplitude = finalModeExpl.get().getAmplitude();
+            final int requestModeRange = finalModeExpl.get().getModeRange();
+
             state.updateState(LifecycleState.RUNNING);
+            state.ownerRequest.set(request);
 
             // ============ MODIFIED: Pass handle to computation task ============
             ListenableRunnable computationTask = createSNMVComputationTask(
                     nmaRes, tunnel, finalModeExpl.get(), isLargeComputation, isWholeVectorSet, isMassWeighted,
                     isRawModes, isOnlyCalphas, isNmNormalized, computationKey, handle,
-                    originalTunnelId, originalTunnelName // NEW PARAMETERS
+                    originalTunnelId, originalTunnelName, // NEW PARAMETERS
+                    request, work, previous, started, state, requestAmplitude, requestModeRange
             );
 
             resultPromise = snmvControler.runComputation(computationTask);
 
             state.activePromise.set(resultPromise);
             handle.setPromise(resultPromise);
-            setupPromiseCompletionHandler(resultPromise, computationKey, handle);
+            work.track(resultPromise, runningWorkByPromise);
+            setupPromiseCompletionHandler(resultPromise, computationKey, handle, work, started, state, request);
 
             return resultPromise;
         } finally {
@@ -13541,129 +13637,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void setupPromiseCompletionHandler(
             Promise<Void> promise,
             TunnelChartResult key,
-            ComputationHandle handle) {
+            ComputationHandle handle, RunningWork work, AtomicBoolean started,
+            ComputationStateNormalModeView state, long request) {
 
+        // the worker releases the permit, sets its key's state and ends its work, in its finally; a newer request is
+        // no longer queued here, it supersedes
         promise.whenComplete((result, error) -> {
-            // ============ NEW: Early exit if workspace changed ============
-            long currentGen = computationRegistry.getCurrentGeneration();
-            long handleGen = handle.getWorkspaceGeneration();
-
-            if (currentGen != handleGen) {
-                LOG_NMA.info("setupPromiseCompletionHandler: Workspace generation changed "
-                        + "(handle: " + handleGen + ", current: " + currentGen
-                        + ") - performing minimal cleanup only");
-
-                // Release semaphore
-                sphereChartComputationLimiter.release();
-
-                // Unregister from registry
-                computationRegistry.unregister(handle);
-
-                // Don't process pending parameters or update UI
+            Structure structure = key.getStructure();
+            if (handle.getToken().isCancelled() && started.compareAndSet(false, true)) {
+                // cancelled before its worker started: it never runs
+                logStopped("SNMV", structure, handle.getToken());
+                endChartState(state, request, false, false);
+                resetSingleNMAPlotState();
+                endWork(snmvWorkByStruct, structure, work);
                 return;
             }
-            ComputationStateNormalModeView state = getOrCreateComputationStateNormalModeView(key);
-
-            boolean lockAcquired = state.stateLock.tryLock();
-            try {
-                // Always clean up resources
-                sphereChartComputationLimiter.release();
-
-                // ============ NEW: Check if computation was cancelled ============
-                if (handle.isCancelled()) {
-                    LOG_NMA.info("SNMV computation was cancelled for key: " + key
-                            + " - reason: " + handle.getToken().getCancellationReason());
-
-                    state.updateState(LifecycleState.IDLE);
-                    state.activePromise.set(null);
-
-                    if (lockAcquired) {
-                        state.pendingParameters = null;
-                    }
-
-                    resetSingleNMAPlotState();
-                    return;
-                }
-
-                // Update state based on outcome
-                if (error == null) {
-                    state.updateState(LifecycleState.COMPLETED);
-                    LOG_NMA.info("Computation completed successfully for key: " + key);
-                } else if (error instanceof CancellationException) {
-                    LOG_NMA.info("Computation was canceled for key: " + key);
-                    state.updateState(LifecycleState.IDLE);
-                } else {
-                    LOG_NMA.error("Computation failed for key: " + key + ": " + error.getMessage(), error);
-                    state.updateState(LifecycleState.FAILED);
-                }
-
-                state.activePromise.set(null);
-
-                // Check for pending parameters
-                if (lockAcquired && state.pendingParameters != null) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, Object> params = (Map<String, Object>) state.pendingParameters;
-
-                    // ============ NEW: Validate pending parameters are from current generation ============
-                    Long paramGeneration = (Long) params.get("workspaceGeneration");
-                    currentGen = computationRegistry.getCurrentGeneration();
-
-                    if (paramGeneration == null || paramGeneration != currentGen) {
-                        LOG_NMA.info("Discarding pending parameters for key: " + key
-                                + " - from workspace generation " + paramGeneration
-                                + ", current is " + currentGen);
-                        state.pendingParameters = null;
-                    } else {
-                        NMAResult pendingNmaRes = (NMAResult) params.get("nmaRes");
-
-                        if (pendingNmaRes != null
-                                && computationRegistry.isStructureValid(pendingNmaRes.getStructure())) {
-                            LOG_NMA.info("Found valid pending parameters for key: " + key
-                                    + " - initiating new computation");
-                            Map<String, Object> retrievedParams = retrieveAndClearPendingParameters(key);
-
-                            Timer timer = new Timer();
-                            timer.schedule(new TimerTask() {
-                                @Override
-                                public void run() {
-                                    try {
-                                        NMAResult nmaRes = (NMAResult) retrievedParams.get("nmaRes");
-                                        Tunnel tunnel = (Tunnel) retrievedParams.get("tunnel");
-                                        Boolean isWholeVectorSet = (Boolean) retrievedParams.get("isWholeVectorSet");
-                                        Boolean isMassWeighted = (Boolean) retrievedParams.get("isMassWeighted");
-                                        Boolean isRawModes = (Boolean) retrievedParams.get("isRawModes");
-                                        Boolean isOnlyCalphas = (Boolean) retrievedParams.get("isOnlyCalphas");
-                                        Boolean isNmNormalized = (Boolean) retrievedParams.get("isNmNormalized");
-
-                                        computeLocalSpheresChart(nmaRes, tunnel, isWholeVectorSet,
-                                                isMassWeighted, isRawModes,
-                                                isOnlyCalphas, isNmNormalized);
-                                    } catch (Exception ex) {
-                                        LOG_NMA.error("Error processing pending computation: " + ex.getMessage(), ex);
-                                    }
-                                }
-                            }, 100);
-                        } else {
-                            LOG_NMA.info("Discarding pending parameters for key: " + key
-                                    + " - structure no longer in current workspace");
-                            state.pendingParameters = null;
-                        }
-                    }
-                }
-
-                // Re-enable structure panel only if structure is still valid
-                Structure selectedStructure = getSelectedStructure();
-                if (selectedStructure != null && computationRegistry.isStructureValid(selectedStructure)) {
-                    enableStructurePanel(selectedStructure);
-                }
-
-            } finally {
-                if (lockAcquired) {
-                    state.stateLock.unlock();
-                }
-
-                // ============ NEW: Always unregister the computation ============
-                computationRegistry.unregister(handle);
+            if (handle.getToken().isCancelled()) {
+                work.showStopping("SNMV chart of " + structure.getName());
             }
         });
     }
@@ -13676,7 +13666,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             boolean isLargeComputation, boolean useWholeVectorSet, boolean useMassWeighted,
             boolean useRawModes, boolean useOnlyCalphas, boolean useNmNormalized,
             TunnelChartResult computationKey, ComputationHandle handle,
-            int originalTunnelId, String originalTunnelName) {  // NEW PARAMETERS
+            int originalTunnelId, String originalTunnelName,  // NEW PARAMETERS
+            long request, RunningWork work, RunningWork previous, AtomicBoolean started,
+            ComputationStateNormalModeView state, float requestAmplitude, int requestModeRange) {
 
         return new ListenableRunnable(1) {
             private MemoryMonitor memoryMonitor;
@@ -13687,9 +13679,53 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ============ NEW: Track if we exited due to cancellation ============
             private volatile boolean exitedDueToCancellation = false;
+            /** Set when the display step has shown or cached this request's chart. */
+            private volatile boolean done = false;
 
+            /**
+             * The request's worker: it waits for the structure's superseded SNMV to end (S3), takes the permit, computes
+             * and waits for its display step; in its finally it releases the permit, sets its key's state (COMPLETED only
+             * for a chart shown or cached), logs its stop and ends its work.
+             */
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
+                Structure structure = modeExpl.getStructure();
+                boolean permit = false;
+                boolean failed = false;
+                try {
+                    try {
+                        waitForStoppedWork(previous, token, structure, "SNMV chart");
+                    } catch (CancellationException stopped) {
+                        // ends below
+                    } catch (ExecutionException notExpected) {
+                        // the previous work's end is a plain completion
+                    }
+                    permit = !token.isCancelled() && waitForChartPermit(token);
+                    if (permit) {
+                        compute();
+                    }
+                } catch (InterruptedException | IncompleteDataException | IOException | RuntimeException ex) {
+                    // a failure after the stop, of what the stop cleared, is the stop's own end
+                    failed = !token.isCancelled();
+                    if (failed) {
+                        throw ex;
+                    }
+                } finally {
+                    if (permit) {
+                        sphereChartComputationLimiter.release();
+                    }
+                    if (token.isCancelled()) {
+                        logStopped("SNMV", structure, token);
+                    }
+                    endChartState(state, request, done && !token.isCancelled(), failed);
+                    endWork(snmvWorkByStruct, structure, work);
+                }
+            }
+
+            private void compute() throws InterruptedException, IncompleteDataException, IOException {
                 memoryMonitor = new MemoryMonitor(0.75f);
                 memoryMonitor.start();
 
@@ -13773,7 +13809,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         int modeCount = Math.min(
                                 nmas.getNMAList().size() - 6,
-                                modeExpl.getModeRange() - 6
+                                requestModeRange - 6
                         );
 
                         if (modeCount <= 0) {
@@ -13827,7 +13863,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         List<NMA> modeList = nmas.getNMAList().stream()
                                 .skip(6)
-                                .limit(Math.max(0, modeExpl.getModeRange() - 6))
+                                .limit(Math.max(0, requestModeRange - 6))
                                 .collect(Collectors.toList());
 
                         if (modeList.isEmpty()) {
@@ -13922,7 +13958,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                                             List<NMADataItem> modeResults = processModeForLocalSpheresChart(
                                                     nma, tunnel, tempTunnelAtomMap, modeExpl,
-                                                    posInitTunnelCalphasList, modeExpl.getAmplitude(),
+                                                    posInitTunnelCalphasList, requestAmplitude,
                                                     initialStructurePositions,
                                                     i, d, dur, useWholeVectorSet, useMassWeighted,
                                                     useRawModes, useOnlyCalphas, useNmNormalized,
@@ -14028,8 +14064,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // The mismatch check in createAndDisplaySNMVDataset will determine whether to clear or preserve
                             // clearDataset(NMADataType.NMA);  // REMOVED!
                             // Now trigger the async display
+                            CompletableFuture<Boolean> shown = new CompletableFuture<>();
                             createAndDisplaySNMVDataset(collectedDataItems, NMADataType.NMA, computationKey, handle,
-                                    originalTunnelId, originalTunnelName);
+                                    originalTunnelId, originalTunnelName, request, shown);
+                            // the worker ends with its display step: its chart shown or cached, or given up
+                            try {
+                                done = shown.get();
+                            } catch (ExecutionException notExpected) {
+                                done = false;
+                            }
                         } else {
                             LOG_NMA.info("SNMV computation completed with cancellation - discarding "
                                     + collectedDataItems.size() + " collected items");
@@ -15535,6 +15578,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         List<NMADataItem> results = new ArrayList<>();
         i.getAndAdd(1);
+        // set once this mode's step holds the shared sphere maps' lock, released in the finally below
+        boolean mapsLocked = false;
 
         try {
             // ============ NEW: Check cancellation at start ============
@@ -15549,6 +15594,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.debug("Skipping mode " + nma.getNumber() + " - structure is null");
                 return results;
             }
+            // a test may hold the run here, at each mode
+            SafePoints.pass("snmv.mode", structure.getName());
 
             // Check if structure is still valid in current workspace
             // Use both registry check and controller check for robustness
@@ -15566,6 +15613,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             List<NMA> modeArrayInit = new ArrayList<>();
             modeArrayInit.add(nma);
 
+            // the mode's step, from its snapshot rebuild and compSphereVecLocal's write of the shared sphere maps to the
+            // overlaps' last read below: one chart's step at a time (a CNMV combination waits, or this mode waits for it)
+            mapsLocked = lockSphereMaps(token);
+            if (!mapsLocked) {
+                return results;
+            }
             final HashMap<Atom, Vector3f> snapMap = modeExpl.localCompSnapshotRebuildSC(
                     posInitTunnelCalphasList, modeArrayInit, coeffArrayInit);
 
@@ -15718,7 +15771,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             result.setSphereOTotal(overlapPair.getTotal());
                         }
 
-                        double fluctSum = calculateSphereFluctuations(sphere, nma, modeExpl);
+                        double fluctSum = calculateSphereFluctuations(sphere, nma, modeExpl, token);
                         SimpleEntry<Vector4f, Double> inSphereFluct
                                 = new SimpleEntry<>(sphere, fluctSum);
                         result.setSphereF(inSphereFluct);
@@ -15732,6 +15785,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         } catch (Exception ex) {
             LOG_NMA.error("Error processing mode " + nma.getNumber() + ": " + ex.getMessage(), ex);
+        } finally {
+            if (mapsLocked) {
+                sphereMapsLock.unlock();
+            }
         }
 
         return results;
@@ -16095,7 +16152,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Calculate fluctuations for a sphere based on its residues.
      */
-    private double calculateSphereFluctuations(Vector4f sphere, NMA nma, ModeExploration modeExpl)
+    private double calculateSphereFluctuations(Vector4f sphere, NMA nma, ModeExploration modeExpl, CancellationToken token)
             throws IOException {
         Structure structure = nma.getStructure();
         double fluctSum = 0d;
@@ -16109,8 +16166,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
 
         if (fluctMap == null || fluctMap.isEmpty()) {
-            // Compute fluctuations if needed
-            computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult());
+            // Compute fluctuations if needed, with the SNMV request's token: its wait for the masses and its modes stop
+            // once the request is no longer wanted
+            computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult(), token);
             fluctMap = getFluctMapRawByMode(structure);
         }
 
@@ -16358,12 +16416,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private void createAndDisplaySNMVDataset(List<NMADataItem> dataItems, NMADataType dataType,
             TunnelChartResult cacheKey, ComputationHandle handle,
-            int originalTunnelId, String originalTunnelName) {
+            int originalTunnelId, String originalTunnelName, long request, CompletableFuture<Boolean> shown) {
 
         // ============ Early validation - check if computation is still valid ============
         if (handle != null && handle.isCancelled()) {
             LOG_NMA.info("createAndDisplayDataset: Skipping - computation was cancelled: "
                     + handle.getId());
+            shown.complete(false);
             return;
         }
 
@@ -16426,6 +16485,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             if (!handedOffToDraw.get()) {
                                 endChartDisplayFeedback("empty-dataset path abandoned on the EDT");
                             }
+                            shown.complete(handedOffToDraw.get());
                         }
                     });
                 }
@@ -16434,6 +16494,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // posted to the EDT is an abandonment.
             if (!postedToEdt.get()) {
                 endChartDisplayFeedback("display abandoned before any work was scheduled");
+                shown.complete(false);
             }
             return;
         }
@@ -16593,10 +16654,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 }
 
-                // Cache the now-corrected dataset
+                // Cache the now-corrected dataset, in a screen step: only while it is the structure's latest request,
+                // the structure still loaded; not shown
                 LOG_NMA.info("ChartCacheManager: Caching SNMV dataset for " + originalTunnelName
                         + " (ID:" + originalTunnelId + ") - dataset has been fixed for cache retrieval");
-                chartCacheManager.putSNMVDataset(cacheKey, dataset);
+                AtomicBoolean cachedForOriginal = new AtomicBoolean(false);
+                try {
+                    SwingUtilities.invokeAndWait(() -> {
+                        if ((handle == null || !handle.isCancelled())
+                                && computationRegistry.getCurrentGeneration() == capturedGeneration
+                                && isLatestChartRequest(latestSnmvRequestByStruct, targetStructure, request)) {
+                            chartCacheManager.putSNMVDataset(cacheKey, dataset);
+                            cachedForOriginal.set(true);
+                        }
+                    });
+                } catch (InterruptedException | java.lang.reflect.InvocationTargetException ex) {
+                    LOG_NMA.warn("createAndDisplayDataset: the cache step for the original tunnel did not run: " + ex);
+                }
+                shown.complete(cachedForOriginal.get());
+                if (!cachedForOriginal.get()) {
+                    LOG_NMA.info("createAndDisplayDataset: not cached - no longer the structure's latest request");
+                    return;
+                }
 
                 // ============ FIX: Check if current tunnel has a dataset to display ============
                 // If not (workspace still loading), we need to handle this gracefully
@@ -16650,6 +16729,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
+                // only the structure's latest request, its structure still loaded, shows, stores and caches its chart
+                if ((handle != null && handle.isCancelled())
+                        || !isLatestChartRequest(latestSnmvRequestByStruct, targetStructure, request)) {
+                    LOG_NMA.info("createAndDisplayDataset: Skipping display - no longer the structure's latest request");
+                    return;
+                }
+
                 // Verify structure is still the selected one
                 Structure currentSelected = getSelectedStructure();
                 if (currentSelected == null || !currentSelected.equals(targetStructure)) {
@@ -16684,11 +16770,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (!handedOffToDraw.get()) {
                         endChartDisplayFeedback("display abandoned on the EDT without a setDataset");
                     }
+                    shown.complete(handedOffToDraw.get());
                 }
             });
           } finally {
             if (!postedToEdt.get() && !handedOffToDraw.get()) {
                 endChartDisplayFeedback("display abandoned before reaching the EDT");
+            }
+            if (!postedToEdt.get()) {
+                shown.complete(false);
             }
           }
         });
@@ -19335,6 +19425,61 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             } catch (TimeoutException notYet) {
                 // look again
             }
+        }
+    }
+
+    /**
+     * A new SNMV or CNMV request of the structure: made the structure's work of that chart, and the one still working
+     * superseded (its worker stops at its next check; the new one waits for its end).
+     */
+    private RunningWork supersedeChart(Map<Structure, RunningWork> works, Structure structure, RunningWork work, String what) {
+        RunningWork previous = works.put(structure, work);
+        if (previous != null) {
+            previous.handle.cancel("superseded by a newer " + what + " request");
+        }
+        return previous;
+    }
+
+    /** True while the request is the structure's latest of its chart and the structure is loaded. */
+    private boolean isLatestChartRequest(Map<Structure, Long> latest, Structure structure, long request) {
+        Long l = latest.get(structure);
+        return l != null && l == request && !isStructureRemoved(structure);
+    }
+
+    /** On the SNMV worker: takes the one chart permit, waiting while another structure's SNMV holds it; false if stopped. */
+    private boolean waitForChartPermit(CancellationToken token) throws InterruptedException {
+        while (!sphereChartComputationLimiter.tryAcquire(100, TimeUnit.MILLISECONDS)) {
+            if (token.isCancelled()) {
+                return false;
+            }
+        }
+        if (token.isCancelled()) {
+            sphereChartComputationLimiter.release();
+            return false;
+        }
+        return true;
+    }
+
+    /** Takes the sphere maps' lock for one step, waiting while the other chart's step holds it; false if stopped. */
+    private boolean lockSphereMaps(CancellationToken token) {
+        try {
+            while (!sphereMapsLock.tryLock(50, TimeUnit.MILLISECONDS)) {
+                if (token != null && token.isCancelled()) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** A chart run's end sets its key's state, if it still owns it: COMPLETED only for a chart shown or cached. */
+    private void endChartState(ComputationStateNormalModeView state, long request, boolean done, boolean failed) {
+        if (state.ownerRequest.compareAndSet(request, -1)) {
+            state.updateState(done ? LifecycleState.COMPLETED : failed ? LifecycleState.FAILED : LifecycleState.IDLE);
+            state.activePromise.set(null);
         }
     }
 
