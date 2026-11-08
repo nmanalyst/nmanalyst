@@ -35956,9 +35956,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             setComputationState(structure, ComputationState.COMPUTING_FLUCTUATIONS);
 
-            // ============ NEW: Track if we successfully acquired the lock ============
-            boolean lockAcquired = false;
-
             try {
                 // ============ NEW: Check structure still exists before locking ============
                 if (!structureController.getStructures().contains(structure)) {
@@ -35967,12 +35964,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return null;
                 }
 
-                structureController.lockStructureWrite(structure);
-                lockAcquired = true;
-
-                // ============ NEW: Check generation after acquiring lock ============
+                // No structure lock across the waits and the computation's get (T31 a): this step writes no
+                // structure field (the computation fills the controller's maps, the listeners colour on the screen
+                // thread), and a lock held here made every screen step that takes it wait 30 s or more; a structure
+                // closed meanwhile stops the computation (its handle is cancelled) and leaves nothing locked
                 if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
-                    LOG_NMA.info("Skipping fluctuation computation (after lock) - workspace generation changed for: " + structure.getName());
+                    LOG_NMA.info("Skipping fluctuation computation - workspace generation changed for: " + structure.getName());
+                    endFluctuationComputation(structure);
                     return null;
                 }
 
@@ -36087,23 +36085,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 endFluctuationComputation(structure);
 
                 throw new RuntimeException("Fluctuation computation failed for " + structure.getName() + ": " + e.getMessage(), e);
-            } finally {
-                // ============ MODIFIED: Only unlock if we acquired the lock AND structure still exists ============
-                if (lockAcquired) {
-                    try {
-                        // Check if structure still exists before unlocking
-                        if (structureController.getStructures().contains(structure)) {
-                            structureController.unlockStructureWrite(structure);
-                        } else {
-                            LOG_NMA.info("Structure " + structure.getName() + " no longer exists - skipping unlock");
-                        }
-                    } catch (IllegalMonitorStateException e) {
-                        LOG_NMA.warn("Failed to unlock structure write for " + structure.getName()
-                                + " - likely removed during workspace transition: " + e.getMessage());
-                    } catch (Exception e) {
-                        LOG_NMA.warn("Unexpected error unlocking structure " + structure.getName() + ": " + e.getMessage());
-                    }
-                }
             }
             return null;
         });
@@ -36399,6 +36380,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes, CancellationToken token)
             throws IOException {
         LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
+        // a test may hold the computation here, as a long one (apply 117, step 3)
+        SafePoints.pass("fluctuations.compute", structure.getName());
 
         // Wait for and validate mass data
         waitForMassDataLoaded(structure, token);
