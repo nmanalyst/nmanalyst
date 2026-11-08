@@ -227,9 +227,8 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                     return;
                 }
 
-                // Lock structures needing computation
-                structuresNeedingComputation.forEach(structure
-                        -> structureController.lockStructureWrite(structure));
+                // No structure lock on the screen thread: the workers take none, and one held to the later step
+                // left the screen thread waiting for a worker's lock (T31)
 
                 // Create promises only for structures needing computation
                 List<Promise<Void>> computationPromises = structuresNeedingComputation.stream()
@@ -244,10 +243,6 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                 Promises.all(computationPromises)
                         .whenComplete((voids, throwable) -> {
                             SwingUtilities.invokeLater(() -> {
-                                // Unlock all structures first
-                                structuresNeedingComputation.forEach(structure
-                                        -> structureController.unlockStructureWrite(structure));
-
                                 try {
                                     if (throwable == null) {
                                         // Moving the fluctuation fireing at whenComplete

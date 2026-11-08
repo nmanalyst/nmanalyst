@@ -2520,9 +2520,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 panelBusy = true;
                 setGUIEnabled(false, false, false);
 
-                // Lock structures needing computation
-                structuresNeedingComputation.forEach(structure
-                        -> structureController.lockStructureWrite(structure));
+                // No structure lock on the screen thread: the workers take none, and one held to the later step
+                // left the screen thread waiting for a worker's lock (T31)
 
                 // Create promises only for structures needing computation
                 List<Promise<Void>> computationPromises = structuresNeedingComputation.stream()
@@ -2533,17 +2532,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                         })
                         .collect(Collectors.toList());
 
-                // Handle newly computed results: the structures stay locked and the panel busy until every worker has
-                // ended, a stopped one's included
+                // Handle newly computed results: the panel stays busy until every worker has ended, a stopped
+                // one's included
                 Promises.all(computationPromises)
                         .whenComplete((voids, throwable) -> CompletableFuture.allOf(computationPromises.stream()
                                 .map(nmaController::whenWorkEnded).toArray(CompletableFuture[]::new))
                                 .whenComplete((ended, failure) -> {
                             WindowManager.getDefault().invokeWhenUIReady(() -> {
-                                // Unlock all structures first
-                                structuresNeedingComputation.forEach(structure
-                                        -> structureController.unlockStructureWrite(structure));
-
                                 try {
                                     if (throwable == null) {
                                         // Moving the fluctuation fireing at whenComplete
@@ -4450,7 +4445,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                     }
                 });
 
-                structureController.lockStructureWrite(struct);
+                // No structure lock here: the trajectory's worker takes none, and this one was held until the
+                // cleanup, a later step, or for good when the step returned early (T31)
                 computeTrajetory(); // Call our optimized method
             }
         });
@@ -4833,10 +4829,6 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     private void performCleanup(Structure structure) {
         try {
             log.info("Performing cleanup for " + structure.getName());
-
-            // Unlock the structure
-            log.info("Unlocking structure");
-            structureController.unlockStructureWrite(structure);
 
             // Re-enable structure removing
             StructureTopComponent stc = (StructureTopComponent) WindowManager.getDefault()
