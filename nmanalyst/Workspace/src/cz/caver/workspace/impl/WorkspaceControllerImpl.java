@@ -191,6 +191,8 @@ public class WorkspaceControllerImpl implements WorkspaceController {
      * are refused with a message, the screen thread never held.
      */
     private volatile CountDownLatch registration = new CountDownLatch(1);
+    /** A start-up registration that threw, kept: every later load and save is refused, with a message that says so. */
+    private volatile Throwable registrationFailure;
     /** How long a load asked at start-up waits for the registration. */
     private static final long REGISTRATION_WAIT_MINUTES = 5;
 
@@ -242,9 +244,8 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     // TODO: remove parameter versioned
     public boolean save(File file, boolean includeInput, boolean versioned) {
-        if (registration.getCount() != 0) {
-            // before the start-up registration ends: refused, nothing written, nothing marked saved
-            refuseWhileStarting("Saving workspace to file " + file.getPath());
+        if (refusedByRegistration("Saving workspace to file " + file.getPath(), false)) {
+            // before the start-up registration ends, or after it failed: refused, nothing written or marked saved
             // the refusal is its own message: the save action adds none
             lastSaveCancelled = true;
             return false;
@@ -946,9 +947,9 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     }
 
     public void loadAsync(File file) {
-        if (registration.getCount() != 0 && EventQueue.isDispatchThread()) {
-            // File, Load Workspace before the start-up registration ends: refused, the screen thread not held
-            refuseWhileStarting("Opening workspace from file " + file.getPath());
+        if (refusedByRegistration("Opening workspace from file " + file.getPath(), !EventQueue.isDispatchThread())) {
+            // File, Load Workspace before the start-up registration ends, or any load after it failed: refused, the
+            // screen thread not held
             return;
         }
         // progress handle for the workspace saving thread is created
@@ -997,9 +998,8 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     @SuppressWarnings("unchecked")
     public boolean load(File file) {
-        if (registration.getCount() != 0) {
-            // a load before the start-up registration ends (a console load): refused, nothing loaded
-            refuseWhileStarting("Opening workspace from file " + file.getPath());
+        if (refusedByRegistration("Opening workspace from file " + file.getPath(), false)) {
+            // a load before the start-up registration ends (a console load), or after it failed: refused, nothing loaded
             return false;
         }
         workspaceTempDir = null;
@@ -1566,7 +1566,31 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         return includeInput;
     }
 
+    /**
+     * The workspace's start-up registration (registerWorkspace): its latch is counted down whatever happens; one that
+     * throws is kept and logged, and every later load and save is refused, saying so.
+     */
     public void initWorkspace() {
+        try {
+            registerWorkspace();
+        } catch (RuntimeException | LinkageError e) {
+            registrationFailed(e);
+        } catch (Error e) {
+            registrationFailed(e);
+            throw e;
+        } finally {
+            registration.countDown();
+        }
+    }
+
+    /** A start-up registration that threw: kept, its error logged. */
+    private void registrationFailed(Throwable cause) {
+        registrationFailure = cause;
+        log.error("The workspace types could not be registered at start-up: workspace loads and saves are refused until"
+                + " the application is restarted", cause);
+    }
+
+    private void registerWorkspace() {
         // Remember found workspace entities
         Set<TypeNode> allTypes = new HashSet<>();
         Set<DeadTypeNode> allDeadTypes = new HashSet<>();
@@ -1622,14 +1646,15 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         // Init members (controllers) and register listeners
         List<MemberInfo> foundMembers = initMembers(allMembers);
         registerMembers(foundMembers);
-        registration.countDown();
     }
 
-    /** Waits for the start-up registration; false, the user told why, if it did not end in time. */
+    /**
+     * Waits for the start-up registration; false, the user told why, if it did not end in time or failed.
+     */
     private boolean awaitRegistration(String what) {
         try {
             if (registration.await(REGISTRATION_WAIT_MINUTES, TimeUnit.MINUTES)) {
-                return true;
+                return !refusedByRegistration(what, false);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -1638,9 +1663,30 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         return false;
     }
 
+    /**
+     * Refuses what is asked, with its message, after a failed start-up registration, or before it ends when the caller
+     * may not wait for it; false when it may go on.
+     */
+    private boolean refusedByRegistration(String what, boolean mayWait) {
+        if (registrationFailure != null) {
+            refuse(what + " was refused: the workspace types could not be registered at start-up. Restart the"
+                    + " application.");
+            return true;
+        }
+        if (registration.getCount() != 0 && !mayWait) {
+            refuseWhileStarting(what);
+            return true;
+        }
+        return false;
+    }
+
     /** What is asked before the start-up registration ends is refused, with a message that waits for no one. */
     private void refuseWhileStarting(String what) {
-        String message = what + " was refused: the workspace is still being prepared at start-up. Try again in a moment.";
+        refuse(what + " was refused: the workspace is still being prepared at start-up. Try again in a moment.");
+    }
+
+    /** A refusal: logged, and told in a message that waits for no one. */
+    private void refuse(String message) {
         log.warn(message);
         DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(message, NotifyDescriptor.WARNING_MESSAGE));
     }

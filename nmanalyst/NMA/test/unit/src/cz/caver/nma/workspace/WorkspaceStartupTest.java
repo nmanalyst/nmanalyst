@@ -57,6 +57,8 @@ public class WorkspaceStartupTest {
             held.countDown();
         }
         held = null;
+        // a failed registration is the session's workspace's: taken back for the next test and the next class
+        TestWorkspace.clearRegistrationFailure(RoundTrip.workspace);
         unlisten();
         for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
             NetworkFixture.close(s);
@@ -138,6 +140,54 @@ public class WorkspaceStartupTest {
                 + result.getNMAs().getNMAList().size() + " modes");
         assertNotNull("every part: the structure", s);
         assertTrue("every part: its normal modes", result.getNMAs().getNMAList().size() > 0);
+    }
+
+    /**
+     * A registration that throws (apply 116, step 2): every load and save after it is refused at once, with a message
+     * saying that the workspace types could not be registered at start-up and that the application should be restarted;
+     * the log holds the error; nothing is written or marked saved.
+     */
+    @Test
+    public void cAfterAFailedRegistrationLoadsAndSavesAreRefusedAtOnce() throws Exception {
+        startUpHeld();
+        int temps = lines(TEMP);
+        int messages = AsyncTrackingTest.RecordingDialogs.MESSAGES.size();
+        int errors = lines("ERROR|");
+        boolean savedBefore = RoundTrip.workspace.isSaved();
+        boolean failurePath = TestWorkspace.failRegistration(RoundTrip.workspace,
+                new IllegalStateException("a workspace type could not be registered (test)"));
+        // the command line's --workspace, from the start-up thread
+        long t0 = System.currentTimeMillis();
+        Thread start = new Thread(() -> RoundTrip.workspace.loadAsync(saved), "start-up");
+        start.start();
+        start.join();
+        // File, Load Workspace and a console load, on the screen thread
+        SwingUtilities.invokeAndWait(() -> RoundTrip.workspace.loadAsync(saved));
+        boolean[] consoleLoaded = new boolean[1];
+        SwingUtilities.invokeAndWait(() -> consoleLoaded[0] = RoundTrip.workspace.load(saved));
+        File target = new File(RoundTrip.folder("startup"), "failed.cws");
+        boolean savedNow = RoundTrip.workspace.save(target, true, true);
+        boolean refused = waitUntil(() -> AsyncTrackingTest.RecordingDialogs.MESSAGES.size() >= messages + 4, 10);
+        long seconds = (System.currentTimeMillis() - t0) / 1000;
+        java.util.List<String> said = new ArrayList<>(AsyncTrackingTest.RecordingDialogs.MESSAGES.subList(messages,
+                AsyncTrackingTest.RecordingDialogs.MESSAGES.size()));
+        long told = said.stream().filter(m -> m.contains("could not be registered at start-up") && m.contains("estart"))
+                .count();
+        boolean begun = lines(TEMP) > temps || RoundTrip.structure(NAME) != null;
+        record(String.format("failed registration (failure path %b): refusals within 10 s %b (%d s), %d of %d say the types"
+                + " could not be registered and to restart; console load %b, save %b, file written %b, marked saved %b,"
+                + " a load began %b, error lines %d; messages %s", failurePath, refused, seconds, told, said.size(),
+                consoleLoaded[0], savedNow, target.exists(), RoundTrip.workspace.isSaved(), begun,
+                lines("ERROR|") - errors, said));
+        assertTrue("the registration's failure path exists", failurePath);
+        assertEquals("four refusals, each saying the types could not be registered and to restart", 4, told);
+        assertFalse("no load began", begun);
+        assertFalse("the console load is refused", consoleLoaded[0]);
+        assertFalse("the save is refused", savedNow);
+        assertFalse("nothing written", target.exists());
+        assertEquals("nothing marked saved", savedBefore, RoundTrip.workspace.isSaved());
+        assertTrue("the log holds the error", lines("ERROR|") > errors
+                && RoundTrip.linesWith("could not be registered at start-up").contains("ERROR|"));
     }
 
     @Test

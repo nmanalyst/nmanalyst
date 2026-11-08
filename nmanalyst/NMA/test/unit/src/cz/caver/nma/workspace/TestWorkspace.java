@@ -121,6 +121,34 @@ final class TestWorkspace {
         }
     }
 
+    /**
+     * The held start-up registration ended as a registration that throws ends it (step 2 of apply 116): through the
+     * workspace's own failure path, registrationFailed. A tree without that path leaves the registration held, as a
+     * throwing initWorkspace leaves it there. Returns whether the failure path exists.
+     */
+    static boolean failRegistration(WorkspaceControllerImpl workspace, Throwable cause) throws Exception {
+        Method failed;
+        try {
+            failed = WorkspaceControllerImpl.class.getDeclaredMethod("registrationFailed", Throwable.class);
+        } catch (NoSuchMethodException none) {
+            return false;
+        }
+        failed.setAccessible(true);
+        failed.invoke(workspace, cause);
+        return true;
+    }
+
+    /** A failed registration taken back (the session's workspace serves every later test). */
+    static void clearRegistrationFailure(WorkspaceControllerImpl workspace) throws Exception {
+        try {
+            Field f = WorkspaceControllerImpl.class.getDeclaredField("registrationFailure");
+            f.setAccessible(true);
+            f.set(workspace, null);
+        } catch (NoSuchFieldException none) {
+            // a tree without it
+        }
+    }
+
     private static java.util.concurrent.CountDownLatch registration(WorkspaceControllerImpl workspace) throws Exception {
         try {
             Field f = WorkspaceControllerImpl.class.getDeclaredField("registration");
