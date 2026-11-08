@@ -1026,6 +1026,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * compSphereVecLocal's maps (sphereAtomMap, sphereDispMap, sphereSignedClearanceMap) are one set for the whole
      * controller: an SNMV mode and a CNMV combination each hold this lock from the maps' write to their last read, so one
      * waits for the other's step instead of reading its entries. Fair, so neither chart's steps starve the other's.
+     * A trajectory frame's write, clearSphereComputationMaps and the Suggest's step (its write to its context read) take
+     * it too (B2c-2). Nothing waits for another thread while holding it.
      */
     private final ReentrantLock sphereMapsLock = new ReentrantLock(true);
 
@@ -4310,12 +4312,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return null;
             }
 
-            List<Vector4f> computedTunnelSpheres = compSphereVecLocal(
-                    currentTunnel,
-                    referenceTunnelAtomsWithRefCoords, // The selection of atoms/residues that define the tunnel
-                    deformedCoordsForSelectedTunnelAtoms, // The *current deformed* coordinates for *only these selected* atoms/residues
-                    true // Assuming last param is a boolean flag
-            );
+            // the frame's write to the shared sphere maps is one step under their lock, so it never lands inside a
+            // chart's or the Suggest's step; lock(), not lockSphereMaps: an interrupted frame still finishes, as before
+            List<Vector4f> computedTunnelSpheres;
+            sphereMapsLock.lock();
+            try {
+                computedTunnelSpheres = compSphereVecLocal(
+                        currentTunnel,
+                        referenceTunnelAtomsWithRefCoords, // The selection of atoms/residues that define the tunnel
+                        deformedCoordsForSelectedTunnelAtoms, // The *current deformed* coordinates for *only these selected* atoms/residues
+                        true // Assuming last param is a boolean flag
+                );
+            } finally {
+                sphereMapsLock.unlock();
+            }
 
             // FIX: Validate result before creating snapshot
             if (computedTunnelSpheres == null || computedTunnelSpheres.isEmpty()) {
@@ -6679,6 +6689,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 modeTraj.getChains(),
                 snapshotId,
                 token);
+        // the Suggest's step on the shared maps ends here, before the scoring waits for its workers
+        releaseSphereMapsIfHeld();
 
         if (context == null || context.isEmpty()) {
             LOG_NMA.warn("computeSuggestOverlapTunnel: Failed to build computation context");
@@ -8936,7 +8948,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Sphere atom detection
                             List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
-                            sphereAtomMap.clear();
+                            // the first clear is one step on the shared maps; the grid below is built on the side
+                            if (!lockSphereMaps(token)) {
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+                            try {
+                                sphereAtomMap.clear();
+                            } finally {
+                                sphereMapsLock.unlock();
+                            }
                             Map<Vector4f, Set<Residue>> sphereResidueMapByStructTemp = new HashMap<>();
 
                             // ============ NEW: Null check for tunnel snapshot ============
@@ -8981,6 +9003,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
 
                             // Update the sphereAtomMap (used by getSphereAtomMap())
+                            // From here to the branch's context read, one step under the maps' lock: no chart step or
+                            // frame writes between, and no chart step reads the Suggest's entries (B2c-2)
+                            if (!lockSphereMaps(token)) {
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
                             sphereAtomMap.clear();
                             sphereAtomMap.putAll(newSphereAtomMap);
 
@@ -9066,6 +9095,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             modeTraj.getChains(),
                                             tunnelSnapshotId,
                                             token);
+                                    releaseSphereMapsIfHeld();
 
                                     if (calphaContextOnly == null || calphaContextOnly.isEmpty()) {
                                         LOG_NMA.warn("Cα-only context unavailable — no Cα atoms in tunnel shell");
@@ -9134,6 +9164,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             modeTraj.getChains(),
                                             tunnelSnapshotId,
                                             token);
+                                    // released before Tier 1, which waits for its workers: Tier 2's context, read
+                                    // later, is outside the step (B2c-2's report)
+                                    releaseSphereMapsIfHeld();
 
                                     // Tier 1 viability: can the Cα-only scan produce a usable ranking at all?
                                     // This is deliberately NOT the Cα-to-all-atom ratio. That ratio is ~1/8 at
@@ -9557,6 +9590,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         throw new RuntimeException(e);
                     }
                 } finally {
+                    // an early return or a failure inside the step on the shared maps ends it here
+                    releaseSphereMapsIfHeld();
                     // ============ NEW: Complete the computation handle ============
                     suggestionManager.completeComputation(handle);
 
@@ -28285,13 +28320,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Clears transient sphere computation maps. Call before each independent
-     * sphere computation to prevent stale data. NOT safe to call while an
-     * SNMV or CNMV computation is running: its tasks read these maps back.
+     * sphere computation to prevent stale data. One step under the maps' lock:
+     * it waits for a running chart's or Suggest's step instead of emptying it.
      */
     public void clearSphereComputationMaps() {
-        sphereAtomMap.clear();
-        sphereDispMap.clear();
-        sphereSignedClearanceMap.clear();
+        sphereMapsLock.lock();
+        try {
+            sphereAtomMap.clear();
+            sphereDispMap.clear();
+            sphereSignedClearanceMap.clear();
+        } finally {
+            sphereMapsLock.unlock();
+        }
+    }
+
+    /** Ends this thread's step on the shared sphere maps, if it holds their lock: the Suggest's ends at its context read. */
+    private void releaseSphereMapsIfHeld() {
+        if (sphereMapsLock.isHeldByCurrentThread()) {
+            sphereMapsLock.unlock();
+        }
     }
 
     /**
