@@ -24,12 +24,14 @@ import org.openide.util.SharedClassObject;
  * Here the color Installer runs as at a start, then NMAController is built first of all, before the structure and
  * tunnel Installers would look up their colour controllers: the colour controllers can be created after it, and it
  * holds them. Run alone, before the test bootstrap made them (step 6a), this is the JVM's first creation, which also
- * makes the colours folder.
+ * makes the colours folder. The platform's lookup keeps one Configuration for the JVM: a CAVER_COLORS_DIR introduced
+ * earlier (by the test bootstrap) is taken out first, as a fresh user folder has none.
  */
 public class FirstStartColoursTest {
 
     private static File colours;
     private static boolean folderBefore;
+    private static boolean hadTheParameter;
     private static NMAController controller;
 
     @BeforeClass
@@ -40,6 +42,11 @@ public class FirstStartColoursTest {
         configuration.setParameter(Configuration.PARAM_CAVER_HOME_DIR, home.getPath());
         colours = new File(home, "colors");
         folderBefore = colours.exists();
+        // a fresh user folder has no CAVER_COLORS_DIR; the platform's lookup keeps one Configuration for the JVM, so a
+        // parameter an earlier class or the test bootstrap introduced is taken out first
+        Field parameters = Configuration.class.getDeclaredField("parameters");
+        parameters.setAccessible(true);
+        hadTheParameter = ((java.util.Map<?, ?>) parameters.get(configuration)).remove("CAVER_COLORS_DIR") != null;
         // the color module's Installer, as the module system runs it at a start
         SharedClassObject.findObject(com.caversoft.color.Installer.class, true).restored();
         // NMA's Installer builds the first NMAController (through NMAArrowVectorfieldStrategy's static field)
@@ -54,7 +61,8 @@ public class FirstStartColoursTest {
         Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
         Object structureColours = field("structureColorController");
         Object tunnelColours = field("tunnelColorController");
-        System.out.println("FIRSTSTART|colours folder before " + folderBefore + ", after " + colours.isDirectory()
+        System.out.println("FIRSTSTART|CAVER_COLORS_DIR set before (taken out) " + hadTheParameter
+                + "; colours folder before " + folderBefore + ", after " + colours.isDirectory()
                 + "; CAVER_COLORS_DIR set by the color Installer " + colours.getPath().equals(
                         configuration.getParameter("CAVER_COLORS_DIR")) + "; structure colour controller "
                 + (StructureColorController.getDefault() != null) + " (held " + (structureColours != null)

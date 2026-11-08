@@ -1,9 +1,15 @@
 package cz.caver.nma;
 
+import com.caversoft.configuration.Configuration;
 import com.caversoft.structure.chemistry.Chemistry;
+import com.caversoft.structure.color.StructureColorController;
+import com.caversoft.structure.controller.StructureController;
+import com.caversoft.tunnel.color.TunnelColorController;
+import com.caversoft.tunnel.controller.TunnelController;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.util.Collections;
 import java.util.Set;
 import java.util.jar.JarFile;
@@ -64,6 +70,8 @@ import org.openide.util.Lookup;
 public class SuiteBootstrapTest {
 
     private static final Throwable BOOTSTRAP_FAILURE;
+    /** Why the colour controllers could not be made, or null (apply 117, step 6a). */
+    private static final Throwable COLOURS_FAILURE;
 
     static {
         Throwable failure = null;
@@ -74,6 +82,31 @@ public class SuiteBootstrapTest {
             failure = t;
         }
         BOOTSTRAP_FAILURE = failure;
+        COLOURS_FAILURE = makeTheColourControllers();
+    }
+
+    /**
+     * The colour controllers, made once with a colours folder (in the test home's temporary folder), before any test
+     * class can build an NMAController. NMAController's constructor looks them up; made first without a colours
+     * folder they fail, and the platform's lookup then keeps them as not creatable for the rest of the JVM
+     * (MetaInfServicesLookup's CantInstantiate), so the order of the classes would decide whether a later class finds
+     * them. Made here, the lookup keeps these instances for the JVM, whatever comes first.
+     */
+    private static Throwable makeTheColourControllers() {
+        try {
+            MockServices.setServices(StandInModules.class, Configuration.class, StructureController.class,
+                    TunnelController.class);
+            Configuration configuration = Lookup.getDefault().lookup(Configuration.class);
+            File home = Files.createTempDirectory("nma-bootstrap-colours").toFile();
+            configuration.setParameter(Configuration.PARAM_CAVER_HOME_DIR, home.getPath());
+            configuration.introduceParameter("CAVER_COLORS_DIR", new File(home, "colors").getPath());
+            if (StructureColorController.getDefault() == null || TunnelColorController.getDefault() == null) {
+                return new IllegalStateException("a colour controller could not be made");
+            }
+            return null;
+        } catch (Throwable t) {
+            return t;
+        }
     }
 
     @Test
@@ -82,6 +115,11 @@ public class SuiteBootstrapTest {
         assertTrue("Chemistry loaded no residue types", Chemistry.getKnownResiduesCount() > 0);
         assertFalse("the platform's own Lookup exists: the module system was booted, and its Installers"
                 + " write to user.home", Lookup.getDefault().getClass().getName().endsWith(".MainLookup"));
+    }
+
+    @Test
+    public void theColourControllersAreMadeBeforeAnyTestClass() {
+        assertNull("the bootstrap could not make the colour controllers: " + COLOURS_FAILURE, COLOURS_FAILURE);
     }
 
     /**
