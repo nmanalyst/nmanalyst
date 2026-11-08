@@ -107,7 +107,7 @@ public class SingleNMAChartExport {
                 dos.writeDouble(fluctuation);
 
                 // Write to debug file with fixed precision formatting
-                debugWriter.printf("%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f%n",
+                debugWriter.printf(java.util.Locale.ROOT, "%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f%n",
                         (int) modeNumber,
                         sphere.x, sphere.y, sphere.z, sphere.w,
                         overlap, radius, radiusChange, fluctuation);

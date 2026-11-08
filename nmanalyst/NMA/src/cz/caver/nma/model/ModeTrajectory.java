@@ -972,7 +972,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 if (f > 0) {
                     coeffs.append(' ');
                 }
-                coeffs.append(f).append(':').append(String.format("%.4f", coeffArray[f]));
+                coeffs.append(f).append(':').append(String.format(java.util.Locale.ROOT, "%.4f", coeffArray[f]));
             }
 
             log.info("[CONFORMER_PROVENANCE]"
@@ -990,14 +990,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     // were actually computed at. Deriving it from the trajectory
                     // amplitude would be a false statement about the chart.
                     + " screeningAmplitude=" + this.amplitude
-                    + String.format(" screeningAmplitudeChartEffective=%.6f",
+                    + String.format(java.util.Locale.ROOT, " screeningAmplitudeChartEffective=%.6f",
                             this.amplitude / Math.sqrt(orderedModes.size()))
                     + " trajectoryAmplitude=" + sweepAmplitude
                     + " trajectoryAmplitudeSource="
                     + (inputs != null && inputs.amplitude != null ? "the reopened record"
                             : this.conformerAmplitude != null ? "CNMV conformer control" : "screening (fallback)")
-                    + String.format(" K_PREDICTED=%.6f", k)
-                    + String.format(" rmsdAtFullAmplitude_PREDICTED=%.4f", sweepAmplitude * k)
+                    + String.format(java.util.Locale.ROOT, " K_PREDICTED=%.6f", k)
+                    + String.format(java.util.Locale.ROOT, " rmsdAtFullAmplitude_PREDICTED=%.4f", sweepAmplitude * k)
                     + " forwardFrames=" + coeffArray.length
                     + " forwardCoeffs=[" + coeffs + "]"
                     + " exportedFrames=" + (2 * coeffArray.length - 1)
@@ -1231,7 +1231,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                     appliedCoeffs.append(' ');
                 }
                 appliedCoeffs.append(f).append(':')
-                        .append(String.format("%.4f", successfulCoeffs.get(f)));
+                        .append(String.format(java.util.Locale.ROOT, "%.4f", successfulCoeffs.get(f)));
             }
             boolean mismatch = successfulCoeffs.size() != coeffArray.length;
 

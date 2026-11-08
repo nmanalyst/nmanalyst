@@ -4507,7 +4507,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (int[] pair : TRAJ_FRAME_RESIDUE_PAIRS) {
                 Vector3f caA = trajFrameAtomPos(structure, chains, pair[0], false, deformedPositions);
                 Vector3f caB = trajFrameAtomPos(structure, chains, pair[1], false, deformedPositions);
-                caPart.append(String.format(" d%d_%d=%s", pair[0], pair[1],
+                caPart.append(String.format(java.util.Locale.ROOT, " d%d_%d=%s", pair[0], pair[1],
                         trajFrameDistance(caA, caB)));
 
                 // Glycine has no CB: fall back to that endpoint's CA and say so,
@@ -4522,7 +4522,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     cbB = caB;
                     cbSubstituted.add(pair[1]);
                 }
-                cbPart.append(String.format(" cb%d_%d=%s", pair[0], pair[1],
+                cbPart.append(String.format(java.util.Locale.ROOT, " cb%d_%d=%s", pair[0], pair[1],
                         trajFrameDistance(cbA, cbB)));
             }
 
@@ -4534,18 +4534,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 subst.append(resNum);
             }
 
-            StringBuilder line = new StringBuilder(String.format(
-                    "TRAJ_FRAME frame=%d coeff=%.4f appliedCoeff=%.4f coeffExact=%d"
-                    + " tunnel=%s tunnelId=%d tunnelCaverId=%d"
-                    + " spheres=%d fallback=%d bottleneckR=%.4f bottleneckIdx=%d bottleneckFallback=%d",
-                    frameIndex, coeff, appliedCoeff, coeffExact,
-                    tunnel != null ? tunnel.getName() : "null",
-                    // tunnelId stays getInternalId() so old and new logs still
-                    // join on it. tunnelCaverId is getId(), which is what
-                    // [CONFORMER_PROVENANCE] prints, so the two markers now join
-                    // without a lookup: they were never the same number.
-                    tunnel != null ? tunnel.getInternalId() : -1,
-                    tunnel != null ? tunnel.getId() : -1,
+            StringBuilder line = new StringBuilder(trajFrameHead(frameIndex, coeff, appliedCoeff, coeffExact, tunnel,
                     frameSpheres.size(), fallback, bottleneckR, bottleneckIdx, bottleneckFallback));
             line.append(trajFrameGatePart(gate, frameSpheres, zeroCoeffFrame));
             line.append(trajFrameRmsdPart(modeTraj, deformedPositions));
@@ -4677,7 +4666,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " refSnapshotId=" + referenceSnapshotId
                     + " spheres=" + zeroSpheres.size()
                     + " refIdx=" + idx
-                    + String.format(" refBaseR=%.4f caverRefR=%.4f", best, caverR)
+                    + String.format(java.util.Locale.ROOT, " refBaseR=%.4f caverRefR=%.4f", best, caverR)
                     + " (estimator at zero displacement; caverRefR is a different"
                     + " measurement convention and is never subtracted)");
             logTrajGateSpheres(tunnel, zeroSpheres, refSnapshot.getSpheres(), idx);
@@ -4798,11 +4787,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // than index blindly if that ever stops being true.
             boolean haveCaver = caverSpheres != null && i < caverSpheres.size();
             float caverR = haveCaver ? caverSpheres.get(i).w : Float.NaN;
-            TRAJ_FRAME_LOG.info(String.format(
+            TRAJ_FRAME_LOG.info(String.format(java.util.Locale.ROOT,
                     "TRAJ_GATE_SPHERE tunnel=%s sphere=%d estR=%.6f caverR=%s diff=%s isRefIdx=%d",
                     tunnel.getName(), i, estR,
-                    haveCaver ? String.format("%.6f", caverR) : "-",
-                    haveCaver ? String.format("%+.6f", estR - caverR) : "-",
+                    haveCaver ? String.format(java.util.Locale.ROOT, "%.6f", caverR) : "-",
+                    haveCaver ? String.format(java.util.Locale.ROOT, "%+.6f", estR - caverR) : "-",
                     i == refIdx ? 1 : 0));
         }
     }
@@ -4844,18 +4833,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return " refIdx=- refR=- refDeltaR=- caverRefR=-";
         }
         if (zeroCoeffFrame) {
-            return String.format(" refIdx=%d refR=%.4f refDeltaR=%+.4f caverRefR=%.4f",
+            return String.format(java.util.Locale.ROOT, " refIdx=%d refR=%.4f refDeltaR=%+.4f caverRefR=%.4f",
                     gate.refIdx, gate.refBaseR, 0.0f, gate.caverRefR);
         }
         if (gate.refIdx >= frameSpheres.size()) {
             // A frame with fewer spheres than the zero-displacement pass produced
             // cannot be indexed by refIdx. Say so instead of reporting a radius
             // from whatever sphere happens to sit at that position.
-            return String.format(" refIdx=%d refR=- refDeltaR=- caverRefR=%.4f"
+            return String.format(java.util.Locale.ROOT, " refIdx=%d refR=- refDeltaR=- caverRefR=%.4f"
                     + " gateNote=frameHasFewerSpheres", gate.refIdx, gate.caverRefR);
         }
         float refR = frameSpheres.get(gate.refIdx).w;
-        return String.format(" refIdx=%d refR=%.4f refDeltaR=%+.4f caverRefR=%.4f",
+        return String.format(java.util.Locale.ROOT, " refIdx=%d refR=%.4f refDeltaR=%+.4f caverRefR=%.4f",
                 gate.refIdx, refR, refR - gate.refBaseR, gate.caverRefR);
     }
 
@@ -4915,11 +4904,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         StringBuilder out = new StringBuilder();
         out.append(nAll > 0
-                ? String.format(" rmsdCA=%.4f", Math.sqrt(sumAll / nAll))
+                ? String.format(java.util.Locale.ROOT, " rmsdCA=%.4f", Math.sqrt(sumAll / nAll))
                 : " rmsdCA=-");
         out.append(" rmsdCAn=").append(nAll);
         out.append(nLoop > 0
-                ? String.format(" rmsdLoop=%.4f", Math.sqrt(sumLoop / nLoop))
+                ? String.format(java.util.Locale.ROOT, " rmsdLoop=%.4f", Math.sqrt(sumLoop / nLoop))
                 : " rmsdLoop=-");
         out.append(" rmsdLoopn=").append(nLoop);
         return out.toString();
@@ -4988,6 +4977,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The TRAJ_FRAME line's head, in Locale.ROOT: the scripts read its numbers with a '.' whatever the default locale.
+     * tunnelId stays getInternalId() so old and new logs still join on it. tunnelCaverId is getId(), which is what
+     * [CONFORMER_PROVENANCE] prints, so the two markers join without a lookup: they were never the same number.
+     */
+    static String trajFrameHead(int frameIndex, double coeff, double appliedCoeff, int coeffExact, Tunnel tunnel,
+            int spheres, int fallback, float bottleneckR, int bottleneckIdx, int bottleneckFallback) {
+        return String.format(java.util.Locale.ROOT,
+                "TRAJ_FRAME frame=%d coeff=%.4f appliedCoeff=%.4f coeffExact=%d"
+                + " tunnel=%s tunnelId=%d tunnelCaverId=%d"
+                + " spheres=%d fallback=%d bottleneckR=%.4f bottleneckIdx=%d bottleneckFallback=%d",
+                frameIndex, coeff, appliedCoeff, coeffExact,
+                tunnel != null ? tunnel.getName() : "null",
+                tunnel != null ? tunnel.getInternalId() : -1,
+                tunnel != null ? tunnel.getId() : -1,
+                spheres, fallback, bottleneckR, bottleneckIdx, bottleneckFallback);
+    }
+
+    /**
      * Benchmark instrumentation: formats a distance, or the sentinel -1.000 when
      * either endpoint could not be resolved.
      */
@@ -4995,7 +5002,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (a == null || b == null) {
             return "-1.000";
         }
-        return String.format("%.3f", VecmathUtils.distance(a, b));
+        return String.format(java.util.Locale.ROOT, "%.3f", VecmathUtils.distance(a, b));
     }
 
     public void resolveTunnelLoadedFrames(Tunnel tunnel) {
@@ -9647,11 +9654,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return;
             }
 
-            RANK_DUMP_LOG.info(String.format(
-                    "RANK_DUMP header | structure=%s | tunnel=%s | tunnelId=%d | tier=%s"
-                    + " | amplitude=%.6e | structInitSnapshotId=%d | tunnelInitSnapshotId=%d"
-                    + " | modes=%d | modeNumbering=1-based (matches SNMV \"Mode#N\" column headers)"
-                    + " | scoreRule=%s",
+            RANK_DUMP_LOG.info(rankDumpHeader(
                     structure != null ? structure.getName() : "null",
                     tunnel != null ? tunnel.getName() : "null",
                     tunnel != null ? tunnel.getInternalId() : -1,
@@ -9705,6 +9708,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         rankDumpDirectionalScores.put(structure, directional);
     }
 
+    /** The RANK_DUMP header line, in Locale.ROOT: the scripts read its numbers with a '.' whatever the default locale. */
+    static String rankDumpHeader(String structureName, String tunnelName, int tunnelId, String tierName, float amplitude,
+            int structInitSnapshotId, int tunnelInitSnapshotId, int modes, String scoreRule) {
+        return String.format(java.util.Locale.ROOT,
+                "RANK_DUMP header | structure=%s | tunnel=%s | tunnelId=%d | tier=%s"
+                + " | amplitude=%.6e | structInitSnapshotId=%d | tunnelInitSnapshotId=%d"
+                + " | modes=%d | modeNumbering=1-based (matches SNMV \"Mode#N\" column headers)"
+                + " | scoreRule=%s",
+                structureName, tunnelName, tunnelId, tierName, amplitude, structInitSnapshotId, tunnelInitSnapshotId,
+                modes, scoreRule);
+    }
+
     /**
      * One RANK_DUMP row. A row with directional scores carries them after the
      * stored score, as {@code plusA} (the score at plus the amplitude) and
@@ -9715,11 +9730,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * when the ranking was not scored in two directions
      */
     static String rankDumpRow(int rank, int modeNumber, double score, double[] directional) {
-        String row = String.format("RANK_DUMP rank=%d mode=%d score=%.6e", rank, modeNumber, score);
+        String row = String.format(java.util.Locale.ROOT, "RANK_DUMP rank=%d mode=%d score=%.6e", rank, modeNumber, score);
         if (directional == null) {
             return row;
         }
-        return row + String.format(" plusA=%.6e minusA=%.6e", directional[0], directional[1]);
+        return row + String.format(java.util.Locale.ROOT, " plusA=%.6e minusA=%.6e", directional[0], directional[1]);
     }
 
     /**
@@ -34130,7 +34145,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             Object obj = ois.readObject();
                             if (obj instanceof Vector4f) {
                                 Vector4f sphere = (Vector4f) obj;
-                                writer.printf("%d,%.6f,%.6f,%.6f,%.6f%n",
+                                writer.printf(java.util.Locale.ROOT, "%d,%.6f,%.6f,%.6f,%.6f%n",
                                         i, sphere.x, sphere.y, sphere.z, sphere.w);
                                 objectCount++;
                             } else {
