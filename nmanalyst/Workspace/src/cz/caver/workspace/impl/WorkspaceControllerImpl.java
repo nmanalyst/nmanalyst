@@ -193,6 +193,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     private volatile CountDownLatch registration = new CountDownLatch(1);
     /** A start-up registration that threw, kept: every later load and save is refused, with a message that says so. */
     private volatile Throwable registrationFailure;
+    /** Set while a workspace load runs: a load or save asked meanwhile is refused at once, with a message. */
+    private final java.util.concurrent.atomic.AtomicBoolean loading = new java.util.concurrent.atomic.AtomicBoolean();
+    /** Whether the last load asked was refused (its message given): the load task adds no second one. */
+    private volatile boolean lastLoadRefused;
     /** How long a load asked at start-up waits for the registration. */
     private static final long REGISTRATION_WAIT_MINUTES = 5;
 
@@ -244,9 +248,10 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     // TODO: remove parameter versioned
     public boolean save(File file, boolean includeInput, boolean versioned) {
-        if (refusedByRegistration("Saving workspace to file " + file.getPath(), false)) {
-            // before the start-up registration ends, or after it failed: refused, nothing written or marked saved
-            // the refusal is its own message: the save action adds none
+        if (refusedByRegistration("Saving workspace to file " + file.getPath(), false)
+                || refusedWhileLoading("Saving workspace to file " + file.getPath())) {
+            // before the start-up registration ends, after it failed, or while a load runs: refused, nothing written
+            // or marked saved; the refusal is its own message: the save action adds none
             lastSaveCancelled = true;
             return false;
         }
@@ -947,7 +952,8 @@ public class WorkspaceControllerImpl implements WorkspaceController {
     }
 
     public void loadAsync(File file) {
-        if (refusedByRegistration("Opening workspace from file " + file.getPath(), !EventQueue.isDispatchThread())) {
+        if (refusedByRegistration("Opening workspace from file " + file.getPath(), !EventQueue.isDispatchThread())
+                || EventQueue.isDispatchThread() && refusedWhileLoading("Opening workspace from file " + file.getPath())) {
             // File, Load Workspace before the start-up registration ends, or any load after it failed: refused, the
             // screen thread not held
             return;
@@ -967,8 +973,8 @@ public class WorkspaceControllerImpl implements WorkspaceController {
                 JOptionPane.showMessageDialog(null, "Opening workspace from file " + file.getPath() + " failed. File does not exist!");
                 return;
             }
-            // load file
-            if (!WorkspaceControllerImpl.this.load(file)) {
+            // load file (a load refused has given its own message)
+            if (!WorkspaceControllerImpl.this.load(file) && !lastLoadRefused) {
                 JOptionPane.showMessageDialog(null, "Opening workspace from file " + file.getPath() + " failed. File may be corrupted!");
             }
         };
@@ -998,10 +1004,26 @@ public class WorkspaceControllerImpl implements WorkspaceController {
 
     @SuppressWarnings("unchecked")
     public boolean load(File file) {
+        lastLoadRefused = false;
         if (refusedByRegistration("Opening workspace from file " + file.getPath(), false)) {
             // a load before the start-up registration ends (a console load), or after it failed: refused, nothing loaded
+            lastLoadRefused = true;
             return false;
         }
+        // one load at a time: a load asked while another runs is refused at once, nothing loaded
+        if (!loading.compareAndSet(false, true)) {
+            refusedWhileLoading("Opening workspace from file " + file.getPath());
+            lastLoadRefused = true;
+            return false;
+        }
+        try {
+            return loadNow(file);
+        } finally {
+            loading.set(false);
+        }
+    }
+
+    private boolean loadNow(File file) {
         workspaceTempDir = null;
         File tempDirForCleanup = null; // Keep track for potential cleanup
         lastLoadNotRestored = new ArrayList<>();
@@ -1675,6 +1697,15 @@ public class WorkspaceControllerImpl implements WorkspaceController {
         }
         if (registration.getCount() != 0 && !mayWait) {
             refuseWhileStarting(what);
+            return true;
+        }
+        return false;
+    }
+
+    /** Refuses what is asked while a workspace load runs, with its message; false when no load runs. */
+    private boolean refusedWhileLoading(String what) {
+        if (loading.get()) {
+            refuse(what + " was refused: a workspace is being loaded. Try again when it has loaded.");
             return true;
         }
         return false;

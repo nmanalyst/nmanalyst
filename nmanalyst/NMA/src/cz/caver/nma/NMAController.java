@@ -37005,6 +37005,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void load(Object data, LoadContext context) throws Exception {
+        // inside the workspace's load (its state's step): a test may hold a load here, as one that runs
+        SafePoints.pass("workspace.load", "NMA");
         synchronized (loadLock) {
             // the build that saved this workspace (T24): its own entry, read just before by loadExtraData, or none
             String savedBy = loadedBuildRecord;
