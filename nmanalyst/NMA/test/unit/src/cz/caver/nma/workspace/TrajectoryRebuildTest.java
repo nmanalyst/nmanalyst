@@ -733,9 +733,10 @@ public class TrajectoryRebuildTest {
 
     /**
      * Case i: a save made while the player shows another frame (paused on frame 11, or playing), with frames not saved
-     * (the rebuild) or saved. After the reopen: the trajectory and labels shown; the starting frame (the shared initial
-     * snapshot id) holds the positions the NMA was computed on; a new NMA computed after the reopen reads those
-     * positions: its eigenvalues are the first NMA's, bit for bit.
+     * (the rebuild) or saved. After the save: the player is stopped, on the frame it showed (T29). After the reopen: the
+     * trajectory and labels shown; the screen shows the starting frame (the shared initial snapshot id, T29), which
+     * holds the positions the NMA was computed on; a new NMA computed after the reopen reads those positions: its
+     * eigenvalues are the first NMA's, bit for bit.
      */
     private static void savedWhileThePlayerShowsAnotherFrame(String tag, boolean playing, boolean framesSaved)
             throws Exception {
@@ -792,12 +793,23 @@ public class TrajectoryRebuildTest {
                 eigenLargest = Math.max(eigenLargest, Math.abs(eigen.get(i) - first.get(0).get(i)));
             }
         }
-        record(String.format("%s (%s, frames %s): saved on frame %d; reopened: frames=%d labels=[%s] rebuilt=%d largest"
+        record(String.format("%s (%s, frames %s): saved on frame %d; after the save: frame %.3f, playing %b;"
+                + " reopened: frames=%d labels=[%s] rebuilt=%d largest"
                 + " displacement=%.4f A (%.3e); starting frame %d from the NMA's positions %.4f A; current frame %d;"
                 + " a new NMA: %d eigenvalues, largest difference %.3e, bit-equal %b", tag,
                 playing ? "playing" : "paused on 11", framesSaved ? "saved" : "not saved", frameAtSave[0],
+                saved.frameAfterSave, saved.playingAfterSave,
                 reopened.count, reopened.labels, lines(saved.name + " " + REBUILT) - r0, largest, largest, id,
                 startFromNma, current, eigen.size(), eigenLargest, eigen.equals(first.get(0))));
+        assertFalse("after the save the player is stopped", saved.playingAfterSave);
+        if (playing) {
+            // where it was when the save stopped it, not the first frame the player's stop puts it on
+            assertTrue("after the save the screen stays on the frame it showed, not the first: " + saved.frameAfterSave,
+                    saved.frameAfterSave != 0f);
+        } else {
+            assertEquals("paused on 11: after the save the screen stays on 11", 11f, saved.frameAfterSave, 0f);
+        }
+        assertEquals("after the reopen the screen shows the starting frame", id, current);
         assertEquals("not shown: " + notShown(saved.name), "", notShown(saved.name));
         assertEquals("rebuilt only when the frames were not saved", framesSaved ? r0 : r0 + 1,
                 lines(saved.name + " " + REBUILT));

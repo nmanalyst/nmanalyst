@@ -2936,6 +2936,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (showTrajectoryIfLatest(struct, request, token, result, sweep, context,
                                 () -> reopenOutcomeByStruct.replace(struct, REBUILDING_ON_REOPEN, record),
                                 record.button)) {
+                            // the screen shows the starting frame, as after a reopen of saved frames (T29)
+                            struct.setCurrentFrame(getActiveInitialStructureSnapshotIdByStruct(struct));
                             LOG_NMA.info("Trajectory of " + struct.getName() + " rebuilt from its record and shown ("
                                     + difference + ", limit " + ShownTrajectory.REOPEN_TOLERANCE + " A)");
                             SwingUtilities.invokeLater(() -> {
@@ -34579,9 +34581,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // Make sure the dynamic trajectory is not playing at saving time
+            // Make sure the dynamic trajectory is not playing at saving time; the player's stop puts it on the first
+            // frame, so it is put back on the frame it showed, stopped (T29)
+            float shownFrame = structure.getCurrentFrame();
             DynamicsController.getDefault().setStructure(structure);
             DynamicsController.getDefault().stop();
+            DynamicsController.getDefault().setCurentFrame(shownFrame);
 
             // Get base source file pattern
             String sourcePattern = "";

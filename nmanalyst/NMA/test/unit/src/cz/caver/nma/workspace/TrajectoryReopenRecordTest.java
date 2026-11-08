@@ -276,6 +276,9 @@ public class TrajectoryReopenRecordTest {
         Frames reference;
         File cws;
         String name;
+        /** The structure's frame right after the save, and whether the player still played (T29). */
+        float frameAfterSave;
+        boolean playingAfterSave;
     }
 
     static Saved showAndSave(String tag, Show show, Show afterShown) throws Exception {
@@ -313,6 +316,8 @@ public class TrajectoryReopenRecordTest {
             }
         }
         assertTrue("saved", done);
+        saved.frameAfterSave = s.getCurrentFrame();
+        saved.playingAfterSave = com.caversoft.structure.dynamics.DynamicsController.getDefault().isRunning();
         record(tag + " shown: frames=" + saved.shown.count + " labels=[" + saved.shown.labels + "] record="
                 + (saved.record != null) + " bytes=" + saved.cws.length());
         NetworkFixture.close(s);
