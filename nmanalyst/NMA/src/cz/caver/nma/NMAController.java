@@ -10956,17 +10956,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final int requestTunnelSnapshot = getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel());
         final ModeExploration requestRebuild = getOrCreateModeExploration(structure, false);
 
-        // ============ FIX 2b: Invalidate stale CNMV cache entries for this structure/tunnel ============
+        // ============ FIX 2b: the structure's other CNMV variants for this tunnel ============
+        // removed in the display step, with this request's chart, and only then: a stopped request leaves them
         final Structure preCleanStructure = structure;
         final int preCleanTunnelId = modeExpl.getTunnel().getInternalId();
-        chartCacheManager.removeCNMVDatasetMatching(key
-                -> key.getIsCombined()
-                && key.getStructure() != null
-                && key.getStructure().equals(preCleanStructure)
-                && key.getTunnel() != null
-                && key.getTunnel().getInternalId() == preCleanTunnelId
-                && !key.equals(computationKey)
-        );
 
         // ============ Capture generation for validation ============
         final long capturedGeneration = computationRegistry.getCurrentGeneration();
@@ -11343,6 +11336,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // ============ Cache using unified ChartCacheManager ============
+                        // FIX 2b: the structure's other variants for this tunnel give way to this chart, now
+                        chartCacheManager.removeCNMVDatasetMatching(key
+                                -> key.getIsCombined()
+                                && key.getStructure() != null
+                                && key.getStructure().equals(preCleanStructure)
+                                && key.getTunnel() != null
+                                && key.getTunnel().getInternalId() == preCleanTunnelId
+                                && !key.equals(computationKey)
+                        );
                         if (finalColumns != null) {
                             chartCacheManager.putCNMVDataset(computationKey, finalDataset);
                             setNMACombinationListByStruct(finalStructure, finalColumns);
@@ -14158,7 +14160,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // ============ FIX: Only clear dataset and set message if CANCELLED ============
                 // On success, createAndDisplayDataset handles the dataset
                 // On cancellation, we need to clean up the UI state
-                if (exitedDueToCancellation || token.isCancelled()) {
+                if ((exitedDueToCancellation || token.isCancelled())
+                        && isShownChartOfOrNone(NMADataType.NMA, modeExpl.getStructure())) {
+                    // only the stopped structure's chart is cleared: another structure's shown chart stays
                     setSingleNMAPlotNoDataMessage("Computation was cancelled");
                     clearDataset(NMADataType.NMA);
                     disableSingleNMACursors();
@@ -29251,6 +29255,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param dataset The dataset to extract structure from
      * @return The structure, or null if it cannot be determined
      */
+    /** True when the chart shown in the slot is the structure's, or no chart is shown there. */
+    private boolean isShownChartOfOrNone(NMADataType type, Structure structure) {
+        IDataset<? extends IDataItem_OLD> shown = getDataset(type);
+        Structure owner = extractStructureFromDataset(shown);
+        return owner == null || owner.equals(structure);
+    }
+
     private Structure extractStructureFromDataset(IDataset<? extends IDataItem_OLD> dataset) {
         if (dataset == null || dataset.getDataItems().isEmpty()) {
             return null;
