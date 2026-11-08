@@ -379,6 +379,41 @@ public class TrajectoryRebuildTest {
         assertEquals("its labels", "7,-8", nma.getActiveTrajectoryModes(session.s));
     }
 
+    /**
+     * Case g2: a reopened trajectory whose saved frames are there but cannot be read, by the load's first read nor by
+     * its retry with the smallest batch (an IOException at each read, the read point trajectory.read-frames): rebuilt
+     * from its record and shown, with its labels as shown.
+     */
+    @Test
+    public void gSavedFramesARetryCouldNotReadAreRebuilt() throws Exception {
+        Saved saved = TrajectoryReopenRecordTest.showAndSave("g2", TrajectoryReopenRecordTest::oneMode, null);
+        RoundTrip.clearSession();
+        String retryFailed = "Recovery attempt failed";
+        int f0 = lines(retryFailed), r0 = lines(saved.name + " " + REBUILT);
+        int n0 = lines(saved.name + " " + NOT_SHOWN);
+        SafePoints.failReads("trajectory.read-frames", saved.name,
+                new java.io.IOException("the saved frames cannot be read (the test's failure)"));
+        Structure again;
+        try {
+            again = TrajectoryReopenRecordTest.reopen(saved.cws, saved.name);
+            waitForTheRebuild(saved.name, r0, n0);
+        } finally {
+            SafePoints.clear();
+        }
+        Frames reopened = frames(again);
+        double largest = largest(saved.shown, reopened);
+        record(String.format("g2 saved frames a retry could not read: retry failed=%d rebuilt=%d not shown=%d frames=%d"
+                + " labels=[%s] largest displacement=%.4f A (%.3e)", lines(retryFailed) - f0,
+                lines(saved.name + " " + REBUILT) - r0, lines(saved.name + " " + NOT_SHOWN) - n0, reopened.count,
+                reopened.labels, largest, largest));
+        assertEquals("the first read and the retry failed", f0 + 1, lines(retryFailed));
+        assertEquals("not shown: " + notShown(saved.name), n0, lines(saved.name + " " + NOT_SHOWN));
+        assertEquals("rebuilt", r0 + 1, lines(saved.name + " " + REBUILT));
+        assertEquals("frames", saved.shown.count, reopened.count);
+        assertTrue("the frames shown: " + largest, largest <= ShownTrajectory.REOPEN_TOLERANCE);
+        assertEquals("labels as shown", "7", reopened.labels);
+    }
+
     // ---------------------------------------------------------------- c, a rebuild off its record
 
     /** Case c: a record whose sample is 0.01 A off at one sampled atom: the rebuild is not shown, and the log says where. */

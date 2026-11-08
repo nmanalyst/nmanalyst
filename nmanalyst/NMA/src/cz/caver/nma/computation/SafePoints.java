@@ -1,5 +1,6 @@
 package cz.caver.nma.computation;
 
+import java.io.IOException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -18,6 +19,7 @@ public final class SafePoints {
 
     private static final Map<String, Hold> HOLDS = new ConcurrentHashMap<>();
     private static final Map<String, String> STOPPED_AT = new ConcurrentHashMap<>();
+    private static final Map<String, IOException> FAILED_READS = new ConcurrentHashMap<>();
 
     private SafePoints() {
     }
@@ -36,6 +38,25 @@ public final class SafePoints {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * A worker about to read data at the named read point of the subject: it throws the failure a test set there
+     * ({@link #failReads}), each time it passes, until cleared; otherwise it passes as at a safe point.
+     */
+    public static void read(String point, String subject) throws IOException {
+        if (!FAILED_READS.isEmpty()) {
+            IOException failure = FAILED_READS.get(key(point, subject));
+            if (failure != null) {
+                throw failure;
+            }
+        }
+        pass(point, subject);
+    }
+
+    /** Makes every read of the subject at the point throw the failure, until {@link #clear} (a read that fails). */
+    public static void failReads(String point, String subject, IOException failure) {
+        FAILED_READS.put(key(point, subject), failure);
     }
 
     /** A worker of the subject stopped at the named safe point. */
@@ -63,6 +84,7 @@ public final class SafePoints {
         }
         HOLDS.clear();
         STOPPED_AT.clear();
+        FAILED_READS.clear();
     }
 
     private static String key(String point, String subject) {

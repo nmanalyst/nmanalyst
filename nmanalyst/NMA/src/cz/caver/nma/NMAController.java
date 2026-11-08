@@ -34766,6 +34766,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 int batchEnd = Math.min(batchStart + currentBatchSize, snapshotCount);
                 LOG_NMA.debug("Processing batch " + batchCount + " (" + batchStart + " to " + (batchEnd - 1)
                         + ") with size " + currentBatchSize);
+                // before a batch of saved frames is read: a test may make the read fail here (an IOException)
+                SafePoints.read("trajectory.read-frames", structureName);
 
                 // Process the batch
                 for (int i = batchStart; i < batchEnd; i++) {
