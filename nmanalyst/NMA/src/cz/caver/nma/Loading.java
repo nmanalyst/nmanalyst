@@ -55,7 +55,8 @@ public class Loading implements AutoCloseable {
 
     // Optimized patterns that avoid catastrophic backtracking
     // Pattern for matching individual floating point numbers (for eigenvalues)
-    private static final Pattern FLOAT_NUMBER_PATTERN = Pattern.compile("-?\\d+\\.\\d+");
+    // a decimal number, with an exponent as Double.toString and Float.toString write one (the modes file, T33)
+    private static final Pattern FLOAT_NUMBER_PATTERN = Pattern.compile("-?\\d+\\.\\d+(E-?\\d+)?");
 
     // Pattern for matching individual amino acid tokens (e.g., A.ILE15)
     // Format: Chain.ResidueCode[Number]
