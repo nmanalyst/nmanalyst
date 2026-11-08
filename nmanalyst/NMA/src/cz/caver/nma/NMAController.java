@@ -2800,7 +2800,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /** A reopen that shows no trajectory for the structure says why; the combination's phases stay as loaded. */
     private void notShownOnReopen(Structure structure, String why) {
-        LOG_NMA.warn("Trajectory of " + structure.getName() + " not shown on reopen: " + why
+        ReasonLog.warn("Trajectory of " + structure.getName() + " not shown on reopen: " + why
                 + ". No trajectory is shown; the combination's phases are kept.");
         shownTrajectoryByStruct.remove(structure);
         reopenOutcomeByStruct.put(structure, NOT_SHOWN_ON_REOPEN);
@@ -3007,7 +3007,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * trajectory's labels show none, and the combination's phases stay as loaded.
      */
     private void rebuildNotShown(Structure structure, String why) {
-        LOG_NMA.warn("Trajectory of " + structure.getName() + " not shown on reopen: " + why
+        ReasonLog.warn("Trajectory of " + structure.getName() + " not shown on reopen: " + why
                 + ". Its rebuild is not shown; the combination's phases are kept.");
         // read by the load's last step, unless it has run: it then left no labels for the rebuild
         reopenOutcomeByStruct.replace(structure, REBUILDING_ON_REOPEN, NOT_SHOWN_ON_REOPEN);
@@ -17381,7 +17381,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + "Available: " + (CorrelationMemoryEstimate.availableHeap.getAsLong() / (1024 * 1024)) + "MB, "
                 + "Sufficient: " + sufficient);
         if (!sufficient) {
-            LOG_NMA.warn(refusal);
+            ReasonLog.warn(refusal);
         }
 
         return refusal;
@@ -19279,7 +19279,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /** The one line a computation that is no longer wanted logs when its work has stopped. */
     private void logStopped(String computation, Structure structure, CancellationToken token) {
-        LOG_NMA.info("Stopped " + computation + " of " + structure.getName() + ": " + token.getCancellationReason());
+        ReasonLog.info("Stopped " + computation + " of " + structure.getName() + ": " + token.getCancellationReason());
     }
 
     /** Ends a computation that is no longer wanted at one of its safe points (no token: nothing stops it). */
@@ -32974,7 +32974,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         CorrelationDataset dataset = getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure, getComputedChainsForStructure(structure));
                         if (dataset == null) {
                             // no matrix held for the computed chains: this file is left out, the rest is saved
-                            LOG_NMA.warn("No correlation matrix of " + structureName + " is held for its computed chains "
+                            ReasonLog.warn("No correlation matrix of " + structureName + " is held for its computed chains "
                                     + getComputedChainsForStructure(structure) + ": " + dataFile.getName() + " is not saved");
                             correlationsNotSaved.add(structureName);
                             continue;
@@ -39532,7 +39532,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Verify trajectory data integrity
         if (!verifyTrajectoryData(structure, storableTrajectory)) {
-            LOG_NMA.error("Trajectory data verification failed for: " + structureName);
+            ReasonLog.error("Trajectory data verification failed for: " + structureName);
             if (ShownTrajectory.readFrom(storableTrajectory) != null) {
                 // its saved frames cannot be read: rebuilt from the record of what was shown
                 rebuildFromRecordOrSayWhy(structure, modeTrajForThisLoad, storableTrajectory,

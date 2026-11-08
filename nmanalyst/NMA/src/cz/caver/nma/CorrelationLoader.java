@@ -214,7 +214,7 @@ public class CorrelationLoader extends AbstractController {
             structureController.unlockStructureWrite(structure);
         }
         if (!measurable) {
-            LOG_NMA.warn("Snapshot " + snapshotId + " of " + name + " is not loaded:"
+            ReasonLog.warn("Snapshot " + snapshotId + " of " + name + " is not loaded:"
                     + " the correlation sticks' thresholds are taken over every pair of " + file.getName());
         }
 
