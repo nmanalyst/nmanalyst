@@ -1962,12 +1962,14 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     private void updateComputedForLabel() {
+        // the shown chart's own record, not the structure's first exploration: the tunnel the chart on screen was
+        // computed for, and none when no chart of the selected structure is shown (B2c-2)
         String tunnelName = null;
         Structure structure = getSelectedStructure();
         if (structure != null) {
-            ModeExploration expl = nmaController.getSingleModeExplorationForStructure(structure);
-            if (expl != null && expl.getTunnel() != null) {
-                tunnelName = expl.getTunnel().getName();
+            cz.caver.nma.model.TunnelChartResult shown = nmaController.getShownSnmvChartKey(structure);
+            if (shown != null && shown.getTunnel() != null) {
+                tunnelName = shown.getTunnel().getName();
             }
         }
 
@@ -2174,6 +2176,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             // Use a single SwingUtilities.invokeLater to batch UI updates
             SwingUtilities.invokeLater(() -> {
                 try {
+                    updateComputedForLabel();
                     refreshComboBoxes(true);
                     repaint();
                     // Explicit, so the wall-sway checkbox re-evaluates on every fresh

@@ -29318,6 +29318,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @return The structure, or null if it cannot be determined
      */
     /** True when the chart shown in the slot is the structure's, or no chart is shown there. */
+    /**
+     * The record of the SNMV chart on screen when it is the structure's: the key it was shown with (its tunnel,
+     * amplitude, mode range, chains, modes), found by the tunnel its items were computed for. Null when no chart of the
+     * structure is shown, when its items name no single tunnel, or when the chart was put on screen with no record
+     * (B2c-2: the SNMV window's "Computed for" label reads it, not the structure's latest exploration).
+     */
+    public TunnelChartResult getShownSnmvChartKey(Structure structure) {
+        IDataset<? extends IDataItem_OLD> shown = getDataset(NMADataType.NMA);
+        if (structure == null || shown == null || shown.getDataItems() == null || shown.getDataItems().isEmpty()
+                || !structure.equals(extractStructureFromDataset(shown))) {
+            return null;
+        }
+        int tunnelId = -1;
+        for (IDataItem_OLD item : shown.getDataItems()) {
+            int id = item instanceof NMADataItem ? ((NMADataItem) item).getComputedForTunnelInternalId() : -1;
+            if (id < 0 || (tunnelId >= 0 && id != tunnelId)) {
+                return null;
+            }
+            tunnelId = id;
+        }
+        DisplayedChartRecord record = getRecordedDisplayedChart(false, structure, tunnelId);
+        return record == null ? null : record.key;
+    }
+
     private boolean isShownChartOfOrNone(NMADataType type, Structure structure) {
         IDataset<? extends IDataItem_OLD> shown = getDataset(type);
         Structure owner = extractStructureFromDataset(shown);
