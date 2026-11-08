@@ -2644,8 +2644,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return;
             }
             try {
-                // on the EDT the modifications are applied at once
-                EDTStructureModifier.applyTrajectoryModifications(struct, result).get();
+                // on the EDT the modifications are applied at once, under the structure's write lock taken and released
+                // in this step: a worker reading the structure under its read lock sees the frames wholly before or after
+                structureController.lockStructureWrite(struct);
+                try {
+                    EDTStructureModifier.applyTrajectoryModifications(struct, result).get();
+                } finally {
+                    structureController.unlockStructureWrite(struct);
+                }
                 modeTraj.publishSweepFrames();
                 if (requestInputsShown != null) {
                     requestInputsShown.run();
@@ -2936,8 +2942,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (showTrajectoryIfLatest(struct, request, token, result, sweep, context,
                                 () -> reopenOutcomeByStruct.replace(struct, REBUILDING_ON_REOPEN, record),
                                 record.button)) {
-                            // the screen shows the starting frame, as after a reopen of saved frames (T29)
-                            struct.setCurrentFrame(getActiveInitialStructureSnapshotIdByStruct(struct));
+                            // the screen shows the starting frame, as after a reopen of saved frames (T29), written under
+                            // the structure's write lock taken and released here
+                            structureController.lockStructureWrite(struct);
+                            try {
+                                struct.setCurrentFrame(getActiveInitialStructureSnapshotIdByStruct(struct));
+                            } finally {
+                                structureController.unlockStructureWrite(struct);
+                            }
                             LOG_NMA.info("Trajectory of " + struct.getName() + " rebuilt from its record and shown ("
                                     + difference + ", limit " + ShownTrajectory.REOPEN_TOLERANCE + " A)");
                             SwingUtilities.invokeLater(() -> {
@@ -34584,9 +34596,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Make sure the dynamic trajectory is not playing at saving time; the player's stop puts it on the first
             // frame, so it is put back on the frame it showed, stopped (T29)
             float shownFrame = structure.getCurrentFrame();
-            DynamicsController.getDefault().setStructure(structure);
-            DynamicsController.getDefault().stop();
-            DynamicsController.getDefault().setCurentFrame(shownFrame);
+            // the stop and the return write the current frame twice: under the structure's write lock, taken and
+            // released here, a worker reading the structure under its read lock sees neither half
+            structureController.lockStructureWrite(structure);
+            try {
+                DynamicsController.getDefault().setStructure(structure);
+                DynamicsController.getDefault().stop();
+                DynamicsController.getDefault().setCurentFrame(shownFrame);
+            } finally {
+                structureController.unlockStructureWrite(structure);
+            }
 
             // Get base source file pattern
             String sourcePattern = "";
