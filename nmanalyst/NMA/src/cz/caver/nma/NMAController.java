@@ -1957,7 +1957,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // the request's own copy (R1 to R3): its combination, the column's phases when they fit it (otherwise the
         // combination's own) and its initial snapshot id; the shared ones are written only when its frames are shown
         final NMACombination requestComb = getActiveCombinationByStruct(structure);
-        final boolean chartOverride = phasesOverride(requestComb, activeCnmvPhaseSelection);
+        final boolean chartOverride = phasesOverride(requestComb, getActiveCnmvPhaseSelection(structure));
         final ModeTrajectory.RequestInputs inputs = requestInputs(structure, requestComb, chartOverride);
         ListenableRunnable runnable = new ListenableRunnable(workunits) {
             @Override
@@ -2345,7 +2345,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // The request takes its own copy (R1 to R3): the column's signs are written onto the combination only when
         // this request's frames are shown (showTrajectoryIfLatest's step), so a stopped or superseded request leaves
         // the combination as it was.
-        final boolean panelOverride = phasesOverride(activeCombination, activeCnmvPhaseSelection);
+        final boolean panelOverride = phasesOverride(activeCombination, getActiveCnmvPhaseSelection(struct));
         final ModeTrajectory.RequestInputs inputs = requestInputs(struct, activeCombination, panelOverride);
         if (panelOverride) {
             LOG_NMA.info("NMA_TRAJ_PHASE_OVERRIDE phases=" + inputs.phases
@@ -2770,7 +2770,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * otherwise the combination's own (none: unsigned); and the initial snapshot id the sweep would set at its start.
      */
     private ModeTrajectory.RequestInputs requestInputs(Structure struct, NMACombination combination, boolean override) {
-        List<Float> phases = override ? activeCnmvPhaseSelection.getPhases()
+        List<Float> phases = override ? getActiveCnmvPhaseSelection(struct).getPhases()
                 : combination == null || combination.getPhases() == null ? null : combination.getPhases();
         Integer snapshotId = initialStructureSnapshotIdFromModeTraj(struct);
         return new ModeTrajectory.RequestInputs(phases,
@@ -6335,25 +6335,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The CNMV's combination of modes, rebuilt with the exploration its request took when it was made (the overload below
-     * reads the selected structure's at call time).
+     * A combination of modes rebuilt with the given exploration: the one the CNMV's request took when it was made, or
+     * the overlay's own structure's (B2c-3, T41).
      */
     private Map<Atom, Vector3f> computeCombination(ModeExploration rebuild, List<NMA> modes, List<Atom> calphaAtoms,
             List<Float> coefficients) throws IOException, IncompleteDataException {
         return rebuild == null ? new HashMap<Atom, Vector3f>() : rebuild.localCompSnapshotRebuildSC(calphaAtoms, modes, coefficients);
     }
 
-    public Map<Atom, Vector3f> computeCombination(List<NMA> nma1, List<Atom> calphaAtoms, List<Float> floatList, ModeTrajectory modeTraj) throws IOException, IncompleteDataException {
-        Optional<NMAResult> nmaRes = getLatestCompletedNMAResultByStructure(getSelectedStructure());
-        if (nmaRes.isPresent()) {
-            ModeExploration modeExpl = getOrCreateModeExploration(nmaRes.get().getStructure(), false);
-            final HashMap<Atom, Vector3f> tunnelSnapMap = modeExpl.localCompSnapshotRebuildSC(calphaAtoms, nma1, floatList);
-
-            return tunnelSnapMap;
-        } else {
-            return new HashMap<Atom, Vector3f>();
-        }
-    }
 
     /**
      * Checks cancellation periodically without excessive overhead. Call this in
@@ -10082,23 +10071,34 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // Tracks whether the user selected a specific phase combination from the CNMV chart header
     // null = use all-positive phases (default when selecting modes from SNMV/main GUI)
     // non-null = use these specific phases (set when clicking a CNMV column header)
-    private volatile NMACombination activeCnmvPhaseSelection = null;
+    // one column selection per structure (B2c-3, T41): a change of one structure's combination clears only its own
+    private final Map<Structure, NMACombination> activeCnmvPhaseSelectionByStruct = new ConcurrentHashMap<>();
 
     /**
      * Returns the currently active CNMV phase selection, or null if the user
      * hasn't selected a specific CNMV column header.
      */
+    /** The selected structure's CNMV column selection (the readouts of the selected structure), or null. */
     public NMACombination getActiveCnmvPhaseSelection() {
-        return activeCnmvPhaseSelection;
+        return getActiveCnmvPhaseSelection(getSelectedStructure());
+    }
+
+    /** The structure's own CNMV column selection, or null (all-positive phases). */
+    public NMACombination getActiveCnmvPhaseSelection(Structure structure) {
+        return structure == null ? null : activeCnmvPhaseSelectionByStruct.get(structure);
     }
 
     /**
      * Sets a specific phase combination from a CNMV column header click. This
      * causes the 3D tunnel coloring to reflect these exact phases.
      */
+    /** Selects a CNMV column for its own structure; a null column changes nothing (clear a structure's instead). */
     public void setActiveCnmvPhaseSelection(NMACombination comb) {
-        LOG_NMA.info("CNMV phase selection set: " + (comb != null ? comb.getPhases() : "null"));
-        this.activeCnmvPhaseSelection = comb;
+        if (comb == null || comb.getStructure() == null) {
+            return;
+        }
+        LOG_NMA.info("CNMV phase selection set for " + comb.getStructure().getName() + ": " + comb.getPhases());
+        activeCnmvPhaseSelectionByStruct.put(comb.getStructure(), comb);
         invalidateComboOverlay();
         notifyCnmvPhaseSelectionChanged();
     }
@@ -10107,10 +10107,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Clears the CNMV phase selection, reverting to all-positive phases. Called
      * when the user changes the active combination from SNMV/main GUI.
      */
-    public void clearActiveCnmvPhaseSelection() {
-        if (activeCnmvPhaseSelection != null) {
-            LOG_NMA.info("CNMV phase selection cleared — reverting to all-positive phases");
-            activeCnmvPhaseSelection = null;
+    /** Clears the structure's own CNMV column selection: its combination changed, or its column was deselected. */
+    public void clearActiveCnmvPhaseSelection(Structure structure) {
+        if (structure != null && activeCnmvPhaseSelectionByStruct.remove(structure) != null) {
+            LOG_NMA.info("CNMV phase selection cleared for " + structure.getName() + ", reverting to all-positive phases");
             invalidateComboOverlay();
             notifyCnmvPhaseSelectionChanged();
         }
@@ -10149,7 +10149,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * the single owner of that table for the whole application.
      *
      * <p>WHY THIS IS NOT CLEARED ON A MODE CHANGE, unlike
-     * {@link #activeCnmvPhaseSelection} which it otherwise resembles. Both are
+     * {@link #activeCnmvPhaseSelectionByStruct} which it otherwise resembles. Both are
      * CNMV state bound to a particular mode set, so mirroring that field's
      * lifecycle looks right. It is not, and the reason is a load-order race.
      * {@code clearActiveCnmvPhaseSelection} is called from
@@ -10349,7 +10349,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ============ Include phase info in key ============
-        NMACombination phaseSelection = activeCnmvPhaseSelection;
+        NMACombination phaseSelection = getActiveCnmvPhaseSelection(structure);
         if (phaseSelection != null && phaseSelection.getPhases() != null
                 && !phaseSelection.getPhases().isEmpty()) {
             sb.append("ph=");
@@ -10426,7 +10426,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 Range effectiveRange = null;
 
-                NMACombination currentPhaseSelection = activeCnmvPhaseSelection;
+                NMACombination currentPhaseSelection = getActiveCnmvPhaseSelection(struct);
                 if (currentPhaseSelection != null) {
                     NMADataset combDataset = getDataset(NMADataType.COMBINE);
                     if (combDataset != null && !combDataset.getDataItems().isEmpty() && prop != null) {
@@ -10598,7 +10598,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final Map<NMA, Float> overlayWeights = computeThermalWeightsEnergyNormalized(modeList);
             List<Float> coefficients = new ArrayList<>();
 
-            NMACombination phaseSelection = activeCnmvPhaseSelection;
+            NMACombination phaseSelection = getActiveCnmvPhaseSelection(struct);
             boolean usingExplicitPhases = phaseSelection != null
                     && phaseSelection.getPhases() != null
                     && phaseSelection.getPhases().size() == N;
@@ -10632,7 +10632,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + "  (must match the selected CNMV column tooltip)");
             }
 
-            Map<Atom, Vector3f> snapMap = computeCombination(modeList, calphaAtoms, coefficients, modeExpl);
+            // the overlay's own structure's exploration for its tunnel, as the CNMV's own columns are rebuilt; not the
+            // selected structure's (B2c-3, T41: another structure's, or none with two selected)
+            Map<Atom, Vector3f> snapMap = computeCombination(getOrCreateModeExploration(struct, tunnel, false), modeList,
+                    calphaAtoms, coefficients);
             if (snapMap == null || snapMap.isEmpty()) {
                 return null;
             }
@@ -25810,7 +25813,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             if (fireEvent) {
                 // Added overlay possibility on tunnelColoringStrategy
-                clearActiveCnmvPhaseSelection();  // This also calls invalidateComboOverlay() internally
+                clearActiveCnmvPhaseSelection(struct);  // This also calls invalidateComboOverlay() internally
 
                 fireActiveNMACombinationsChangedEvent(struct, nmaCombination, isFromWorkspace);
 
@@ -26654,7 +26657,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Fire event if required
                 if (isActiveNmaCombinationChangedFired) {
                     // Added overlay possibility on tunnelColoringStrategy
-                    clearActiveCnmvPhaseSelection();  // This also calls invalidateComboOverlay() internally
+                    clearActiveCnmvPhaseSelection(struct);  // This also calls invalidateComboOverlay() internally
 
                     fireActiveNMACombinationsChangedEvent(struct, null, false); // Pass null to indicate no active combination
                 }
@@ -31743,6 +31746,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         returnSortedMapSingleModeByStruct.remove(removedStructure);
         if (removedStructure != null) {
             sphereResidueMapByStruct.remove(removedStructure);
+            activeCnmvPhaseSelectionByStruct.remove(removedStructure);
         }
         nmaCombinationMapByStruct.remove(removedStructure);
 

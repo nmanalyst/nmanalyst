@@ -306,6 +306,105 @@ public class SphereMapsUsersTest {
         assertTrue("the screen thread's frames waited for A's SNMV's wait for its masses (over 60 s)", answered);
     }
 
+    /**
+     * (B2c-3, T41, finding B) B's CNMV overlay is built with B's own exploration: with A selected, and with A and B both
+     * selected, it equals B's overlay with B alone selected (it used the selected structure's exploration, or none).
+     */
+    @Test
+    public void mOverlayUsesItsOwnStructuresExploration() throws Exception {
+        only("ex");
+        ChartContextTest.Prepared b = prepare("maps_ex_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        // A prepared before B's column is selected (preparing A changes A's combination). A is outp moved 0.5 A along
+        // x, so that A's exploration differs from B's: two copies of one file have equal atoms (by id) and positions,
+        // and either exploration would give B's numbers
+        ChartContextTest.Prepared a = prepareFrom("maps_ex_a", NetworkFixture.edited(NetworkFixture.outp(), "outp_shifted_x",
+                lines -> lines.stream().map(l -> (l.startsWith("ATOM") || l.startsWith("HETATM")) && l.length() >= 38
+                ? l.substring(0, 30) + String.format(java.util.Locale.ROOT, "%8.3f", Double.parseDouble(l.substring(30, 38).trim()) + 0.5)
+                + l.substring(38) : l).collect(Collectors.toList())));
+        RoundTrip.structures.setActiveStructure(b.structure);
+        columnSelected(b);
+        List<String> alone = overlayRows(b);
+        List<String> failed = new ArrayList<>();
+        RoundTrip.structures.setActiveStructure(a.structure);
+        compare("with A selected", alone, overlayRowsOrNone(b), failed);
+        try {
+            RoundTrip.structures.addActiveStructure(b.structure);
+            compare("with A and B selected", alone, overlayRowsOrNone(b), failed);
+        } finally {
+            // one structure selected for the close (the headless renderer cannot unselect one of two)
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(b.structure);
+        }
+        assertEquals("B's overlay against B's alone", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (B2c-3, T41, finding C) A change of A's combination leaves B's selected CNMV column, and B's overlay, as they were
+     * (one column selection served every structure, and any structure's combination change cleared it).
+     */
+    @Test
+    public void nAnotherStructuresCombinationKeepsThisStructuresColumn() throws Exception {
+        only("co");
+        ChartContextTest.Prepared b = prepare("maps_co_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        ChartContextTest.Prepared a = prepare("maps_co_a");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        columnSelected(b);
+        String column = phases(NetworkFixture.nma.getActiveCnmvPhaseSelection());
+        List<String> before = overlayRows(b);
+        // A's combination changes, with its event, as a new selection on A makes it
+        LinkedHashSet<NMA> fewer = new LinkedHashSet<>();
+        for (int m = 7; m <= 10; m++) {
+            fewer.add(NetworkFixture.mode(a.result, m));
+        }
+        NetworkFixture.nma.setActiveCombinationByStruct(a.structure, new NMACombination(
+                NetworkFixture.nma.generateNMACombinationId(), a.structure, fewer, java.awt.Color.CYAN), true, false);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+        });
+        List<String> failed = new ArrayList<>();
+        String after = phases(NetworkFixture.nma.getActiveCnmvPhaseSelection());
+        if (!column.equals(after)) {
+            failed.add("B's selected column was " + column + ", is " + after);
+        }
+        compare("B's overlay", before, overlayRowsOrNone(b), failed);
+        assertEquals("after A's combination changed", new ArrayList<String>(), failed);
+    }
+
+    /** As ChartContextTest.prepare, from the given PDB: its modes, the case study's tunnel active, its modes 7 to 12 combined. */
+    private static ChartContextTest.Prepared prepareFrom(String name, java.io.File pdb) throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest.Prepared();
+        p.structure = NetworkFixture.open(pdb, name);
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
+        p.result = NetworkFixture.modes(p.structure);
+        NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
+        RoundTrip.structures.setActiveStructure(p.structure);
+        p.tunnel = ReferenceNetData.caseStudyTunnel(p.structure);
+        p.tunnel.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        return p;
+    }
+
+    private static String phases(NMACombination column) {
+        return column == null ? "none" : column.getStructure().getName() + " " + column.getPhases();
+    }
+
+    private static void compare(String what, List<String> expected, List<String> got, List<String> failed) {
+        if (!expected.equals(got)) {
+            printDifference(what.replace(' ', '_'), expected, got);
+            failed.add(what + ": " + (got.size() == 1 && got.get(0).startsWith("no overlay") ? got.get(0)
+                    : got.size() + " items, not equal"));
+        }
+    }
+
     /** Runs the test only when MAPS_ONLY is unset or names its tag (a comma-separated list). */
     private static void only(String tag) {
         String only = System.getenv("MAPS_ONLY");
@@ -329,10 +428,20 @@ public class SphereMapsUsersTest {
      * F, as bits. */
     @SuppressWarnings("unchecked")
     private static List<String> overlayRows(ChartContextTest.Prepared b) throws Exception {
+        List<String> rows = overlayRowsOrNone(b);
+        assertTrue("B's overlay", !(rows.size() == 1 && rows.get(0).startsWith("no overlay")));
+        return rows;
+    }
+
+    /** B's overlay's rows, or one row "no overlay" when it gives none. */
+    @SuppressWarnings("unchecked")
+    private static List<String> overlayRowsOrNone(ChartContextTest.Prepared b) throws Exception {
         Method m = cz.caver.nma.NMAController.class.getDeclaredMethod("computeComboOverlaySync", Structure.class, Tunnel.class);
         m.setAccessible(true);
         Map<Integer, NMADataItem> items = (Map<Integer, NMADataItem>) m.invoke(NetworkFixture.nma, b.structure, b.tunnel);
-        assertTrue("B's overlay", items != null && !items.isEmpty());
+        if (items == null || items.isEmpty()) {
+            return Collections.singletonList("no overlay");
+        }
         List<String> rows = new ArrayList<>();
         for (Map.Entry<Integer, NMADataItem> e : new java.util.TreeMap<>(items).entrySet()) {
             NMADataItem i = e.getValue();

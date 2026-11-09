@@ -325,7 +325,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
                     nmaDataset.fireDatasetItemsSelectionModifiedEvent(nmaDataset.getDataItems());
                     nmaController.setActiveCombinationByStruct(
                             nmaController.getSelectedStructure(), null, true, false);
-                    nmaController.clearActiveCnmvPhaseSelection();
+                    nmaController.clearActiveCnmvPhaseSelection(getStructure());
                 }
             }
         });

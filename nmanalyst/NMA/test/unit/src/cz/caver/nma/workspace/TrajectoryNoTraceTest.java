@@ -134,7 +134,7 @@ public class TrajectoryNoTraceTest {
     /** The column a user selects in the CNMV: modes 7 and 8 with the given signs; null phases select no column. */
     private static void selectColumn(Structure s, float[] phases) {
         if (phases == null) {
-            nma.setActiveCnmvPhaseSelection(null);
+            nma.clearActiveCnmvPhaseSelection(s);
             return;
         }
         NMACombination combination = nma.getActiveCombinationByStruct(s);

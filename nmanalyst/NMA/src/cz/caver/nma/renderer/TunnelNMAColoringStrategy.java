@@ -75,7 +75,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
 
         // ============ Combined mode path ============
         if (combination != null && combination.getActiveModeCombinationCount() > 0) {
-            NMACombination phaseSelection = nmaController.getActiveCnmvPhaseSelection();
+            NMACombination phaseSelection = nmaController.getActiveCnmvPhaseSelection(struct);
 
             // ============ Priority 1: Direct CNMV dataset lookup (exact values) ============
             // When user clicked a CNMV column header AND the CNMV dataset exists,

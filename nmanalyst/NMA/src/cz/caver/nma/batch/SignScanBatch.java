@@ -397,7 +397,7 @@ public final class SignScanBatch {
             display[i] = modes.get(i).getNumber() + 1;
         }
 
-        controller.setActiveCnmvPhaseSelection(null);
+        controller.clearActiveCnmvPhaseSelection(structure);
 
         LOG.info("GATERANK_BEGIN structure=" + structure.getName()
                 + " tunnel=" + tunnel.getName()
@@ -692,7 +692,7 @@ public final class SignScanBatch {
         }
 
         // Belt-and-braces: no path may reintroduce the CNMV selection.
-        controller.setActiveCnmvPhaseSelection(null);
+        controller.clearActiveCnmvPhaseSelection(structure);
 
         Optional<NMAResult> nmaRes
                 = controller.getLatestCompletedNMAResultByStructure(structure);
