@@ -53,6 +53,7 @@ import org.junit.BeforeClass;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestName;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -1195,11 +1196,16 @@ public class ChartStopTest {
         waitForCharts();
     }
 
-    /** Until no chart worker runs (two minutes at most), the shared pool is quiet and the screen's queue is done. */
+    /**
+     * Until no chart worker runs (two minutes at most), the shared pool is quiet and the screen's queue is done. A worker
+     * or task still running at the two minutes fails the test: it returned as if the charts had ended (B2c-4, step 2d:
+     * only SphereMapsUsersTest i reached it, waiting for its own held Suggest).
+     */
     static void waitForCharts() throws Exception {
         long end = System.currentTimeMillis() + 120_000;
-        while (System.currentTimeMillis() < end) {
-            boolean running = false;
+        boolean running = true;
+        while (running && System.currentTimeMillis() < end) {
+            running = false;
             for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
                 for (StackTraceElement e : stack) {
                     running |= e.getMethodName().equals("processModeForLocalSpheresChart") || e.getMethodName().equals("computeCombination")
@@ -1217,6 +1223,7 @@ public class ChartStopTest {
             }
             Thread.sleep(50);
         }
+        assertFalse("a chart worker or a controller task still runs after waitForCharts' two minutes", running);
         ForkJoinPool.commonPool().awaitQuiescence(60, TimeUnit.SECONDS);
         // the replay of a queued request waits 100 ms on a timer
         Thread.sleep(300);

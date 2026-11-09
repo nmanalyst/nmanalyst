@@ -164,8 +164,14 @@ public class SphereMapsUsersTest {
             // A's CNMV writes the maps' keys, which B's tunnel shares
             RoundTrip.structures.clearActiveStructures();
             RoundTrip.structures.setActiveStructure(a.structure);
-            ChartStopTest.settle(ChartContextTest.cnmv(a, 5f));
-            ChartStopTest.waitForCharts();
+            // A's CNMV to its end: its promise, then its own cache entry. Not waitForCharts, which waits for every
+            // controller task and so waited out its two minutes, twice, for B's held Suggest (B2c-4, finding E)
+            ChartContextTest.cnmv(a, 5f).get(300, TimeUnit.SECONDS);
+            long end = System.currentTimeMillis() + 300_000;
+            while (cached(a.structure, true) == null && System.currentTimeMillis() < end) {
+                Thread.sleep(20);
+            }
+            assertNotNull("A's CNMV is cached", cached(a.structure, true));
         } finally {
             held.release();
             // one structure selected for the close (the headless renderer cannot unselect one of two)
