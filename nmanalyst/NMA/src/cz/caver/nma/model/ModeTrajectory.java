@@ -14,6 +14,7 @@ import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.controller.algorithm.alignment.CombinatorialExtensions;
 import cz.caver.controller.algorithm.alignment.StructureAlignment;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.ReasonLog;
 import cz.caver.nma.computation.KabschAlignment;
 import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.util.EDTStructureModifier;
@@ -57,6 +58,7 @@ import org.ojalgo.matrix.store.Primitive64Store;
 import org.openide.util.Lookup;
 import cz.caver.nma.computation.CancellationToken;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import org.openide.windows.WindowManager;
 
 /**
@@ -668,6 +670,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback, CancellationToken token, RequestInputs inputs)
             throws Exception {
+        // one sweep of the structure at a time: a sweep keeps its inputs, token and frames in this trajectory's
+        // fields, and a second sweep beside it overwrote them (B2e-2)
+        boolean entered = enterSweep(token);
         sweepToken = token;
         sweepInputs = inputs;
         try {
@@ -675,7 +680,60 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         } finally {
             sweepToken = null;
             sweepInputs = null;
+            if (entered) {
+                exitSweep();
+            }
         }
+    }
+
+    /** The thread sweeping each structure's trajectories now (B2e-2): two sweeps of one structure never run at once. */
+    private static final ConcurrentHashMap<Structure, Thread> SWEEPING = new ConcurrentHashMap<>();
+
+    /** A finished sweep's frames and record, kept for its own caller until it shows or takes them (B2e-2). */
+    private static final class SweptFrames {
+
+        final Map<Integer, Map<Atom, Vector3f>> maps;
+        final SweepRecord record;
+
+        SweptFrames(Map<Integer, Map<Atom, Vector3f>> maps, SweepRecord record) {
+            this.maps = maps;
+            this.record = record;
+        }
+    }
+
+    /** Each finished sweep's frames, by its own result (weakly: a result no caller keeps takes its frames with it). */
+    private final Map<EDTStructureModifier.TrajectoryModificationResult, SweptFrames> sweptFrames
+            = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /**
+     * Takes the structure's sweep for this thread; false when the thread holds it already (a nested call). Another
+     * thread's sweep of the structure refuses this one (B2e-2): its token is cancelled with the reason, so its request
+     * ends by its own stop line, or, with no token, the reason is logged; either way a CancellationException.
+     */
+    private boolean enterSweep(CancellationToken token) {
+        Thread me = Thread.currentThread();
+        Thread holder = SWEEPING.putIfAbsent(this.structure, me);
+        if (holder == null) {
+            return true;
+        }
+        if (holder == me) {
+            return false;
+        }
+        String reason = "another computation is sweeping the trajectory of " + structure.getName()
+                + " (a gate ranking, a conformer, a trajectory or its rebuild); run this one again once it has ended";
+        if (token != null) {
+            token.cancel(reason);
+        } else {
+            ReasonLog.info("Stopped a trajectory sweep of " + structure.getName() + ": " + reason);
+        }
+        throw new CancellationException(reason);
+    }
+
+    /** Lets the structure's sweep go; nothing of the sweep stays in the trajectory's fields but in its result's holder. */
+    private void exitSweep() {
+        pendingSweepMaps = null;
+        pendingSweepRecord = null;
+        SWEEPING.remove(this.structure, Thread.currentThread());
     }
 
     /**
@@ -748,11 +806,29 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * The frame maps of the last sweep made with its own inputs, taken by a caller that measures them without showing
      * them (the gate ranking, B2e): the trajectory's own maps and its shown sweep record stay as they were.
      */
-    public Map<Integer, Map<Atom, Vector3f>> takeSweepFrames() {
-        Map<Integer, Map<Atom, Vector3f>> maps = pendingSweepMaps;
-        pendingSweepMaps = null;
-        pendingSweepRecord = null;
-        return maps;
+    public Map<Integer, Map<Atom, Vector3f>> takeSweepFrames(EDTStructureModifier.TrajectoryModificationResult result) {
+        SweptFrames frames = result == null ? null : sweptFrames.remove(result);
+        return frames == null ? null : frames.maps;
+    }
+
+    /**
+     * The frames and record of the sweep that gave this result become the trajectory's, when its frames are shown: its
+     * own, never another sweep's (B2e-2).
+     */
+    public void publishSweepFrames(EDTStructureModifier.TrajectoryModificationResult result) {
+        SweptFrames frames = result == null ? null : sweptFrames.remove(result);
+        if (frames == null) {
+            return;
+        }
+        if (frames.record != null) {
+            shownSweepRecord = frames.record;
+        }
+        if (frames.maps != null) {
+            synchronized (currSnapMapBySnapId) {
+                currSnapMapBySnapId.clear();
+                currSnapMapBySnapId.putAll(frames.maps);
+            }
+        }
     }
 
     /** The complete sweep's frame maps become the trajectory's, when its frames are shown. */
@@ -789,6 +865,26 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
     }
 
     public EDTStructureModifier.TrajectoryModificationResult compTrajectoryUnified(
+            Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
+        boolean entered = enterSweep(sweepToken);
+        try {
+            EDTStructureModifier.TrajectoryModificationResult result = sweepUnified(nmaList, progressCallback);
+            // the sweep's frames and record go with its own result, before another sweep of the structure can start
+            if (result != null && (pendingSweepMaps != null || pendingSweepRecord != null)) {
+                sweptFrames.put(result, new SweptFrames(pendingSweepMaps, pendingSweepRecord));
+            }
+            pendingSweepMaps = null;
+            pendingSweepRecord = null;
+            return result;
+        } finally {
+            if (entered) {
+                exitSweep();
+            }
+        }
+    }
+
+    /** The sweep itself, one structure's at a time (compTrajectoryUnified takes the structure's sweep around it). */
+    private EDTStructureModifier.TrajectoryModificationResult sweepUnified(
             Set<NMA> nmaList, Consumer<Integer> progressCallback) throws Exception {
 
         diag7Logged = false;  // Reset for this run

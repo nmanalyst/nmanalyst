@@ -885,6 +885,58 @@ public class ChartStopTest {
         finish("m1 the ranking's table", null);
     }
 
+    /**
+     * n1 (B2e-2, B2e's finding A): the conformer button pressed while a gate ranking of the same structure sweeps its
+     * trajectory. A trajectory keeps its running sweep's inputs, token and frames in its own fields, so two sweeps at
+     * once overwrote each other's. The ranking's table equals its run alone, bit for bit, and the conformer is refused
+     * with a stop line, nothing of it shown.
+     */
+    @Test
+    public void n1ConformerDuringARankingOfTheSameStructure() throws Exception {
+        Prepared p = prepare("rank_n1");
+        trajectory(p);
+        columnSelected(p);
+        Ranking alone = new Ranking(0).start(p);
+        check("the ranking alone ended", alone.end());
+        waitForCharts();
+        String aloneTable = rankingTable(NetworkFixture.nma.getGateScanTableByStruct(p.structure));
+        String labelBefore = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        int stops = StopWorkTest.stopLines(p.structure.getName(), "trajectory");
+        SafePoints.Hold sweeping = SafePoints.hold("sweep.coefficient", p.structure.getName());
+        Ranking k = new Ranking(0).start(p);
+        assertTrue("the ranking's sweep is held", sweeping.awaitReached(300));
+        // the conformer request, held before its screen step if it sweeps beside the ranking
+        SafePoints.Hold beforeApply = SafePoints.hold("chart.before-apply", p.structure.getName());
+        Promise<?> conformer = NetworkFixture.nma.computeCombineTrajFromChart();
+        assertNotNull("the conformer request started", conformer);
+        boolean swept = false;
+        long end = System.currentTimeMillis() + 300_000;
+        while (System.currentTimeMillis() < end) {
+            if (StopWorkTest.stopLines(p.structure.getName(), "trajectory") > stops) {
+                break;
+            }
+            if (beforeApply.awaitReached(0)) {
+                swept = true;
+                break;
+            }
+            Thread.sleep(20);
+        }
+        sweeping.release();
+        check("the ranking ended", k.end());
+        beforeApply.release();
+        settle(conformer);
+        String bothTable = rankingTable(NetworkFixture.nma.getGateScanTableByStruct(p.structure));
+        check("the ranking's table equals its run alone (" + aloneTable + " | " + bothTable + ")", aloneTable.equals(bothTable));
+        int stopped = StopWorkTest.stopLines(p.structure.getName(), "trajectory") - stops;
+        check("the conformer was refused with one stop line (" + stopped + (swept ? "; it swept beside the ranking" : "") + ")",
+                stopped == 1 && !swept);
+        String label = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        check("nothing of the refused conformer shown (label " + labelBefore + " | " + label + ")",
+                java.util.Objects.equals(labelBefore, label));
+        quiet();
+        finish("n1 the conformer during a ranking of the same structure", null);
+    }
+
     /** A gate ranking of the structure's active combination through submitRanking, held at a combination until released. */
     private static final class Ranking {
 

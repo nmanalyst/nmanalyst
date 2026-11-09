@@ -2676,7 +2676,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 } finally {
                     structureController.unlockStructureWrite(struct);
                 }
-                modeTraj.publishSweepFrames();
+                modeTraj.publishSweepFrames(result);
                 if (requestInputsShown != null) {
                     requestInputsShown.run();
                 }

@@ -518,7 +518,7 @@ public final class SignScanBatch {
             structureController.lockStructureWrite(structure);
             try {
                 result = modeTraj.compTrajectoryUnified(new LinkedHashSet<>(modes), null, rankingToken(run), inputs);
-                frameMaps = modeTraj.takeSweepFrames();
+                frameMaps = modeTraj.takeSweepFrames(result);
             } finally {
                 structureController.unlockStructureWrite(structure);
             }
