@@ -1393,6 +1393,15 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             return;
         }
 
+        if (nmaController.chartShowsColumnNotHeld(structure)) {
+            // the chart and the controller are the column's two holders: a conformer is built only from the column the
+            // controller holds, never from the combination's own phases under a column shown as selected (B2e)
+            cz.caver.nma.ReasonLog.warn("The conformer of " + structure.getName() + " was not computed: the CNMV chart"
+                    + " shows a column that is no longer selected. Select the column again.");
+            StatusDisplayer.getDefault().setStatusText("Select the CNMV column again: it is no longer selected.");
+            return;
+        }
+
         final float amplitude = nmaController.getConformerAmplitude();
         LOG.info("CNMV_CONFORMER_TRAJECTORY requested at amplitude " + amplitude
                 + " (the selected column's peak coefficient, NOT the chart amplitude "

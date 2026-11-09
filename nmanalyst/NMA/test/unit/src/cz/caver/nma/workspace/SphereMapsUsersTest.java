@@ -545,6 +545,41 @@ public class SphereMapsUsersTest {
         return false;
     }
 
+    /**
+     * (B2e, 2f) The overlay with a column of another order than the combination (B2c-4's by-mode helper): it equals the
+     * overlay of the same signs in the combination's own order, and differs from the all-positive overlay.
+     */
+    @Test
+    public void qOverlayOfAColumnOfAnotherOrder() throws Exception {
+        only("oo");
+        ChartContextTest.Prepared b = prepare("maps_oo_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        RoundTrip.structures.setActiveStructure(b.structure);
+        List<NMA> modes = new ArrayList<>(NetworkFixture.nma.getActiveCombinationByStruct(b.structure).getNmaSet());
+        List<Float> signs = Arrays.asList(1f, -1f, -1f, 1f, 1f, -1f);
+        NMACombination own = new NMACombination(-1, b.structure, new LinkedHashSet<>(modes), java.awt.Color.GRAY);
+        own.setPhases(new ArrayList<>(signs));
+        List<NMA> reversedModes = new ArrayList<>(modes);
+        Collections.reverse(reversedModes);
+        List<Float> reversedSigns = new ArrayList<>(signs);
+        Collections.reverse(reversedSigns);
+        NMACombination other = new NMACombination(-1, b.structure, new LinkedHashSet<>(reversedModes), java.awt.Color.GRAY);
+        other.setPhases(reversedSigns);
+        List<String> failed = new ArrayList<>();
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(own);
+        List<String> ownRows = overlayRowsOrNone(b);
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(other);
+        List<String> otherRows = overlayRowsOrNone(b);
+        NetworkFixture.nma.clearActiveCnmvPhaseSelection(b.structure);
+        List<String> allPositive = overlayRowsOrNone(b);
+        compare("the overlay of the column in another order", ownRows, otherRows, failed);
+        if (ownRows.equals(allPositive)) {
+            failed.add("the column's overlay equals the all-positive one: the comparison cannot see the signs");
+        }
+        assertEquals("the overlay of a column of another order", new ArrayList<String>(), failed);
+    }
+
     /** As ChartContextTest.prepare, from the given PDB: its modes, the case study's tunnel active, its modes 7 to 12 combined. */
     private static ChartContextTest.Prepared prepareFrom(String name, java.io.File pdb) throws Exception {
         ChartContextTest.Prepared p = new ChartContextTest.Prepared();

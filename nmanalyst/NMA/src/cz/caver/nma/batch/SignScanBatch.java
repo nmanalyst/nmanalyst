@@ -10,6 +10,7 @@ import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.asymmetric.search.LiningResidues;
 import cz.caver.nma.GateScanTable;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.ReasonLog;
 import cz.caver.nma.StorableGateScanProvenance;
 import cz.caver.nma.StorableGateScanRow;
 import cz.caver.nma.model.NMA;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -397,8 +399,7 @@ public final class SignScanBatch {
             display[i] = modes.get(i).getNumber() + 1;
         }
 
-        controller.clearActiveCnmvPhaseSelection(structure);
-
+        // the user's CNMV column stays selected: the ranking sweeps its own copy of the signs (B2e)
         LOG.info("GATERANK_BEGIN structure=" + structure.getName()
                 + " tunnel=" + tunnel.getName()
                 + " modes=" + Arrays.toString(display)
@@ -458,35 +459,35 @@ public final class SignScanBatch {
             if (progress != null) {
                 progress.accept("Combination " + (mask + 1) + " of " + totalCombinations);
             }
+            // G0: the combination ranked is still the structure's active one, with the same modes in the same order
+            if (!rankedCombinationHolds(controller, structure, comb, modes)) {
+                stopRanking(structure, run, "its combination was replaced during the run");
+                return;
+            }
 
             controller.clearSphereComputationMaps();
 
             EDTStructureModifier.TrajectoryModificationResult result;
+            Map<Integer, Map<Atom, Vector3f>> frameMaps;
+            // the ranking's own copy of its inputs: the mask's signs and the ranking's amplitude. Nothing of the user's
+            // is written: not the live combination's phases, the trajectory's amplitude or frames, the shared snapshot
+            // id, or the CNMV column (B2e: a ranking left its last mask's signs, swept later under the column's name)
+            List<Float> phases = new ArrayList<>(signs.length);
+            for (float sg : signs) {
+                phases.add(sg);
+            }
+            ModeTrajectory.RequestInputs inputs = controller.gateRankingInputs(structure, phases, AMPLITUDE);
             // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3)
             controller.awaitMassPreload(null);
             structureController.lockStructureWrite(structure);
             try {
-                List<Float> phases = new ArrayList<>(signs.length);
-                for (float sg : signs) {
-                    phases.add(sg);
-                }
-                comb.setPhases(phases);
-
-                if (!phasePreconditionHolds(comb)) {
-                    LOG.severe("GATERANK_HALT G1 failed at mask=" + mask
-                            + ": phases=" + comb.getPhases()
-                            + " modes=" + comb.getNmaSet().size()
-                            + " — this is a driver bug, not a data problem.");
-                    return;
-                }
-
-                modeTraj.setConformerAmplitude(AMPLITUDE);
-                result = modeTraj.compTrajectoryUnified(comb.getNmaSet(), null);
+                result = modeTraj.compTrajectoryUnified(new LinkedHashSet<>(modes), null, rankingToken(run), inputs);
+                frameMaps = modeTraj.takeSweepFrames();
             } finally {
                 structureController.unlockStructureWrite(structure);
             }
 
-            if (result == null) {
+            if (result == null || frameMaps == null) {
                 skipped++;
                 LOG.warning("GATERANK_SKIPPED mask=" + mask + " reason=null-result");
                 continue;
@@ -497,12 +498,8 @@ public final class SignScanBatch {
                         + result.getSnapshots().size() + " expected=" + EXPECTED_FRAMES);
                 continue;
             }
-            if (!requestedSignsSurvived(comb, signs)) {
-                skipped++;
-                LOG.warning("GATERANK_SKIPPED mask=" + mask + " reason=G2 phases="
-                        + comb.getPhases());
-                continue;
-            }
+            // (G2, the live combination's phases still the mask's, no longer applies: the signs are the ranking's own
+            // copy, which nothing else writes)
 
             // NO applyTrajectoryModifications and NO fixTunnelSnapshotOnTrajectory.
             // The frames the estimator reads were produced by the call above and
@@ -511,7 +508,7 @@ public final class SignScanBatch {
                 List<AllAtomGateEstimator.FrameValue> frames = new ArrayList<>();
                 AllAtomGateEstimator.Result r = AllAtomGateEstimator.estimate(
                         controller, tunnel, referenceAllAtom,
-                        modeTraj.getCurrSnapMapBySnapId(),
+                        frameMaps,
                         AllAtomGateEstimator.coefficientsByFrameIndex(
                                 AMPLITUDE, modeTraj.getTrajRangeNegPos()),
                         gateIndex, refBaseR, lining, frames);
@@ -534,6 +531,16 @@ public final class SignScanBatch {
         if (gateRows.isEmpty()) {
             LOG.warning("GATERANK_NOT_STAMPED no rows were measured; the controller"
                     + " table is left as it was.");
+            return;
+        }
+        // nothing is shown or stored for a ranking stopped, or whose combination was replaced, after its last sweep
+        if (run != null && run.isCancelRequested()) {
+            LOG.info("GATERANK_CANCELLED after " + totalCombinations + "/" + totalCombinations
+                    + " combinations, before its table: no table was stamped.");
+            return;
+        }
+        if (!rankedCombinationHolds(controller, structure, comb, modes)) {
+            stopRanking(structure, run, "its combination was replaced during the run");
             return;
         }
 
@@ -561,6 +568,27 @@ public final class SignScanBatch {
                 + " structure=" + structure.getName()
                 + " tunnel=" + tunnel.getName()
                 + " modes=" + Arrays.toString(display));
+    }
+
+    /**
+     * G0 for the ranking (B2e): the combination it ranks is still the structure's active one, with the modes it began
+     * with in the same order. A mode added in place or another combination made active fails it.
+     */
+    private static boolean rankedCombinationHolds(NMAController controller, Structure structure, NMACombination comb,
+            List<NMA> modes) {
+        return controller.getActiveCombinationByStruct(structure) == comb && comb.getNmaSet() != null
+                && new ArrayList<>(comb.getNmaSet()).equals(modes);
+    }
+
+    /** The ranking stops with its reason line, nothing shown or stored. */
+    private static void stopRanking(Structure structure, RankingRun run, String reason) {
+        LOG.info("GATERANK_STOPPED " + reason);
+        ReasonLog.info("Stopped gate ranking of " + structure.getName() + ": " + reason);
+    }
+
+    /** The ranking's stop token, or none. */
+    private static cz.caver.nma.computation.CancellationToken rankingToken(RankingRun run) {
+        return null;
     }
 
     // ------------------------------------------------------------ the outcome

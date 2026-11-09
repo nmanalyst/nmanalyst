@@ -3,6 +3,7 @@ package cz.caver.nma.workspace;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Chain;
 import com.caversoft.tunnel.model.Tunnel;
+import cz.caver.nma.GateScanTable;
 import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.computation.ComputationHandle;
@@ -618,6 +619,309 @@ public class ChartStopTest {
         waitForCharts();
         quiet();
         finish("i1 the chart sweep holds no structure lock", r);
+    }
+
+    // ---------------------------------------------------------------- j to m, the gate ranking (B2e)
+
+    /** The column the tests select: modes 7 to 12, alternate signs (7 +, 8 -, ...). */
+    private static final String ALTERNATE = "7,-8,9,-10,11,-12";
+
+    /**
+     * j1 (check 119, finding A): a CNMV column selected, a gate ranking that finishes, then the conformer button: it sweeps
+     * the selected column's own signs (it swept the ranking's last mask, the combination's leftover phases).
+     */
+    @Test
+    public void j1RankingThenConformerSweepsTheColumn() throws Exception {
+        Prepared p = prepare("rank_j1");
+        trajectory(p);
+        columnSelected(p);
+        Ranking k = new Ranking(0).start(p);
+        check("the ranking ended", k.end());
+        waitForCharts();
+        conformer(p);
+        String label = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        check("the conformer swept the selected column's signs " + ALTERNATE + " (" + label + ")", ALTERNATE.equals(label));
+        quiet();
+        finish("j1 ranking, then the conformer button", null);
+    }
+
+    /**
+     * j2: after a ranking that finishes, is stopped by the bar's Cancel, is superseded, or ends with the structure's
+     * removal, the combination's modes and phases, the trajectory's amplitude and the structure's CNMV column are as
+     * they were before it.
+     */
+    @Test
+    public void j2RankingLeavesTheUsersState() throws Exception {
+        for (String end : new String[]{"finished", "Cancel", "superseded", "removed"}) {
+            Prepared p = prepare("rank_j2_" + end.toLowerCase(java.util.Locale.ROOT));
+            ModeTrajectory t = trajectory(p);
+            NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+            combination.setPhases(new ArrayList<>(Arrays.asList(-1f, 1f, 1f, -1f, 1f, 1f)));
+            t.setConformerAmplitude(3.5f);
+            columnSelected(p);
+            NMACombination column = NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure);
+            // a removed structure has no holders left to compare: its combination and trajectory are compared
+            boolean holders = !end.equals("removed");
+            String before = userState(p, t, combination, column, holders);
+            Ranking k = new Ranking(end.equals("finished") ? 0 : 3).start(p);
+            Ranking second = null;
+            if (!end.equals("finished")) {
+                k.awaitHeld();
+                if (end.equals("Cancel")) {
+                    k.run.cancel();
+                } else if (end.equals("superseded")) {
+                    second = new Ranking(0).start(p);
+                } else {
+                    NetworkFixture.close(p.structure);
+                }
+            }
+            check(end + ": the ranking ended", k.end());
+            if (second != null) {
+                check(end + ": the second ranking ended", second.end());
+            }
+            waitForCharts();
+            String after = userState(p, t, combination, column, holders);
+            check(end + ": the user's combination, amplitude and column are as before (" + before + " | " + after + ")",
+                    before.equals(after));
+        }
+        quiet();
+        finish("j2 the ranking leaves the user's state", null);
+    }
+
+    /**
+     * j3: the combination replaced mid-run (a mode added; another combination made active): the ranking stops with a
+     * reason line; no table is shown or stored.
+     */
+    @Test
+    public void j3RankingStopsWhenItsCombinationIsReplaced() throws Exception {
+        for (String change : new String[]{"a mode added", "another combination"}) {
+            Prepared p = prepare("rank_j3_" + (change.startsWith("a") ? "added" : "other"));
+            trajectory(p);
+            int reasons = StopWorkTest.stopLines(p.structure.getName(), "gate ranking");
+            Ranking k = new Ranking(3).start(p);
+            k.awaitHeld();
+            if (change.startsWith("a")) {
+                NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure,
+                        Collections.singletonList(NetworkFixture.mode(p.result, 13)));
+            } else {
+                java.util.LinkedHashSet<NMA> four = new java.util.LinkedHashSet<>();
+                for (int m = 7; m <= 10; m++) {
+                    four.add(NetworkFixture.mode(p.result, m));
+                }
+                NetworkFixture.nma.setActiveCombinationByStruct(p.structure, new NMACombination(
+                        NetworkFixture.nma.generateNMACombinationId(), p.structure, four, java.awt.Color.CYAN), true, false);
+            }
+            check(change + ": the ranking ended", k.end());
+            waitForCharts();
+            check(change + ": no table stamped", !k.run.isStamped());
+            check(change + ": no table stored", NetworkFixture.nma.getGateScanTableByStruct(p.structure) == null);
+            int n = StopWorkTest.stopLines(p.structure.getName(), "gate ranking") - reasons;
+            check(change + ": one stop line naming the structure (" + n + ")", n == 1);
+        }
+        quiet();
+        finish("j3 the ranking stops when its combination is replaced", null);
+    }
+
+    /**
+     * l1: the two holders of a column agree. The chart's column selected as a header click selects it; then a ranking,
+     * a combination change made without an event (as the cross-structure copy and SignScanChainBatch make it), or a
+     * chain change: the chart shows a column only if the controller holds it for the structure (the mode panel's readout
+     * and the tunnel colouring read the controller's). A change of the combination leaves no column in either.
+     */
+    @Test
+    public void l1TheTwoHoldersOfAColumnAgree() throws Exception {
+        for (String change : new String[]{"a ranking", "a change without an event", "a chain change"}) {
+            Prepared p = prepare("rank_l1_" + change.length());
+            trajectory(p);
+            settle(cnmv(p, p.tunnel));
+            NMACombination column = chartColumn(p);
+            assertNotNull(change + ": a column on the chart", column);
+            SwingUtilities.invokeAndWait(() -> column.setSelection(true));
+            flushScreen();
+            check(change + ": before, the controller holds the chart's column",
+                    NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) == column);
+            if (change.equals("a ranking")) {
+                check(change + ": the ranking ended", new Ranking(0).start(p).end());
+            } else if (change.equals("a change without an event")) {
+                java.util.LinkedHashSet<NMA> four = new java.util.LinkedHashSet<>();
+                for (int m = 7; m <= 10; m++) {
+                    four.add(NetworkFixture.mode(p.result, m));
+                }
+                NetworkFixture.nma.setActiveCombinationByStruct(p.structure, new NMACombination(
+                        NetworkFixture.nma.generateNMACombinationId(), p.structure, four, java.awt.Color.CYAN), false, false);
+            } else {
+                Field single = cz.caver.nma.NMAController.class.getDeclaredField("activeModeStructMap");
+                single.setAccessible(true);
+                ((Map<?, ?>) single.get(NetworkFixture.nma)).remove(p.structure);
+                NetworkFixture.nma.updateActiveModeReferencesForChain(p.structure, p.result);
+            }
+            waitForCharts();
+            flushScreen();
+            Set<NMACombination> shown = chartSelected(p.structure);
+            NMACombination held = NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure);
+            check(change + ": the chart shows a column only if the controller holds it (chart " + shown.size()
+                    + ", controller " + (held == null ? "none" : "one") + ")",
+                    shown.isEmpty() || (shown.size() == 1 && shown.contains(held)));
+            if (change.equals("a ranking")) {
+                check(change + ": both still hold the column", shown.contains(column) && held == column);
+            } else {
+                check(change + ": the combination changed, so neither holds a column", shown.isEmpty() && held == null);
+            }
+            NetworkFixture.close(p.structure);
+            waitForCharts();
+        }
+        quiet();
+        finish("l1 the two holders of a column agree", null);
+    }
+
+    /** m1 (2g): the ranking's table on one fixture, printed bit for bit, to compare the tip's with the change's. */
+    @Test
+    public void m1RankingTableRegression() throws Exception {
+        Prepared p = prepare("rank_m1");
+        trajectory(p);
+        Ranking k = new Ranking(0).start(p);
+        check("the ranking ended", k.end());
+        check("the ranking stamped its table", k.run.isStamped());
+        out.println("RANKTABLE|" + rankingTable(NetworkFixture.nma.getGateScanTableByStruct(p.structure)));
+        System.out.println("RANKTABLE|" + rankingTable(NetworkFixture.nma.getGateScanTableByStruct(p.structure)));
+        quiet();
+        finish("m1 the ranking's table", null);
+    }
+
+    /** A gate ranking of the structure's active combination through submitRanking, held at a combination until released. */
+    private static final class Ranking {
+
+        final cz.caver.nma.batch.SignScanBatch.RankingRun run = new cz.caver.nma.batch.SignScanBatch.RankingRun();
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger combinations = new java.util.concurrent.atomic.AtomicInteger();
+        final int holdAt;
+        org.openide.util.RequestProcessor.Task task;
+        /** When its worker reached its first combination, and when its task ended (System.nanoTime). */
+        volatile long firstCombinationAt = -1;
+        volatile long endedAt = -1;
+
+        Ranking(int holdAt) {
+            this.holdAt = holdAt;
+        }
+
+        Ranking start(Prepared p) {
+            NMACombination comb = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+            task = cz.caver.nma.batch.SignScanBatch.submitRanking(NetworkFixture.nma, p.structure, p.tunnel, comb, message -> {
+                if (combinations.incrementAndGet() == 1) {
+                    firstCombinationAt = System.nanoTime();
+                }
+                if (combinations.get() == holdAt) {
+                    held.countDown();
+                    try {
+                        release.await(300, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            }, run);
+            task.addTaskListener(ended -> endedAt = System.nanoTime());
+            return this;
+        }
+
+        void awaitHeld() throws InterruptedException {
+            assertTrue("the ranking reached combination " + holdAt, held.await(300, TimeUnit.SECONDS));
+        }
+
+        /** Lets it go on; true when its worker ended within five minutes. */
+        boolean end() throws InterruptedException {
+            release.countDown();
+            return task.waitFinished(300_000);
+        }
+    }
+
+    /** The conformer button (computeCombineTrajFromChart) to its end. */
+    private static void conformer(Prepared p) throws Exception {
+        int ends = lines("Chart-based computation runnable finished", null);
+        assertTrue("the conformer request started", NetworkFixture.nma.computeCombineTrajFromChart() != null);
+        waitUntil(() -> lines("Chart-based computation runnable finished", null) > ends, 300);
+        waitForCharts();
+    }
+
+    /** The user's own state the ranking must leave: the combination's modes and phases, the amplitude, the column. */
+    private static String userState(Prepared p, ModeTrajectory t, NMACombination combination, NMACombination column,
+            boolean holders) {
+        StringBuilder s = new StringBuilder();
+        for (NMA m : combination.getNmaSet()) {
+            s.append(m.getNumber() + 1).append(',');
+        }
+        s.append(" phases ").append(combination.getPhases()).append(" amplitude ").append(t.getConformerAmplitude());
+        if (holders) {
+            s.append(" active ").append(NetworkFixture.nma.getActiveCombinationByStruct(p.structure) == combination)
+                    .append(" column ").append(NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) == column);
+        }
+        return s.toString();
+    }
+
+    /** A column of the CNMV chart on screen (its column key, with its phases). */
+    private static NMACombination chartColumn(Prepared p) {
+        IDataset<?> d = NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+        if (d == null) {
+            return null;
+        }
+        for (Object o : d.getDataItems()) {
+            NMACombination c = ((NMADataItem) o).getModeCombination();
+            if (c != null && c.getPhases() != null && !c.getPhases().isEmpty() && p.structure.equals(c.getStructure())) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /** The columns the chart on screen shows selected for the structure. */
+    private static Set<NMACombination> chartSelected(Structure s) {
+        Set<NMACombination> selected = new HashSet<>();
+        IDataset<?> d = NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+        if (d != null) {
+            for (Object o : d.getDataItems()) {
+                NMACombination c = ((NMADataItem) o).getModeCombination();
+                if (c != null && c.isSelected() && s.equals(c.getStructure())) {
+                    selected.add(c);
+                }
+            }
+        }
+        return selected;
+    }
+
+    private static void flushScreen() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            SwingUtilities.invokeAndWait(() -> {
+            });
+        }
+    }
+
+    /** A gate-scan table, every field of every row, bit for bit. */
+    private static String rankingTable(cz.caver.nma.GateScanTable table) throws Exception {
+        if (table == null) {
+            return "no table";
+        }
+        List<String> rows = new ArrayList<>();
+        for (Object row : table.getRows()) {
+            StringBuilder r = new StringBuilder();
+            for (Field f : row.getClass().getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                f.setAccessible(true);
+                Object v = f.get(row);
+                r.append(f.getName()).append('=').append(v instanceof Double ? Long.toHexString(Double.doubleToLongBits((Double) v))
+                        : v instanceof Float ? Integer.toHexString(Float.floatToIntBits((Float) v))
+                        : v instanceof float[] ? Arrays.toString((float[]) v) : v instanceof int[] ? Arrays.toString((int[]) v)
+                        : String.valueOf(v)).append(';');
+            }
+            rows.add(r.toString());
+        }
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        StringBuilder hex = new StringBuilder();
+        for (byte b : md.digest(String.join("\n", rows).getBytes(StandardCharsets.UTF_8))) {
+            hex.append(String.format("%02x", b));
+        }
+        return rows.size() + " rows " + hex;
     }
 
     // ---------------------------------------------------------------- the fixture

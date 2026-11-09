@@ -2819,6 +2819,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 snapshotId != null ? snapshotId : getActiveInitialStructureSnapshotIdByStruct(struct));
     }
 
+    /**
+     * The gate ranking's own inputs for one combination of signs (B2e): the mask's phases, the ranking's amplitude and
+     * the initial snapshot id its sweep would have set, so the sweep reads and writes none of the user's: the live
+     * combination's phases, the trajectory's amplitude, the shared snapshot id.
+     */
+    public ModeTrajectory.RequestInputs gateRankingInputs(Structure struct, List<Float> phases, float amplitude) {
+        Integer snapshotId = initialStructureSnapshotIdFromModeTraj(struct);
+        return new ModeTrajectory.RequestInputs(phases,
+                snapshotId != null ? snapshotId : getActiveInitialStructureSnapshotIdByStruct(struct), amplitude, null);
+    }
+
     /** On the EDT, with the request's frames: the combination takes the column's signs it used, and its snapshot id. */
     private void showRequestInputs(Structure struct, NMACombination combination, boolean override,
             ModeTrajectory.RequestInputs inputs) {
@@ -10023,6 +10034,68 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             invalidateComboOverlay();
             notifyCnmvPhaseSelectionChanged();
         }
+        // the chart's own selection follows: it shows no column of the structure the controller does not hold (B2e)
+        deselectChartColumnsNotHeld(structure);
+    }
+
+    /**
+     * Deselects, on the CNMV chart on screen, every column of the structure other than the one the controller holds:
+     * the chart and the controller are the column's two holders, and a clear of the controller's reaches the chart
+     * (B2e: the gate ranking cleared the controller's and the chart went on showing the column). On the screen thread.
+     */
+    private void deselectChartColumnsNotHeld(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+        Runnable deselect = () -> {
+            NMADataset shown = getDataset(NMADataType.COMBINE);
+            if (shown == null || shown.getDataItems() == null) {
+                return;
+            }
+            NMACombination held = activeCnmvPhaseSelectionByStruct.get(structure);
+            boolean changed = false;
+            for (NMADataItem item : new ArrayList<>(shown.getDataItems())) {
+                NMACombination column = item.getModeCombination();
+                if (column == null || column == held || !structure.equals(column.getStructure())) {
+                    continue;
+                }
+                if (column.isSelected()) {
+                    column.deselectQuietly();
+                    changed = true;
+                }
+                if (item.isSelected()) {
+                    item.setSelected(false, true);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                shown.fireDatasetItemsSelectionModifiedEvent(shown.getDataItems());
+            }
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            deselect.run();
+        } else {
+            SwingUtilities.invokeLater(deselect);
+        }
+    }
+
+    /**
+     * True when the CNMV chart on screen shows a column of the structure selected that the controller does not hold:
+     * the conformer button then refuses (B2e). With every clear reaching the chart this should not happen.
+     */
+    public boolean chartShowsColumnNotHeld(Structure structure) {
+        NMADataset shown = getDataset(NMADataType.COMBINE);
+        if (structure == null || shown == null || shown.getDataItems() == null) {
+            return false;
+        }
+        NMACombination held = activeCnmvPhaseSelectionByStruct.get(structure);
+        for (NMADataItem item : new ArrayList<>(shown.getDataItems())) {
+            NMACombination column = item.getModeCombination();
+            if (column != null && column.isSelected() && structure.equals(column.getStructure()) && column != held) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -25765,6 +25838,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // NEW: Apply runtime selection logic
             applyRuntimeSelectionLogic(struct, nmaCombination);
 
+            if (!fireEvent && previousCombination != nmaCombination) {
+                // a change without an event (the cross-structure copy, SignScanChainBatch) clears the structure's
+                // column too: it belonged to the combination replaced (B2c-4 finding C, B2e)
+                clearActiveCnmvPhaseSelection(struct);
+            }
+
             if (fireEvent) {
                 // Added overlay possibility on tunnelColoringStrategy
                 clearActiveCnmvPhaseSelection(struct);  // This also calls invalidateComboOverlay() internally
@@ -36378,11 +36457,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 getActiveCombinationStructMap().put(structure, newCombination);
+                // the structure's column belonged to the combination replaced (B2c-4 finding C, B2e)
+                clearActiveCnmvPhaseSelection(structure);
                 refreshHeaderMarks(structure);
                 LOG_NMA.info("Restored active combination with " + newModes.size()
                         + " modes for chains " + resultChains);
             } else {
                 removeActiveCombination(structure, false);
+                clearActiveCnmvPhaseSelection(structure);
                 LOG_NMA.warn("Active combination not fully available in result for chains "
                         + resultChains + " (found " + newModes.size() + " of " + modeNumbers.size()
                         + " modes) - cleared");

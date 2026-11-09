@@ -744,6 +744,17 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return inputs != null && inputs.sideChainSpan != null ? inputs.sideChainSpan : getTrajectoryNeighborSpan();
     }
 
+    /**
+     * The frame maps of the last sweep made with its own inputs, taken by a caller that measures them without showing
+     * them (the gate ranking, B2e): the trajectory's own maps and its shown sweep record stay as they were.
+     */
+    public Map<Integer, Map<Atom, Vector3f>> takeSweepFrames() {
+        Map<Integer, Map<Atom, Vector3f>> maps = pendingSweepMaps;
+        pendingSweepMaps = null;
+        pendingSweepRecord = null;
+        return maps;
+    }
+
     /** The complete sweep's frame maps become the trajectory's, when its frames are shown. */
     public void publishSweepFrames() {
         Map<Integer, Map<Atom, Vector3f>> maps = pendingSweepMaps;
@@ -1131,8 +1142,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // ============ Post-loop validation ============
         stopIfCancelled("sweep.after-loop");
-        if (sweepToken == null) {
-            // a sweep no request stops (the gate ranking, the batches): its frame maps are the trajectory's at once
+        if (sweepToken == null && sweepInputs == null) {
+            // a sweep no request stops and with no inputs of its own (the batches): its frame maps are the
+            // trajectory's at once; one with its own inputs (the gate ranking, B2e) keeps them to its caller
             pendingSweepMaps = sweepMaps;
             publishSweepFrames();
         } else {
