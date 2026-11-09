@@ -8,6 +8,7 @@ import cz.caver.nma.computation.ComputationHandle;
 import cz.caver.nma.computation.ComputationRegistry;
 import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import java.awt.Dialog;
@@ -41,6 +42,9 @@ import org.junit.Test;
  * sweep used (T12). Each request is held at a named safe point (SafePoints), so what it has written by then is seen.
  * The mode panel's request (computeTraj) and the CNMV conformer button's (computeCombineTrajFromChart) are both built on
  * modes 7 and 8 of the outp structure, the signs from a CNMV column.
+ * <p>
+ * B2c-4 (step 2a) adds the pairing of signs with modes: a CNMV column drawn for the same modes in another order gives
+ * each mode its own sign, a column of other modes gives none, and a chain change keeps each mode's own phase.
  *
  * @author Pierre Bedoucha
  */
@@ -425,6 +429,80 @@ public class TrajectoryNoTraceTest {
         selectColumn(c, X);
         run(c, Button.CHART);
         assertEquals("for the same signs, both buttons' labels are the same text", panel, nma.getActiveTrajectoryModes(c));
+    }
+
+    // ---------------------------------------------------------------- g to i: signs paired by mode (B2c-4, step 2a)
+
+    /**
+     * g: the combination's modes in another order (8, 7) than the chart the selected column belongs to (7, 8: the CNMV
+     * cache key is the sorted mode set, so a chart drawn for 7, 8 is shown for 8, 7, and a chart on screen is not checked
+     * against the combination). The column means 7 +, 8 -: both buttons' trajectories give each mode its own sign.
+     */
+    @Test
+    public void gAColumnOfAnotherOrderGivesEachModeItsOwnSign() throws Exception {
+        for (Button button : Button.values()) {
+            Structure s = prepare("nt_g_" + button.name().toLowerCase(java.util.Locale.ROOT), true);
+            List<NMA> modes = new ArrayList<>(nma.getActiveCombinationByStruct(s).getNmaSet());
+            NMACombination column = new NMACombination(-1, s, new LinkedHashSet<>(modes), java.awt.Color.GRAY);
+            column.setPhases(list(X));
+            LinkedHashSet<NMA> reversed = new LinkedHashSet<>(Arrays.asList(modes.get(1), modes.get(0)));
+            nma.setActiveCombinationByStruct(s, new NMACombination(nma.generateNMACombinationId(), s, reversed,
+                    java.awt.Color.CYAN), true, false);
+            nma.setActiveCnmvPhaseSelection(column);
+            run(s, button);
+            assertEquals(button + ": the column's signs on their own modes, in the combination's order (8, 7)", "-8,7",
+                    nma.getActiveTrajectoryModes(s));
+        }
+    }
+
+    /**
+     * h: a column of other modes (7, 9) than the combination's (7, 8), of the same count (a chart on screen for another
+     * combination, or a column left selected by a change that did not clear it): its signs are not used.
+     */
+    @Test
+    public void hAColumnOfOtherModesGivesNoSigns() throws Exception {
+        Structure s = prepare("nt_h_chart", true);
+        NMAResult result = nma.getLatestCompletedNMAResultByStructure(s).get();
+        NMACombination column = new NMACombination(-1, s, new LinkedHashSet<>(Arrays.asList(NetworkFixture.mode(result, 7),
+                NetworkFixture.mode(result, 9))), java.awt.Color.GRAY);
+        column.setPhases(list(X));
+        nma.setActiveCnmvPhaseSelection(column);
+        run(s, Button.CHART);
+        assertEquals("the combination's own (no) signs, not the signs of modes 7 and 9", "7,8", nma.getActiveTrajectoryModes(s));
+    }
+
+    /**
+     * i: a chain change rebuilds the combination (8, 7), signed 8 +, 7 -, from the result's modes in their list order
+     * (7, 8): each mode keeps its own phase.
+     */
+    @Test
+    public void iAChainChangeKeepsEachModesPhase() throws Exception {
+        Structure s = prepare("nt_i_chain", true);
+        NMAResult result = nma.getLatestCompletedNMAResultByStructure(s).get();
+        List<NMA> modes = new ArrayList<>(nma.getActiveCombinationByStruct(s).getNmaSet());
+        NMACombination reversed = new NMACombination(nma.generateNMACombinationId(), s,
+                new LinkedHashSet<>(Arrays.asList(modes.get(1), modes.get(0))), java.awt.Color.CYAN);
+        reversed.setPhases(list(X));
+        nma.setActiveCombinationByStruct(s, reversed, true, false);
+        Field f = NMAController.class.getDeclaredField("activeModeStructMap");
+        f.setAccessible(true);
+        ((Map<?, ?>) f.get(nma)).remove(s);
+        assertEquals("before the chain change", "8+ 7-", signed(nma.getActiveCombinationByStruct(s)));
+        nma.updateActiveModeReferencesForChain(s, result);
+        assertEquals("after the chain change, each mode's own phase", "7- 8+", signed(nma.getActiveCombinationByStruct(s)));
+    }
+
+    /** The combination's modes (as numbered on screen) in its order, each with its phase's sign. */
+    private static String signed(NMACombination c) {
+        StringBuilder text = new StringBuilder();
+        int i = 0;
+        for (NMA m : c.getNmaSet()) {
+            Float phase = c.getPhases() == null || i >= c.getPhases().size() ? null : c.getPhases().get(i);
+            text.append(text.length() > 0 ? " " : "").append(m.getNumber() + 1)
+                    .append(phase == null ? "?" : phase < 0 ? "-" : "+");
+            i++;
+        }
+        return text.toString();
     }
 
     // ---------------------------------------------------------------- f: the sweep's base is the reference

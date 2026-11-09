@@ -2763,8 +2763,45 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /** Whether a CNMV column's phases fit the combination, so its signs are the request's (as both buttons decide). */
     private static boolean phasesOverride(NMACombination combination, NMACombination column) {
-        return combination != null && column != null && column.getPhases() != null && !column.getPhases().isEmpty()
-                && column.getNmaSet().size() == combination.getNmaSet().size();
+        return combination != null && phasesInOrderOf(column, combination.getNmaSet()) != null;
+    }
+
+    /**
+     * Each mode's phase in the combination, by mode number; null when the combination has no phase for each of its
+     * modes.
+     */
+    private static Map<Integer, Float> phaseByModeNumber(NMACombination combination) {
+        if (combination == null || combination.getPhases() == null || combination.getNmaSet() == null
+                || combination.getPhases().size() != combination.getNmaSet().size()) {
+            return null;
+        }
+        Map<Integer, Float> phases = new HashMap<>();
+        int index = 0;
+        for (NMA nma : combination.getNmaSet()) {
+            phases.put(nma.getNumber(), combination.getPhases().get(index++));
+        }
+        return phases;
+    }
+
+    /**
+     * A CNMV column's signs in the order of the given modes, each paired with its own mode by mode number; null when the
+     * column has no phases or its modes are not these (B2c-4, step 2a: paired by position, a column of a chart drawn for
+     * the same modes in another order put each sign on another mode, and a column of other modes signed these).
+     */
+    static List<Float> phasesInOrderOf(NMACombination column, Collection<NMA> modes) {
+        Map<Integer, Float> byNumber = phaseByModeNumber(column);
+        if (byNumber == null || modes == null || byNumber.size() != modes.size()) {
+            return null;
+        }
+        List<Float> ordered = new ArrayList<>(modes.size());
+        for (NMA nma : modes) {
+            Float phase = byNumber.get(nma.getNumber());
+            if (phase == null) {
+                return null;
+            }
+            ordered.add(phase);
+        }
+        return ordered;
     }
 
     /**
@@ -2772,8 +2809,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * otherwise the combination's own (none: unsigned); and the initial snapshot id the sweep would set at its start.
      */
     private ModeTrajectory.RequestInputs requestInputs(Structure struct, NMACombination combination, boolean override) {
-        List<Float> phases = override ? getActiveCnmvPhaseSelection(struct).getPhases()
-                : combination == null || combination.getPhases() == null ? null : combination.getPhases();
+        // the column's signs in the combination's order, by mode (null if the column has gone since it was checked)
+        List<Float> phases = override ? phasesInOrderOf(getActiveCnmvPhaseSelection(struct), combination.getNmaSet()) : null;
+        if (phases == null) {
+            phases = combination == null || combination.getPhases() == null ? null : combination.getPhases();
+        }
         Integer snapshotId = initialStructureSnapshotIdFromModeTraj(struct);
         return new ModeTrajectory.RequestInputs(phases,
                 snapshotId != null ? snapshotId : getActiveInitialStructureSnapshotIdByStruct(struct));
@@ -2782,7 +2822,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** On the EDT, with the request's frames: the combination takes the column's signs it used, and its snapshot id. */
     private void showRequestInputs(Structure struct, NMACombination combination, boolean override,
             ModeTrajectory.RequestInputs inputs) {
-        if (override) {
+        if (override && inputs.phases != null) {
             combination.setPhases(new ArrayList<>(inputs.phases));
         }
         if (initialStructureSnapshotIdFromModeTraj(struct) != null) {
@@ -10218,11 +10258,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ============ Include phase info in key ============
-        NMACombination phaseSelection = getActiveCnmvPhaseSelection(structure);
-        if (phaseSelection != null && phaseSelection.getPhases() != null
-                && !phaseSelection.getPhases().isEmpty()) {
+        // the selected column's signs on these modes, by mode, as the overlay applies them (B2c-4, step 2a)
+        List<Float> keyPhases = phasesInOrderOf(getActiveCnmvPhaseSelection(structure), modeSnapshot);
+        if (keyPhases != null) {
             sb.append("ph=");
-            for (Float phase : phaseSelection.getPhases()) {
+            for (Float phase : keyPhases) {
                 sb.append(phase > 0 ? "+" : "-");
             }
         } else {
@@ -10467,13 +10507,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final Map<NMA, Float> overlayWeights = computeThermalWeightsEnergyNormalized(modeList);
             List<Float> coefficients = new ArrayList<>();
 
-            NMACombination phaseSelection = getActiveCnmvPhaseSelection(struct);
-            boolean usingExplicitPhases = phaseSelection != null
-                    && phaseSelection.getPhases() != null
-                    && phaseSelection.getPhases().size() == N;
+            // the selected column's signs on the overlay's own modes, by mode number (B2c-4, step 2a: by position, a
+            // column of a chart drawn for these modes in another order put each sign on another mode)
+            final List<Float> columnPhases = phasesInOrderOf(getActiveCnmvPhaseSelection(struct), modeList);
+            boolean usingExplicitPhases = columnPhases != null;
 
             if (usingExplicitPhases) {
-                LOG_NMA.info("Combo overlay: using CNMV phases " + phaseSelection.getPhases());
+                LOG_NMA.info("Combo overlay: using CNMV phases " + columnPhases);
             } else {
                 LOG_NMA.info("Combo overlay: using all-positive phases");
             }
@@ -10482,7 +10522,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // thermal weight here (it double-counted to 1/omega^2). Uniform per-mode coefficient.
             for (int i = 0; i < N; i++) {
                 float phaseSign = usingExplicitPhases
-                        ? Math.signum(phaseSelection.getPhases().get(i))
+                        ? Math.signum(columnPhases.get(i))
                         : 1f;
                 coefficients.add(phaseSign * scaledAmplitude);
             }
@@ -10493,7 +10533,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (i > 0) {
                         verify.append(", ");
                     }
-                    float s = Math.signum(phaseSelection.getPhases().get(i));
+                    float s = Math.signum(columnPhases.get(i));
                     verify.append(s < 0 ? "-" : "").append(modeList.get(i).getNumber() + 1);
                 }
                 verify.append("]");
@@ -36326,8 +36366,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         oldCombination.getColor()
                 );
 
-                if (oldCombination.getPhases() != null && !oldCombination.getPhases().isEmpty()) {
-                    newCombination.setPhases(new ArrayList<>(oldCombination.getPhases()));
+                // each mode keeps its own phase: the new modes come in the result's list order, not the old
+                // combination's (B2c-4, step 2a: copied by position, a reordered combination's signs moved to other modes)
+                Map<Integer, Float> oldPhases = phaseByModeNumber(oldCombination);
+                if (oldPhases != null) {
+                    List<Float> kept = new ArrayList<>(newModes.size());
+                    for (NMA nma : newModes) {
+                        kept.add(oldPhases.get(nma.getNumber()));
+                    }
+                    newCombination.setPhases(kept);
                 }
 
                 getActiveCombinationStructMap().put(structure, newCombination);
