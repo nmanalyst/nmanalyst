@@ -90,11 +90,12 @@ public class SimpleDataItemCombineNMALabelShape extends RectangularDataItemShape
      * so the full-text mode behaves exactly as before.
      */
     private void drawFullHeader(Graphics2D g2d) {
+        // the rankings of the CNMV chart on screen, read with its own tunnel, not the active one (B2c-4, finding D)
         LinkedHashMap<NMA, Double> map;
         if (nmaController.isColoringByAverageOveralp()) {
-            map = nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure());
+            map = nmaController.getRankingForShownCnmvChart(nmaController.getSelectedStructure());
         } else {
-            map = nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure());
+            map = nmaController.getEnhancementForShownCnmvChart(nmaController.getSelectedStructure());
         }
 
         Color color = new Color(240, 240, 240);

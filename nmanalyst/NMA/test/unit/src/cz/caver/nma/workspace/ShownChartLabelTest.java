@@ -26,7 +26,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import javax.swing.JLabel;
@@ -52,6 +54,8 @@ import static org.junit.Assert.assertTrue;
  * <p>
  * B2c-3 (T39) adds the SNMV header's colours and order and the CNMV gate readouts: each is read over a shown chart,
  * then the window's tunnel list makes another tunnel active and keeps the chart; each must read as before.
+ * <p>
+ * B2c-4 (finding 7) adds a cached chart the repair path shows without a record: the label names it from its cache key.
  *
  * @author Pierre Bedoucha
  */
@@ -185,7 +189,50 @@ public class ShownChartLabelTest {
         assertEquals("the column's gate readout, with q's tunnel active", before, readout(column));
     }
 
+    /**
+     * (B2c-4, finding 7) A cached SNMV chart put on screen by the repair path (verifyTunnelDatasetPresence), which
+     * records nothing on purpose: with no record naming the chart, the "Computed for" label names its tunnel from the
+     * cache key of the dataset on screen, and the displayed-variant records stay as they were.
+     */
+    @Test
+    public void theLabelNamesACachedChartTheRepairPathShows() throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest().prepare("label_r");
+        ChartStopTest.settle(ChartContextTest.snmv(p, 5f));
+        drain();
+        assertEquals("p's chart is on screen", p.tunnel.getInternalId(), shownTunnelId());
+        Map<Integer, ?> records = snmvRecords(p.structure);
+        assertNotNull("p's chart has its record", records.get(p.tunnel.getInternalId()));
+        // the chart cached with no record naming it, then no chart on screen: the repair path's case
+        records.remove(p.tunnel.getInternalId());
+        Map<Integer, Object> before = new HashMap<>(records);
+        NetworkFixture.nma.setDataset(NMADataType.NMA, null);
+        drain();
+        Method verify = NMAController.class.getDeclaredMethod("verifyTunnelDatasetPresence", Structure.class, Tunnel.class);
+        verify.setAccessible(true);
+        verify.invoke(NetworkFixture.nma, p.structure, p.tunnel);
+        drain();
+        assertEquals("the repair path put p's cached chart on screen", p.tunnel.getInternalId(), shownTunnelId());
+        List<String> failed = new ArrayList<>();
+        String text = label(window());
+        if (!text.contains("<b>" + p.tunnel.getName() + "</b>")) {
+            failed.add("over the chart the repair path showed, the label reads " + text);
+        }
+        if (!before.equals(new HashMap<>(snmvRecords(p.structure)))) {
+            failed.add("the repair path changed the displayed-variant records");
+        }
+        assertEquals(new ArrayList<String>(), failed);
+    }
+
     // ---------------------------------------------------------------- the fixture
+
+    /** The structure's SNMV displayed-variant records by tunnel (NMAController.displayedSnmvRecordByStructAndTunnel). */
+    @SuppressWarnings("unchecked")
+    private static Map<Integer, ?> snmvRecords(Structure s) throws Exception {
+        Map<Structure, Map<Integer, ?>> all = (Map<Structure, Map<Integer, ?>>) field(NetworkFixture.nma,
+                "displayedSnmvRecordByStructAndTunnel");
+        Map<Integer, ?> records = all.get(s);
+        return records == null ? new HashMap<Integer, Object>() : records;
+    }
 
     /** The window's tunnel list makes the tunnel active: the active tunnel changes, the chart on screen stays. */
     private static void switchTunnelKeepingChart(Tunnel t) throws Exception {

@@ -28927,21 +28927,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Extracts the structure from a dataset (works for both SNMV and CNMV).
-     * CNMV items have a non-null modeCombination, SNMV items have
-     * modeCombination = null.
-     *
-     * @param dataset The dataset to extract structure from
-     * @return The structure, or null if it cannot be determined
-     */
-    /** True when the chart shown in the slot is the structure's, or no chart is shown there. */
-    /**
-     * The record of the SNMV chart on screen when it is the structure's: the key it was shown with (its tunnel,
-     * amplitude, mode range, chains, modes), found by the tunnel its items were computed for. Null when no chart of the
-     * structure is shown, when its items name no single tunnel, or when the chart was put on screen with no record
-     * (B2c-2: the SNMV window's "Computed for" label reads it, not the structure's latest exploration).
-     */
-    /**
      * The record of the CNMV chart on screen when it is the structure's: the key it was shown with, found as the record
      * whose cached dataset is the one on screen. Null when no CNMV chart of the structure is shown or none of its records
      * names it (B2c-3, T39: the gate readouts check their table against this chart's tunnel, not the active one).
@@ -28997,6 +28982,47 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return result == null ? null : result.getRankedModesAsLinkedHashMap();
     }
 
+    /**
+     * The tunnel whose rankings the CNMV chart on screen is read with: its own (its record), or the active tunnel when
+     * no CNMV chart of the structure is shown (B2c-4, finding D).
+     */
+    private Tunnel shownCnmvTunnelOrActive(Structure structure) {
+        TunnelChartResult shown = getShownCnmvChartKey(structure);
+        return shown != null && shown.getTunnel() != null ? shown.getTunnel() : getActiveTunnelByStruct(structure);
+    }
+
+    /**
+     * The Suggest ranking of the CNMV chart on screen (its header's "Avg overlap" fill): the shown chart's own tunnel's,
+     * not the active tunnel's (B2c-4, finding D). Null when that tunnel has none.
+     */
+    public LinkedHashMap<NMA, Double> getRankingForShownCnmvChart(Structure structure) {
+        Tunnel tunnel = structure == null ? null : shownCnmvTunnelOrActive(structure);
+        SuggestionResult result = tunnel == null ? null : getSuggestionResult(structure, tunnel.getInternalId());
+        return result == null ? null : result.getRankedModesAsLinkedHashMap();
+    }
+
+    /**
+     * The enhancement ranking of the CNMV chart on screen (its header's other fill): the shown chart's own tunnel's, for
+     * the active mode (B2c-4, finding D). Null when there is none.
+     */
+    public LinkedHashMap<NMA, Double> getEnhancementForShownCnmvChart(Structure structure) {
+        Tunnel tunnel = structure == null ? null : shownCnmvTunnelOrActive(structure);
+        NMA activeMode = structure == null ? null : getActiveModeByStruct(structure);
+        if (tunnel == null || activeMode == null) {
+            return null;
+        }
+        EnhancementResult result = getEnhancementResult(structure, tunnel.getInternalId(), activeMode.getNumber());
+        return result == null ? null : result.getRankedModesAsLinkedHashMap();
+    }
+
+    /**
+     * The record of the SNMV chart on screen when it is the structure's: the key it was shown with (its tunnel,
+     * amplitude, mode range, chains, modes), found by the tunnel its items were computed for. When no record names that
+     * tunnel (a repair path, verifyTunnelDatasetPresence, put a cached chart on screen and records nothing on purpose),
+     * the cache key whose dataset is the one on screen, the record left as it is (B2c-4, finding 7). Null when no chart
+     * of the structure is shown, when its items name no single tunnel, or when neither names the chart (B2c-2: the SNMV
+     * window's "Computed for" label reads it, not the structure's latest exploration).
+     */
     public TunnelChartResult getShownSnmvChartKey(Structure structure) {
         IDataset<? extends IDataItem_OLD> shown = getDataset(NMADataType.NMA);
         if (structure == null || shown == null || shown.getDataItems() == null || shown.getDataItems().isEmpty()
@@ -29012,15 +29038,33 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             tunnelId = id;
         }
         DisplayedChartRecord record = getRecordedDisplayedChart(false, structure, tunnelId);
-        return record == null ? null : record.key;
+        if (record != null) {
+            return record.key;
+        }
+        // no record names the chart on screen: the cache key whose dataset is the one shown (finding 7)
+        for (Map.Entry<TunnelChartResult, NMADataset> cached : chartCacheManager.getSnmvDatasetsMap().entrySet()) {
+            if (cached.getValue() == shown && structure.equals(cached.getKey().getStructure())) {
+                return cached.getKey();
+            }
+        }
+        return null;
     }
 
+    /** True when the chart shown in the slot is the structure's, or no chart is shown there. */
     private boolean isShownChartOfOrNone(NMADataType type, Structure structure) {
         IDataset<? extends IDataItem_OLD> shown = getDataset(type);
         Structure owner = extractStructureFromDataset(shown);
         return owner == null || owner.equals(structure);
     }
 
+    /**
+     * Extracts the structure from a dataset (works for both SNMV and CNMV).
+     * CNMV items have a non-null modeCombination, SNMV items have
+     * modeCombination = null.
+     *
+     * @param dataset The dataset to extract structure from
+     * @return The structure, or null if it cannot be determined
+     */
     private Structure extractStructureFromDataset(IDataset<? extends IDataItem_OLD> dataset) {
         if (dataset == null || dataset.getDataItems().isEmpty()) {
             return null;
