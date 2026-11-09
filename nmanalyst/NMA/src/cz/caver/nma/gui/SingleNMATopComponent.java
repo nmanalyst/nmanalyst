@@ -28,7 +28,6 @@ import cz.caver.nma.SuggestionComputationManager;
 import cz.caver.nma.SuggestionResult;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.SuggestionSettingsManager;
-import cz.caver.nma.model.ModeExploration;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMAResult;
@@ -125,7 +124,6 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     private String lastValidColumnOrder = null;
     private String lastValidHeaderColor = null;
     private boolean suppressComboHandlers = false;
-    private ModeExploration computedForExploration = null;
 
     private static final Log LOG_NMA = new Log(SingleNMATopComponent.class);
 

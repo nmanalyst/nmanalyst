@@ -270,7 +270,6 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JProgressBar;
 import javax.swing.ListModel;
-import javax.swing.ListSelectionModel;
 import net.tascalate.concurrent.CompletableTask;
 import org.apache.commons.io.FileUtils;
 import org.jfree.chart.JFreeChart;
@@ -291,7 +290,6 @@ import cz.caver.nma.util.SelectionBatchProcessor;
 import cz.caver.visualization.dataset.DatasetEventListener;
 import java.awt.GraphicsConfiguration;
 import java.awt.GraphicsEnvironment;
-import java.lang.reflect.Field;
 import com.caversoft.structure.controller.StructureModificationListener;
 import cz.caver.nma.computation.CancellationToken;
 import cz.caver.nma.computation.ComputationHandle;
@@ -757,6 +755,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("Preloaded mass data for " + RESIDUE_MASS_CACHE.size() + " residue types");
         } catch (Exception e) {
             LOG_NMA.error("Failed to preload mass data", e);
+        } finally {
+            // the preload has ended, failed or not: the waits for it end (a residue without a mass is warned at use)
+            MASS_DATA_LOADED.set(true);
         }
     }
 
@@ -5041,7 +5042,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         entrySnaps.sort(Comparator.comparingInt(TunnelSnapshot::getSnapshotId));
         for (TunnelSnapshot ts : entrySnaps) {
             String firstSphere = (ts.getSpheres() != null && !ts.getSpheres().isEmpty())
-                    ? String.format("(%.3f,%.3f,%.3f,r=%.3f)",
+                    ? String.format(java.util.Locale.ROOT, "(%.3f,%.3f,%.3f,r=%.3f)",
                             ts.getSpheres().get(0).x, ts.getSpheres().get(0).y,
                             ts.getSpheres().get(0).z, ts.getSpheres().get(0).w)
                     : "no-spheres";
@@ -5165,7 +5166,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (keptSnap != null && keptSnap.getSpheres() != null && !keptSnap.getSpheres().isEmpty()) {
             LOG_NMA.info("[JUMP_DIAG] Kept snap (id=" + keptSnap.getSnapshotId()
                     + ", name='" + keptSnap.getName() + "') sphere[0]=("
-                    + String.format("%.3f,%.3f,%.3f,r=%.3f)",
+                    + String.format(java.util.Locale.ROOT, "%.3f,%.3f,%.3f,r=%.3f)",
                             keptSnap.getSpheres().get(0).x, keptSnap.getSpheres().get(0).y,
                             keptSnap.getSpheres().get(0).z, keptSnap.getSpheres().get(0).w));
         }
@@ -5454,7 +5455,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         exitSnaps.sort(Comparator.comparingInt(TunnelSnapshot::getSnapshotId));
         for (TunnelSnapshot ts : exitSnaps) {
             String firstSphere = (ts.getSpheres() != null && !ts.getSpheres().isEmpty())
-                    ? String.format("(%.3f,%.3f,%.3f,r=%.3f)",
+                    ? String.format(java.util.Locale.ROOT, "(%.3f,%.3f,%.3f,r=%.3f)",
                             ts.getSpheres().get(0).x, ts.getSpheres().get(0).y,
                             ts.getSpheres().get(0).z, ts.getSpheres().get(0).w)
                     : "no-spheres";
@@ -5474,7 +5475,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             } else {
                 boolean stillInTunnel = currentTunnel.getTunnelSnapshots().contains(meSnap);
                 String meSphere = (meSnap.getSpheres() != null && !meSnap.getSpheres().isEmpty())
-                        ? String.format("(%.3f,%.3f,%.3f,r=%.3f)",
+                        ? String.format(java.util.Locale.ROOT, "(%.3f,%.3f,%.3f,r=%.3f)",
                                 meSnap.getSpheres().get(0).x, meSnap.getSpheres().get(0).y,
                                 meSnap.getSpheres().get(0).z, meSnap.getSpheres().get(0).w)
                         : "no-spheres";
@@ -6059,139 +6060,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } catch (Exception ex) {
             LOG_NMA.error("Error in chart-based trajectory computation", ex);
             throw ex;
-        }
-    }
-
-    /**
-     * Computes a trajectory for a combination of normal modes.
-     *
-     * @param modeTraj The mode trajectory to compute
-     * @param progress Progress callback
-     * @return false if computation completed successfully, true if aborted
-     * @throws InterruptedException If computation is interrupted
-     * @throws IOException If IO error occurs
-     * @throws IncompleteDataException If data is incomplete
-     */
-    public boolean computeCombine(ModeTrajectory modeTraj, Consumer<Integer> progress)
-            throws InterruptedException, IOException, IncompleteDataException {
-
-        LOG_NMA.info("computeCombine called for " + modeTraj.getStructure().getName());
-
-        // Support for cancellation
-        if (Thread.interrupted()) {
-            LOG_NMA.info("Thread interrupted at start of computeCombine");
-            throw new InterruptedException();
-        }
-
-        if (progress != null) {
-            progress.accept(1);
-        }
-
-        Structure structure = getSelectedStructure();
-        if (structure == null) {
-            LOG_NMA.warn("Selected structure is null in computeCombine");
-            return true;
-        }
-
-        LOG_NMA.info("Getting active combination for " + structure.getName());
-        NMACombination activeCombination = getActiveCombinationByStruct(structure);
-
-        if (activeCombination == null) {
-            LOG_NMA.warn("No active combination found for " + structure.getName());
-            return true;
-        }
-
-        boolean isTrajectoryAborted = false;
-        EDTStructureModifier.TrajectoryModificationResult result = null;
-
-        try {
-            LOG_NMA.info("Loading masses data if needed");
-            NMA firstMode = activeCombination.getNmaSet().iterator().next();
-            if (firstMode.getNmas().getResidueMassHashMap().isEmpty()) {
-                LOG_NMA.info("Loading masses data from file for mode " + firstMode.getName());
-                firstMode.getNmas().loadMassesDataFromFile();
-            }
-
-            LOG_NMA.info("Clearing phases if needed");
-            if (!activeCombination.getPhases().isEmpty()) {
-                activeCombination.setPhases(new ArrayList<Float>());
-            }
-
-            // Perform trajectory computation without modifying structure directly
-            LOG_NMA.info("About to compute trajectory for combined modes");
-            try {
-                // Compute but don't apply changes directly
-                result = modeTraj.compTrajectoryUnified(activeCombination.getNmaSet(), progress);
-                LOG_NMA.info("Trajectory computation completed for combined modes");
-            } catch (Exception e) {
-                LOG_NMA.error("Error in trajectory computation", e);
-                throw new IncompleteDataException(e.getMessage());
-            }
-
-            // Apply changes on EDT if computation was successful
-            if (result != null) {
-                LOG_NMA.info("Applying trajectory modifications on EDT");
-                try {
-                    // Apply changes on EDT
-                    if (result.getSnapshots().size() > 20) {
-                        // Use batch processing for better performance with large structures
-                        EDTStructureModifier.applyTrajectoryModificationsInBatches(
-                                structure, result, 10, progress).get();
-                    } else {
-                        // Apply all at once for small trajectories
-                        EDTStructureModifier.applyTrajectoryModifications(structure, result).get();
-                    }
-                    LOG_NMA.info("Trajectory modifications applied successfully");
-                } catch (Exception e) {
-                    LOG_NMA.error("Error applying trajectory modifications", e);
-                    throw new IncompleteDataException("Failed to apply trajectory modifications: " + e.getMessage());
-                }
-            }
-
-            // Update additional parameters on EDT
-            CompletableFuture<Void> updateFuture = new CompletableFuture<>();
-
-            WindowManager.getDefault().invokeWhenUIReady(() -> {
-                try {
-                    LOG_NMA.info("Setting params and updating structure on EDT");
-                    tunnelController.getParams().setEndFrame(structure.getSnapshotCount());
-
-                    // Do the update directly on the EDT to avoid concurrency issues
-                    LOG_NMA.info("Calling updateStructure on EDT");
-                    structureController.updateStructure(structure);
-                    LOG_NMA.info("updateStructure completed on EDT");
-
-                    LOG_NMA.info("Structure updated, snapshot count: " + structure.getSnapshotCount());
-                    updateFuture.complete(null);
-                } catch (Exception ex) {
-                    LOG_NMA.error("Error during structure update on EDT", ex);
-                    updateFuture.completeExceptionally(ex);
-                }
-            });
-
-            // Wait for the update to complete with timeout
-            try {
-                LOG_NMA.info("Waiting for structure update to complete");
-                updateFuture.get(10, TimeUnit.SECONDS);
-                LOG_NMA.info("Structure update completed");
-            } catch (TimeoutException e) {
-                LOG_NMA.warn("Timed out waiting for structure update, continuing anyway");
-            } catch (Exception e) {
-                LOG_NMA.error("Error waiting for structure update", e);
-            }
-
-            // Request rendering refresh on EDT
-            SwingUtilities.invokeLater(() -> {
-                RenderingRefresher.requestRefresh();
-            });
-
-            LOG_NMA.info("computeCombine completed successfully");
-            return isTrajectoryAborted;
-        } catch (Exception ex) {
-            LOG_NMA.error("Error in computeCombine", ex);
-            throw ex;
-        } finally {
-            LOG_NMA.info("computeCombine finalization");
         }
     }
 
@@ -10683,6 +10551,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             return result;
 
+        } catch (CancellationException stopped) {
+            // stopped inside its step (the masses missing): its reason line is logged there
+            return null;
         } catch (Exception ex) {
             LOG_NMA.error("Combo overlay computation error: " + ex.getMessage(), ex);
             return null;
@@ -10974,6 +10845,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // the previous work's end is a plain completion
                     }
                     done = compute();
+                } catch (CancellationException stopped) {
+                    // stopped inside a column's step (its masses missing): its reason line is logged there
                 } catch (InterruptedException | IncompleteDataException | IOException | RuntimeException e) {
                     failed = !handle.isCancelled();
                     if (failed) {
@@ -11636,7 +11509,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             try {
                 LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
                 computeFluctuationsSequentially(struct, getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
-                        -> new RuntimeException("No NMA result found")));
+                        -> new RuntimeException("No NMA result found")), null, true);
+            } catch (CancellationException stopped) {
+                // inside the step, the masses missing: the step ends (its reason line is logged)
+                throw stopped;
             } catch (IOException | RuntimeException ex) {
                 LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
                 return 0.0; // Neutral value for missing data
@@ -15782,11 +15658,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         results.add(result);
                     }
+                } catch (CancellationException stopped) {
+                    // stopped inside the step (the masses missing, or the request no longer wanted): the mode ends here
+                    throw stopped;
                 } catch (Exception ex) {
                     LOG_NMA.warn("Error processing sphere " + sphereIdx
                             + " for mode " + nma.getNumber() + ": " + ex.getMessage());
                 }
             }
+        } catch (CancellationException stopped) {
+            // the mode's step ended where it stopped; its reason line is logged there (B2c-3)
         } catch (Exception ex) {
             LOG_NMA.error("Error processing mode " + nma.getNumber() + ": " + ex.getMessage(), ex);
         } finally {
@@ -16172,7 +16053,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (fluctMap == null || fluctMap.isEmpty()) {
             // Compute fluctuations if needed, with the SNMV request's token: its wait for the masses and its modes stop
             // once the request is no longer wanted
-            computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult(), token);
+            computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult(), token, true);
             fluctMap = getFluctMapRawByMode(structure);
         }
 
@@ -20765,19 +20646,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public Map<Residue, Double> getMassesDataByStruct(Structure structure) {
+        // the preload's end, waited for here and not inside the map's computeIfAbsent; a step on the shared sphere maps
+        // or under a structure lock waited for it before its lock, so inside the step this does not wait (B2c-3)
+        awaitMassPreload(null);
         return myMassValuesMapByStruct.computeIfAbsent(structure, this::loadMassDataForStructure);
     }
 
-    private Map<Residue, Double> loadMassDataForStructure(Structure structure) {
-        // Wait for mass data to be loaded if still loading
+    /**
+     * Waits until the static mass preload has ended, the token checked at each turn. Called before a lock step that
+     * reaches {@link #getMassesDataByStruct}: the flag never goes back, so inside the step that call does not wait
+     * (B2c-3: no wait inside a locked step).
+     */
+    public void awaitMassPreload(CancellationToken token) {
         while (!MASS_DATA_LOADED.get()) {
+            stopIfCancelled(token);
             try {
                 Thread.sleep(10);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return new HashMap<>();
+                return;
             }
         }
+    }
+
+    private Map<Residue, Double> loadMassDataForStructure(Structure structure) {
 
         // the nodes of the chains the modes were computed for, else of the chosen chains
         List<String> chains = getTempComputedForChainListByStruct(structure);
@@ -20946,7 +20838,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Vector4f s = refDiag.getSpheres().get(0);
             LOG_NMA.info("[JUMP_DIAG3] compSphereVecLocal: midTunnelSnapshotId=" + midTunnelSnapshotId
                     + " reads ref sphere[0]=("
-                    + String.format("%.3f,%.3f,%.3f,r=%.3f) name='%s'", s.x, s.y, s.z, s.w, refDiag.getName()));
+                    + String.format(java.util.Locale.ROOT, "%.3f,%.3f,%.3f,r=%.3f) name='%s'", s.x, s.y, s.z, s.w, refDiag.getName()));
         } else {
             LOG_NMA.info("[JUMP_DIAG3] compSphereVecLocal: midTunnelSnapshotId=" + midTunnelSnapshotId
                     + " ref snapshot is null or empty");
@@ -26106,259 +25998,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         }
-    }
-
-    /**
-     * After workspace loading and chart processing, this method ensures that if
-     * an NMACombination is active for the given structure, its constituent NMA
-     * objects are properly marked as selected (primarily for visual feedback in
-     * charts/UI elements that might have loaded after the active state was
-     * set).
-     *
-     * It carefully manages selection events to avoid unnecessary processing or
-     * loops.
-     *
-     * @param structure The structure for which to check and update active
-     * combination selections.
-     */
-    public void checkModeObjectSelectedForCombinationByStructure(Structure structure) {
-        if (structure == null) {
-            LOG_NMA.warn("checkModeObjectSelectedForCombinationByStructure called with null structure.");
-            return;
-        }
-
-        // Log the thread context for debugging
-        LOG_NMA.debug("checkModeObjectSelectedForCombinationByStructure called from thread: "
-                + Thread.currentThread().getName());
-
-        NMACombination activeCombination = getActiveCombinationByStruct(structure);
-        if (activeCombination == null || activeCombination.getNmaSet().isEmpty()) {
-            LOG_NMA.debug("No active combination or combination is empty for structure: " + structure.getName());
-            return;
-        }
-
-        LOG_NMA.info("Re-asserting selection for active combination in structure: " + structure.getName()
-                + " with " + activeCombination.getNmaSet().size() + " modes.");
-
-        // SET THE RE-ASSERTION FLAG FOR THIS THREAD
-        setReassertingSelections(true);
-
-        try {
-            Set<NMA> modesInCombination = activeCombination.getNmaSet();
-
-            // First, set all NMA internal states without ANY event processing
-            for (NMA nma : modesInCombination) {
-                if (nma == null) {
-                    continue;
-                }
-
-                if (!nma.isSelected()) {
-                    // Directly set the internal flag - we need to bypass setSelected entirely
-                    setNMASelectionDirectly(nma, true);
-                    LOG_NMA.debug("Direct-set NMA " + nma.getName() + " to selected=true");
-                }
-            }
-
-            // Second, update the JList in one batch operation
-            updateJListForCombination(structure, modesInCombination, true);
-
-            // Third, single chart refresh
-            forceChartDisplayRefresh(structure, NMADataType.NMA);
-
-        } finally {
-            // ALWAYS clear the flag for this thread
-            setReassertingSelections(false);
-        }
-    }
-
-    /**
-     * Directly sets NMA selection state using reflection to bypass event system
-     */
-    private void setNMASelectionDirectly(NMA nma, boolean selected) {
-        try {
-            // Use reflection to directly set the private 'selected' field
-            Field selectedField = NMA.class.getSuperclass().getDeclaredField("selected");
-            selectedField.setAccessible(true);
-            selectedField.setBoolean(nma, selected);
-        } catch (Exception e) {
-            LOG_NMA.error("Failed to directly set selection for " + nma.getName(), e);
-            // Fallback to regular method if reflection fails
-            nma.setSelected(selected, true);
-        }
-    }
-
-    /**
-     * Updates JList selection in batch without triggering individual events
-     */
-    private void updateJListForCombination(Structure structure, Set<NMA> modes, boolean select) {
-        // Ensure we're on EDT for JList updates
-        if (!SwingUtilities.isEventDispatchThread()) {
-            SwingUtilities.invokeLater(() -> updateJListForCombination(structure, modes, select));
-            return;
-        }
-
-        NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault()
-                .findTopComponent(NMATopComponent.UNIQUE_NAME);
-
-        if (ntc == null) {
-            return;
-        }
-
-        JList<NMA> testListSel = ntc.getTestListSel();
-        if (testListSel == null) {
-            return;
-        }
-
-        // Build expected indices
-        DefaultListModel<NMA> model = (DefaultListModel<NMA>) testListSel.getModel();
-        Set<Integer> expectedIndices = new HashSet<>();
-
-        if (select) {
-            for (int i = 0; i < model.getSize(); i++) {
-                NMA nma = model.getElementAt(i);
-                if (modes.contains(nma)) {
-                    expectedIndices.add(i);
-                }
-            }
-        }
-
-        // Get current selection
-        Set<Integer> currentIndices = new HashSet<>();
-        for (int idx : testListSel.getSelectedIndices()) {
-            currentIndices.add(idx);
-        }
-
-        // Only update if different
-        if (!currentIndices.equals(expectedIndices)) {
-            LOG_NMA.debug("Batch updating JList selection. Current: " + currentIndices
-                    + ", Expected: " + expectedIndices);
-
-            // Disable events temporarily
-            ListSelectionModel selectionModel = testListSel.getSelectionModel();
-            selectionModel.setValueIsAdjusting(true);
-
-            try {
-                if (expectedIndices.isEmpty()) {
-                    testListSel.clearSelection();
-                } else {
-                    int[] indices = expectedIndices.stream().mapToInt(i -> i).toArray();
-                    testListSel.setSelectedIndices(indices);
-                }
-            } finally {
-                selectionModel.setValueIsAdjusting(false);
-            }
-        }
-    }
-
-    /**
-     * After workspace loading and chart processing, this method ensures that if
-     * a single NMA is active for the given structure, it is properly marked as
-     * selected (primarily for visual feedback in charts/UI elements that might
-     * have loaded after the active state was set).
-     *
-     * It carefully manages selection events to avoid unnecessary processing or
-     * loops.
-     *
-     * @param structure The structure for which to check and update active mode
-     * selection.
-     */
-    public void checkModeObjectSelectedForActiveModeByStructure(Structure structure) {
-        if (structure == null) {
-            LOG_NMA.warn("checkModeObjectSelectedForActiveModeByStructure called with null structure.");
-            return;
-        }
-
-        NMA activeMode = getActiveModeByStruct(structure);
-        if (activeMode == null) {
-            LOG_NMA.debug("No single active mode for structure: " + structure.getName());
-            return;
-        }
-
-        LOG_NMA.info("Re-asserting selection for active single mode: " + activeMode.getName()
-                + " in structure: " + structure.getName());
-
-        // SET THE RE-ASSERTION FLAG
-        setReassertingSelections(true);
-
-        try {
-            // Set NMA internal state directly
-            if (!activeMode.isSelected()) {
-                setNMASelectionDirectly(activeMode, true);
-                LOG_NMA.debug("Direct-set NMA " + activeMode.getName() + " to selected=true");
-            }
-
-            // Update JList to show only this mode selected
-            NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault()
-                    .findTopComponent(NMATopComponent.UNIQUE_NAME);
-
-            if (ntc != null) {
-                JList<NMA> list = ntc.getTestListSel();
-                if (list != null) {
-                    int index = getIndexOfNMA(list, activeMode);
-                    if (index != -1) {
-                        int[] current = list.getSelectedIndices();
-                        boolean needsUpdate = (current.length != 1 || current[0] != index);
-
-                        if (needsUpdate) {
-                            LOG_NMA.debug("Setting single selection for index " + index);
-                            ListSelectionModel model = list.getSelectionModel();
-                            model.setValueIsAdjusting(true);
-                            try {
-                                list.setSelectionInterval(index, index);
-                            } finally {
-                                model.setValueIsAdjusting(false);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Single chart refresh
-            forceChartDisplayRefresh(structure, NMADataType.NMA);
-
-        } finally {
-            // ALWAYS clear the flag
-            setReassertingSelections(false);
-        }
-    }
-
-    /**
-     * Finds the index of a given NMA object within the JList (testListSel)
-     * associated with the specified structure.
-     *
-     * @param structure The structure context for the JList.
-     * @param nma The NMA object to find.
-     * @return The 0-based index of the NMA in the list, or -1 if not found or
-     * if the list/model is inaccessible.
-     */
-    public int getIndexOfNMA(JList<NMA> list, NMA nma) {
-        if (list == null) {
-            LOG_NMA.warn("Cannot get index of NMA " + nma.getName() + ": JList not found ");
-            return -1;
-        }
-
-        ListModel<NMA> model = list.getModel();
-        if (model == null) {
-            LOG_NMA.warn("Cannot get index of NMA " + nma.getName() + ": ListModel is null  ");
-            return -1;
-        }
-
-        for (int i = 0; i < model.getSize(); i++) {
-            NMA nmaInList = model.getElementAt(i);
-            if (nmaInList != null) {
-                // Primary comparison by internalId, as it's meant to be a unique identifier.
-                if (nmaInList.getInternalId() == nma.getInternalId()) {
-                    // Optional: secondary check by object reference if internalIds could somehow collide
-                    // across different NMA instances that are logically the same (unlikely if IDs are well-managed)
-                    // if (nmaInList == nma || nmaInList.getInternalId() == nma.getInternalId()) {
-                    return i;
-                }
-            }
-        }
-
-        LOG_NMA.debug("NMA " + nma.getName() + " (ID: " + nma.getInternalId()
-                + ") not found in JList model  ");
-        return -1; // Not found
     }
 
     /**
@@ -34994,7 +34633,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             StorableNMATrajectory storableTrajectory,
             AdaptiveMemoryMonitor memoryMonitor,
             TrajectoryLoadStatus status,
-            LargeTrajectoryAnswer large) throws IOException {
+            LargeTrajectoryAnswer large,
+            boolean underWriteLock) throws IOException {
 
         String structureName = structure.getName();
         // the large-trajectory question was asked before the structure's lock was taken: its answer decides here
@@ -35102,9 +34742,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " - memory usage: " + String.format("%.1f%%", memoryMonitor.getCurrentMemoryUsage() * 100));
                     status.handleMemoryPressure();
 
-                    // Request garbage collection and wait for it to complete
+                    // Request garbage collection and wait for it to complete; no pause under the structure's write
+                    // lock, which a screen step may be waiting for (B2c-3)
                     System.gc();
-                    Thread.sleep(500);
+                    if (!underWriteLock) {
+                        Thread.sleep(500);
+                    }
                 } else if (batchCount % 5 == 0) {
                     // Periodically request garbage collection
                     System.gc();
@@ -35574,6 +35217,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * 5): inside the step that computation then finds them loaded and does not wait.
      */
     private void waitForMassesBeforeMapsStep(Structure structure, CancellationToken token) {
+        // the static preload first: the step's snapshot rebuild reads the masses (getMassesDataByStruct)
+        awaitMassPreload(token);
         Map<NMA, Map<Residue, Double>> raw = fluctMapRawByMode.get(structure);
         if (raw == null || raw.isEmpty()) {
             waitForMassDataLoaded(structure, token);
@@ -36663,13 +36308,35 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes, CancellationToken token)
             throws IOException {
+        computeFluctuationsSequentially(structure, nmaRes, token, false);
+    }
+
+    /**
+     * computeFluctuationsSequentially; inLockedStep for a call inside a step on the shared sphere maps, whose caller
+     * waited for the masses before its lock: here they are not waited for, and when they are missing the step stops
+     * with a reason line and a CancellationException (B2c-3: no wait inside a locked step).
+     */
+    private void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes, CancellationToken token,
+            boolean inLockedStep) throws IOException {
         LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
         // a test may hold the computation here, as a long one (apply 117, step 3)
         SafePoints.pass("fluctuations.compute", structure.getName());
 
-        // Wait for and validate mass data
-        waitForMassDataLoaded(structure, token);
+        // Wait for and validate mass data; inside a locked step, no wait: a stop when they are missing
+        if (inLockedStep && !massesLoaded(structure, nmaRes)) {
+            String reason = "the masses of " + structure.getName() + " are not loaded";
+            ReasonLog.info("Stopped the fluctuations of " + structure.getName() + " inside a chart step: " + reason);
+            if (token != null) {
+                // the request ends as stopped, by its own stop path and line
+                token.cancel(reason);
+            }
+            throw new CancellationException(reason);
+        }
+        if (!inLockedStep) {
+            waitForMassDataLoaded(structure, token);
+        }
         stopIfCancelled(token);
+        // with the masses loaded, this returns at its first check, with no pause
         ensureCompleteMassData(structure, nmaRes, token);
         stopIfCancelled(token);
 
@@ -36727,6 +36394,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /** ensureCompleteMassData with the token of its run, checked at each turn (outside the turn's catch). */
+    /**
+     * The masses as waitForMassDataLoaded and ensureCompleteMassData accept them, read without a wait: loaded for at
+     * least 95% of the residues of the chains the modes were computed for.
+     */
+    private boolean massesLoaded(Structure structure, NMAResult nmaRes) {
+        if (structure == null || nmaRes == null || nmaRes.getNMAs() == null) {
+            return false;
+        }
+        Map<ResidueKey, Double> massMap = nmaRes.getNMAs().getResidueMassHashMap();
+        List<String> computedChains = nmaRes.getNMAs().getComputedForChainList();
+        if (massMap == null || massMap.isEmpty() || computedChains == null) {
+            return false;
+        }
+        long expectedCount = structure.getResidues().stream()
+                .filter(res -> res.isAminoAcid() && computedChains.contains(res.getChain().getIdentifier()))
+                .count();
+        return massMap.size() >= expectedCount * 0.95;
+    }
+
     private void ensureCompleteMassData(Structure structure, NMAResult nmaRes, CancellationToken token)
             throws IOException {
         LOG_NMA.info("Ensuring complete mass data loading for all modes...");
@@ -39727,7 +39413,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Attempting to apply trajectory without NMA data");
                 // Apply optimized batched loading
                 applyTrajectoryDataBatchedOptimized(structure, trajectory, memoryMonitor, status,
-                        LargeTrajectoryAnswer.NOT_ASKED);
+                        LargeTrajectoryAnswer.NOT_ASKED, true);  // its only caller holds the structure's write lock
 
                 // Set active mode numbers for future reference
                 if (trajectory.activeTrajectoryModes != null && !trajectory.activeTrajectoryModes.isEmpty()) {
@@ -39879,7 +39565,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         try {
                             // Apply optimized batched loading
                             applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status,
-                                    large);
+                                    large, true);
                             // applyTrajectoryDataBatchedOptimized already sets current/last frame.
                             // Ensure storableTrajectory.initialSnapshotId is honored.
                             if (structure.getSnapshotCount() > storableTrajectory.initialSnapshotId && storableTrajectory.initialSnapshotId >= 0) {
@@ -39931,7 +39617,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             try {
                                 // Try again with minimal batch size
                                 applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor,
-                                        status, large);
+                                        status, large, true);
 
                                 // Update structure properties
                                 structure.setCurrentFrame(storableTrajectory.initialSnapshotId);
@@ -43671,146 +43357,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + " from the workspace: " + rows.size() + " rows, gate sphere "
                 + prov.gateSphereIndex + ", modes " + prov.modes
                 + ", rederiveSha=" + prov.rederiveSha256);
-    }
-
-    private Promise<Void> loadAndProcessSingleNMAFile(File file, Structure structure, Tunnel storedActiveTunnel,
-            ModeExploration modeExpl, StorableNMAChart storableNMAChart, TunnelChartResult tunnelChartResult) {
-
-        LOG_NMA.info("Starting to load single NMA file for structure: " + structure.getName() + ", file: " + file.getAbsolutePath());
-
-        // ============ NEW: Capture workspace generation at start ============
-        final long capturedGeneration = computationRegistry.getCurrentGeneration();
-        LOG_NMA.debug("Captured workspace generation " + capturedGeneration + " for SNMV load: " + structure.getName());
-
-        return loadSingleNMAFileFromWsAsync(file, structure, storedActiveTunnel, modeExpl,
-                storableNMAChart.amplitudeSlider, tunnelChartResult, capturedGeneration, true) // Pass generation
-                .thenCompose(loadedDataset -> {
-                    // ============ NEW: Check generation before processing ============
-                    if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
-                        LOG_NMA.info("Skipping SNMV processing - workspace generation changed from "
-                                + capturedGeneration + " to " + computationRegistry.getCurrentGeneration()
-                                + " for structure: " + structure.getName());
-                        return Promises.success((NMADataset) null);
-                    }
-
-                    if (loadedDataset == null) {
-                        LOG_NMA.warn("Loaded dataset is null, creating empty dataset");
-                        NMADataset emptyDataset = new NMADataset();
-                        return Promises.success(emptyDataset);
-                    }
-
-                    // Validate dataset integrity with improved checks
-                    if (!validateDatasetIntegrity(loadedDataset, structure)) {
-                        LOG_NMA.warn("Dataset integrity check failed, attempting repair");
-                        repairDataset(loadedDataset, structure);
-
-                        // Re-validate after repair
-                        if (!validateDatasetIntegrity(loadedDataset, structure)) {
-                            LOG_NMA.warn("Dataset still has integrity issues after repair attempt");
-                        }
-                    }
-
-                    // Add final verification step
-                    verifyPropertiesAccessible(loadedDataset, structure);
-
-                    return Promises.success(loadedDataset);
-                })
-                .thenCompose(dataset -> {
-                    // ============ NEW: Check generation before setting dataset ============
-                    if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
-                        LOG_NMA.info("Skipping SNMV display - workspace generation changed from "
-                                + capturedGeneration + " to " + computationRegistry.getCurrentGeneration()
-                                + " for structure: " + structure.getName());
-                        return Promises.success((Void) null);
-                    }
-
-                    // ============ NEW: Handle null dataset from skipped processing ============
-                    if (dataset == null) {
-                        LOG_NMA.info("Dataset is null (likely due to generation change), skipping display");
-                        return Promises.success((Void) null);
-                    }
-
-                    LOG_NMA.info("Setting dataset with " + dataset.getDataItems().size()
-                            + " items for structure: " + structure.getName());
-
-                    // Apply dataset to view with explicit mode
-                    if (getSelectedStructure().equals(structure)) {
-                        setDataset(NMADataType.NMA, dataset);
-
-                        // Ensure the NoDataMessage is set back correctly to default
-                        setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
-
-                        // === NEW: Re-enable cursors after dataset is set ===
-                        enableSingleNMACursors();
-                    }
-
-                    // Force chart property configuration
-                    configureChartProperties(structure, dataset, storableNMAChart);
-
-                    // Ensure chart rendering is properly configured
-                    ensureChartRendering(structure);
-
-                    // Verify properties are accessible
-                    verifyPropertiesAccessible(dataset, structure);
-
-                    // Add our range validation before rendering
-                    addRangeValidationBeforeRendering(dataset, structure);
-
-                    // Add explicit chart refresh
-                    forceChartDisplayRefresh(structure, NMADataType.NMA);
-
-                    // Request chart update and repaint with multiple attempts
-                    return forceChartUpdateWithRetry(structure, NMADataType.NMA)
-                            .thenRun(() -> LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()));
-                })
-                .handle((result, ex) -> {
-                    // ============ NEW: Check generation in error handler too ============
-                    if (computationRegistry.getCurrentGeneration() != capturedGeneration) {
-                        LOG_NMA.info("Skipping SNMV error handling - workspace generation changed for: " + structure.getName());
-                        return null;
-                    }
-
-                    if (ex != null) {
-                        LOG_NMA.error("Error in loadAndProcessSingleNMAFile", ex);
-
-                        // Create a new empty dataset as fallback
-                        NMADataset emptyDataset = new NMADataset();
-                        setDataset(NMADataType.NMA, emptyDataset);
-
-                        // Show error dialog to user
-                        SwingUtilities.invokeLater(() -> {
-                            JOptionPane.showMessageDialog(null,
-                                    "Error loading chart data for structure: " + structure.getName()
-                                    + "\nFallback empty dataset has been created.",
-                                    "Loading Error",
-                                    JOptionPane.ERROR_MESSAGE);
-                        });
-                    } else {
-                        LOG_NMA.info("Successfully loaded and processed SingleNMA file for structure: "
-                                + structure.getName());
-
-                        // Small final SNMV update:
-                        LOG_NMA.info("Updating the loaded SingleNMA chart active mode(s) for structure: "
-                                + structure.getName());
-                        if (getActiveModeByStruct(structure) != null) {
-                            checkModeObjectSelectedForActiveModeByStructure(structure);
-                        } else if (getActiveCombinationByStruct(structure) != null) {
-                            checkModeObjectSelectedForCombinationByStructure(structure);
-                        } else {
-                            // Neither is active, ensure JList is clear
-                            NMATopComponent ntc = (NMATopComponent) WindowManager.getDefault().findTopComponent(NMATopComponent.UNIQUE_NAME);
-                            if (ntc != null) {
-                                JList<NMA> list = ntc.getTestListSel();
-                                if (list != null && list.getSelectedIndices().length > 0) {
-                                    LOG_NMA.debug("Workspace load: No active mode/combo for " + structure.getName() + ", clearing JList.");
-                                    list.clearSelection();
-                                }
-                            }
-                        }
-                    }
-
-                    return null;
-                });
     }
 
     // After setting the dataset but before chart rendering

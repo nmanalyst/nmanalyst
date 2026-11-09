@@ -20,11 +20,9 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
-import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.SwingUtilities;
@@ -286,100 +284,6 @@ public class EDTStructureModifier {
 
         LOG.info("Successfully applied trajectory modifications to structure "
                 + structure.getName() + ": final snapshot count: " + ap.getSnapshotCount());
-    }
-
-    /**
-     * Applies trajectory modifications in batches to avoid blocking the EDT for
-     * too long
-     *
-     * @param structure The structure to modify
-     * @param result The trajectory computation result to apply
-     * @param batchSize Number of snapshots to process in each batch
-     * @param progressCallback Optional callback for progress reporting
-     * @return A CompletableFuture that completes when all modifications are
-     * applied
-     */
-    public static CompletableFuture<Void> applyTrajectoryModificationsInBatches(
-            Structure structure, TrajectoryModificationResult result,
-            int batchSize, Consumer<Integer> progressCallback) {
-
-        CompletableFuture<Void> future = new CompletableFuture<>();
-        List<List<Vector3f>> snapshots = result.getSnapshots();
-        AtomicInteger processedCount = new AtomicInteger(0);
-
-        // Process initial setup on EDT
-        SwingUtilities.invokeLater(() -> {
-            try {
-                // Clear existing snapshots
-                AtomPositions ap = structure.getAtomPositions();
-                while (ap.getSnapshotCount() > 1) {
-                    if (ap.getSnapshotCount() == result.getMainIndex() + 1) {
-                        // the last snapshot is the main one, kept: the clearing ends here (it used to loop forever)
-                        break;
-                    }
-                    ap.removeSnapshot(ap.getSnapshotCount() - 1);
-                }
-
-                // Schedule batch processing
-                processBatch(structure, snapshots, 0, batchSize, processedCount,
-                        snapshots.size(), future, progressCallback);
-
-                // Update sources
-                if (result.getSources() != null) {
-                    structure.setSources(result.getSources());
-                }
-
-                // Remove initial snapshot if required
-                if (result.shouldRemoveInitialSnapshot() && ap.getSnapshotCount() > 1) {
-                    ap.removeSnapshot(0);
-                }
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
-
-        return future;
-    }
-
-    /**
-     * Process a batch of snapshots on the EDT
-     */
-    private static void processBatch(Structure structure, List<List<Vector3f>> snapshots,
-            int startIndex, int batchSize, AtomicInteger processed,
-            int total, CompletableFuture<Void> future,
-            Consumer<Integer> progressCallback) {
-
-        SwingUtilities.invokeLater(() -> {
-            try {
-                int endIndex = Math.min(startIndex + batchSize, snapshots.size());
-                AtomPositions ap = structure.getAtomPositions();
-
-                // Apply batch of snapshots
-                for (int i = startIndex; i < endIndex; i++) {
-                    ap.addSnapshot(snapshots.get(i));
-                    processed.incrementAndGet();
-
-                    // Report progress
-                    if (progressCallback != null) {
-                        int progress = (int) (100 * processed.get() / total);
-                        progressCallback.accept(progress);
-                    }
-                }
-
-                // Schedule next batch or complete
-                if (endIndex < snapshots.size()) {
-                    processBatch(structure, snapshots, endIndex, batchSize,
-                            processed, total, future, progressCallback);
-                } else {
-                    // Final tasks
-                    if (processed.get() == total) {
-                        future.complete(null);
-                    }
-                }
-            } catch (Exception e) {
-                future.completeExceptionally(e);
-            }
-        });
     }
 
     /**

@@ -194,7 +194,7 @@ public class SuggestBothDirectionsScoreTest {
     /** Without directional scores (a C-alpha ranking has none) the row is the one written before. */
     @Test
     public void aRankDumpRowWithoutDirectionsIsTheRowWrittenBefore() {
-        assertEquals(String.format("RANK_DUMP rank=%d mode=%d score=%.6e", 3, 12, 0.125),
+        assertEquals(String.format(java.util.Locale.ROOT, "RANK_DUMP rank=%d mode=%d score=%.6e", 3, 12, 0.125),
                 NMAController.rankDumpRow(3, 12, 0.125, null));
     }
 

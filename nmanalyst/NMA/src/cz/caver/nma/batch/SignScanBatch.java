@@ -46,7 +46,7 @@ import org.openide.util.RequestProcessor;
  * called by the CNMV's "Rank by Gate Opening" button and lives here to share
  * the sweep, the guards and the estimator call. This class
  * modifies no existing method — {@code computeCombineFromChart},
- * {@code computeCombine} and {@code compTrajectoryUnified} are untouched.</p>
+ * {@code computeCombine} (removed in B2c-3: it had no caller) and {@code compTrajectoryUnified} are untouched.</p>
  *
  * <h2>Why it replicates path (a) instead of calling it</h2>
  *
@@ -462,6 +462,8 @@ public final class SignScanBatch {
             controller.clearSphereComputationMaps();
 
             EDTStructureModifier.TrajectoryModificationResult result;
+            // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3)
+            controller.awaitMassPreload(null);
             structureController.lockStructureWrite(structure);
             try {
                 List<Float> phases = new ArrayList<>(signs.length);
@@ -858,6 +860,8 @@ public final class SignScanBatch {
             controller.clearSphereComputationMaps();
 
             EDTStructureModifier.TrajectoryModificationResult result;
+            // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3)
+            controller.awaitMassPreload(null);
             structureController.lockStructureWrite(structure);
             try {
                 // Fresh list every iteration: setPhases stores BY REFERENCE, so

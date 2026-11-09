@@ -284,7 +284,7 @@ public class SingleNMAChartExport {
 
                             // Log sphere to debug file immediately
                             if (debugWriter != null) {
-                                debugWriter.printf("Sphere[%d]: %.6f, %.6f, %.6f, %.6f (for mode %.0f)%n",
+                                debugWriter.printf(java.util.Locale.ROOT, "Sphere[%d]: %.6f, %.6f, %.6f, %.6f (for mode %.0f)%n",
                                         spheresRead.size() - 1, sphere.x, sphere.y, sphere.z, sphere.w, modeNumber);
                             }
                         } else {
@@ -354,7 +354,7 @@ public class SingleNMAChartExport {
 
                         // Log complete item details every 20 items to keep debug file size reasonable
                         if (debugWriter != null && validItemsAdded % 20 == 0) {
-                            debugWriter.printf("Added Item[%d]: Mode=%d, Sphere=[%.3f,%.3f,%.3f,%.3f], "
+                            debugWriter.printf(java.util.Locale.ROOT, "Added Item[%d]: Mode=%d, Sphere=[%.3f,%.3f,%.3f,%.3f], "
                                     + "Values: O=%.4f, R=%.4f, D=%.4f, F=%.4f%n",
                                     validItemsAdded, mode.getNumber(),
                                     sphere.x, sphere.y, sphere.z, sphere.w,
@@ -385,7 +385,7 @@ public class SingleNMAChartExport {
                 debugWriter.println("\n# Summary of all spheres read from file");
                 for (int i = 0; i < spheresRead.size(); i++) {
                     Vector4f sphere = spheresRead.get(i);
-                    debugWriter.printf("Sphere[%d]: %.6f, %.6f, %.6f, %.6f%n",
+                    debugWriter.printf(java.util.Locale.ROOT, "Sphere[%d]: %.6f, %.6f, %.6f, %.6f%n",
                             i, sphere.x, sphere.y, sphere.z, sphere.w);
                 }
             }
