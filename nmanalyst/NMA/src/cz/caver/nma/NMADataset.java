@@ -678,9 +678,9 @@ public class NMADataset extends DefaultMatrixDataset<NMADataItem> implements XYZ
 
                 LinkedHashMap<NMA, Double> map = null;
                 if (NMAController.getDefault().isSortingByAverageOverlap()) {
-                    map = NMAController.getDefault().getReturnSortedMapByStruct(NMAController.getDefault().getSelectedStructure());
+                    map = NMAController.getDefault().getRankingForShownSnmvChart(NMAController.getDefault().getSelectedStructure());
                 } else {
-                    map = NMAController.getDefault().getReturnSortedMapSingleModeMapByStruct(NMAController.getDefault().getSelectedStructure());
+                    map = NMAController.getDefault().getEnhancementForShownSnmvChart(NMAController.getDefault().getSelectedStructure());
                 }
 
                 if (order && map != null && getColumnKeyDataItem(prop1) instanceof NMA && getColumnKeyDataItem(prop2) instanceof NMA) {

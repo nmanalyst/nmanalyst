@@ -1,18 +1,34 @@
 package cz.caver.nma.workspace;
 
 import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Chain;
 import com.caversoft.tunnel.model.Tunnel;
+import cz.caver.nma.GateScanLookup;
+import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataItem;
 import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMADataset;
 import cz.caver.nma.computation.SafePoints;
+import cz.caver.nma.computation.SuggestionSettings;
+import cz.caver.nma.gui.SimpleDataItemNMALabelShape;
 import cz.caver.nma.gui.SingleNMATopComponent;
+import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
+import cz.caver.visualization.properties.PropertyValue_OLD;
+import java.awt.Graphics2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Vector4f;
@@ -21,6 +37,9 @@ import org.junit.AfterClass;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 /**
  * The SNMV window's "Computed for" label names the tunnel of the chart on screen, read from that chart's record (round
@@ -30,6 +49,9 @@ import static org.junit.Assert.assertEquals;
  * active, as a user does. The label must name the shown chart's tunnel each time, whatever order the structure's
  * explorations are kept in; follow a replaced chart without a refresh of the window; and name no tunnel when no chart is
  * shown. The window is the real one, allocated without its constructor, with the fields the label reads set.
+ * <p>
+ * B2c-3 (T39) adds the SNMV header's colours and order and the CNMV gate readouts: each is read over a shown chart,
+ * then the window's tunnel list makes another tunnel active and keeps the chart; each must read as before.
  *
  * @author Pierre Bedoucha
  */
@@ -103,7 +125,124 @@ public class ShownChartLabelTest {
         assertEquals(new ArrayList<String>(), failed);
     }
 
+    /**
+     * (B2c-3, T39) The SNMV header's colours and column order read the ranking of the chart on screen, its own tunnel's,
+     * not the active tunnel's: after the window's tunnel list makes another tunnel active and keeps the chart, the header
+     * over the chart is unchanged.
+     */
+    @Test
+    public void theSnmvHeaderReadsTheShownChartsRanking() throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest().prepare("header_p");
+        ChartContextTest.Prepared q = second(p);
+        // p's tunnel ranked by a Suggest (C-alpha only, quick); q's tunnel has no ranking
+        NetworkFixture.nma.setAmplitude2SliderValue(5f);
+        NetworkFixture.nma.setModeSliderValue(ChartStopTest.MODE_RANGE);
+        NetworkFixture.nma.testModeExploration(p.structure, false);
+        NetworkFixture.nma.suggestCompositionChartTunnelSecure(p.result, p.tunnel, new SuggestionSettings.Builder()
+                .algorithmMode(SuggestionSettings.AlgorithmMode.CALPHA_ONLY).build()).get(300, TimeUnit.SECONDS);
+        assertNotNull("p's tunnel is ranked", NetworkFixture.nma.getSuggestionResult(p.structure, p.tunnel.getInternalId()));
+        ChartStopTest.settle(ChartContextTest.snmv(p, 5f));
+        drain();
+        assertEquals("p's chart is on screen", p.tunnel.getInternalId(), shownTunnelId());
+        NetworkFixture.nma.setSorting(true);
+        NetworkFixture.nma.setSortingByAverageOverlap(true);
+        NetworkFixture.nma.setHeaderColorMode(NMAController.HeaderColorMode.AVG_OVERLAP);
+        String before = header();
+        assertTrue("the header over p's chart is ranked: " + before, before.endsWith(" ranked"));
+
+        switchTunnelKeepingChart(q.tunnel);
+        assertEquals("p's chart is still on screen", p.tunnel.getInternalId(), shownTunnelId());
+        assertEquals("the header over p's chart, with q's tunnel active", before, header());
+    }
+
+    /**
+     * (B2c-3, T39) The CNMV gate readouts of a column check the gate-scan table against the shown chart's own tunnel, not
+     * the active tunnel's: after the window's tunnel list makes another tunnel active and keeps the chart, a column's
+     * readout is unchanged.
+     */
+    @Test
+    public void theCnmvGateReadoutsReadTheShownChartsTunnel() throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest().prepare("gate_p");
+        ChartContextTest.Prepared q = second(p);
+        ChartStopTest.settle(ChartContextTest.cnmv(p, 5f));
+        drain();
+        IDataset<?> chart = NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+        assertTrue("p's CNMV is on screen", chart != null && !chart.getDataItems().isEmpty());
+        gateRanking(p);
+        NMACombination column = null;
+        for (Object o : chart.getDataItems()) {
+            NMACombination c = ((NMADataItem) o).getModeCombination();
+            if (c != null && GateScanLookup.resolve(c).hasRow()) {
+                column = c;
+                break;
+            }
+        }
+        assertNotNull("a column of p's chart has a gate row", column);
+        String before = readout(column);
+
+        switchTunnelKeepingChart(q.tunnel);
+        assertSame("p's CNMV is still on screen", chart, NetworkFixture.nma.getDataset(NMADataType.COMBINE));
+        assertEquals("the column's gate readout, with q's tunnel active", before, readout(column));
+    }
+
     // ---------------------------------------------------------------- the fixture
+
+    /** The window's tunnel list makes the tunnel active: the active tunnel changes, the chart on screen stays. */
+    private static void switchTunnelKeepingChart(Tunnel t) throws Exception {
+        NetworkFixture.nma.setUpdatingTunnelsFromUI(true);
+        try {
+            NetworkFixture.nma.setActiveTunnel(t, true);
+        } finally {
+            NetworkFixture.nma.setUpdatingTunnelsFromUI(false);
+        }
+        drain();
+    }
+
+    /** The shown SNMV chart's header: its column order (mode numbers) and each column header's fill colour. */
+    private static String header() {
+        NMADataset d = (NMADataset) NetworkFixture.nma.getDataset(NMADataType.NMA);
+        StringBuilder order = new StringBuilder("order");
+        StringBuilder colours = new StringBuilder(" colours");
+        boolean ranked = false;
+        for (PropertyValue_OLD key : d.getColumnKeys()) {
+            IDataItem_OLD item = d.getColumnKeyDataItem(key);
+            if (!(item instanceof NMA)) {
+                continue;
+            }
+            order.append(' ').append(((NMA) item).getNumber() + 1);
+            BufferedImage image = new BufferedImage(4, 8, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = image.createGraphics();
+            new SimpleDataItemNMALabelShape(item, new Rectangle2D.Double(0, 0, 4, 8), java.awt.Color.WHITE, false).drawImpl(g);
+            g.dispose();
+            int rgb = image.getRGB(2, 6) & 0xffffff;
+            ranked |= rgb != 0xf0f0f0;
+            colours.append(' ').append(Integer.toHexString(rgb));
+        }
+        return order + colours.toString() + (ranked ? " ranked" : " unranked");
+    }
+
+    /** The gate-scan readout of a column: its row's peak and window, or why there is none. */
+    private static String readout(NMACombination column) {
+        GateScanLookup.Result r = GateScanLookup.resolve(column);
+        return GateScanLookup.tableMatchesChart(column) + " " + (r.hasRow()
+                ? "row peak " + r.displayPeakCoeff() + " folded " + r.folded
+                : "none: " + r.unavailableReason);
+    }
+
+    /** The structure's gate ranking on its active tunnel and combination, with the mode panel's trajectory set. */
+    private static void gateRanking(ChartContextTest.Prepared p) throws Exception {
+        List<String> names = NetworkFixture.chosenChains(p.structure);
+        List<Chain> chains = p.structure.getChains().stream().filter(c -> names.contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+        NetworkFixture.nma.addActiveModeTrajectorySet(p.structure,
+                new ModeTrajectory.Builder(p.structure, null).chains(chains).amplitude(5f).build());
+        Class<?> batch = Class.forName("cz.caver.nma.batch.SignScanBatch");
+        Constructor<?> newRun = Class.forName("cz.caver.nma.batch.SignScanBatch$RankingRun").getDeclaredConstructor();
+        newRun.setAccessible(true);
+        LocaleWritersTest.declared(batch, "computeGateRanking").invoke(null, NetworkFixture.nma, p.structure, p.tunnel,
+                NetworkFixture.nma.getActiveCombinationByStruct(p.structure), null, newRun.newInstance());
+        assertNotNull("p's gate-scan table", NetworkFixture.nma.getGateScanTableByStruct(p.structure));
+    }
 
     /** The same structure and modes with a second tunnel: the case study's first 20 spheres, new objects. */
     private static ChartContextTest.Prepared second(ChartContextTest.Prepared p) {

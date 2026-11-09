@@ -1745,8 +1745,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         boolean chartReady = nmaController.getActiveTunnelByStruct(structure) != null
                 && (nmaController.getActiveCombinationByStruct(structure) != null || nmaController.getActiveModeByStruct(structure) != null)
                 && nmaController.getDataset(NMADataType.NMA) != null
-                && (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null
-                || nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure()) != null);
+                && (nmaController.getRankingForShownSnmvChart(nmaController.getSelectedStructure()) != null
+                || nmaController.getEnhancementForShownSnmvChart(nmaController.getSelectedStructure()) != null);
 
         columnOrderLabel.setEnabled(chartReady);
         columnOrderComboBox.setEnabled(chartReady);
@@ -1783,7 +1783,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (structure == null) {
             return false;
         }
-        return nmaController.getReturnSortedMapByStruct(structure) != null;
+        return nmaController.getRankingForShownSnmvChart(structure) != null;
     }
 
     private boolean isEnhanceAvailable() {
@@ -1791,7 +1791,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (structure == null) {
             return false;
         }
-        return nmaController.hasEnhancementResultForActiveContext(structure);
+        return nmaController.getEnhancementForShownSnmvChart(structure) != null;
     }
 
     private class ModeOptionRenderer extends javax.swing.DefaultListCellRenderer {

@@ -29277,6 +29277,62 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * structure is shown, when its items name no single tunnel, or when the chart was put on screen with no record
      * (B2c-2: the SNMV window's "Computed for" label reads it, not the structure's latest exploration).
      */
+    /**
+     * The record of the CNMV chart on screen when it is the structure's: the key it was shown with, found as the record
+     * whose cached dataset is the one on screen. Null when no CNMV chart of the structure is shown or none of its records
+     * names it (B2c-3, T39: the gate readouts check their table against this chart's tunnel, not the active one).
+     */
+    public TunnelChartResult getShownCnmvChartKey(Structure structure) {
+        IDataset<? extends IDataItem_OLD> shown = getDataset(NMADataType.COMBINE);
+        if (structure == null || shown == null || shown.getDataItems() == null || shown.getDataItems().isEmpty()
+                || !structure.equals(extractStructureFromDataset(shown))) {
+            return null;
+        }
+        Map<Integer, DisplayedChartRecord> records = displayedCnmvRecordByStructAndTunnel.get(structure);
+        if (records == null) {
+            return null;
+        }
+        for (DisplayedChartRecord record : records.values()) {
+            if (chartCacheManager.getCnmvDatasetsMap().get(record.key) == shown) {
+                return record.key;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The tunnel whose rankings the SNMV chart on screen is read with: its own (its record), or the active tunnel when
+     * no SNMV chart of the structure is shown (B2c-3, T39).
+     */
+    private Tunnel shownSnmvTunnelOrActive(Structure structure) {
+        TunnelChartResult shown = getShownSnmvChartKey(structure);
+        return shown != null && shown.getTunnel() != null ? shown.getTunnel() : getActiveTunnelByStruct(structure);
+    }
+
+    /**
+     * The Suggest ranking of the SNMV chart on screen (the header's "Avg overlap" colours, its order and legend): the
+     * shown chart's own tunnel's, not the active tunnel's (B2c-3, T39). Null when that tunnel has none.
+     */
+    public LinkedHashMap<NMA, Double> getRankingForShownSnmvChart(Structure structure) {
+        Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
+        SuggestionResult result = tunnel == null ? null : getSuggestionResult(structure, tunnel.getInternalId());
+        return result == null ? null : result.getRankedModesAsLinkedHashMap();
+    }
+
+    /**
+     * The enhancement ranking of the SNMV chart on screen (the header's "Enhance" colours and order): the shown chart's
+     * own tunnel's, for the active mode (B2c-3, T39). Null when there is none.
+     */
+    public LinkedHashMap<NMA, Double> getEnhancementForShownSnmvChart(Structure structure) {
+        Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
+        NMA activeMode = structure == null ? null : getActiveModeByStruct(structure);
+        if (tunnel == null || activeMode == null) {
+            return null;
+        }
+        EnhancementResult result = getEnhancementResult(structure, tunnel.getInternalId(), activeMode.getNumber());
+        return result == null ? null : result.getRankedModesAsLinkedHashMap();
+    }
+
     public TunnelChartResult getShownSnmvChartKey(Structure structure) {
         IDataset<? extends IDataItem_OLD> shown = getDataset(NMADataType.NMA);
         if (structure == null || shown == null || shown.getDataItems() == null || shown.getDataItems().isEmpty()
@@ -42106,6 +42162,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     removeActiveTrajectoryModes(structure);
                 } else if (reopened instanceof ShownTrajectory) {
                     setActiveTrajectoryModes(structure, reopenedLabels((ShownTrajectory) reopened, nmaResult));
+                } else if (reopened == null && (storableNMAResultsAndActiveModes.nmaTrajectories == null
+                        || storableNMAResultsAndActiveModes.nmaTrajectories.get(storableStructureEntry.getKey()) == null)) {
+                    // the workspace saved no trajectory for the structure: none is shown, so its labels name none, not
+                    // the restored selection (B2c-3, T39)
+                    removeActiveTrajectoryModes(structure);
                 }
             }
 

@@ -1,12 +1,21 @@
 package cz.caver.nma.gui.fluctuation;
 
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Chain;
+import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.NMACombinationEvent;
+import cz.caver.nma.NMAController;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.gui.GUIState;
+import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
@@ -28,6 +37,9 @@ import org.junit.Test;
  * public entry points that write the slider, see {@link FluctuationTopComponentFixture}. Each test
  * moves the range from [7, 20] to [40, 60] (wholly to the right), except the last, which covers the
  * moves that always worked.
+ * <p>
+ * B2c-3 (T39) adds the window's texts: its title names the structure the panel draws, the chart's title names none
+ * once no curve is drawn, and the comparative title names each structure with its own modes.
  */
 public class FluctuationTopComponentSliderWriteTest {
 
@@ -52,6 +64,136 @@ public class FluctuationTopComponentSliderWriteTest {
     @After
     public void leaveTheSharedControllersAsTheyWere() throws Exception {
         fixture.dispose();
+    }
+
+    // ---- B2c-3 (T39): the texts that describe the curves name the curves' own structure and modes ----
+
+    /** F1: with two structures selected the panel draws the previous one; the window's title names the one drawn. */
+    @Test
+    public void theWindowTitleNamesTheStructureDrawn() throws Exception {
+        List<Structure> both = named(fixture.structure, fixture.addSecondStructure(7, 20));
+        Structure a = both.get(0);
+        Structure b = both.get(1);
+        FluctuationPanel panel = panel();
+        select(b);
+        FluctuationTopComponentFixture.onEventThread(() -> {
+            recompute(panel);
+            fixture.component.refresh();
+        });
+        FluctuationTopComponentFixture.controller.setPreviousStructure(a);
+        select(a, b);
+        FluctuationTopComponentFixture.onEventThread(() -> {
+            recompute(panel);
+            fixture.component.refresh();
+        });
+        FluctuationTopComponentFixture.flush();
+        assertEquals("the panel draws the previous structure", a, panel.getCurrentlyDisplayedStructure());
+        assertTrue("the window's title names the structure drawn: " + fixture.component.getName(),
+                fixture.component.getName().endsWith("(" + a.getName() + ")"));
+    }
+
+    /** F2: once no curve is drawn, the chart's title names no structure (it kept the last one's). */
+    @Test
+    public void theChartTitleNamesNoStructureOnceNoneIsDrawn() throws Exception {
+        Structure a = named(fixture.structure).get(0);
+        fluctuations(a);
+        FluctuationPanel panel = panel();
+        FluctuationTopComponentFixture.onEventThread(() -> recompute(panel));
+        String drawn = title(panel);
+        assertTrue("a's curve is titled with a: " + drawn, drawn.startsWith(a.getName()));
+        select();
+        FluctuationTopComponentFixture.onEventThread(() -> recompute(panel));
+        String none = title(panel);
+        assertTrue("with no curve drawn the title names no structure: " + none, !none.contains(a.getName()));
+    }
+
+    /** F3: the comparative title names each structure with its own modes (it gave one structure's for all). */
+    @Test
+    public void theComparativeTitleNamesEachStructuresOwnModes() throws Exception {
+        List<Structure> both = named(fixture.structure, fixture.addSecondStructure(7, 12));
+        Structure a = both.get(0);
+        Structure b = both.get(1);
+        fluctuations(a);
+        fluctuations(b);
+        complete(a);
+        complete(b);
+        fixture.setComparativeMode(true);
+        FluctuationTopComponentFixture.controller.setPreviousStructure(a);
+        select(a, b);
+        FluctuationPanel panel = panel();
+        String modesA = modes(panel, a);
+        String modesB = modes(panel, b);
+        assertTrue("the two structures' modes differ: " + modesA + " and " + modesB, !modesA.equals(modesB));
+        FluctuationTopComponentFixture.onEventThread(() -> recompute(panel));
+        String title = title(panel);
+        assertTrue("the comparative title names a with its modes: " + title, title.contains(a.getName() + " Mode(s): " + modesA));
+        assertTrue("the comparative title names b with its modes: " + title, title.contains(b.getName() + " Mode(s): " + modesB));
+    }
+
+    private static List<Structure> named(Structure... structures) {
+        List<Structure> named = new ArrayList<>();
+        for (Structure s : structures) {
+            s.setName("fluct_" + s.getId());
+            named.add(s);
+        }
+        return named;
+    }
+
+    /** Exactly these structures selected (the active structures), in this order. */
+    private static void select(Structure... structures) {
+        FluctuationTopComponentFixture.structureController.getActiveStructures().clear();
+        for (Structure s : structures) {
+            FluctuationTopComponentFixture.structureController.getActiveStructures().add(s);
+        }
+    }
+
+    /** Raw fluctuations for every mode of the structure: one residue each, so every active mode has data. */
+    private static void fluctuations(Structure s) {
+        for (NMA mode : FluctuationTopComponentFixture.controller.getLatestCompletedNMAResultByStructure(s).get().getNMAs().getNMAList()) {
+            Residue residue = new Residue();
+            residue.setChain(new Chain());
+            Map<Residue, Double> perResidue = new HashMap<>();
+            perResidue.put(residue, 1.0);
+            FluctuationTopComponentFixture.controller.getFluctMapRawByMode(s).put(mode, perResidue);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void complete(Structure s) throws Exception {
+        Field f = NMAController.class.getDeclaredField("fluctuationsComputationComplete");
+        f.setAccessible(true);
+        ((Map<Structure, Boolean>) f.get(FluctuationTopComponentFixture.controller)).put(s, Boolean.TRUE);
+    }
+
+    private FluctuationPanel panel() throws Exception {
+        Field f = FluctuationTopComponent.class.getDeclaredField("fluctuationPanel1");
+        f.setAccessible(true);
+        return (FluctuationPanel) f.get(fixture.component);
+    }
+
+    /**
+     * The panel's recompute, run now (recomputeDataset debounces it on a Swing timer); the fixture's curves have no real
+     * residues to draw, so a failure after the title is let go.
+     */
+    private static void recompute(FluctuationPanel panel) throws Exception {
+        Method m = FluctuationPanel.class.getDeclaredMethod("recomputeDatasetWithLock", Boolean.class);
+        m.setAccessible(true);
+        try {
+            m.invoke(panel, Boolean.TRUE);
+        } catch (java.lang.reflect.InvocationTargetException noResiduesToDraw) {
+            // the title is set before the curves are built
+        }
+    }
+
+    private static String title(FluctuationPanel panel) {
+        return panel.getChart() == null || panel.getChart().getTitle() == null ? "" : panel.getChart().getTitle().getText();
+    }
+
+    /** The structure's active modes as the panel writes them in a title. */
+    private static String modes(FluctuationPanel panel, Structure s) throws Exception {
+        Method m = FluctuationPanel.class.getDeclaredMethod("getActiveModeStringBuider", Structure.class, StringBuilder.class);
+        m.setAccessible(true);
+        return m.invoke(panel, s, new StringBuilder()).toString();
     }
 
     private void assertShows(String step, int lower, int upper) {

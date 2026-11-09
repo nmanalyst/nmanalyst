@@ -5,6 +5,7 @@ import com.caversoft.structure.primary.Atom;
 import cz.caver.nma.NMAConfiguration;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.ModeTrajectory;
+import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import java.io.ByteArrayOutputStream;
@@ -446,6 +447,53 @@ public class TrajectoryReopenRecordTest {
     @Test
     public void bNoStructureSelectedReopensAsShown() throws Exception {
         reopensAsShown("b", TrajectoryReopenRecordTest::signedPanel, TrajectoryReopenRecordTest::noPanelStructure, "7,-8");
+    }
+
+    /**
+     * (B2c-3, T39) A workspace saved with mode 7 selected and no trajectory ever computed: on reopen no trajectory is
+     * shown, so the NMA window's trajectory tooltip ("Active mode(s) for the current trajectory") names no mode. B2c-2
+     * inferred it named the restored selection.
+     */
+    @Test
+    public void hNoTrajectorySavedNamesNoTrajectoryModes() throws Exception {
+        Saved saved = showAndSave("h", (s, result) -> nma.setActiveModeByStruct(s, NetworkFixture.mode(result, 7), false), null);
+        assertNull("no trajectory shown before the save", saved.shown.labels);
+        RoundTrip.clearSession();
+        RoundTrip.asAFreshStart();
+        RoundTrip.isolate();
+        RoundTrip.structures.addStructureListener(nma);
+        RoundTrip.workspace.addWorkspaceListener(nma);
+        RoundTrip.workspace.addWorkspaceDataListener(nma);
+        RoundTrip.workspace.addWorkspaceStateListener(nma);
+        int restores = lines(RESTORED);
+        boolean loaded;
+        try {
+            ExecutorService loader = Executors.newSingleThreadExecutor();
+            try {
+                loaded = loader.submit(() -> RoundTrip.workspace.load(saved.cws)).get(600, TimeUnit.SECONDS);
+            } finally {
+                loader.shutdown();
+            }
+        } finally {
+            RoundTrip.structures.removeStructureListener(nma);
+            RoundTrip.workspace.removeWorkspaceListener(nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(nma);
+            RoundTrip.workspace.removeWorkspaceStateListener(nma);
+        }
+        assertTrue("the workspace loaded", loaded);
+        // the load's last screen step restores the selection and the labels
+        waitForLines(RESTORED, restores + 1);
+        waitForWorkers();
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+        });
+        Structure again = RoundTrip.structure(saved.name);
+        assertNotNull("the structure came back", again);
+        NMA active = nma.getActiveModeByStruct(again);
+        record("h reopened: frames=" + again.getSnapshotCount() + " labels=[" + nma.getActiveTrajectoryModes(again)
+                + "] active mode=" + (active == null ? "none" : String.valueOf(active.getNumber() + 1)));
+        assertEquals("no trajectory shown", 1, again.getSnapshotCount());
+        assertEquals("the selection is restored", 7, active == null ? -1 : active.getNumber() + 1);
+        assertNull("the tooltip names no trajectory's modes", nma.getActiveTrajectoryModes(again));
     }
 
     /** What a reopen that shows no trajectory leaves: one frame, no labels, a line saying why, the phases kept. */

@@ -230,6 +230,17 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             setGUIEnabled(true);
         });
 
+        // the window's title names the structure the panel draws, when the panel's record of it changes (B2c-3, T39)
+        fluctuationPanel1.addPropertyChangeListener("displayedStructure", evt -> {
+            Structure drawn = (Structure) evt.getNewValue();
+            if (drawn != null) {
+                lastPlottedStructure = drawn;
+                setWindowTitle(drawn.getName());
+            } else {
+                setWindowTitle(null);
+            }
+        });
+
         modeRangeLowerSpinner.setModel(new SpinnerNumberModel(7, 7, 106, 1));
         modeRangeUpperSpinner.setModel(new SpinnerNumberModel(33, 7, 106, 1));
 
@@ -775,6 +786,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
                 }
             }
 
+            // the structure the panel draws (its record), not the selection's guess: with several selected the panel
+            // draws the previous structure (B2c-3, T39)
+            Structure drawn = fluctuationPanel1.getCurrentlyDisplayedStructure();
+            if (drawn != null) {
+                structure = drawn;
+            }
             if (structure != null) {
                 lastPlottedStructure = structure;
                 setWindowTitle(structure.getName());
@@ -819,6 +836,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             if (candidates != null && !candidates.isEmpty()) {
                 structure = findStructureWithActiveSeries(candidates);
             }
+        }
+        // the structure the panel draws (its record), not the selection's guess: with several selected the panel
+        // draws the previous structure (B2c-3, T39)
+        Structure drawn = fluctuationPanel1.getCurrentlyDisplayedStructure();
+        if (drawn != null) {
+            structure = drawn;
         }
         if (structure == null) {
             return;

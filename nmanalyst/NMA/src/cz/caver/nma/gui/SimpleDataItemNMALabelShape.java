@@ -30,10 +30,10 @@ public class SimpleDataItemNMALabelShape extends RectangularDataItemShape {
         LinkedHashMap<NMA, Double> map = null;
         switch (nmaController.getHeaderColorMode()) {
             case AVG_OVERLAP:
-                map = nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure());
+                map = nmaController.getRankingForShownSnmvChart(nmaController.getSelectedStructure());
                 break;
             case ENHANCE:
-                map = nmaController.getReturnSortedMapSingleModeMapByStruct(nmaController.getSelectedStructure());
+                map = nmaController.getEnhancementForShownSnmvChart(nmaController.getSelectedStructure());
                 break;
             case NONE:
             default:

@@ -242,7 +242,7 @@ public class SingleNMAPlot extends MatrixPlot implements DatasetEventListener {
      */
     private void drawPropertyLegendSafely(Graphics2D g2d, Rectangle2D legend, NMADataset datasetNMA) {
         try {
-            if (nmaController.getReturnSortedMapByStruct(nmaController.getSelectedStructure()) != null) {
+            if (nmaController.getRankingForShownSnmvChart(nmaController.getSelectedStructure()) != null) {
                 QuantitativeProperty_OLD<IDataItem_OLD> property
                         = (QuantitativeProperty_OLD<IDataItem_OLD>) PropertyController_OLD.getDefault().getProperty(NMAPropertyID.NMA_RANK);
 

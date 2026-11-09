@@ -751,11 +751,23 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
     }
 
+    /**
+     * The chart's title when a recompute draws no curve: plain, naming no structure and no modes (B2c-3, T39: an early
+     * exit cleared the curves and kept the last structure's title).
+     */
+    private void clearTitleForNoCurve() {
+        if (getChart() != null) {
+            getChart().setTitle("Fluctuations");
+        }
+    }
+
     private void recomputeDatasetInternal(Boolean isActiveModeChanged) {
         Structure structure = getActiveStructure();
 
-        // Track which structure is being displayed
+        // Track which structure is being displayed; the window's title follows it (B2c-3, T39)
+        Structure previouslyDisplayed = this.currentlyDisplayedStructure;
         this.currentlyDisplayedStructure = structure;
+        firePropertyChange("displayedStructure", previouslyDisplayed, structure);
 
         // ============ NEW: Wait for fluctuations if they're being computed ============
         if (structure != null && controller.isFluctuationComputationInProgress(structure)) {
@@ -800,6 +812,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                     MyXYPlot plot = (MyXYPlot) getChart().getPlot();
                     plot.setDataset(null);
+                    clearTitleForNoCurve();
                     plot.isNoMessageDrawn = true;
                     return;
                 }
@@ -827,6 +840,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             LOG_FLUCTS.warn("No active structure found when recomputing Fluctuations dataset");
 
             plot.setDataset(null);
+            clearTitleForNoCurve();
             plot.isNoMessageDrawn = true;
 
             return;
@@ -847,12 +861,14 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (isWorkspaceLoading) {
                 LOG_FLUCTS.debug("Fluctuations not ready during workspace loading - deferring dataset computation");
                 plot.setDataset(null);
+                clearTitleForNoCurve();
                 plot.isNoMessageDrawn = true;
                 return;
             }
 
             // Normal case - show message
             plot.setDataset(null);
+            clearTitleForNoCurve();
             plot.isNoMessageDrawn = true;
             return;
         }
@@ -907,12 +923,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
                 StringBuilder sb = new StringBuilder("Comparative:");
 
+                // each structure with its own modes, as its curve is drawn (B2c-3, T39: one structure's modes for all)
+                String separator = " ";
                 for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
-                    sb.append(" ").append(struct.getName());
-                    sb.append(", ");
+                    sb.append(separator).append(struct.getName()).append(" Mode(s): ");
+                    sb = getActiveModeStringBuider(struct, sb);
+                    separator = ", ";
                 }
-                sb.append(" Mode(s): ");
-                sb = getActiveModeStringBuider(structure, sb);
                 sb.trimToSize();
                 // set the chart title
                 if (getChart() != null) {
@@ -987,12 +1004,13 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Set xAxis label to AlignmentID
                 plot.getDomainAxis().setLabel("Residue ID");
 
+                // each structure with its own modes, as its curve is drawn (B2c-3, T39: one structure's modes for all)
+                String separator = " ";
                 for (Structure struct : allComputedStructureList) {
-                    sb.append(" ").append(struct.getName());
-                    sb.append(", ");
+                    sb.append(separator).append(struct.getName()).append(" Mode(s): ");
+                    sb = getActiveModeStringBuider(struct, sb);
+                    separator = ", ";
                 }
-                sb.append(" Mode(s): ");
-                sb = getActiveModeStringBuider(selectedStructSet.iterator().next(), sb);
                 sb.trimToSize();
                 // set the chart title
                 if (getChart() != null) {
