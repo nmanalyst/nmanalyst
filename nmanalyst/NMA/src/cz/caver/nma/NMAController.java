@@ -621,7 +621,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** Per-structure, keyed by mode selection AND chain list; see {@link #getFluctuationsByStruct}. */
     private final Map<Structure, Map<FluctuationCacheKey, Map<Residue, Double>>> fluctMapDisplayCache = new ConcurrentHashMap<>();
 
-    private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new HashMap<>();
+    // written by the charts', the Suggest's and the overlay's steps on their own threads and read by others: a
+    // concurrent map (B2c-2 CONTINUE, finding 3), which holds no null structure
+    private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new ConcurrentHashMap<>();
     private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
 
     private final ConcurrentHashMap<Structure, Boolean> isStructAlternateMap = new ConcurrentHashMap<>();
@@ -6556,6 +6558,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             ModeTrajectory modeTraj,
             Tunnel tunnel,
             CancellationToken token) throws IOException, IncompleteDataException {
+        return computeSuggestOverlapTunnel(allModes, calphaTunnelAtomList, floatList, modeTraj, tunnel, token, null);
+    }
+
+    /**
+     * As above, its context built from the given sphere atoms: the Suggest's own copy, when it runs after the
+     * Suggest's step on the shared maps has ended (B2c-2 CONTINUE, finding 1); null for the shared map, read inside
+     * the caller's step.
+     */
+    public LinkedHashMap<NMA, Double> computeSuggestOverlapTunnel(
+            List<NMA> allModes,
+            List<Atom> calphaTunnelAtomList,
+            List<Float> floatList,
+            ModeTrajectory modeTraj,
+            Tunnel tunnel,
+            CancellationToken token,
+            Map<Vector4f, ? extends List<Atom>> stepSphereAtoms) throws IOException, IncompleteDataException {
 
         if (allModes == null || allModes.isEmpty()) {
             LOG_NMA.warn("computeSuggestOverlapTunnel: No modes provided");
@@ -6582,8 +6600,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return new LinkedHashMap<>();
         }
 
+        Map<Vector4f, ? extends List<Atom>> sphereAtoms = stepSphereAtoms != null ? stepSphereAtoms : getSphereAtomMap();
         OverlapComputationContext context = buildOverlapComputationContext(
-                getSphereAtomMap(),
+                sphereAtoms,
                 spheres,
                 modeTraj.getChains(),
                 snapshotId,
@@ -9063,9 +9082,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             modeTraj.getChains(),
                                             tunnelSnapshotId,
                                             token);
-                                    // released before Tier 1, which waits for its workers: Tier 2's context, read
-                                    // later, is outside the step (B2c-2's report)
+                                    // released before Tier 1, which waits for its workers: Tier 2's context and the Tier 3
+                                    // fallbacks, built later, read the step's own copy (newSphereAtomMap), not the shared
+                                    // maps a chart step may have rewritten since (B2c-2 CONTINUE, finding 1)
                                     releaseSphereMapsIfHeld();
+                                    // a test may hold the Suggest here, after its step on the maps
+                                    SafePoints.pass("suggest.tier1", structure.getName());
 
                                     // Tier 1 viability: can the Cα-only scan produce a usable ranking at all?
                                     // This is deliberately NOT the Cα-to-all-atom ratio. That ratio is ~1/8 at
@@ -9122,7 +9144,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                 coeffArrayInit,
                                                 modeTraj,
                                                 tunnel,
-                                                token);
+                                                token,
+                                                newSphereAtomMap);
                                         computationTier = SuggestionResult.Tier.FULL_SC;
 
                                         if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
@@ -9222,7 +9245,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                 65, "Tier 2: Refining " + tier2ModeIndices.size() + " modes");
 
                                         OverlapComputationContext fullContext = buildOverlapComputationContext(
-                                                getSphereAtomMap(),
+                                                newSphereAtomMap,
                                                 spheres,
                                                 modeTraj.getChains(),
                                                 tunnelSnapshotId,
@@ -9311,7 +9334,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                         coeffArrayInit,
                                                         modeTraj,
                                                         tunnel,
-                                                        token);
+                                                        token,
+                                                        newSphereAtomMap);
                                                 computationTier = SuggestionResult.Tier.FULL_SC;
 
                                                 if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
@@ -10613,10 +10637,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return null;
             }
 
+            // the masses its items' fluctuations need, waited for before the maps' lock, never inside it (finding 5)
+            waitForMassesBeforeMapsStep(struct, null);
+            // the shared sphere maps, from their clear to the items' last read: one step under the maps' lock, with no
+            // wait inside, so no chart step or frame rewrites them between (B2c-2 CONTINUE, finding 2); released in
+            // the finally below
+            sphereMapsLock.lock();
             // Clear shared maps before use (same as CNMV loop fix)
             clearSphereComputationMaps();
 
             ArrayList<Vector4f> sphereVecList = compSphereVecLocal(tunnel, tempTunnelAtomMap, snapMap, false);
+            // a test may hold the overlay here, between its write of the maps and its items' reads
+            SafePoints.pass("overlay.maps", struct.getName());
 
             // ============ Get reference spheres ============
             TunnelSnapshot refSnapshot = tunnel.getTunnelSnapshotById(refSnapshotId);
@@ -10651,6 +10683,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } catch (Exception ex) {
             LOG_NMA.error("Combo overlay computation error: " + ex.getMessage(), ex);
             return null;
+        } finally {
+            // the overlay's step on the maps ends here, however it ends
+            releaseSphereMapsIfHeld();
         }
     }
 
@@ -11141,7 +11176,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
                             // the shared sphere maps, from their clear below to the overlaps' last read: one chart's
                             // step at a time (an SNMV mode waits, or this combination waits for it); released at the
-                            // combination's end, or by run()'s finally
+                            // combination's end, or by run()'s finally. The masses its first fluctuation computation
+                            // needs are waited for before, never inside (B2c-2 CONTINUE, finding 5)
+                            waitForMassesBeforeMapsStep(struct, handle.getToken());
                             if (!lockSphereMaps(handle.getToken())) {
                                 return false;
                             }
@@ -15577,6 +15614,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // the mode's step, from its snapshot rebuild and compSphereVecLocal's write of the shared sphere maps to the
             // overlaps' last read below: one chart's step at a time (a CNMV combination waits, or this mode waits for it)
+            // the masses its first fluctuation computation needs, waited for before the maps' lock (finding 5)
+            waitForMassesBeforeMapsStep(structure, token);
             mapsLocked = lockSphereMaps(token);
             if (!mapsLocked) {
                 return results;
@@ -21194,7 +21233,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             } else {
                 LOG_NMA.warn("compSphereVecLocal: tunnel.getStructure() is null — "
                         + "falling back to getSelectedStructure()");
-                sphereResidueMapByStruct.put(getSelectedStructure(), sphereResidueMapByStructTemp);
+                Structure residueMapStructure = getSelectedStructure();
+                if (residueMapStructure != null) {
+                    sphereResidueMapByStruct.put(residueMapStructure, sphereResidueMapByStructTemp);
+                }
             }
         }
 
@@ -22490,7 +22532,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } else {
             LOG_NMA.warn("compSphereVecLocal: tunnel.getStructure() is null — "
                     + "falling back to getSelectedStructure()");
-            sphereResidueMapByStruct.put(getSelectedStructure(), sphereResidueMapByStructTemp);
+            Structure residueMapStructure = getSelectedStructure();
+            if (residueMapStructure != null) {
+                sphereResidueMapByStruct.put(residueMapStructure, sphereResidueMapByStructTemp);
+            }
         }
 
         return newSphereList;
@@ -28261,7 +28306,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public Map<Vector4f, Set<Residue>> getSphereResidueMap(Structure struct) {
-        return sphereResidueMapByStruct.get(struct);
+        return struct == null ? null : sphereResidueMapByStruct.get(struct);
     }
 
     public Map<Atom, Vector3f> getSphereDispMap() {
@@ -29689,7 +29734,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        List<Atom> sphereAtoms = sphereAtomMap.get(sphere);
+        // the sphere's atoms copied under the shared maps' lock, taken only if it is free at once: the screen thread
+        // never waits for a chart's step, and while one holds the maps the click selects nothing (B2c-2 CONTINUE,
+        // finding 2)
+        List<Atom> sphereAtoms;
+        if (!sphereMapsLock.tryLock()) {
+            LOG_NMA.info("Sphere " + sphereId + ": the sphere maps are in use by a computation; no residues selected");
+            return;
+        }
+        try {
+            List<Atom> inMap = sphereAtomMap.get(sphere);
+            sphereAtoms = inMap == null ? null : new ArrayList<>(inMap);
+        } finally {
+            sphereMapsLock.unlock();
+        }
         if (sphereAtoms == null || sphereAtoms.isEmpty()) {
             LOG_NMA.debug("Sphere " + sphereId + " contains no atoms");
             return;
@@ -31627,7 +31685,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         clearAllEnhancementResults(removedStructure);
 
         returnSortedMapSingleModeByStruct.remove(removedStructure);
-        sphereResidueMapByStruct.remove(removedStructure);
+        if (removedStructure != null) {
+            sphereResidueMapByStruct.remove(removedStructure);
+        }
         nmaCombinationMapByStruct.remove(removedStructure);
 
         LOG_NMA.info("Structure " + removedStructure.getName() + " removed - clearing all cached data");
@@ -31672,8 +31732,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         myMassValuesMapByStruct.keySet().removeIf(k -> k.equals(struct));
-        if (sphereResidueMapByStruct != null && !sphereResidueMapByStruct.isEmpty()
-                && !sphereResidueMapByStruct.containsKey(null)) {
+        if (sphereResidueMapByStruct != null && !sphereResidueMapByStruct.isEmpty()) {
             sphereResidueMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
         voronoiColorMap.keySet().removeIf(k -> k.equals(struct));
@@ -35449,8 +35508,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         waitForMassDataLoaded(structure, null);
     }
 
+    /**
+     * The masses a step on the shared sphere maps needs for its first fluctuation computation (a structure with no
+     * fluctuations yet), waited for before the step takes the maps' lock, never inside it (B2c-2 CONTINUE, finding
+     * 5): inside the step that computation then finds them loaded and does not wait.
+     */
+    private void waitForMassesBeforeMapsStep(Structure structure, CancellationToken token) {
+        Map<NMA, Map<Residue, Double>> raw = fluctMapRawByMode.get(structure);
+        if (raw == null || raw.isEmpty()) {
+            waitForMassDataLoaded(structure, token);
+        }
+    }
+
     /** waitForMassDataLoaded with the token of its run, checked at each turn of its waits. */
     private void waitForMassDataLoaded(Structure structure, CancellationToken token) {
+        // a test may hold the wait here, as a long one
+        SafePoints.pass("masses.wait", structure.getName());
         int maxRetries = 3;
         long retryDelay = 3000; // 3 seconds
         long timeout = calculateTimeout(structure);

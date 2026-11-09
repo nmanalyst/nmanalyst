@@ -27,12 +27,14 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
+import javax.swing.SwingUtilities;
 import net.tascalate.concurrent.Promise;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -56,6 +58,10 @@ import static org.junit.Assert.assertTrue;
  * chart goes on, and both results are compared with their runs alone: the other path's on B before, the chart's on A
  * itself after, its cached chart dropped first. A's own run, not another structure's: the CNMV sums a column's modes in
  * the HashMap order of their internal ids, so two structures' charts of one request can differ in their last bits.
+ * <p>
+ * B2c-2 CONTINUE adds the maps' last gaps: the Suggest's reads after its step (i), the CNMV overlay's step from its clear
+ * to its last read (j), a click on a sphere on the screen thread (k), and a chart's wait for its masses before its step
+ * (l).
  *
  * @author Pierre Bedoucha
  */
@@ -132,11 +138,218 @@ public class SphereMapsUsersTest {
         beside(true, "suggest");
     }
 
+    /**
+     * (B2c-2 CONTINUE, finding 1) B's Suggest ranking (AUTOMATIC), held after its step on the maps while A's CNMV
+     * rewrites them, builds its Tier 2 context, or its Tier 3 fallback's, from its own step's copy: its scores equal its
+     * own run alone.
+     */
+    @Test
+    public void iSuggestAfterItsStepReadsItsOwnMaps() throws Exception {
+        only("su");
+        ChartContextTest.Prepared b = prepare("maps_su_b");
+        String alone = runOther("suggest-automatic", b, null);
+        assertEquals("B's Suggest, run twice alone, gives one result", alone, runOther("suggest-automatic", b, null));
+        ChartContextTest.Prepared a = prepare("maps_su_a");
+        SafePoints.Hold held = SafePoints.hold("suggest.tier1", b.structure.getName());
+        Future<String> other;
+        try {
+            other = OTHER.submit(() -> runOther("suggest-automatic", b, null));
+            assertTrue("B's Suggest ended its step on the maps", held.awaitReached(300));
+            // A alone selected again (both unselected first: the headless renderer cannot unselect one of two), then
+            // A's CNMV writes the maps' keys, which B's tunnel shares
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(a.structure);
+            ChartStopTest.settle(ChartContextTest.cnmv(a, 5f));
+            ChartStopTest.waitForCharts();
+        } finally {
+            held.release();
+            // one structure selected for the close (the headless renderer cannot unselect one of two)
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(a.structure);
+        }
+        assertEquals("B's Suggest, A's CNMV run after its step on the maps, against its run alone", alone,
+                other.get(300, TimeUnit.SECONDS));
+    }
+
+    /**
+     * (finding 2) B's CNMV overlay, held between its write of the maps and its items' reads while A's CNMV takes its
+     * step, holds the maps from its clear to its last read: its items, and A's chart, equal their runs alone.
+     */
+    @Test
+    public void jOverlayHoldsTheMapsFromItsClearToItsLastRead() throws Exception {
+        only("ov");
+        ChartContextTest.Prepared b = prepare("maps_ov_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        // A prepared before B's column is selected: a change of a combination resets the CNMV column selection, which
+        // the overlay's signs come from. B is then the selected structure again: the overlay rebuilds its combination
+        // with the selected structure's exploration
+        ChartContextTest.Prepared a = prepare("maps_ov_a");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        columnSelected(b);
+        List<String> overlayAlone = overlayRows(b);
+        assertEquals("B's overlay, run twice alone, gives one result", overlayAlone, overlayRows(b));
+        SafePoints.Hold overlayHeld = SafePoints.hold("overlay.maps", b.structure.getName());
+        SafePoints.Hold chartHeld = SafePoints.hold("fluctuations.compute", a.structure.getName());
+        Future<List<String>> other = OTHER.submit(() -> overlayRows(b));
+        Promise<?> chart = null;
+        List<String> overlayBeside;
+        try {
+            assertTrue("B's overlay wrote the maps", overlayHeld.awaitReached(300));
+            chart = ChartContextTest.cnmv(a, 5f);
+            // A's step has written the maps and is held inside it, or it waits for the maps' lock
+            long end = System.currentTimeMillis() + 120_000;
+            while (!chartHeld.awaitReached(0) && !lockWaitedFor() && System.currentTimeMillis() < end) {
+                Thread.sleep(20);
+            }
+            overlayHeld.release();
+            overlayBeside = other.get(300, TimeUnit.SECONDS);
+        } finally {
+            overlayHeld.release();
+            chartHeld.release();
+        }
+        ChartStopTest.settle(chart);
+        ChartStopTest.waitForCharts();
+        List<String> rowsBeside = chartRows(a.structure, true);
+        dropCachedCharts(a.structure);
+        ChartStopTest.settle(ChartContextTest.cnmv(a, 5f));
+        List<String> rowsAlone = chartRows(a.structure, true);
+        List<String> failed = new ArrayList<>();
+        if (!overlayAlone.equals(overlayBeside)) {
+            printDifference("ovl", overlayAlone, overlayBeside);
+            failed.add("B's overlay differs from its run alone (" + overlayBeside.size() + " items against "
+                    + overlayAlone.size() + ")");
+        }
+        if (rowsAlone.isEmpty() || !rowsAlone.equals(rowsBeside)) {
+            printDifference("ov", rowsAlone, rowsBeside);
+            failed.add("A's CNMV differs from its run alone (" + rowsBeside.size() + " rows against " + rowsAlone.size() + ")");
+        }
+        assertEquals("the overlay beside a CNMV", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (finding 2) A click on a sphere, on the screen thread, while A's CNMV holds the maps inside its step: it does not
+     * wait, and selects nothing from the maps in use; once they are free, the same click selects the sphere's residues.
+     */
+    @Test
+    public void kAClickOnASphereNeitherWaitsNorReadsTheMapsInUse() throws Exception {
+        only("cl");
+        ChartContextTest.Prepared a = prepare("maps_cl_a");
+        RoundTrip.structures.setActiveStructure(a.structure);
+        NetworkFixture.nma.setPreviousStructure(a.structure);
+        Double sphereId = 5d;
+        NetworkFixture.nma.getActiveSphereIds().add(sphereId);
+        SafePoints.Hold held = SafePoints.hold("fluctuations.compute", a.structure.getName());
+        Promise<?> chart = null;
+        boolean answered;
+        int during;
+        try {
+            chart = ChartContextTest.cnmv(a, 5f);
+            assertTrue("A's CNMV is inside its step on the maps", held.awaitReached(300));
+            int before = ChartStopTest.lines("[SPHERE_RESIDUES]", null);
+            answered = click(sphereId, 10);
+            during = ChartStopTest.lines("[SPHERE_RESIDUES]", null) - before;
+        } finally {
+            held.release();
+        }
+        ChartStopTest.settle(chart);
+        ChartStopTest.waitForCharts();
+        int before = ChartStopTest.lines("[SPHERE_RESIDUES]", null);
+        boolean answeredFree = click(sphereId, 60);
+        int after = ChartStopTest.lines("[SPHERE_RESIDUES]", null) - before;
+        NetworkFixture.nma.getActiveSphereIds().remove(sphereId);
+        List<String> failed = new ArrayList<>();
+        if (!answered) {
+            failed.add("the click waited for A's step on the maps (over 10 s)");
+        }
+        if (during != 0) {
+            failed.add("the click selected residues " + during + " time(s) from the maps A's step was using");
+        }
+        if (!answeredFree || after != 1) {
+            failed.add("the click on free maps selected residues " + after + " time(s), not once");
+        }
+        assertEquals("a click on a sphere beside a CNMV step", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (finding 5) Frames of B's trajectory, on the screen thread, while A's SNMV waits for its structure's masses: the
+     * wait comes before A's step takes the maps, so the frames do not wait for it.
+     */
+    @Test
+    public void lFramesOnTheScreenThreadDoNotWaitForAChartsMassWait() throws Exception {
+        only("fm");
+        ChartContextTest.Prepared b = prepare("maps_fm_b");
+        ModeTrajectory t = (ModeTrajectory) setUp("frames", b);
+        ChartContextTest.Prepared a = prepare("maps_fm_a");
+        RoundTrip.structures.setActiveStructure(a.structure);
+        SafePoints.Hold held = SafePoints.hold("masses.wait", a.structure.getName());
+        CountDownLatch done = new CountDownLatch(1);
+        Promise<?> chart = null;
+        boolean answered;
+        try {
+            chart = ChartContextTest.snmv(a, 5f);
+            assertTrue("A's SNMV waits for its masses", held.awaitReached(300));
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    NetworkFixture.nma.fixTunnelSnapshotOnTrajectory(t, b.structure, false);
+                } finally {
+                    done.countDown();
+                }
+            });
+            answered = done.await(60, TimeUnit.SECONDS);
+        } finally {
+            held.release();
+        }
+        assertTrue("the frames ran once A's chart went on", done.await(300, TimeUnit.SECONDS));
+        ChartStopTest.settle(chart);
+        ChartStopTest.waitForCharts();
+        assertTrue("the screen thread's frames waited for A's SNMV's wait for its masses (over 60 s)", answered);
+    }
+
+    /** Runs the test only when MAPS_ONLY is unset or names its tag (a comma-separated list). */
+    private static void only(String tag) {
+        String only = System.getenv("MAPS_ONLY");
+        org.junit.Assume.assumeTrue("MAPS_ONLY=" + only, only == null || only.isEmpty() || Arrays.asList(only.split(",")).contains(tag));
+    }
+
+    /** The click on the sphere, on the screen thread; true when it ended within the wait. */
+    private static boolean click(Double sphereId, long seconds) throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        SwingUtilities.invokeLater(() -> {
+            try {
+                NetworkFixture.nma.selectActiveSphereResidues(sphereId);
+            } finally {
+                done.countDown();
+            }
+        });
+        return done.await(seconds, TimeUnit.SECONDS);
+    }
+
+    /** B's CNMV overlay's items as rows, computed as its thread computes them: sphere index, then R, D, O, OTotal and
+     * F, as bits. */
+    @SuppressWarnings("unchecked")
+    private static List<String> overlayRows(ChartContextTest.Prepared b) throws Exception {
+        Method m = cz.caver.nma.NMAController.class.getDeclaredMethod("computeComboOverlaySync", Structure.class, Tunnel.class);
+        m.setAccessible(true);
+        Map<Integer, NMADataItem> items = (Map<Integer, NMADataItem>) m.invoke(NetworkFixture.nma, b.structure, b.tunnel);
+        assertTrue("B's overlay", items != null && !items.isEmpty());
+        List<String> rows = new ArrayList<>();
+        for (Map.Entry<Integer, NMADataItem> e : new java.util.TreeMap<>(items).entrySet()) {
+            NMADataItem i = e.getValue();
+            StringBuilder r = new StringBuilder().append(e.getKey());
+            for (double v : new double[]{i.getSphereRadius(), i.getSphereRadiusChange(), i.getSphereOverlap(),
+                i.getSphereOverlapTotal(), i.getSphereFluctuation()}) {
+                r.append('|').append(Long.toHexString(Double.doubleToLongBits(v)));
+            }
+            rows.add(r.toString());
+        }
+        return rows;
+    }
+
     /** The chart of A held inside its maps step while the other path runs on B; both results against their runs alone. */
     private void beside(boolean combined, String path) throws Exception {
         String tag = (combined ? "c" : "s") + path.substring(0, 2);
-        String only = System.getenv("MAPS_ONLY");
-        org.junit.Assume.assumeTrue("MAPS_ONLY=" + only, only == null || only.isEmpty() || only.equals(tag));
+        only(tag);
         ChartContextTest.Prepared b = prepare("maps_" + tag + "_b");
         Object state = setUp(path, b);
         String otherAlone = runOther(path, b, state);
@@ -237,7 +450,8 @@ public class SphereMapsUsersTest {
             case "clear":
                 NetworkFixture.nma.clearSphereComputationMaps();
                 return "cleared";
-            case "suggest": {
+            case "suggest":
+            case "suggest-automatic": {
                 // the Suggest runs on a selected structure: beside A's chart, B is selected with A, as a user would
                 if (!RoundTrip.structures.getActiveStructures().contains(b.structure)) {
                     RoundTrip.structures.addActiveStructure(b.structure);
@@ -245,7 +459,12 @@ public class SphereMapsUsersTest {
                 NetworkFixture.nma.setAmplitude2SliderValue(5f);
                 NetworkFixture.nma.setModeSliderValue(ChartStopTest.MODE_RANGE);
                 NetworkFixture.nma.testModeExploration(b.structure, false);
-                Promise<Void> p = NetworkFixture.nma.suggestCompositionChartTunnelSecure(b.result, b.tunnel);
+                // the button's default (full side chains), or the settings' Automatic (tiered) choice
+                Promise<Void> p = path.equals("suggest")
+                        ? NetworkFixture.nma.suggestCompositionChartTunnelSecure(b.result, b.tunnel)
+                        : NetworkFixture.nma.suggestCompositionChartTunnelSecure(b.result, b.tunnel,
+                                new cz.caver.nma.computation.SuggestionSettings.Builder()
+                                        .algorithmMode(cz.caver.nma.computation.SuggestionSettings.AlgorithmMode.AUTOMATIC).build());
                 p.get(300, TimeUnit.SECONDS);
                 SuggestionResult r = NetworkFixture.nma.getSuggestionResult(b.structure);
                 assertNotNull("B's Suggest result", r);
