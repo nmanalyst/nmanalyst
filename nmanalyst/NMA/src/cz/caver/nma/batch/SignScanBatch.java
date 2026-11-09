@@ -11,6 +11,7 @@ import cz.caver.asymmetric.search.LiningResidues;
 import cz.caver.nma.GateScanTable;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.ReasonLog;
+import cz.caver.nma.computation.ComputationHandle;
 import cz.caver.nma.StorableGateScanProvenance;
 import cz.caver.nma.StorableGateScanRow;
 import cz.caver.nma.model.NMA;
@@ -240,13 +241,26 @@ public final class SignScanBatch {
     public static RequestProcessor.Task submitRanking(final NMAController controller,
             final Structure structure, final Tunnel tunnel, final NMACombination comb,
             final Consumer<String> progress, final RankingRun run) {
+        // its work from the request on (B2e): stopped by every trigger, superseding the structure's ranking still working
+        final ComputationHandle handle = controller == null || structure == null ? null
+                : controller.startGateRankingWork(structure);
+        if (run != null && handle != null) {
+            run.attach(handle);
+        }
         return RP.post(new Runnable() {
             @Override
             public void run() {
                 try {
                     computeGateRanking(controller, structure, tunnel, comb, progress, run);
+                } catch (java.util.concurrent.CancellationException stopped) {
+                    // stopped at one of its sweep's safe points: its stop line is logged as its work ends
+                    LOG.info("GATERANK_CANCELLED inside a sweep: " + stopped.getMessage());
                 } catch (Exception ex) {
                     LOG.log(Level.SEVERE, "GATERANK aborted", ex);
+                } finally {
+                    if (handle != null) {
+                        controller.endGateRankingWork(structure, handle);
+                    }
                 }
             }
         });
@@ -275,13 +289,30 @@ public final class SignScanBatch {
         private final AtomicBoolean cancelRequested = new AtomicBoolean();
         private final AtomicBoolean stamped = new AtomicBoolean();
 
-        /** Asks the worker to stop at its next combination boundary. */
-        public void cancel() {
-            cancelRequested.set(true);
+        private volatile ComputationHandle handle;
+
+        /** The ranking's work handle (B2e): its stop token, and what its Cancel cancels. */
+        void attach(ComputationHandle handle) {
+            this.handle = handle;
         }
 
+        ComputationHandle handle() {
+            return handle;
+        }
+
+        /** Asks the worker to stop at its next combination boundary or sweep safe point (the bar's Cancel). */
+        public void cancel() {
+            cancelRequested.set(true);
+            ComputationHandle h = handle;
+            if (h != null) {
+                h.cancel("cancelled from its progress bar");
+            }
+        }
+
+        /** Its Cancel, or any trigger of its handle: removal, a workspace load, quitting, a newer request. */
         public boolean isCancelRequested() {
-            return cancelRequested.get();
+            ComputationHandle h = handle;
+            return cancelRequested.get() || (h != null && h.getToken().isCancelled());
         }
 
         /** True only when this invocation installed a new gate-scan table. */
@@ -459,6 +490,11 @@ public final class SignScanBatch {
             if (progress != null) {
                 progress.accept("Combination " + (mask + 1) + " of " + totalCombinations);
             }
+            if (run != null && run.isCancelRequested()) {
+                LOG.info("GATERANK_CANCELLED after " + mask + "/" + totalCombinations
+                        + " combinations: no table was stamped and the chart is unchanged.");
+                return;
+            }
             // G0: the combination ranked is still the structure's active one, with the same modes in the same order
             if (!rankedCombinationHolds(controller, structure, comb, modes)) {
                 stopRanking(structure, run, "its combination was replaced during the run");
@@ -543,6 +579,11 @@ public final class SignScanBatch {
             stopRanking(structure, run, "its combination was replaced during the run");
             return;
         }
+        // the structure's latest ranking only: a superseded one stamps nothing
+        if (run != null && run.handle() != null && !controller.isLatestGateRanking(structure, run.handle())) {
+            LOG.info("GATERANK_SUPERSEDED before its table: no table was stamped.");
+            return;
+        }
 
         stampGateScanTable(controller, structure, tunnel, display,
                 gateIndex, refBaseR, gateRows, gatePhases);
@@ -580,15 +621,24 @@ public final class SignScanBatch {
                 && new ArrayList<>(comb.getNmaSet()).equals(modes);
     }
 
-    /** The ranking stops with its reason line, nothing shown or stored. */
+    /**
+     * The ranking stops with its reason line, nothing shown or stored: through its handle, whose end logs the line
+     * (logStopped), or directly when it has none (a direct call).
+     */
     private static void stopRanking(Structure structure, RankingRun run, String reason) {
         LOG.info("GATERANK_STOPPED " + reason);
-        ReasonLog.info("Stopped gate ranking of " + structure.getName() + ": " + reason);
+        ComputationHandle handle = run == null ? null : run.handle();
+        if (handle != null) {
+            handle.cancel(reason);
+        } else {
+            ReasonLog.info("Stopped gate ranking of " + structure.getName() + ": " + reason);
+        }
     }
 
-    /** The ranking's stop token, or none. */
+    /** The ranking's stop token (its handle's), or none: its sweep then stops at the trajectory's safe points. */
     private static cz.caver.nma.computation.CancellationToken rankingToken(RankingRun run) {
-        return null;
+        ComputationHandle handle = run == null ? null : run.handle();
+        return handle == null ? null : handle.getToken();
     }
 
     // ------------------------------------------------------------ the outcome

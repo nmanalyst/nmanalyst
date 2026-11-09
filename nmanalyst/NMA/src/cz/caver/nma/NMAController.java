@@ -1022,6 +1022,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, RunningWork> snmvWorkByStruct = new ConcurrentHashMap<>();
     /** The CNMV chart of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> cnmvWorkByStruct = new ConcurrentHashMap<>();
+    /** Each structure's gate ranking whose worker has not ended (B2e): a newer request of the structure supersedes it. */
+    private final Map<Structure, RunningWork> rankingWorkByStruct = new ConcurrentHashMap<>();
     /** Each structure's latest SNMV and CNMV request: only it may show, store or cache its chart. */
     private final Map<Structure, Long> latestSnmvRequestByStruct = new ConcurrentHashMap<>();
     private final Map<Structure, Long> latestCnmvRequestByStruct = new ConcurrentHashMap<>();
@@ -2828,6 +2830,37 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Integer snapshotId = initialStructureSnapshotIdFromModeTraj(struct);
         return new ModeTrajectory.RequestInputs(phases,
                 snapshotId != null ? snapshotId : getActiveInitialStructureSnapshotIdByStruct(struct), amplitude, null);
+    }
+
+    /**
+     * A gate ranking's work, from its request until its worker ends (B2e, as B2c gave the SNMV and CNMV): its handle
+     * stops on every trigger (its structure's removal, a workspace load, quitting, the bar's Cancel), and the
+     * structure's ranking still working is superseded by this newer request. Its worker ends it with
+     * endGateRankingWork in its finally.
+     */
+    public ComputationHandle startGateRankingWork(Structure structure) {
+        ComputationHandle handle = computationRegistry.startComputation("GateRanking", structure).stopOnEveryTrigger();
+        supersedeChart(rankingWorkByStruct, structure, new RunningWork(handle), "gate ranking");
+        return handle;
+    }
+
+    /** A gate ranking's worker has ended: its stop line if it was stopped, its handle unregistered, its work gone. */
+    public void endGateRankingWork(Structure structure, ComputationHandle handle) {
+        if (handle.getToken().isCancelled()) {
+            logStopped("gate ranking", structure, handle.getToken());
+        }
+        RunningWork work = rankingWorkByStruct.get(structure);
+        if (work != null && work.handle == handle) {
+            endWork(rankingWorkByStruct, structure, work);
+        } else {
+            computationRegistry.unregister(handle);
+        }
+    }
+
+    /** True while the handle's ranking is its structure's latest request and the structure is loaded (B2e). */
+    public boolean isLatestGateRanking(Structure structure, ComputationHandle handle) {
+        RunningWork work = rankingWorkByStruct.get(structure);
+        return work != null && work.handle == handle && !isStructureRemoved(structure);
     }
 
     /** On the EDT, with the request's frames: the combination takes the column's signs it used, and its snapshot id. */

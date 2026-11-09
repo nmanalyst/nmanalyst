@@ -722,6 +722,103 @@ public class ChartStopTest {
         finish("j3 the ranking stops when its combination is replaced", null);
     }
 
+    /** k1 (B2c's a): the structure removed mid-run. */
+    @Test
+    public void k1RankingStructureRemoved() throws Exception {
+        Prepared p = prepare("rank_k1");
+        trajectory(p);
+        Ranking k = rankingHeld(p);
+        NetworkFixture.close(p.structure);
+        rankingStopped(p, k, "k1");
+        finish("k1 ranking, structure removed", null);
+    }
+
+    /**
+     * k2 (B2c's b): a superseding request while the ranking runs: the first ends before the second starts, and only the
+     * second's table is stored, made with the second's own combination (its labels).
+     */
+    @Test
+    public void k2RankingSuperseded() throws Exception {
+        Prepared p = prepare("rank_k2");
+        trajectory(p);
+        Ranking first = rankingHeld(p);
+        // the second request ranks modes 7 to 11: its table's labels are its own
+        java.util.LinkedHashSet<NMA> five = new java.util.LinkedHashSet<>();
+        for (int m = 7; m <= 11; m++) {
+            five.add(NetworkFixture.mode(p.result, m));
+        }
+        NMACombination second = new NMACombination(NetworkFixture.nma.generateNMACombinationId(), p.structure, five,
+                java.awt.Color.CYAN);
+        NetworkFixture.nma.setActiveCombinationByStruct(p.structure, second, true, false);
+        Ranking k = new Ranking(0).start(p);
+        check("the first ranking ended", first.end());
+        check("the second ranking ended", k.end());
+        waitForCharts();
+        check("the first stamped nothing", !first.run.isStamped());
+        check("the second stamped its table", k.run.isStamped());
+        GateScanTable table = NetworkFixture.nma.getGateScanTableByStruct(p.structure);
+        check("the stored table is the second's, modes 7 to 11 (" + (table == null ? "none" : table.getRows().size() + " rows")
+                + ")", table != null && table.getRows().size() == 16);
+        check("the first ended before the second's first combination (" + first.endedAt + " < " + k.firstCombinationAt
+                + ")", first.endedAt > 0 && k.firstCombinationAt > 0 && first.endedAt < k.firstCombinationAt);
+        check("one stop line for the first", StopWorkTest.stopLines(p.structure.getName(), "gate ranking") == 1);
+        rankingState(p, "k2");
+        quiet();
+        finish("k2 ranking, superseded", null);
+    }
+
+    /** k3 (B2c's c): quitting mid-run. */
+    @Test
+    public void k3RankingQuit() throws Exception {
+        Prepared p = prepare("rank_k3");
+        trajectory(p);
+        Ranking k = rankingHeld(p);
+        quit();
+        rankingStopped(p, k, "k3");
+        finish("k3 ranking, quit", null);
+    }
+
+    /** k4 (B2c's c): a workspace load mid-run. */
+    @Test
+    public void k4RankingWorkspaceLoad() throws Exception {
+        Prepared p = prepare("rank_k4");
+        trajectory(p);
+        Ranking k = rankingHeld(p);
+        Thread loading = new Thread(() -> {
+            try {
+                load();
+            } catch (Exception e) {
+                FAILURES.add("load: " + e);
+            }
+        }, "rank-k4-load");
+        loading.start();
+        long end = System.currentTimeMillis() + 60_000;
+        while (!NetworkFixture.nma.isWorkspaceLoadInProgress() && loading.isAlive() && System.currentTimeMillis() < end) {
+            Thread.sleep(5);
+        }
+        rankingStopped(p, k, "k4");
+        loading.join(300_000);
+        finish("k4 ranking, workspace load", null);
+    }
+
+    /** k5 (B2c's d): the bar's Cancel stops only that ranking: another structure's ranking queued behind it runs. */
+    @Test
+    public void k5RankingBarCancel() throws Exception {
+        Prepared p = prepare("rank_k5");
+        trajectory(p);
+        Prepared q = prepare("rank_k5_other");
+        trajectory(q);
+        RoundTrip.structures.setActiveStructure(p.structure);
+        Ranking k = rankingHeld(p);
+        Ranking other = new Ranking(0).start(q);
+        k.run.cancel();
+        rankingStopped(p, k, "k5");
+        check("the other structure's ranking ended", other.end());
+        check("the other structure's ranking stamped its table", other.run.isStamped()
+                && NetworkFixture.nma.getGateScanTableByStruct(q.structure) != null);
+        finish("k5 ranking, the bar's Cancel", null);
+    }
+
     /**
      * l1: the two holders of a column agree. The chart's column selected as a header click selects it; then a ranking,
      * a combination change made without an event (as the cross-structure copy and SignScanChainBatch make it), or a
@@ -833,6 +930,33 @@ public class ChartStopTest {
             release.countDown();
             return task.waitFinished(300_000);
         }
+    }
+
+    private Ranking rankingHeld(Prepared p) throws Exception {
+        Ranking k = new Ranking(3).start(p);
+        k.awaitHeld();
+        return k;
+    }
+
+    /** What a stopped ranking must show: its worker ended, its stop line, nothing stamped or stored, no work left. */
+    private void rankingStopped(Prepared p, Ranking k, String test) throws Exception {
+        int before = StopWorkTest.stopLines(p.structure.getName(), "gate ranking");
+        check(test + ": the worker ended", k.end());
+        waitForCharts();
+        int n = StopWorkTest.stopLines(p.structure.getName(), "gate ranking") - before;
+        check(test + ": one stop line \"Stopped gate ranking of " + p.structure.getName() + "\" (" + n + ")", n == 1);
+        check(test + ": nothing stamped", !k.run.isStamped());
+        check(test + ": no table stored", NetworkFixture.nma.getGateScanTableByStruct(p.structure) == null);
+        rankingState(p, test);
+        quiet();
+    }
+
+    /** B2c's e for the ranking: no ranking work or handle left, the chart permit and the maps' lock free. */
+    private void rankingState(Prepared p, String test) throws Exception {
+        check(test + ": no gate-ranking handle left", handle(p.structure, "GateRanking") == null);
+        permits("after " + test);
+        java.util.concurrent.locks.ReentrantLock maps = (java.util.concurrent.locks.ReentrantLock) field(NetworkFixture.nma, "sphereMapsLock");
+        check(test + ": the sphere maps' lock is free", !maps.isLocked());
     }
 
     /** The conformer button (computeCombineTrajFromChart) to its end. */
