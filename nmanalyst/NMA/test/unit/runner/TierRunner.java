@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,6 +64,33 @@ public final class TierRunner {
         List<Description> tests = new ArrayList<>();
         leaves(all.getRunner().getDescription(), tests);
 
+        // NMA_TEST_METHODS (B2e-2): a commit's check runs the methods it adds or changes. A class named there runs only
+        // its named methods; a class it does not name runs in full. Each name must match a test of the given classes.
+        final Map<String, Set<String>> methodsByClass = new HashMap<>();
+        String methods = System.getenv("NMA_TEST_METHODS");
+        if (methods != null && !methods.trim().isEmpty()) {
+            for (String m : methods.trim().split("[,\\s]+")) {
+                int hash = m.indexOf('#');
+                if (hash <= 0 || hash == m.length() - 1) {
+                    fail("NMA_TEST_METHODS: '" + m + "' is not Class#method");
+                }
+                String cls = m.substring(0, hash);
+                String method = m.substring(hash + 1);
+                String full = null;
+                for (Description d : tests) {
+                    if ((d.getClassName().equals(cls) || d.getClassName().endsWith("." + cls))
+                            && method.equals(baseMethod(d.getMethodName()))) {
+                        full = d.getClassName();
+                    }
+                }
+                if (full == null) {
+                    fail("NMA_TEST_METHODS names " + m + ", which is not a test of the given classes");
+                }
+                methodsByClass.computeIfAbsent(full, k -> new HashSet<>()).add(method);
+            }
+            System.out.println("Methods: " + methodsByClass);
+        }
+
         for (String name : entries.keySet()) {
             int hash = name.indexOf('#');
             boolean found = false;
@@ -84,7 +112,7 @@ public final class TierRunner {
         int selected = 0;
         Set<String> selectedClasses = new HashSet<>();
         for (Description d : tests) {
-            if ("all".equals(tier) || tier.equals(tierOf(d, entries))) {
+            if (wanted(d, tier, entries, methodsByClass)) {
                 selected++;
                 selectedClasses.add(d.getClassName());
                 if (list) {
@@ -126,11 +154,11 @@ public final class TierRunner {
                 }
             }
         });
-        Request request = "all".equals(tier) ? all : all.filterWith(new Filter() {
+        Request request = "all".equals(tier) && methodsByClass.isEmpty() ? all : all.filterWith(new Filter() {
             @Override
             public boolean shouldRun(Description d) {
                 if (d.isTest()) {
-                    return tier.equals(tierOf(d, entries));
+                    return wanted(d, tier, entries, methodsByClass);
                 }
                 for (Description child : d.getChildren()) {
                     if (shouldRun(child)) {
@@ -158,6 +186,15 @@ public final class TierRunner {
             }
         }
         System.exit(r.wasSuccessful() ? 0 : 1);
+    }
+
+    /** Whether a test runs: in the tier, and, when its class has named methods (NMA_TEST_METHODS), one of them. */
+    static boolean wanted(Description d, String tier, Map<String, String> entries, Map<String, Set<String>> methodsByClass) {
+        if (!"all".equals(tier) && !tier.equals(tierOf(d, entries))) {
+            return false;
+        }
+        Set<String> named = methodsByClass.get(d.getClassName());
+        return named == null || named.contains(baseMethod(d.getMethodName()));
     }
 
     /** The tier of one test: its class#method line, else its class's line, else fast. */
