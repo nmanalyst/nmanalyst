@@ -16,6 +16,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import javax.swing.SwingUtilities;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
@@ -40,6 +44,8 @@ import org.junit.Test;
  * <p>
  * B2c-3 (T39) adds the window's texts: its title names the structure the panel draws, the chart's title names none
  * once no curve is drawn, and the comparative title names each structure with its own modes.
+ * <p>
+ * B2c-4 (finding C) adds the Align button: on the screen thread it does not wait for a structure a step writes.
  */
 public class FluctuationTopComponentSliderWriteTest {
 
@@ -128,6 +134,82 @@ public class FluctuationTopComponentSliderWriteTest {
         String title = title(panel);
         assertTrue("the comparative title names a with its modes: " + title, title.contains(a.getName() + " Mode(s): " + modesA));
         assertTrue("the comparative title names b with its modes: " + title, title.contains(b.getName() + " Mode(s): " + modesB));
+    }
+
+    // ---- B2c-4 (finding C): the screen thread does not wait for a structure a step writes ----
+
+    /**
+     * C: the Align button on the screen thread, with two structures selected while a step holds the second structure's
+     * write lock: the screen thread does not wait for that lock (it took each selected structure's read lock in turn,
+     * holding the ones before), and nothing is changed while the structure is busy (the button's state, the structures
+     * stored for the alignment).
+     */
+    @Test
+    public void theAlignButtonDoesNotWaitForAStructureAStepWrites() throws Exception {
+        List<Structure> both = named(fixture.structure, fixture.addSecondStructure(7, 20));
+        select(both.get(0), both.get(1));
+        Structure busy = both.get(1);
+        // each structure's lock, as the structure controller makes it when it adds a structure (the fixture puts its
+        // structures in the list directly: without a lock, their lock calls do nothing)
+        Map<Structure, ReentrantReadWriteLock> locks = structureLocks();
+        for (Structure s : both) {
+            locks.put(s, new ReentrantReadWriteLock());
+        }
+        NMAController controller = FluctuationTopComponentFixture.controller;
+        boolean state = controller.isAlignStructuresToggleButtonState();
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread step = new Thread(() -> {
+            FluctuationTopComponentFixture.structureController.lockStructureWrite(busy);
+            try {
+                held.countDown();
+                release.await(300, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                FluctuationTopComponentFixture.structureController.unlockStructureWrite(busy);
+            }
+        }, "align-test-step");
+        step.start();
+        assertTrue("the step holds the second structure's write lock", held.await(60, TimeUnit.SECONDS));
+        Method align = FluctuationTopComponent.class.getDeclaredMethod("alignStructuresJButtonActionPerformed",
+                java.awt.event.ActionEvent.class);
+        align.setAccessible(true);
+        CountDownLatch answered = new CountDownLatch(1);
+        boolean noWait;
+        boolean stateWhileBusy;
+        try {
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    align.invoke(fixture.component, (Object) null);
+                } catch (Exception alignmentFailed) {
+                    // what the alignment does once started is not this test's
+                } finally {
+                    answered.countDown();
+                }
+            });
+            noWait = answered.await(5, TimeUnit.SECONDS);
+            stateWhileBusy = controller.isAlignStructuresToggleButtonState();
+        } finally {
+            release.countDown();
+            step.join(60_000);
+        }
+        assertTrue("the screen thread answered once the step ended", answered.await(300, TimeUnit.SECONDS));
+        FluctuationTopComponentFixture.flush();
+        controller.setAlignStructuresToggleButtonState(state);
+        for (Structure s : both) {
+            locks.remove(s);
+        }
+        assertTrue("the screen thread did not wait for the second structure's lock (it answered within 5 s)", noWait);
+        assertEquals("the button's state while the structure was busy", state, stateWhileBusy);
+    }
+
+    /** The structure controller's lock of each structure it added. */
+    @SuppressWarnings("unchecked")
+    private static Map<Structure, ReentrantReadWriteLock> structureLocks() throws Exception {
+        Field f = com.caversoft.structure.controller.StructureController.class.getDeclaredField("locks");
+        f.setAccessible(true);
+        return (Map<Structure, ReentrantReadWriteLock>) f.get(FluctuationTopComponentFixture.structureController);
     }
 
     private static List<Structure> named(Structure... structures) {

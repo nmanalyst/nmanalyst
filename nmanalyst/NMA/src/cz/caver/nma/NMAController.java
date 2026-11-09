@@ -756,7 +756,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         } catch (Exception e) {
             LOG_NMA.error("Failed to preload mass data", e);
         } finally {
-            // the preload has ended, failed or not: the waits for it end (a residue without a mass is warned at use)
+            // the preload has ended, failed or not: the waits for it end; a structure one of whose nodes then has no
+            // mass keeps no mass map, and what needs it stops with a reason line (B2c-4, finding F)
             MASS_DATA_LOADED.set(true);
         }
     }
@@ -20648,14 +20649,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public Map<Residue, Double> getMassesDataByStruct(Structure structure) {
         // the preload's end, waited for here and not inside the map's computeIfAbsent; a step on the shared sphere maps
         // or under a structure lock waited for it before its lock, so inside the step this does not wait (B2c-3)
-        awaitMassPreload(null);
+        try {
+            awaitMassPreload(null);
+        } catch (CancellationException stopped) {
+            // an interrupted wait computes and keeps nothing: a map built now would hold only the masses the preload
+            // had read, for the rest of the session (B2c-4, finding F)
+            ReasonLog.info("Stopped a computation of " + structure.getName() + ": " + stopped.getMessage());
+            throw stopped;
+        }
+        // kept only when every node has its mass (loadMassDataForStructure stops otherwise)
         return myMassValuesMapByStruct.computeIfAbsent(structure, this::loadMassDataForStructure);
     }
 
     /**
      * Waits until the static mass preload has ended, the token checked at each turn. Called before a lock step that
      * reaches {@link #getMassesDataByStruct}: the flag never goes back, so inside the step that call does not wait
-     * (B2c-3: no wait inside a locked step).
+     * (B2c-3: no wait inside a locked step). An interrupted wait keeps the interrupt and ends its step as stopped, with
+     * a CancellationException, so that nothing is computed from a preload that has not ended (B2c-4, finding F).
      */
     public void awaitMassPreload(CancellationToken token) {
         while (!MASS_DATA_LOADED.get()) {
@@ -20664,7 +20674,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 Thread.sleep(10);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return;
+                throw new CancellationException("the wait for the residue masses' preload was interrupted");
             }
         }
     }
@@ -20677,14 +20687,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             chains = getActiveChainCompSelectionByStruct(structure);
         }
         Map<Residue, Double> myMassValuesMap = new HashMap<>();
+        Set<String> unread = new TreeSet<>();
         for (Residue res : NetworkNodes.nodeResidues(structure, chains == null ? new ArrayList<>() : chains)) {
             String residueKey = res.getType().getName().toLowerCase().replaceAll(" ", "_");
             Double mass = RESIDUE_MASS_CACHE.get(residueKey);
             if (mass != null) {
                 myMassValuesMap.put(res, mass);
+            } else if (res.isBase20AminoAcid()) {
+                // each of the 20 has its mass file: the preload failed, or the file is missing
+                unread.add(residueKey);
             } else {
                 LOG_NMA.warn("No cached mass data for residue: " + res.getType().getName());
             }
+        }
+        if (!unread.isEmpty()) {
+            // a map missing a node's mass would be kept for the session and give wrong results: none is kept, and the
+            // computation that needs it stops (computeIfAbsent keeps nothing when this throws; B2c-4, finding F)
+            String reason = "the residue masses of " + String.join(", ", unread) + " were not loaded (their preload"
+                    + " failed or their files are missing); no mass map is kept";
+            ReasonLog.warn("Stopped a computation of " + structure.getName() + ": " + reason);
+            throw new CancellationException(reason);
         }
 
         LOG_NMA.info("Mass data loaded for structure: " + structure.getName() + ". New mass map size: " + myMassValuesMap.size());
@@ -34633,8 +34655,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             StorableNMATrajectory storableTrajectory,
             AdaptiveMemoryMonitor memoryMonitor,
             TrajectoryLoadStatus status,
-            LargeTrajectoryAnswer large,
-            boolean underWriteLock) throws IOException {
+            LargeTrajectoryAnswer large) throws IOException {
 
         String structureName = structure.getName();
         // the large-trajectory question was asked before the structure's lock was taken: its answer decides here
@@ -34655,7 +34676,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             storableTrajectory.decompressAtomPositionsData();
         }
 
-        try {
+        // the batches, in a block: the try around them caught only the removed pause's interrupt (B2c-4)
+        {
             int atomCount = structure.getAtomCount();
             int snapshotCount = storableTrajectory.snapshotCount;
 
@@ -34742,12 +34764,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + " - memory usage: " + String.format("%.1f%%", memoryMonitor.getCurrentMemoryUsage() * 100));
                     status.handleMemoryPressure();
 
-                    // Request garbage collection and wait for it to complete; no pause under the structure's write
-                    // lock, which a screen step may be waiting for (B2c-3)
+                    // Request garbage collection: System.gc() returns once the collection has run (JDK 8's default
+                    // collector), so the 500 ms pause after it, held under the structure's write lock, waited for
+                    // nothing and is removed (B2c-4, from dc8b7dc63)
                     System.gc();
-                    if (!underWriteLock) {
-                        Thread.sleep(500);
-                    }
                 } else if (batchCount % 5 == 0) {
                     // Periodically request garbage collection
                     System.gc();
@@ -34811,9 +34831,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             });
 
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Trajectory loading was interrupted", e);
         }
     }
 
@@ -39413,7 +39430,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Attempting to apply trajectory without NMA data");
                 // Apply optimized batched loading
                 applyTrajectoryDataBatchedOptimized(structure, trajectory, memoryMonitor, status,
-                        LargeTrajectoryAnswer.NOT_ASKED, true);  // its only caller holds the structure's write lock
+                        LargeTrajectoryAnswer.NOT_ASKED);
 
                 // Set active mode numbers for future reference
                 if (trajectory.activeTrajectoryModes != null && !trajectory.activeTrajectoryModes.isEmpty()) {
@@ -39565,7 +39582,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         try {
                             // Apply optimized batched loading
                             applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor, status,
-                                    large, true);
+                                    large);
                             // applyTrajectoryDataBatchedOptimized already sets current/last frame.
                             // Ensure storableTrajectory.initialSnapshotId is honored.
                             if (structure.getSnapshotCount() > storableTrajectory.initialSnapshotId && storableTrajectory.initialSnapshotId >= 0) {
@@ -39617,7 +39634,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             try {
                                 // Try again with minimal batch size
                                 applyTrajectoryDataBatchedOptimized(structure, storableTrajectory, memoryMonitor,
-                                        status, large, true);
+                                        status, large);
 
                                 // Update structure properties
                                 structure.setCurrentFrame(storableTrajectory.initialSnapshotId);

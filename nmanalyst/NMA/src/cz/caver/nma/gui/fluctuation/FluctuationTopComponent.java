@@ -18,6 +18,7 @@ import cz.caver.gui.rangeslider.RangeSlider;
 import cz.caver.nma.NMACombinationEvent;
 import cz.caver.nma.NMACombinationListener;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.ReasonLog;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAFluctuationResult;
 import cz.caver.nma.NMAListener;
@@ -47,7 +48,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -1188,20 +1188,31 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             return;
         }
 
-        // Infom the controller that hte button state has changed
-        Boolean currenButtonState = nmaController.isAlignStructuresToggleButtonState();
-        nmaController.setAlignStructuresToggleButtonState(!currenButtonState);
-
-        // Store the selected structures which are being aligned
-        List<Integer> indicesList = filteredSelectedStructList.stream().map(s -> structList.indexOf(s)).collect(Collectors.toList());
-        nmaController.storeSelectedStructuresForAlignment(indicesList, filteredSelectedStructList);
-
-        for (Iterator<Structure> it = filteredSelectedStructList.iterator(); it.hasNext();) {
-            Structure struc = it.next();
-            structureController.lockStructureRead(struc);
+        // each selected structure's read lock, taken without a wait on the screen thread: it took them in turn, each
+        // while holding the ones before, and waited for a structure a step writes (B2c-4, finding C). When one is busy,
+        // the locks taken are let go, nothing is changed, and the alignment is left for a later press
+        List<Structure> locked = new ArrayList<>();
+        for (Structure struc : filteredSelectedStructList) {
+            if (!structureController.tryLockStructureRead(struc)) {
+                for (Structure taken : locked) {
+                    structureController.unlockStructureRead(taken);
+                }
+                ReasonLog.warn("The selected structures were not aligned: " + struc.getName()
+                        + " is being changed by a computation. Press Align again once it has ended.");
+                return;
+            }
+            locked.add(struc);
         }
 
         try {
+            // Infom the controller that hte button state has changed
+            Boolean currenButtonState = nmaController.isAlignStructuresToggleButtonState();
+            nmaController.setAlignStructuresToggleButtonState(!currenButtonState);
+
+            // Store the selected structures which are being aligned
+            List<Integer> indicesList = filteredSelectedStructList.stream().map(s -> structList.indexOf(s)).collect(Collectors.toList());
+            nmaController.storeSelectedStructuresForAlignment(indicesList, filteredSelectedStructList);
+
             // Run mustang multiple structure alignment and the actual visual structure alignment
             nmaController.applyMustangMultipleStructureAlignment(filteredSelectedStructList)
                     .whenComplete((r, t) -> {
@@ -1212,8 +1223,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             throw new NullPointerException(ex.getMessage());
         } finally {
             // TODO Better manage the exceptions?
-            for (Iterator<Structure> it = filteredSelectedStructList.iterator(); it.hasNext();) {
-                Structure struc = it.next();
+            for (Structure struc : locked) {
                 structureController.unlockStructureRead(struc);
             }
         }

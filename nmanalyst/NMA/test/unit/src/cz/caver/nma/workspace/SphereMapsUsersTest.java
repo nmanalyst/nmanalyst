@@ -2,6 +2,7 @@ package cz.caver.nma.workspace;
 
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Chain;
+import com.caversoft.structure.primary.Residue;
 import com.caversoft.tunnel.model.Tunnel;
 import com.caversoft.tunnel.model.TunnelSnapshot;
 import cz.caver.nma.GateScanTable;
@@ -24,12 +25,16 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -371,6 +376,167 @@ public class SphereMapsUsersTest {
         }
         compare("B's overlay", before, overlayRowsOrNone(b), failed);
         assertEquals("after A's combination changed", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (B2c-4, finding F) B's Suggest, stopped while it waits for the residue masses' preload (held, half of its masses
+     * read): its Cancel, and its worker interrupted as an executor's shutdownNow interrupts its workers (no Cancel or
+     * superseding request interrupts a worker in this code: their stop is the token). The stopped wait computes and
+     * keeps no mass map; once the preload has ended, the same Suggest equals its run alone, bit for bit, and B's mass
+     * map holds every mass of its run alone.
+     */
+    @Test
+    public void oARequestStoppedInTheMassesWaitKeepsNoMassMap() throws Exception {
+        only("ma");
+        ChartContextTest.Prepared b = prepare("maps_ma_o");
+        String alone = runOther("suggest-automatic", b, null);
+        Map<Residue, Double> complete = new HashMap<>(NetworkFixture.nma.getMassesDataByStruct(b.structure));
+        List<String> failed = new ArrayList<>();
+        massMaps().remove(b.structure);
+        NetworkFixture.nma.clearSuggestionResult(b.structure, b.tunnel.getInternalId());
+        Map<String, Double> unread = holdPreload();
+        try {
+            Future<String> other = OTHER.submit(() -> runOther("suggest-automatic", b, null));
+            Thread worker = waitingForMasses(300);
+            assertNotNull("B's Suggest waits for the masses' preload", worker);
+            NetworkFixture.nma.cancelSuggestionComputation(b.structure);
+            worker.interrupt();
+            assertTrue("B's stopped Suggest ended", leftNma(worker, 300));
+            try {
+                other.get(300, TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException stopped) {
+                // a stopped Suggest gives no result
+            }
+            Map<Residue, Double> kept = massMaps().get(b.structure);
+            if (kept != null) {
+                failed.add("a mass map of B kept from the stopped wait: " + kept.size() + " masses, against "
+                        + complete.size());
+            }
+        } finally {
+            releasePreload(unread);
+        }
+        NetworkFixture.nma.clearSuggestionResult(b.structure, b.tunnel.getInternalId());
+        String again = runOther("suggest-automatic", b, null);
+        if (!alone.equals(again)) {
+            failed.add("B's Suggest after the stopped one differs from its run alone");
+        }
+        Map<Residue, Double> now = NetworkFixture.nma.getMassesDataByStruct(b.structure);
+        if (!complete.equals(now)) {
+            failed.add("B's mass map: " + now.size() + " masses, against " + complete.size() + " in its run alone");
+        }
+        assertEquals("after a Suggest stopped in the masses' wait", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (B2c-4, finding F) After a preload that failed (it ended, its finally ending the waits, with half of its masses
+     * read), A's SNMV, which reads A's masses in its step, stops with a reason line naming A; no mass map of A is kept
+     * and no chart of A is computed from part of its masses.
+     */
+    @Test
+    public void pAFailedPreloadStopsARequestWithAReason() throws Exception {
+        only("ma");
+        ChartContextTest.Prepared a = prepare("maps_ma_p");
+        List<String> failed = new ArrayList<>();
+        massMaps().remove(a.structure);
+        dropCachedCharts(a.structure);
+        int reasons = ChartStopTest.lines("residue masses", a.structure.getName());
+        Map<String, Double> unread = holdPreload();
+        try {
+            // the preload has ended, failed: its finally sets the end flag with only part of the masses read
+            preloadEnded().set(true);
+            ChartStopTest.settle(ChartContextTest.snmv(a, 5f));
+            Map<Residue, Double> kept = massMaps().get(a.structure);
+            if (kept != null) {
+                failed.add("a mass map of A kept from a failed preload: " + kept.size() + " masses");
+            }
+            if (cached(a.structure, false) != null) {
+                failed.add("a chart of A computed from part of its masses");
+            }
+            if (ChartStopTest.lines("residue masses", a.structure.getName()) <= reasons) {
+                failed.add("no reason line naming A and its residue masses");
+            }
+        } finally {
+            releasePreload(unread);
+        }
+        assertEquals("after a failed preload", new ArrayList<String>(), failed);
+    }
+
+    /** The structures' mass maps (NMAController.myMassValuesMapByStruct). */
+    @SuppressWarnings("unchecked")
+    private static Map<Structure, Map<Residue, Double>> massMaps() throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("myMassValuesMapByStruct");
+        f.setAccessible(true);
+        return (Map<Structure, Map<Residue, Double>>) f.get(NetworkFixture.nma);
+    }
+
+    /** The preload's masses (NMAController.RESIDUE_MASS_CACHE). */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Double> preloadedMasses() throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("RESIDUE_MASS_CACHE");
+        f.setAccessible(true);
+        return (Map<String, Double>) f.get(null);
+    }
+
+    /** The preload's end flag (NMAController.MASS_DATA_LOADED), which NetworkFixture sets as the preload's thread does. */
+    private static AtomicBoolean preloadEnded() throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("MASS_DATA_LOADED");
+        f.setAccessible(true);
+        return (AtomicBoolean) f.get(null);
+    }
+
+    /**
+     * The preload held as running, half of its masses read (the first half of its residue names): its end flag unset,
+     * the other half's masses taken out and returned.
+     */
+    private static Map<String, Double> holdPreload() throws Exception {
+        preloadEnded().set(false);
+        Map<String, Double> cache = preloadedMasses();
+        List<String> names = new ArrayList<>(new TreeSet<>(cache.keySet()));
+        Map<String, Double> unread = new TreeMap<>();
+        for (String name : names.subList(names.size() / 2, names.size())) {
+            unread.put(name, cache.remove(name));
+        }
+        assertTrue("the preload's masses were all read before the hold: " + names, names.size() >= 20);
+        return unread;
+    }
+
+    /** The preload ends, all its masses read: the rest put back, then its end flag, in the preload's own order. */
+    private static void releasePreload(Map<String, Double> unread) throws Exception {
+        preloadedMasses().putAll(unread);
+        preloadEnded().set(true);
+    }
+
+    /** The thread that waits in the masses' preload wait (awaitMassPreload), within the seconds; null if none came. */
+    private static Thread waitingForMasses(long seconds) throws Exception {
+        long end = System.currentTimeMillis() + seconds * 1000L;
+        while (System.currentTimeMillis() < end) {
+            for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                for (StackTraceElement f : e.getValue()) {
+                    if (f.getMethodName().equals("awaitMassPreload")) {
+                        System.out.println("MASSWAIT|" + e.getKey().getName() + " " + Arrays.toString(e.getValue()));
+                        return e.getKey();
+                    }
+                }
+            }
+            Thread.sleep(20);
+        }
+        return null;
+    }
+
+    /** True when the thread runs no code of NMA any more (its task has ended) within the seconds. */
+    private static boolean leftNma(Thread worker, long seconds) throws Exception {
+        long end = System.currentTimeMillis() + seconds * 1000L;
+        while (System.currentTimeMillis() < end) {
+            boolean inNma = false;
+            for (StackTraceElement f : worker.getStackTrace()) {
+                inNma |= f.getClassName().startsWith("cz.caver.nma.");
+            }
+            if (!inNma) {
+                return true;
+            }
+            Thread.sleep(20);
+        }
+        return false;
     }
 
     /** As ChartContextTest.prepare, from the given PDB: its modes, the case study's tunnel active, its modes 7 to 12 combined. */
