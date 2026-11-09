@@ -53,14 +53,14 @@ import static org.junit.Assert.assertTrue;
  * structure's first fluctuation computation ("fluctuations.compute", which every chart's first sphere reaches on a fresh
  * structure). The other path then runs on structure B, a second outp with its own copy of the tunnel, whose spheres
  * equal A's, so both write the same keys of the maps. Once the other path has ended, or waits for the maps' lock, the
- * chart goes on, and both results are compared with their runs alone.
+ * chart goes on, and both results are compared with their runs alone: the other path's on B before, the chart's on A
+ * itself after, its cached chart dropped first. A's own run, not another structure's: the CNMV sums a column's modes in
+ * the HashMap order of their internal ids, so two structures' charts of one request can differ in their last bits.
  *
  * @author Pierre Bedoucha
  */
 public class SphereMapsUsersTest {
 
-    private static String snmvAlone;
-    private static String cnmvAlone;
     private static final ExecutorService OTHER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "maps-other-path");
         t.setDaemon(true);
@@ -70,15 +70,6 @@ public class SphereMapsUsersTest {
     @BeforeClass
     public static void install() throws Exception {
         NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
-        SphereMapsUsersTest t = new SphereMapsUsersTest();
-        ChartContextTest.Prepared a = t.prepare("maps_alone");
-        ChartStopTest.settle(ChartContextTest.snmv(a, 5f));
-        snmvAlone = chart(a.structure, false);
-        ChartStopTest.settle(ChartContextTest.cnmv(a, 5f));
-        cnmvAlone = chart(a.structure, true);
-        t.close();
-        assertTrue("an SNMV alone", !snmvAlone.startsWith("0 "));
-        assertTrue("a CNMV alone", !cnmvAlone.startsWith("0 "));
     }
 
     @AfterClass
@@ -144,6 +135,8 @@ public class SphereMapsUsersTest {
     /** The chart of A held inside its maps step while the other path runs on B; both results against their runs alone. */
     private void beside(boolean combined, String path) throws Exception {
         String tag = (combined ? "c" : "s") + path.substring(0, 2);
+        String only = System.getenv("MAPS_ONLY");
+        org.junit.Assume.assumeTrue("MAPS_ONLY=" + only, only == null || only.isEmpty() || only.equals(tag));
         ChartContextTest.Prepared b = prepare("maps_" + tag + "_b");
         Object state = setUp(path, b);
         String otherAlone = runOther(path, b, state);
@@ -176,11 +169,24 @@ public class SphereMapsUsersTest {
         ChartStopTest.settle(chart);
         String otherBeside = other.get(300, TimeUnit.SECONDS);
         ChartStopTest.waitForCharts();
-        String chartBeside = chart(a.structure, combined);
+        List<String> rowsBeside = chartRows(a.structure, combined);
+        IDataset<?> besideChart = cached(a.structure, combined);
+        // A's same request alone, on A itself, its chart dropped from the cache first: the same mode objects, so the
+        // CNMV sums each column's modes in the same order (its HashMap order follows the modes' internal ids, which
+        // differ from one structure to another: two structures' charts can differ in their last bits)
+        dropCachedCharts(a.structure);
+        ChartStopTest.settle(combined ? ChartContextTest.cnmv(a, 5f) : ChartContextTest.snmv(a, 5f));
+        IDataset<?> aloneChart = cached(a.structure, combined);
+        assertTrue("A's request alone computed its own chart", aloneChart != null && aloneChart != besideChart
+                && !aloneChart.getDataItems().isEmpty());
+        List<String> rowsAlone = chartRows(a.structure, combined);
+        String chartBeside = rowsBeside.size() + " " + digest(String.join("\n", rowsBeside));
+        String chartAlone = rowsAlone.size() + " " + digest(String.join("\n", rowsAlone));
         List<String> failed = new ArrayList<>();
-        if (!(combined ? cnmvAlone : snmvAlone).equals(chartBeside)) {
+        if (!chartAlone.equals(chartBeside)) {
+            printDifference(tag, rowsAlone, rowsBeside);
             failed.add("A's " + (combined ? "CNMV" : "SNMV") + " differs from the same request alone (" + chartBeside
-                    + " against " + (combined ? cnmvAlone : snmvAlone) + ")");
+                    + " against " + chartAlone + ")");
         }
         if (!otherAlone.equals(otherBeside)) {
             failed.add("B's " + path + " differs from its run alone (" + otherBeside + " against " + otherAlone + ")");
@@ -265,6 +271,46 @@ public class SphereMapsUsersTest {
 
     /** The structure's cached chart, every value of every item (mode or column, sphere, R, D, O, its total, F). */
     static String chart(Structure s, boolean combined) throws Exception {
+        List<String> rows = chartRows(s, combined);
+        return rows.size() + " " + digest(String.join("\n", rows));
+    }
+
+    /** The structure's cached chart (CNMV at amplitude 5, or its SNMV), or null. */
+    private static IDataset<?> cached(Structure s, boolean combined) throws Exception {
+        return combined ? ChartContextTest.cachedAt(s, 5f) : snmvCached(s);
+    }
+
+    /** The structure's cached SNMV and CNMV charts removed, so that a request computes its chart again. */
+    @SuppressWarnings("unchecked")
+    private static void dropCachedCharts(Structure s) throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("chartCacheManager");
+        f.setAccessible(true);
+        Object m = f.get(NetworkFixture.nma);
+        for (String name : new String[]{"getSnmvDatasetsMap", "getCnmvDatasetsMap"}) {
+            Method get = m.getClass().getDeclaredMethod(name);
+            get.setAccessible(true);
+            ((Map<cz.caver.nma.model.TunnelChartResult, ?>) get.invoke(m)).keySet().removeIf(k -> s.equals(k.getStructure()));
+        }
+    }
+
+    /** The rows that differ between the run alone and beside, at most 40. */
+    private static void printDifference(String tag, List<String> alone, List<String> beside) {
+        java.util.Set<String> a = new java.util.TreeSet<>(alone);
+        java.util.Set<String> b = new java.util.TreeSet<>(beside);
+        List<String> onlyAlone = new ArrayList<>(a);
+        onlyAlone.removeAll(b);
+        List<String> onlyBeside = new ArrayList<>(b);
+        onlyBeside.removeAll(a);
+        System.out.println("MAPS_DIFF " + tag + " rows alone " + alone.size() + ", beside " + beside.size()
+                + ", only alone " + onlyAlone.size() + ", only beside " + onlyBeside.size());
+        for (int i = 0; i < Math.min(40, Math.max(onlyAlone.size(), onlyBeside.size())); i++) {
+            System.out.println("MAPS_DIFF " + tag + " alone  " + (i < onlyAlone.size() ? onlyAlone.get(i) : "-"));
+            System.out.println("MAPS_DIFF " + tag + " beside " + (i < onlyBeside.size() ? onlyBeside.get(i) : "-"));
+        }
+    }
+
+    /** The chart's items as rows, sorted: mode or column signs, sphere, then R, D, O, OTotal and F, as bits. */
+    static List<String> chartRows(Structure s, boolean combined) throws Exception {
         IDataset<?> d = combined ? ChartContextTest.cachedAt(s, 5f) : snmvCached(s);
         List<String> rows = new ArrayList<>();
         if (d != null) {
@@ -290,7 +336,7 @@ public class SphereMapsUsersTest {
             }
         }
         Collections.sort(rows);
-        return rows.size() + " " + digest(String.join("\n", rows));
+        return rows;
     }
 
     @SuppressWarnings("unchecked")
