@@ -52,3 +52,5 @@ cz.caver.nma.workspace.TrajectoryLargeQuestionLockTest	slow
 cz.caver.nma.workspace.TrajectoryLargeQuestionAnswersTest	slow
 # slow: BuildRecordTest loads an older outp workspace and saves and loads 1T3R's (123 s in apply 115's fast tier).
 cz.caver.nma.workspace.BuildRecordTest	slow
+# slow: ModeSumOrderTest computes outp CNMVs on four structures and sixteen sign patterns of radii, about 40 s (B2c-2 CONTINUE, T38).
+cz.caver.nma.workspace.ModeSumOrderTest	slow

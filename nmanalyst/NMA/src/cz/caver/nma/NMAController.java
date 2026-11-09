@@ -6322,6 +6322,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The modes in ascending mode number (then internal id): the order a combination's modes are summed in, so that a
+     * sum follows neither the HashMap order of the modes' internal ids, which differ from one load of a structure to
+     * another, nor the order the modes were added in (T38).
+     */
+    static List<NMA> inAscendingModeNumber(Collection<NMA> modes) {
+        List<NMA> ordered = new ArrayList<>(modes);
+        ordered.sort(Comparator.comparingInt(NMA::getNumber).thenComparingInt(NMA::getInternalId));
+        return ordered;
+    }
+
+    /**
      * The CNMV's combination of modes, rebuilt with the exploration its request took when it was made (the overload below
      * reads the selected structure's at call time).
      */
@@ -11076,10 +11087,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // the per-mode thermal amplitude ~ 1/omega. computeThermalWeightsEnergyNormalized
                     // (also ~ 1/omega) double-counted it (-> 1/omega^2). Combine uniformly; vibVec owns
                     // thermal. Uniform weights keep Sum(w^2)=N (energy budget) intact.
-                    HashMap<NMA, List<Float>> input = new HashMap<>();
+                    // the columns enumerated in the request's own order of its modes, not in the HashMap order of their
+                    // internal ids; each column sums its modes in ascending mode number (T38)
+                    HashMap<NMA, List<Float>> input = new LinkedHashMap<>();
                     for (NMA nm : requestModes) {
                         input.put(nm, Arrays.asList(scaledAmplitude, -scaledAmplitude));
                     }
+                    final List<NMA> modesInSumOrder = inAscendingModeNumber(requestModes);
 
                     List<HashMap<NMA, Float>> out = Combinations(input);
 
@@ -11132,8 +11146,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 return false;
                             }
 
-                            List<NMA> combMapNMAList = new ArrayList<>(combMap.keySet());
-                            List<Float> combMapFloatList = new ArrayList<>(combMap.values());
+                            // the column's modes in ascending number, each with its own coefficient: the two lists built
+                            // together, mode by mode, from one ordered source, never sorted apart (T38)
+                            List<NMA> combMapNMAList = new ArrayList<>(modesInSumOrder.size());
+                            List<Float> combMapFloatList = new ArrayList<>(modesInSumOrder.size());
+                            for (NMA mode : modesInSumOrder) {
+                                combMapNMAList.add(mode);
+                                combMapFloatList.add(combMap.get(mode));
+                            }
 
                             Map<Atom, Vector3f> testSnapMap = computeCombination(requestRebuild, combMapNMAList, posInitTunnelCalphasList, combMapFloatList);
 
@@ -11177,9 +11197,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // the same two lists and would therefore agree with each other while
                             // both being wrong.
                             //
-                            // combMapFloatList is deliberately left alone: it is passed to
-                            // computeCombination alongside combMapNMAList, and those two are
-                            // mutually consistent because both come from the same map instance.
+                            // combMapFloatList is not used for the phases: it is in ascending mode
+                            // number, built mode by mode with combMapNMAList for computeCombination,
+                            // while the column's set keeps the request's order.
                             List<Float> orderedPhases = new ArrayList<>(modeComb.getNmaSet().size());
                             boolean phaseLookupComplete = true;
                             for (NMA phaseMode : modeComb.getNmaSet()) {
@@ -11193,12 +11213,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             if (phaseLookupComplete) {
                                 modeComb.setPhases(orderedPhases);
                             } else {
-                                // The active combination changed underneath this async build, so a
-                                // mode in the set is absent from combMap. Fall back to the previous
-                                // behaviour rather than storing a short or null-bearing list.
-                                LOG_NMA.warn("CNMV: combMap does not cover the active combination's"
-                                        + " mode set; falling back to value-order phases for this column");
-                                modeComb.setPhases(combMapFloatList);
+                                // A mode of the column's set is absent from combMap (both are the request's
+                                // own modes, so it cannot be): no label could name the column's signs, so the
+                                // chart stops rather than pair the set with another order's coefficients.
+                                LOG_NMA.error("CNMV: combMap does not cover the column's mode set; the chart stops");
+                                return false;
                             }
                             nmaCombinationList.add(modeComb);
 
@@ -11608,8 +11627,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         NMAResult massNmaRes = getLatestCompletedNMAResultByStructure(struct).orElse(null);
         Map<ResidueKey, Double> sphereMassMap = massNmaRes != null ? massNmaRes.getNMAs().getResidueMassHashMap() : null;
 
-        // Use a safer stream approach with comprehensive null checking
-        return modes.stream()
+        // Use a safer stream approach with comprehensive null checking; the modes in ascending number, so the sum
+        // follows neither their internal ids nor the order they were added in (T38)
+        return inAscendingModeNumber(modes).stream()
                 .mapToDouble(mode -> {
                     // Check if mode exists in fluctuation map
                     Map<Residue, Double> modeFluctMap = fluctMap.get(mode);
@@ -32591,7 +32611,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Sum raw contributions: Σ_k (|u_ki|² / f_k²)
         Map<Residue, Double> summedRaw = new HashMap<>();
 
-        for (NMA mode : modes) {
+        // the modes in ascending number, not in the HashSet order of their internal ids (T38)
+        for (NMA mode : inAscendingModeNumber(modes)) {
             Map<Residue, Double> modeContributions = rawFluctMap.get(mode);
             if (modeContributions != null) {
                 for (Map.Entry<Residue, Double> entry : modeContributions.entrySet()) {

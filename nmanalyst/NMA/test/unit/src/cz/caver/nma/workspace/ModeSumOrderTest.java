@@ -1,0 +1,545 @@
+package cz.caver.nma.workspace;
+
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Atom;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.asymmetric.search.LiningResidues;
+import cz.caver.nma.CombineNMAChartExport;
+import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataItem;
+import cz.caver.nma.NMADataType;
+import cz.caver.nma.NMADataset;
+import cz.caver.nma.computation.SafePoints;
+import cz.caver.nma.gui.CombineNMAPlot;
+import cz.caver.nma.model.ModeExploration;
+import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.model.NMAResult;
+import cz.caver.visualization.dataset.IDataset;
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import javax.vecmath.Vector3f;
+import javax.vecmath.Vector4f;
+import org.junit.After;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * A combination's modes are summed in ascending mode number, each with its own coefficient (round BZ apply 102 B2c-2
+ * CONTINUE, T38).
+ * <p>
+ * The CNMV summed a column's modes in the HashMap order of the modes' internal ids, so the same request could differ in
+ * its last bits from one load of a structure to another, or with the order the modes were added. On outp with the case
+ * study's tunnel, a CNMV of modes 11, 33, 61 and 69 must give: (a) in each column, the radii of the sum the test computes
+ * itself, from its own modes and their signs; (b) on each column a label naming the sign of each mode the column was
+ * computed with, in the combination's own order (on screen and in the exported file); (c) the same chart, bit for bit,
+ * whichever order the four modes were added in; (d) the same chart, bit for bit, on a second copy of the structure whose
+ * modes have other internal ids. And (e) the fluctuation curve sums its modes in one order, whatever order its mode set
+ * iterates in.
+ *
+ * @author Pierre Bedoucha
+ */
+public class ModeSumOrderTest {
+
+    private static final float AMPLITUDE = 5f;
+    private static final int[] ASCENDING = {11, 33, 61, 69};
+    private static final int[] SHUFFLED = {69, 33, 11, 61};
+    /** A radius (A) within float last bits of another; a mode with another mode's sign moves one by far more. */
+    private static final double LAST_BITS = 1e-4;
+    /** The least that two columns' expected radii must differ by, somewhere, for (a) and (b) to tell them apart. */
+    private static final double POWER = 1e-2;
+
+    @BeforeClass
+    public static void install() throws Exception {
+        NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
+    }
+
+    @AfterClass
+    public static void uninstall() throws Exception {
+        NetworkFixture.nma.setDataset(NMADataType.NMA, null);
+        NetworkFixture.nma.setDataset(NMADataType.COMBINE, null);
+        NetworkFixture.uninstall();
+    }
+
+    @After
+    public void close() throws Exception {
+        SafePoints.clear();
+        ChartStopTest.waitForCharts();
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        ChartStopTest.waitForCharts();
+    }
+
+    // ---------------------------------------------------------------- the tests
+
+    /** (a) Each column's radii are those of its own modes with its own signs, summed by the test in ascending order. */
+    @Test
+    public void aEachColumnIsItsOwnModesWithTheirOwnSigns() throws Exception {
+        ChartContextTest.Prepared p = prepare("order_a", SHUFFLED);
+        IDataset<?> chart = cnmv(p);
+        Map<String, double[]> expected = expectedRadii(p, modes(p.result, ASCENDING));
+        assertPower(expected);
+        List<String> failed = new ArrayList<>();
+        double largest = 0;
+        for (Map.Entry<NMACombination, double[]> column : columnRadii(p, chart).entrySet()) {
+            String signs = signsOf(column.getKey());
+            double d = maxDifference(column.getValue(), expected.get(signs));
+            largest = Math.max(largest, d);
+            if (!(d <= LAST_BITS)) {
+                failed.add(signs + ": radii differ from their own modes' sum by up to " + d + " A");
+            }
+        }
+        System.out.println("ORDER a: " + expected.size() + " columns, largest difference from the test's own sum " + largest + " A");
+        assertEquals(new ArrayList<String>(), failed);
+    }
+
+    /** (b) Each column's label names, on each mode, the sign the column was computed with, in the combination's order. */
+    @Test
+    public void bEachLabelNamesItsColumnsSigns() throws Exception {
+        ChartContextTest.Prepared p = prepare("order_b", SHUFFLED);
+        IDataset<?> chart = cnmv(p);
+        Map<String, double[]> expected = expectedRadii(p, modes(p.result, ASCENDING));
+        assertPower(expected);
+        List<String> failed = new ArrayList<>();
+        Map<NMACombination, String> computedWith = new IdentityHashMap<>();
+        // the CNMV plot, allocated without its constructor: its label formatting reads only the combination
+        Field u = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        u.setAccessible(true);
+        CombineNMAPlot plot = (CombineNMAPlot) ((sun.misc.Unsafe) u.get(null)).allocateInstance(CombineNMAPlot.class);
+        for (Map.Entry<NMACombination, double[]> column : columnRadii(p, chart).entrySet()) {
+            // the signs whose expected radii the column holds: the nearest, within last bits
+            String nearest = null;
+            double best = Double.POSITIVE_INFINITY;
+            for (Map.Entry<String, double[]> e : expected.entrySet()) {
+                double d = maxDifference(column.getValue(), e.getValue());
+                if (d < best) {
+                    best = d;
+                    nearest = e.getKey();
+                }
+            }
+            computedWith.put(column.getKey(), nearest);
+            String label = signsOf(column.getKey());
+            if (!(best <= LAST_BITS) || !label.equals(nearest)) {
+                failed.add("the column labelled " + label + " holds the radii of " + nearest + " (within " + best + " A)");
+            }
+            // the label on screen (the chart's readout and column label): the combination's own order, each mode with
+            // the sign it was computed with
+            String shown = plot.formatCombination(column.getKey());
+            String wanted = labelText(SHUFFLED, nearest);
+            if (!wanted.equals(shown)) {
+                failed.add("the column computed with " + nearest + " is shown as " + shown + ", not " + wanted);
+            }
+        }
+        assertEquals("one column per sign pattern", 16, new HashSet<>(computedWith.values()).size());
+
+        // the exported file: the combination's order in the header, each record's phases its column's signs
+        File dat = new File(RoundTrip.folder("mode_sum_order"), "order_b_combine-nma.dat");
+        CombineNMAChartExport.saveCombineNMAChart(dat.getPath(), (NMADataset) chart, "order_b");
+        List<NMADataItem> items = new ArrayList<>();
+        for (Object o : chart.getDataItems()) {
+            items.add((NMADataItem) o);
+        }
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(dat)))) {
+            in.readUTF();
+            in.readUTF();
+            in.readUTF();
+            int columns = in.readInt();
+            int spheres = in.readInt();
+            int count = in.readInt();
+            int[] header = new int[count];
+            for (int k = 0; k < count; k++) {
+                header[k] = in.readInt() + 1;
+            }
+            assertEquals("the header names the combination's modes in its order", Arrays.toString(SHUFFLED), Arrays.toString(header));
+            assertEquals("records", items.size(), columns * spheres);
+            for (int r = 0; r < items.size(); r++) {
+                StringBuilder written = new StringBuilder();
+                Map<Integer, Character> bySign = new TreeMap<>();
+                for (int k = 0; k < count; k++) {
+                    bySign.put(header[k], in.readFloat() > 0 ? '+' : '-');
+                }
+                for (Map.Entry<Integer, Character> e : bySign.entrySet()) {
+                    written.append(e.getKey()).append(e.getValue());
+                }
+                for (int v = 0; v < 4; v++) {
+                    in.readDouble();
+                }
+                String wanted = computedWith.get(items.get(r).getModeCombination());
+                if (!written.toString().equals(wanted)) {
+                    failed.add("record " + r + " is written with " + written + ", computed with " + wanted);
+                    break;
+                }
+            }
+        }
+        assertEquals(new ArrayList<String>(), failed);
+    }
+
+    /** (c) The four modes added in two orders give one chart, bit for bit. */
+    @Test
+    public void cTheOrderTheModesWereAddedInChangesNothing() throws Exception {
+        ChartContextTest.Prepared p = prepare("order_c", ASCENDING);
+        assertNotEquals("the two orders iterate a HashMap of the modes differently (else this test cannot fail)",
+                hashOrder(modes(p.result, ASCENDING)), hashOrder(modes(p.result, SHUFFLED)));
+        IDataset<?> first = cnmv(p);
+        List<String> ascending = rows(first);
+        dropCachedCharts(p.structure);
+        replaceCombination(p.structure, modes(p.result, SHUFFLED));
+        IDataset<?> second = cnmv(p);
+        assertTrue("the second order computed its own chart", second != first);
+        List<String> shuffled = rows(second);
+        printDifference("c", ascending, shuffled);
+        assertEquals("the chart of " + Arrays.toString(SHUFFLED) + " against " + Arrays.toString(ASCENDING), ascending, shuffled);
+    }
+
+    /** (d) The same request on a second copy of the structure, whose modes have other internal ids, gives one chart. */
+    @Test
+    public void dTwoCopiesOfTheStructureGiveOneChart() throws Exception {
+        ChartContextTest.Prepared a = prepare("order_d_a", ASCENDING);
+        List<Integer> orderA = hashOrder(modes(a.result, ASCENDING));
+        List<String> rowsA = rows(cnmv(a));
+        NetworkFixture.close(a.structure);
+        ChartStopTest.waitForCharts();
+
+        // B's modes numbered from an id at which some of the four modes' hash codes pass 2^16 and others do not, as
+        // after a long session: a HashMap of B's modes then iterates in another order than A's. The counter is set back
+        // after B's modes are made, below B's ids, so later ids stay unique
+        Field counter = NMAController.class.getDeclaredField("NMAIdCounter");
+        counter.setAccessible(true);
+        int before = counter.getInt(NetworkFixture.nma);
+        counter.setInt(NetworkFixture.nma, idStraddling(ASCENDING));
+        ChartContextTest.Prepared b;
+        try {
+            b = prepare("order_d_b", ASCENDING);
+        } finally {
+            counter.setInt(NetworkFixture.nma, before);
+        }
+        List<Integer> orderB = hashOrder(modes(b.result, ASCENDING));
+        System.out.println("ORDER d: A's modes iterate as " + orderA + ", B's as " + orderB);
+        assertNotEquals("the two copies' modes iterate a HashMap differently (else this test cannot fail)", orderA, orderB);
+        List<String> rowsB = rows(cnmv(b));
+        printDifference("d", rowsA, rowsB);
+        assertEquals("B's chart against A's", rowsA, rowsB);
+    }
+
+    /** (e) The fluctuation curve sums its modes in one order, whatever order its set of modes iterates in. */
+    @Test
+    public void eTheFluctuationCurveSumsItsModesInOneOrder() throws Exception {
+        ChartContextTest.Prepared p = prepare("order_e", ASCENDING);
+        cnmv(p);
+        Map<NMA, Map<Residue, Double>> raw = NetworkFixture.nma.getFluctMapRawByMode(p.structure);
+        Set<NMA> ascending = new LinkedHashSet<>();
+        Set<NMA> shuffled = new LinkedHashSet<>();
+        for (int[] order : new int[][]{ASCENDING, SHUFFLED}) {
+            for (int number : order) {
+                for (NMA m : raw.keySet()) {
+                    if (m.getNumber() == number - 1) {
+                        (order == ASCENDING ? ascending : shuffled).add(m);
+                    }
+                }
+            }
+        }
+        assertEquals("the raw fluctuations of the four modes", 4, ascending.size());
+        Map<String, String> one = curve(p.structure, ascending, raw, -1001);
+        Map<String, String> other = curve(p.structure, shuffled, raw, -1002);
+        assertTrue("a curve", !one.isEmpty());
+        List<String> differ = new ArrayList<>();
+        for (Map.Entry<String, String> e : one.entrySet()) {
+            if (!e.getValue().equals(other.get(e.getKey()))) {
+                differ.add(e.getKey() + " " + e.getValue() + " against " + other.get(e.getKey()));
+            }
+        }
+        System.out.println("ORDER e: " + one.size() + " residues, " + differ.size() + " differ");
+        assertEquals("residues whose fluctuation depends on the order of the modes", new ArrayList<String>(),
+                differ.subList(0, Math.min(10, differ.size())));
+    }
+
+    // ---------------------------------------------------------------- the chart
+
+    /** outp with the case study's tunnel and the modes combined in the order given. */
+    private static ChartContextTest.Prepared prepare(String name, int[] order) throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest().prepare(name);
+        replaceCombination(p.structure, modes(p.result, order));
+        return p;
+    }
+
+    /** The structure's CNMV at the amplitude, computed and cached. */
+    private static IDataset<?> cnmv(ChartContextTest.Prepared p) throws Exception {
+        ChartStopTest.settle(ChartContextTest.cnmv(p, AMPLITUDE));
+        ChartStopTest.waitForCharts();
+        IDataset<?> chart = ChartContextTest.cachedAt(p.structure, AMPLITUDE);
+        assertTrue("the CNMV of " + p.structure.getName(), chart != null && !chart.getDataItems().isEmpty());
+        return chart;
+    }
+
+    /** Each column's radii, by the index of its sphere in the tunnel's reference snapshot. */
+    private static Map<NMACombination, double[]> columnRadii(ChartContextTest.Prepared p, IDataset<?> chart) {
+        List<Vector4f> spheres = referenceSpheres(p);
+        Map<NMACombination, double[]> columns = new IdentityHashMap<>();
+        for (Object o : chart.getDataItems()) {
+            NMADataItem i = (NMADataItem) o;
+            double[] r = columns.computeIfAbsent(i.getModeCombination(), k -> {
+                double[] fresh = new double[spheres.size()];
+                Arrays.fill(fresh, Double.NaN);
+                return fresh;
+            });
+            r[spheres.indexOf(i.getSphere())] = i.getSphereRadius();
+        }
+        return columns;
+    }
+
+    private static List<Vector4f> referenceSpheres(ChartContextTest.Prepared p) {
+        return p.tunnel.getTunnelSnapshotById(NetworkFixture.nma.getActiveInitialTunnelSnapshotIdByTunnel(p.tunnel)).getSpheres();
+    }
+
+    /**
+     * Each sign pattern's radii, computed by the test: its own lists of the four modes in ascending number and of their
+     * coefficients (the sign times the CNMV's amplitude over the square root of the mode count), built mode by mode, given
+     * to the request's rebuild exploration as the CNMV gives a column's, on the tunnel's lining atoms as the CNMV takes them.
+     */
+    private static Map<String, double[]> expectedRadii(ChartContextTest.Prepared p, List<NMA> ascending) throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        Structure s = p.structure;
+        int structureSnapshot = nma.getActiveInitialStructureSnapshotIdByStruct(s);
+        int tunnelSnapshot = nma.getActiveInitialTunnelSnapshotIdByTunnel(p.tunnel);
+        Set<Residue> residues = new LiningResidues().getResidues(p.tunnel.getStructure(), p.tunnel, tunnelSnapshot);
+        HashMap<Atom, Vector3f> lining = new HashMap<>();
+        for (Residue res : new ArrayList<>(residues)) {
+            if (res.isAminoAcid()) {
+                Boolean alternate = nma.getIsStructAlternateMap().get(s);
+                List<Atom> atoms = alternate != null && alternate ? new ArrayList<>(res.getAllAtoms()) : new ArrayList<>(res.getAtoms());
+                for (Atom at : atoms) {
+                    if (Boolean.TRUE.equals(nma.getAtomIsAlternateLocationMatching(at))) {
+                        lining.put(at, at.getPosition(structureSnapshot));
+                    }
+                }
+            }
+        }
+        List<Atom> calphas = nma.getStructureCAlphaAtoms(s, new ArrayList<>(lining.keySet()));
+        ModeExploration rebuild = nma.getOrCreateModeExploration(s, false);
+        float scaled = (float) (AMPLITUDE / Math.sqrt(ascending.size()));
+        Map<String, double[]> expected = new TreeMap<>();
+        for (int mask = 0; mask < (1 << ascending.size()); mask++) {
+            List<NMA> modes = new ArrayList<>();
+            List<Float> coefficients = new ArrayList<>();
+            StringBuilder signs = new StringBuilder();
+            for (int k = 0; k < ascending.size(); k++) {
+                boolean negative = (mask & (1 << k)) != 0;
+                modes.add(ascending.get(k));
+                coefficients.add(negative ? -scaled : scaled);
+                signs.append(ascending.get(k).getNumber() + 1).append(negative ? '-' : '+');
+            }
+            Map<Atom, Vector3f> deformed = rebuild.localCompSnapshotRebuildSC(calphas, modes, coefficients);
+            List<Vector4f> spheres = nma.compSphereVecLocal(p.tunnel, lining, deformed, false, false);
+            double[] radii = new double[spheres.size()];
+            for (int i = 0; i < radii.length; i++) {
+                radii[i] = spheres.get(i).getW();
+            }
+            expected.put(signs.toString(), radii);
+        }
+        return expected;
+    }
+
+    /** Every two sign patterns' expected radii differ by more than POWER somewhere: a swapped sign cannot pass. */
+    private static void assertPower(Map<String, double[]> expected) {
+        double weakest = Double.POSITIVE_INFINITY;
+        String pair = null;
+        List<String> keys = new ArrayList<>(expected.keySet());
+        for (int i = 0; i < keys.size(); i++) {
+            for (int j = i + 1; j < keys.size(); j++) {
+                double d = maxDifference(expected.get(keys.get(i)), expected.get(keys.get(j)));
+                if (d < weakest) {
+                    weakest = d;
+                    pair = keys.get(i) + " and " + keys.get(j);
+                }
+            }
+        }
+        System.out.println("ORDER power: the closest two sign patterns, " + pair + ", differ by up to " + weakest + " A");
+        assertTrue("the closest two sign patterns, " + pair + ", differ by up to " + weakest + " A only", weakest > POWER);
+    }
+
+    private static double maxDifference(double[] a, double[] b) {
+        if (a == null || b == null || a.length != b.length) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double m = 0;
+        for (int i = 0; i < a.length; i++) {
+            double d = Math.abs(a[i] - b[i]);
+            m = Double.isNaN(d) ? Double.POSITIVE_INFINITY : Math.max(m, d);
+        }
+        return m;
+    }
+
+    /** A column's label as signs by ascending mode number, e.g. "11+33-61+69-": its modes paired with its phases. */
+    private static String signsOf(NMACombination column) {
+        Map<Integer, Character> bySign = new TreeMap<>();
+        java.util.Iterator<Float> phase = column.getPhases().iterator();
+        for (NMA m : column.getNmaSet()) {
+            bySign.put(m.getNumber() + 1, phase.next() > 0 ? '+' : '-');
+        }
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<Integer, Character> e : bySign.entrySet()) {
+            b.append(e.getKey()).append(e.getValue());
+        }
+        return b.toString();
+    }
+
+    /** The label text the screen shows for the signs, in the given order: "[69, 33, -11, 61]". */
+    private static String labelText(int[] order, String signs) {
+        Map<Integer, Character> bySign = new HashMap<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)([+-])").matcher(signs == null ? "" : signs);
+        while (m.find()) {
+            bySign.put(Integer.parseInt(m.group(1)), m.group(2).charAt(0));
+        }
+        StringBuilder b = new StringBuilder("[");
+        for (int k = 0; k < order.length; k++) {
+            b.append(k == 0 ? "" : ", ").append(Character.valueOf('-').equals(bySign.get(order[k])) ? "-" : "").append(order[k]);
+        }
+        return b.append(']').toString();
+    }
+
+    /** The chart's items as rows, sorted: the column's signs by mode number, the sphere, then R, D, O, OTotal and F, as bits. */
+    private static List<String> rows(IDataset<?> chart) {
+        List<String> rows = new ArrayList<>();
+        for (Object o : chart.getDataItems()) {
+            NMADataItem i = (NMADataItem) o;
+            StringBuilder r = new StringBuilder(signsOf(i.getModeCombination())).append('|');
+            r.append(Integer.toHexString(Float.floatToIntBits(i.getSphere().x))).append(',')
+                    .append(Integer.toHexString(Float.floatToIntBits(i.getSphere().y))).append(',')
+                    .append(Integer.toHexString(Float.floatToIntBits(i.getSphere().z))).append(',')
+                    .append(Integer.toHexString(Float.floatToIntBits(i.getSphere().w)));
+            for (double v : new double[]{i.getSphereRadius(), i.getSphereRadiusChange(), i.getSphereOverlap(),
+                i.getSphereOverlapTotal(), i.getSphereFluctuation()}) {
+                r.append('|').append(Long.toHexString(Double.doubleToLongBits(v)));
+            }
+            rows.add(r.toString());
+        }
+        Collections.sort(rows);
+        return rows;
+    }
+
+    /** The rows that differ, at most 10 of each side, and how many. */
+    private static void printDifference(String tag, List<String> one, List<String> other) {
+        List<String> onlyOne = new ArrayList<>(one);
+        onlyOne.removeAll(other);
+        List<String> onlyOther = new ArrayList<>(other);
+        onlyOther.removeAll(one);
+        System.out.println("ORDER " + tag + ": rows " + one.size() + " and " + other.size() + ", " + onlyOne.size()
+                + " and " + onlyOther.size() + " differ");
+        for (int i = 0; i < Math.min(10, Math.max(onlyOne.size(), onlyOther.size())); i++) {
+            System.out.println("ORDER " + tag + " one   " + (i < onlyOne.size() ? onlyOne.get(i) : "-"));
+            System.out.println("ORDER " + tag + " other " + (i < onlyOther.size() ? onlyOther.get(i) : "-"));
+        }
+    }
+
+    // ---------------------------------------------------------------- the fixture
+
+    private static List<NMA> modes(NMAResult result, int[] numbers) {
+        List<NMA> modes = new ArrayList<>();
+        for (int n : numbers) {
+            modes.add(NetworkFixture.mode(result, n));
+        }
+        return modes;
+    }
+
+    /** The structure's active combination made exactly these modes, in this order (a new one, as a new selection makes it). */
+    private static void replaceCombination(Structure s, List<NMA> modes) throws Exception {
+        Field f = NMAController.class.getDeclaredField("activeCombinationStructMap");
+        f.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<Structure, Object> map = (Map<Structure, Object>) f.get(NetworkFixture.nma);
+        synchronized (map) {
+            map.remove(s);
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(s, modes);
+        List<Integer> numbers = new ArrayList<>();
+        for (NMA m : NetworkFixture.nma.getActiveCombinationByStruct(s).getNmaSet()) {
+            numbers.add(m.getNumber());
+        }
+        List<Integer> wanted = new ArrayList<>();
+        for (NMA m : modes) {
+            wanted.add(m.getNumber());
+        }
+        assertEquals("the combination's modes, in order", wanted, numbers);
+    }
+
+    /** The structure's cached SNMV and CNMV charts removed, so that a request computes its chart again. */
+    @SuppressWarnings("unchecked")
+    private static void dropCachedCharts(Structure s) throws Exception {
+        Field f = NMAController.class.getDeclaredField("chartCacheManager");
+        f.setAccessible(true);
+        Object m = f.get(NetworkFixture.nma);
+        for (String name : new String[]{"getSnmvDatasetsMap", "getCnmvDatasetsMap"}) {
+            Method get = m.getClass().getDeclaredMethod(name);
+            get.setAccessible(true);
+            ((Map<cz.caver.nma.model.TunnelChartResult, ?>) get.invoke(m)).keySet().removeIf(k -> s.equals(k.getStructure()));
+        }
+    }
+
+    /** The mode numbers (1-based) in the order a HashMap of the modes, filled in the given order, iterates them. */
+    private static List<Integer> hashOrder(List<NMA> modes) {
+        Map<NMA, Boolean> m = new HashMap<>();
+        for (NMA n : modes) {
+            m.put(n, Boolean.TRUE);
+        }
+        List<Integer> order = new ArrayList<>();
+        for (NMA n : m.keySet()) {
+            order.add(n.getNumber() + 1);
+        }
+        return order;
+    }
+
+    /**
+     * A first mode id at which, the modes numbered from it in order, the hash code of the higher two of the four modes
+     * reaches 2^16 and of the lower two does not (NMA.hashCode is 79 * (79 * 7 + number) + internal id, so with ids
+     * following the numbers 43687 + 80 * number + first id; HashMap spreads the high half into the low bits, which moves
+     * the higher two to the bucket next to the lower two's). The id is even, so that their bucket comes first.
+     */
+    private static int idStraddling(int[] ascending) {
+        int lower = 21849 - 80 * (ascending[1] - 1);   // at and above it, the second mode's hash code reaches 2^16
+        int upper = 21849 - 80 * (ascending[2] - 1);   // the third mode's, likewise
+        int id = (lower + upper) / 2;
+        return id % 2 == 0 ? id : id + 1;
+    }
+
+    /** The fluctuation curve of the modes, summed in the order of the set given, by residue (chain, id) as bits. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> curve(Structure s, Set<NMA> modes, Map<NMA, Map<Residue, Double>> raw, int key) throws Exception {
+        Method m = NMAController.class.getDeclaredMethod("getNormalizedFluctuations", Structure.class, Set.class, Map.class, Set.class);
+        m.setAccessible(true);
+        Set<Integer> cacheKey = Collections.singleton(key);
+        Map<Residue, Double> curve = (Map<Residue, Double>) m.invoke(NetworkFixture.nma, s, modes, raw, cacheKey);
+        Field f = NMAController.class.getDeclaredField("fluctMapNormalizedCache");
+        f.setAccessible(true);
+        Map<Structure, Map<Set<Integer>, ?>> cache = (Map<Structure, Map<Set<Integer>, ?>>) f.get(NetworkFixture.nma);
+        if (cache.get(s) != null) {
+            cache.get(s).remove(cacheKey);
+        }
+        Map<String, String> byResidue = new LinkedHashMap<>();
+        for (Map.Entry<Residue, Double> e : curve.entrySet()) {
+            byResidue.put(e.getKey().getChain().getIdentifier() + ":" + e.getKey().getId(),
+                    Long.toHexString(Double.doubleToLongBits(e.getValue())));
+        }
+        return byResidue;
+    }
+}
