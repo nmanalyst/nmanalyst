@@ -47,7 +47,8 @@
 # No test runs unless the module build and the test-source compile both exit 0 and no NMA class file is older
 # than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, round,
 # clean or dirty tree) to the ledger NMA_LEDGER when it is set and that file exists; NMA_ROUND names the round in
-# the row.
+# the row. The tree is clean when git status --porcelain prints nothing: an untracked file that is not ignored makes
+# it dirty, ignored build output does not, and a git failure counts as dirty.
 #
 # Place at the suite root (caver_analyst/).
 set -euo pipefail
@@ -628,7 +629,8 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
     echo "Ledger: not configured (NMA_LEDGER); no row written."
   elif [ -f "$LEDGER" ]; then
     LEDGER_COMMIT="$(git -C "$SUITE_DIR" rev-parse --short=9 HEAD 2>/dev/null || echo unknown)"
-    if [ -z "$(git -C "$SUITE_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    if LEDGER_STATUS="$(git -C "$SUITE_DIR" status --porcelain --untracked-files=normal 2>/dev/null)" \
+        && [ -z "$LEDGER_STATUS" ]; then
       LEDGER_TREE=clean
     else
       LEDGER_TREE=dirty
