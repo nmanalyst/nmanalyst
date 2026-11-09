@@ -11,7 +11,6 @@ import java.awt.Paint;
 import java.awt.geom.Rectangle2D;
 import java.util.Collections;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import org.openide.util.Lookup;
 
@@ -90,36 +89,9 @@ public class SimpleDataItemCombineNMALabelShape extends RectangularDataItemShape
      * so the full-text mode behaves exactly as before.
      */
     private void drawFullHeader(Graphics2D g2d) {
-        // the rankings of the CNMV chart on screen, read with its own tunnel, not the active one (B2c-4, finding D)
-        LinkedHashMap<NMA, Double> map;
-        if (nmaController.isColoringByAverageOveralp()) {
-            map = nmaController.getRankingForShownCnmvChart(nmaController.getSelectedStructure());
-        } else {
-            map = nmaController.getEnhancementForShownCnmvChart(nmaController.getSelectedStructure());
-        }
-
+        // a CNMV column's header is a combination: no single-mode ranking colours it, so none is read (B2c-4 finding
+        // G, B2e: the fill was this grey whichever ranking was read)
         Color color = new Color(240, 240, 240);
-        if (map != null && getDataItem() instanceof NMA) {
-            double min = Double.POSITIVE_INFINITY;
-            double max = Double.NEGATIVE_INFINITY;
-            for (NMA nma : map.keySet()) {
-                double value = 0;
-                if (map.containsKey(nma)) {
-                    value = Math.abs(map.get(nma));
-                }
-                min = Math.min(min, value);
-                max = Math.max(max, value);
-            }
-
-            double value = 0;
-            if (map.containsKey((NMA) getDataItem())) {
-                value = Math.abs(map.get((NMA) getDataItem()));
-                color = Color.interpolate(new Color(255, 237, 160), new Color(240, 59, 32), (float) ((value - min) / (max - min)));
-            } else {
-                color = new Color(240, 240, 240);
-            }
-        }
-
         g2d.setColor(color.toColor());
         g2d.fill(shape);
     }

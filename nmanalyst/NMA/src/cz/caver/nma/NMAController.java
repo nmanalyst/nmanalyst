@@ -20839,8 +20839,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Double mass = RESIDUE_MASS_CACHE.get(residueKey);
             if (mass != null) {
                 myMassValuesMap.put(res, mass);
-            } else if (res.isBase20AminoAcid()) {
-                // each of the 20 has its mass file: the preload failed, or the file is missing
+            } else if (res.isAminoAcid()) {
+                // each of the 20 has its mass file, and the six extra types (ASH, GLH, HIE, HID, HIP, LYN) read their
+                // parent's by its name: the preload failed, or the file is missing (check 119, finding D: the extra
+                // types were only warned and left out)
                 unread.add(residueKey);
             } else {
                 LOG_NMA.warn("No cached mass data for residue: " + res.getType().getName());
@@ -29126,39 +29128,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public LinkedHashMap<NMA, Double> getEnhancementForShownSnmvChart(Structure structure) {
         Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
-        NMA activeMode = structure == null ? null : getActiveModeByStruct(structure);
-        if (tunnel == null || activeMode == null) {
-            return null;
-        }
-        EnhancementResult result = getEnhancementResult(structure, tunnel.getInternalId(), activeMode.getNumber());
-        return result == null ? null : result.getRankedModesAsLinkedHashMap();
-    }
-
-    /**
-     * The tunnel whose rankings the CNMV chart on screen is read with: its own (its record), or the active tunnel when
-     * no CNMV chart of the structure is shown (B2c-4, finding D).
-     */
-    private Tunnel shownCnmvTunnelOrActive(Structure structure) {
-        TunnelChartResult shown = getShownCnmvChartKey(structure);
-        return shown != null && shown.getTunnel() != null ? shown.getTunnel() : getActiveTunnelByStruct(structure);
-    }
-
-    /**
-     * The Suggest ranking of the CNMV chart on screen (its header's "Avg overlap" fill): the shown chart's own tunnel's,
-     * not the active tunnel's (B2c-4, finding D). Null when that tunnel has none.
-     */
-    public LinkedHashMap<NMA, Double> getRankingForShownCnmvChart(Structure structure) {
-        Tunnel tunnel = structure == null ? null : shownCnmvTunnelOrActive(structure);
-        SuggestionResult result = tunnel == null ? null : getSuggestionResult(structure, tunnel.getInternalId());
-        return result == null ? null : result.getRankedModesAsLinkedHashMap();
-    }
-
-    /**
-     * The enhancement ranking of the CNMV chart on screen (its header's other fill): the shown chart's own tunnel's, for
-     * the active mode (B2c-4, finding D). Null when there is none.
-     */
-    public LinkedHashMap<NMA, Double> getEnhancementForShownCnmvChart(Structure structure) {
-        Tunnel tunnel = structure == null ? null : shownCnmvTunnelOrActive(structure);
         NMA activeMode = structure == null ? null : getActiveModeByStruct(structure);
         if (tunnel == null || activeMode == null) {
             return null;
