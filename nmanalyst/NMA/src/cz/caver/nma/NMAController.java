@@ -1030,6 +1030,29 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private final Map<Structure, RunningWork> compositionSuggestWorkByStruct = new ConcurrentHashMap<>();
     private final Map<Structure, RunningWork> enhancementSuggestWorkByStruct = new ConcurrentHashMap<>();
+    /** Each structure's correlation drawing whose worker has not ended (B2d, B2a's B2f): a new drawing waits for it. */
+    private final Map<Structure, RunningWork> renderWorkByStruct = new ConcurrentHashMap<>();
+
+    /** A correlation request (B2d, S4): numbered, with its chains. */
+    private static final class CorrelationRequest {
+
+        final long number;
+        final List<String> chains;
+        final String chainKey;
+
+        CorrelationRequest(long number, List<String> chains) {
+            this.number = number;
+            this.chains = new ArrayList<>(chains);
+            this.chainKey = ChainKeyHelper.getSortedChainKey(chains);
+        }
+    }
+
+    /** Each structure's latest correlation request (S4): a request for other chains replaces the running one. */
+    private final Map<Structure, CorrelationRequest> latestCorrelationRequestByStruct = new ConcurrentHashMap<>();
+    private final AtomicLong correlationRequests = new AtomicLong();
+    /** The chains of each structure's correlation matrix last drawn to its end: what the window's labels name (T39). */
+    private final Map<Structure, List<String>> shownCorrelationChainsByStruct = new ConcurrentHashMap<>();
+
     /** Each structure's latest SNMV and CNMV request: only it may show, store or cache its chart. */
     private final Map<Structure, Long> latestSnmvRequestByStruct = new ConcurrentHashMap<>();
     private final Map<Structure, Long> latestCnmvRequestByStruct = new ConcurrentHashMap<>();
@@ -3396,6 +3419,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         setDataset(NMADataType.NMA, null);
         setDataset(NMADataType.COMBINE, null);
         setDataset(NMADataType.CORRELATION, null);
+        // the shown matrices' chains go with them (T39)
+        shownCorrelationChainsByStruct.clear();
 
         // Notify rendering manager to suppress rendering during loading
         CorrelationRenderingManager renderingManager = Lookup.getDefault().lookup(CorrelationRenderingManager.class);
@@ -3682,6 +3707,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         requestCorrelationRender(structure, dataset, renderingManager, null);
     }
 
+    /** The chains of the structure's correlation matrix last drawn to its end, or null: the window's labels (T39). */
+    public List<String> getShownCorrelationChains(Structure structure) {
+        return structure == null ? null : shownCorrelationChainsByStruct.get(structure);
+    }
+
     /**
      * As above, but with the configuration of the Graphics2D the caller is
      * painting into.
@@ -3736,6 +3766,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Render request for " + structure.getName() + " ignored; a render is already in progress.");
                 return;
             }
+            // a stopped drawing of the structure still working draws into the same buffer: the new one is asked for
+            // again, by a repaint, once it has ended (S3, B2a's B2f)
+            RunningWork drawing = renderWorkByStruct.get(structure);
+            if (drawing != null && !drawing.ended.isDone()) {
+                LOG_NMA.info("Render request for " + structure.getName() + " waits for the stopped drawing's end");
+                drawing.ended.thenRun(() -> SwingUtilities.invokeLater(() -> {
+                    CorrelationPlot shown = correlationPlotSource.get();
+                    if (shown != null) {
+                        shown.refreshPlot();
+                    }
+                }));
+                return;
+            }
 
             // CRITICAL: Set chains before any rendering/caching operations
             List<String> chains = getComputedChainsForStructure(structure);
@@ -3758,8 +3801,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Rectangle2D offscreenArea = new Rectangle2D.Float(0, 0, size, size);
             RenderingContext context = new RenderingContext(structure, dataset, buffer, offscreen, offscreenArea);
 
-            // 2. Create the asynchronous rendering task
-            Promise<Void> renderTask = renderCorrelationChart(context, renderingManager);
+            // 2. Create the asynchronous rendering task, with its handle: stopped by its structure's removal, a
+            // workspace load, quitting, and its Cancel (the state's cancel, which every cancel of a drawing calls; B2f)
+            final ComputationHandle drawHandle = computationRegistry.startComputation("Rendering", structure).stopOnEveryTrigger();
+            final RunningWork drawWork = new RunningWork(drawHandle);
+            renderWorkByStruct.put(structure, drawWork);
+            state.setCancelHook(() -> drawHandle.cancel("its drawing was cancelled"));
+            Promise<Void> renderTask = renderCorrelationChart(context, renderingManager, drawWork, chains);
 
             // 3. Atomically transition the state to RENDERING and register the task
             if (state.beginRendering(renderTask)) {
@@ -4007,10 +4055,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @return A Promise that completes when the rendering is finished, fails,
      * or is cancelled.
      */
-    private Promise<Void> renderCorrelationChart(RenderingContext context, CorrelationRenderingManager renderingManager) {
+    private Promise<Void> renderCorrelationChart(RenderingContext context, CorrelationRenderingManager renderingManager,
+            RunningWork work, List<String> chains) {
         final Structure structure = context.getStructure();
         final StructureRenderingState state = renderingManager.getState(structure);
         final RenderingProgressManager progressManager = renderingManager.getProgressManager();
+        final CancellationToken token = work.handle.getToken();
 
         // This ListenableRunnable contains your proven, batch-based rendering logic.
         ListenableRunnable renderingRunnable = new ListenableRunnable(1) {
@@ -4021,8 +4071,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (Thread.currentThread().isInterrupted()) {
                         return;
                     }
+                    stopIfCancelled(token);
 
-                    CorrelationPlot plot = getCorrelationPlotFromTopComponent();
+                    CorrelationPlot plot = correlationPlotSource.get();
                     if (plot == null) {
                         LOG_NMA.error("Cannot render: CorrelationPlot is not available.");
                         return;
@@ -4055,16 +4106,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     int cellsProcessed = 0;
 
                     for (int batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
+                        if (batchIndex == 0) {
+                            // a test may hold the rendering here, before its first batch
+                            SafePoints.pass("correlation.render", structure.getName());
+                        }
                         if (Thread.currentThread().isInterrupted()) {
                             LOG_NMA.warn("Rendering cancelled during batch processing for " + structure.getName());
                             return;
                         }
+                        stopIfCancelled(token);
 
                         int startCell = batchIndex * batchSize;
                         int endCell = Math.min(startCell + batchSize, totalCells);
 
                         processCellBatch(dataset, plot, context.getGraphics(), area,
-                                rowKeys, columnKeys, BLOCK_WIDTH, BLOCK_HEIGHT, startCell, endCell);
+                                rowKeys, columnKeys, BLOCK_WIDTH, BLOCK_HEIGHT, startCell, endCell, token);
 
                         cellsProcessed += (endCell - startCell);
                         int progress = 10 + (int) ((double) cellsProcessed / totalCells * 85.0);
@@ -4072,23 +4128,43 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         progressManager.updateProgress(structure, progress, "Rendering: " + progress + "%");
                     }
 
+                    // a stopped drawing is not reported complete
+                    stopIfCancelled(token);
                     state.setCompletionPercentage(100);
                     long duration = System.currentTimeMillis() - startTime;
                     LOG_NMA.info("Rendering logic completed for: " + structure.getName() + " in " + duration + "ms");
 
+                } catch (CancellationException stopped) {
+                    // stopped at a check: its promise ends cancelled, so nothing is saved or shown (B2f)
+                    throw stopped;
                 } catch (Exception e) {
                     LOG_NMA.error("Unhandled exception during correlation rendering for " + structure.getName(), e);
                     // The whenComplete block will handle the failure state.
                     throw new RuntimeException(e); // Propagate exception to the Promise
+                } finally {
+                    if (token.isCancelled()) {
+                        logStopped("correlation rendering", structure, token);
+                    }
+                    if (isStructureRemoved(structure)) {
+                        // a removed structure keeps no buffer (B2f)
+                        state.setBuffer(null);
+                    }
+                    endWork(renderWorkByStruct, structure, work);
                 }
             }
         };
 
         Promise<Void> renderTask = computeAsyncTask("Rendering-" + structure.getName(), renderingRunnable).thenApply(r -> null);
+        // its promise's cancel (the bar's Cancel) reaches its token
+        work.handle.setPromise(renderTask);
 
         // Attach completion logic to the promise. This will execute on a background thread.
         renderTask.whenComplete((result, error) -> {
-            boolean success = (error == null);
+            boolean success = (error == null) && !token.isCancelled() && !isStructureRemoved(structure);
+            if (success && state.getCompletionPercentage() >= 95) {
+                // the matrix drawn to its end: the window's labels name its chains (T39)
+                shownCorrelationChainsByStruct.put(structure, new ArrayList<>(chains));
+            }
             // The final state transition and UI update must happen on the Event Dispatch Thread.
             SwingUtilities.invokeLater(() -> {
                 renderingManager.completeRendering(structure, context, success);
@@ -4097,6 +4173,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         return renderTask;
     }
+
+    /** Where the rendering job finds the plot it draws with: the correlation window's; a headless test sets its own. */
+    private volatile java.util.function.Supplier<CorrelationPlot> correlationPlotSource = this::getCorrelationPlotFromTopComponent;
 
     // Helper to reliably get the CorrelationPlot without tight coupling in the core logic
     private CorrelationPlot getCorrelationPlotFromTopComponent() {
@@ -4143,12 +4222,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void processCellBatch(
             CorrelationDataset dataset, CorrelationPlot plot, Graphics2D g2d,
             Rectangle2D area, List<PropertyValue_OLD> rowKeys, List<PropertyValue_OLD> columnKeys,
-            double BLOCK_WIDTH, double BLOCK_HEIGHT, int startCell, int endCell) {
+            double BLOCK_WIDTH, double BLOCK_HEIGHT, int startCell, int endCell, CancellationToken token) {
 
         for (int cellIndex = startCell; cellIndex < endCell; cellIndex++) {
-            // Check for interruption occasionally
+            // Check for interruption, and for a stop (B2f), occasionally
             if (cellIndex % 500 == 0 && Thread.currentThread().isInterrupted()) {
                 throw new RuntimeException(new InterruptedException("Rendering cancelled"));
+            }
+            if (cellIndex % 500 == 0) {
+                stopIfCancelled(token);
             }
 
             int i = (cellIndex / rowKeys.size()) + 1;
@@ -17262,6 +17344,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // ============ CRITICAL FIX: Chain-aware filtering ============
         final List<Structure> allowedStructures = new ArrayList<>();
+        // this request's record of each structure it computes (S4)
+        final Map<Structure, CorrelationRequest> batchRequests = new HashMap<>();
         // The structures the request asks to compute, those turned away (debounced or locked) included
         final List<Structure> requestedStructures = new ArrayList<>();
 
@@ -17278,17 +17362,30 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // Skip if already computing (check lock)
+            // Skip if already computing for these chains; a request for other chains replaces the running one, which
+            // stops with a stop line and is waited for (S4)
             if (correlationManager.isComputationActive(structure)) {
-                LOG_NMA.info("Structure " + structure.getName()
-                        + " already has active computation - skipping duplicate request");
-                continue;
+                CorrelationRequest running = latestCorrelationRequestByStruct.get(structure);
+                RunningWork runningWork = correlationWorkByStruct.get(structure);
+                if (running == null || runningWork == null || running.chainKey.equals(chainKey)) {
+                    LOG_NMA.info("Structure " + structure.getName()
+                            + " already has active computation - skipping duplicate request");
+                    continue;
+                }
+                LOG_NMA.info("Structure " + structure.getName() + ": a request for chains " + chainKey
+                        + " replaces the running one for chains " + running.chainKey);
+                runningWork.handle.cancel("superseded by a request for chains " + chainKey);
+                correlationManager.cancelExistingTask(structure);
+                correlationManager.resetDebounceForStructure(structure);
             }
 
             // Try to acquire computation lock
             requestedStructures.add(structure);
             if (correlationManager.tryStartComputation(structure)) {
                 allowedStructures.add(structure);
+                CorrelationRequest request = new CorrelationRequest(correlationRequests.incrementAndGet(), chains);
+                latestCorrelationRequestByStruct.put(structure, request);
+                batchRequests.put(structure, request);
                 LOG_NMA.info("Structure " + structure.getName()
                         + " approved for correlation computation (chains: " + chainKey + ")");
             } else {
@@ -17324,7 +17421,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             processStructureCorrelation(structure,
                     structuresWithChains,
                     results, completedTasks, batchProgress,
-                    batchFuture, onCompleteAll, allowedStructures.size(), memoryRefusals);
+                    batchFuture, onCompleteAll, allowedStructures.size(), memoryRefusals, batchRequests.get(structure));
         }
 
         // One message for the request, naming every structure the memory check refused
@@ -17335,8 +17432,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Once every computation of the request has ended (here, or later on a computation thread), a structure it
         // left without correlations keeps no sticks switched on: the buttons read off for it, and a save stores what
         // they show
+        // A structure whose request a newer one replaced is left to that one (S4)
         batchFuture.thenAccept(computed -> WindowManager.getDefault().invokeWhenUIReady(
-                () -> switchOffSticksWithNothingToDraw(requestedStructures, computed)));
+                () -> switchOffSticksWithNothingToDraw(requestedStructures.stream()
+                        .filter(st -> !batchRequests.containsKey(st) || batchRequests.get(st) == latestCorrelationRequestByStruct.get(st))
+                        .collect(Collectors.toList()), computed)));
 
         return Promises.from(batchFuture);
     }
@@ -17391,7 +17491,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             CompletableFuture<List<Pair<Structure, CorrelationDataset>>> batchFuture,
             Runnable onCompleteAll,
             int totalStructures,
-            List<String> memoryRefusals) {
+            List<String> memoryRefusals,
+            CorrelationRequest request) {
 
         // Check if structure is still valid
         if (!isStructureValid(structure)) {
@@ -17482,7 +17583,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final ComputationHandle handle = computationRegistry.startComputation("Correlations", structure).stopOnEveryTrigger();
         final CancellationToken token = handle.getToken();
         final RunningWork work = new RunningWork(handle);
-        correlationWorkByStruct.put(structure, work);
+        // the structure's computation it replaces, stopped: waited for before this one computes (S4)
+        final RunningWork previous = correlationWorkByStruct.put(structure, work);
         // set by the worker when it starts, or by the waiter for a task cancelled before it started
         final AtomicBoolean started = new AtomicBoolean(false);
         Callable<Pair<Structure, CorrelationDataset>> task = () -> {
@@ -17490,6 +17592,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return null;
             }
             try {
+                waitForStoppedWork(previous, token, structure, "correlations");
                 LOG_NMA.debug("Starting correlation computation for structure: " + structure.getName());
                 long startTime = System.currentTimeMillis();
 
@@ -17569,8 +17672,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     results.add(result);
                 }
             } finally {
-                // Always clean up resources and check batch completion
-                correlationManager.endComputation(structure);
+                // Always clean up resources and check batch completion; a replaced request's task is already gone,
+                // and the newer one's is left to it (S4)
+                CorrelationRequest latest = latestCorrelationRequestByStruct.get(structure);
+                if (request == null || latest == null || latest == request) {
+                    correlationManager.endComputation(structure, future);
+                }
 
                 // Update batch progress
                 int completed = completedTasks.incrementAndGet();
@@ -18309,6 +18416,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         public void updateProgress(int percentage, String message) {
+            // a replaced request's reporter updates neither the structure's newer bar nor its own finished one (S4)
+            if (!manager.isCurrentProgressHandle(structure, progressHandle)) {
+                return;
+            }
             if (percentage < 0) {
                 progressHandle.switchToIndeterminate();
             } else {
@@ -18378,6 +18489,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             CorrelationDataset mergedCorrelationDataset = new CorrelationDataset();
+            // a test may hold the correlations here, after the modes' preparation
+            SafePoints.pass("correlations.compute", struct.getName());
 
             // CRITICAL FIX: Get residues filtered by requested chains
             List<Residue> chainListResidues = getChainListResidues(struct, chains);
@@ -31655,6 +31768,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // one, isCurrentCorrelationGeneration), and a save has no file to keep for it
         correlationGenerationByStruct.remove(removedStructure);
         workspaceCorrelationFileByStruct.remove(removedStructure);
+        shownCorrelationChainsByStruct.remove(removedStructure);
+        latestCorrelationRequestByStruct.remove(removedStructure);
 
         beforeStructureRemoval(removedStructure);
 

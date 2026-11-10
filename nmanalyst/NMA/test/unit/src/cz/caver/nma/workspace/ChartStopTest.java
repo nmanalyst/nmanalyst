@@ -9,6 +9,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.computation.ComputationHandle;
 import cz.caver.nma.computation.ComputationRegistry;
 import cz.caver.nma.computation.SafePoints;
+import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.model.ModeTrajectory;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -46,6 +47,7 @@ import java.util.stream.Collectors;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Vector4f;
 import net.tascalate.concurrent.Promise;
+import org.apache.commons.lang3.tuple.Pair;
 import org.junit.After;
 import org.junit.Assume;
 import org.junit.AfterClass;
@@ -1455,6 +1457,308 @@ public class ChartStopTest {
                 }
                 Thread.sleep(2);
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- q, the correlations (B2d): S4, the rendering, the labels
+
+    /**
+     * q1 (S4): a correlation request for other chains while one runs ends the running one with a stop line; the new one
+     * runs, and its matrix is the one kept. A request for the same chains while one runs is turned away, as before.
+     */
+    @Test
+    public void q1CorrelationsForOtherChainsReplaceTheRunningOnes() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.bl8(), "corr_q1", "A", "B", "C", "D");
+        opened.add(s);
+        RoundTrip.structures.setActiveStructure(s);
+        NMAResult four = NetworkFixture.modes(s);
+        List<String> all = NetworkFixture.chosenChains(s);
+        assertTrue("modes for A to D", NetworkFixture.nma.getNMAResultForChains(s, all).isPresent());
+        NetworkFixture.choose(s, "A", "B");
+        NMAResult two = NetworkFixture.modes(s);
+        List<String> ab = NetworkFixture.chosenChains(s);
+        assertTrue("modes for A and B, and still for A to D", NetworkFixture.nma.getNMAResultForChains(s, ab).isPresent()
+                && NetworkFixture.nma.getNMAResultForChains(s, all).isPresent());
+        // the reference matrices are computed at the end: compCorrs keeps what it computes, and a request finding it
+        // kept computes nothing
+        int stops = StopWorkTest.stopLines(s.getName(), "correlations");
+
+        SafePoints.Hold hold = heldAt("correlations.compute", s.getName());
+        Promise<List<Pair<Structure, CorrelationDataset>>> first = correlations(s, all);
+        assertTrue("the request for A to D reached its computation", hold.awaitReached(300));
+        Promise<List<Pair<Structure, CorrelationDataset>>> second = correlations(s, ab);
+        hold.release();
+        List<Pair<Structure, CorrelationDataset>> firstDone = ended(first);
+        List<Pair<Structure, CorrelationDataset>> secondDone = ended(second);
+        waitForCharts();
+        int n = StopWorkTest.stopLines(s.getName(), "correlations") - stops;
+        check("q1: the running request ended with one stop line (" + n + ")", n == 1);
+        check("q1: the running request gave nothing (" + firstDone.size() + ")", firstDone.isEmpty());
+        int secondItems = secondDone.size() == 1 ? secondDone.get(0).getRight().getDataItems().size() : -1;
+        check("q1: kept for A and B", NetworkFixture.nma.hasCorrelationCacheForChains(s, ab));
+        boolean keptForAll = NetworkFixture.nma.hasCorrelationCacheForChains(s, all);
+        check("q1: nothing kept for A to D", !keptForAll);
+
+        // the same chains while one runs: turned away; the running one runs on (only when A to D is not kept, else
+        // the request computes nothing)
+        List<Pair<Structure, CorrelationDataset>> thirdDone = new ArrayList<>();
+        if (!keptForAll) {
+            Thread.sleep(400);
+            SafePoints.Hold again = heldAt("correlations.compute", s.getName());
+            Promise<List<Pair<Structure, CorrelationDataset>>> third = correlations(s, all);
+            assertTrue("the request for A to D reached its computation", again.awaitReached(300));
+            List<Pair<Structure, CorrelationDataset>> fourthDone = ended(correlations(s, all));
+            again.release();
+            thirdDone = ended(third);
+            waitForCharts();
+            check("q1: the same chains again were turned away", fourthDone.isEmpty());
+            check("q1: no other stop line", StopWorkTest.stopLines(s.getName(), "correlations") - stops == 1);
+        }
+        check("q1: no correlation task left", !correlationTaskHeld(s));
+        // the references, each request's matrix computed alone
+        int abItems = NetworkFixture.correlations(two, ab).getDataItems().size();
+        int allItems = NetworkFixture.correlations(four, all).getDataItems().size();
+        check("q1: the request for A and B ran and gave its matrix (" + secondItems + " items of " + abItems + ")",
+                secondItems == abItems);
+        check("q1: the running request for A to D ran on and gave its matrix", thirdDone.size() == 1
+                && thirdDone.get(0).getRight().getDataItems().size() == allItems);
+        quiet();
+        finish("q1 correlations for other chains", null);
+    }
+
+    /**
+     * q2 (B2a's B2f): the correlation matrix's drawing, held before its first batch, stops for its structure's removal,
+     * quitting, a workspace load and its bar's Cancel: its job ends without drawing on, with a stop line; no image is
+     * saved and its state is not complete. After the load a new drawing runs to its end.
+     */
+    @Test
+    public void q2CorrelationRenderingStops() throws Exception {
+        for (String trigger : new String[]{"removal", "quit", "load", "Cancel"}) {
+            Structure s = NetworkFixture.open(NetworkFixture.outp(), "corr_q2_" + trigger.toLowerCase());
+            opened.add(s);
+            RoundTrip.structures.setActiveStructure(s);
+            NMAResult r = NetworkFixture.modes(s);
+            Rendering g = new Rendering(s, r);
+            int stops = StopWorkTest.stopLines(s.getName(), "correlation rendering");
+            SafePoints.Hold hold = heldAt("correlation.render", s.getName());
+            g.request();
+            assertTrue("the drawing of " + s.getName() + " reached its first batch", hold.awaitReached(300));
+            String job = g.jobClass();
+            Thread loading = null;
+            String t = "q2 " + trigger + ": ";
+            try {
+                switch (trigger) {
+                    case "removal":
+                        NetworkFixture.close(s);
+                        break;
+                    case "quit":
+                        quit();
+                        break;
+                    case "load":
+                        loading = new Thread(() -> {
+                            try {
+                                load();
+                            } catch (Exception e) {
+                                FAILURES.add("load: " + e);
+                            }
+                        }, "corr-q2-load");
+                        loading.start();
+                        long end = System.currentTimeMillis() + 60_000;
+                        while (!NetworkFixture.nma.isWorkspaceLoadInProgress() && loading.isAlive() && System.currentTimeMillis() < end) {
+                            Thread.sleep(5);
+                        }
+                        break;
+                    default:
+                        // the drawing's progress bar's Cancel (RenderingProgressManager calls the state's cancel)
+                        g.state.cancelRendering();
+                }
+            } finally {
+                hold.release();
+            }
+            waitUntil(() -> !threadIn(job), 120);
+            check(t + "the job ended", !threadIn(job));
+            if (loading != null) {
+                loading.join(300_000);
+            }
+            waitForCharts();
+            check(t + "it stopped before drawing on (" + g.state.getCompletionPercentage() + "%)", g.state.getCompletionPercentage() < 95);
+            int n = StopWorkTest.stopLines(s.getName(), "correlation rendering") - stops;
+            check(t + "one line \"Stopped correlation rendering of " + s.getName() + "\" (" + n + ")", n == 1);
+            check(t + "no image saved (" + g.image() + ")", !g.image().exists());
+            check(t + "its state is not COMPLETED (" + g.state.getStatus() + ")",
+                    g.state.getStatus() != cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.COMPLETED);
+            if (trigger.equals("removal")) {
+                check(t + "no buffer kept for the removed structure", g.state.getBuffer() == null);
+            }
+            check(t + "no rendering handle left", handle(s, "Rendering") == null);
+            NetworkFixture.nma.removeListener(g.plot);
+            quiet();
+            if (trigger.equals("load")) {
+                Structure after = NetworkFixture.open(NetworkFixture.outp(), "corr_q2_after");
+                opened.add(after);
+                RoundTrip.structures.setActiveStructure(after);
+                Rendering h = new Rendering(after, NetworkFixture.modes(after));
+                h.request();
+                waitUntil(() -> h.state.getStatus() == cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.COMPLETED, 120);
+                SwingUtilities.invokeAndWait(() -> {
+                });
+                check(t + "after the load, a new drawing runs to its end (" + h.state.getStatus() + ", "
+                        + h.state.getCompletionPercentage() + "%)", h.state.getStatus() == cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.COMPLETED);
+                NetworkFixture.nma.removeListener(h.plot);
+            }
+        }
+        finish("q2 correlation rendering, stopped", null);
+    }
+
+    /**
+     * q3 (T39): the correlation window's axis labels and its "Computed for Chain(s)" label, after the live chains change
+     * while a matrix is shown, name the shown matrix's own chains.
+     */
+    @Test
+    public void q3CorrelationLabelsNameTheShownMatrixsChains() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.bl8(), "corr_q3", "A", "B", "C", "D");
+        opened.add(s);
+        RoundTrip.structures.setActiveStructure(s);
+        NMAResult r = NetworkFixture.modes(s);
+        Rendering g = new Rendering(s, r);
+        g.request();
+        waitUntil(() -> g.state.getStatus() == cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.COMPLETED, 120);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        assertTrue("the matrix of A to D is shown", g.state.getStatus() == cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.COMPLETED);
+        // the live chains change while the matrix is shown: modes computed for chains A and B (S5's C2 and C3)
+        NetworkFixture.choose(s, "A", "B");
+        NetworkFixture.modes(s);
+        assertTrue("the live chains are A and B", NetworkFixture.nma.getTempComputedForChainListByStruct(s).equals(Arrays.asList("A", "B")));
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(600, 600, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D g2 = image.createGraphics();
+        Method draw = cz.caver.nma.gui.correlation.CorrelationPlot.class.getDeclaredMethod("drawBufferAndLegend",
+                java.awt.Graphics2D.class, java.awt.geom.Rectangle2D.class, Structure.class);
+        draw.setAccessible(true);
+        draw.invoke(g.plot, g2, new java.awt.geom.Rectangle2D.Double(0, 0, 600, 600), s);
+        g2.dispose();
+        List<String> axis = new ArrayList<>();
+        for (Object c : (List<?>) field(g.plot, "allChainsFiltered")) {
+            axis.add(((Chain) c).getIdentifier());
+        }
+        check("q3: the axis labels name the shown matrix's chains A to D (" + axis + ")", axis.equals(Arrays.asList("A", "B", "C", "D")));
+        cz.caver.nma.gui.correlation.CorrelationTopComponent[] window = new cz.caver.nma.gui.correlation.CorrelationTopComponent[1];
+        Throwable[] made = new Throwable[1];
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                window[0] = new cz.caver.nma.gui.correlation.CorrelationTopComponent();
+                window[0].refreshGUI();
+            } catch (Throwable e) {
+                made[0] = e;
+            }
+        });
+        try {
+            assertTrue("the correlation window made headless: " + made[0], made[0] == null);
+            SwingUtilities.invokeAndWait(() -> {
+            });
+            String label = ((javax.swing.JLabel) field(window[0], "computedForChainsjLabel")).getText();
+            check("q3: the \"Computed for Chain(s)\" label names A to D (" + label + ")", "A, B, C, D".equals(label));
+        } finally {
+            // the headless window and plot stop listening, as a closed window would
+            if (window[0] != null) {
+                SwingUtilities.invokeAndWait(() -> window[0].componentClosed());
+                RoundTrip.structures.removeStructureListener(window[0]);
+                RoundTrip.structures.removeStructureActivityListener(window[0]);
+                NetworkFixture.nma.removeListener(window[0]);
+            }
+            NetworkFixture.nma.removeListener(g.plot);
+        }
+        quiet();
+        finish("q3 correlation labels", null);
+    }
+
+    private static Promise<List<Pair<Structure, CorrelationDataset>>> correlations(Structure s, List<String> chains) {
+        Map<Structure, List<String>> m = new java.util.HashMap<>();
+        m.put(s, chains);
+        return NetworkFixture.nma.computeCorrelationsForChains(m, () -> {
+        });
+    }
+
+    /** The request's results at its end (five minutes at most); none when it ended cancelled. */
+    private static List<Pair<Structure, CorrelationDataset>> ended(Promise<List<Pair<Structure, CorrelationDataset>>> p) throws Exception {
+        try {
+            List<Pair<Structure, CorrelationDataset>> l = p.get(300, TimeUnit.SECONDS);
+            return l == null ? new ArrayList<>() : l;
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException stopped) {
+            return new ArrayList<>();
+        }
+    }
+
+    private static boolean correlationTaskHeld(Structure s) throws Exception {
+        Object manager = field(NetworkFixture.nma, "correlationManager");
+        Map<?, ?> active = (Map<?, ?>) field(manager, "activeTasks");
+        return active.containsKey(s);
+    }
+
+    private static boolean threadIn(String cls) {
+        for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+            for (StackTraceElement e : stack) {
+                if (e.getClassName().equals(cls)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** A correlation matrix of the structure drawn as the window's plot draws it, headless (the plot set as the job's). */
+    private static final class Rendering {
+
+        final Structure s;
+        final List<String> chains;
+        final CorrelationDataset dataset;
+        final cz.caver.nma.gui.correlation.CorrelationPlot plot;
+        final cz.caver.nma.gui.correlation.CorrelationRenderingManager manager;
+        final cz.caver.nma.gui.correlation.StructureRenderingState state;
+
+        Rendering(Structure s, NMAResult r) throws Exception {
+            this.s = s;
+            chains = NetworkFixture.chosenChains(s);
+            dataset = NetworkFixture.correlations(r, chains);
+            // known as the structure's matrix, as its publish makes it known (the plot finds a cell's dataset there)
+            NetworkFixture.nma.getDatasetCorrelationNMAResultMap().put(dataset, r);
+            plot = new cz.caver.nma.gui.correlation.CorrelationPlot(dataset);
+            Field source = cz.caver.nma.NMAController.class.getDeclaredField("correlationPlotSource");
+            source.setAccessible(true);
+            source.set(NetworkFixture.nma, (java.util.function.Supplier<cz.caver.nma.gui.correlation.CorrelationPlot>) () -> plot);
+            manager = plot.getRenderingManager();
+            state = manager.getState(s);
+            state.setComputedChains(chains);
+            if (image().exists()) {
+                assertTrue("an old image removed", image().delete());
+            }
+        }
+
+        /** The paint's request, on the screen thread. */
+        void request() throws Exception {
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.requestCorrelationRender(s, dataset, manager));
+        }
+
+        /** The class of the job held at its safe point (the drawing runnable). */
+        String jobClass() {
+            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+                for (int i = 0; i < stack.length; i++) {
+                    if (stack[i].getClassName().equals(SafePoints.class.getName())) {
+                        String c = runClassOf(stack);
+                        if (c != null) {
+                            return c;
+                        }
+                    }
+                }
+            }
+            fail("no drawing job held");
+            return null;
+        }
+
+        File image() throws Exception {
+            Method name = state.getClass().getDeclaredMethod("getBufferFileName");
+            name.setAccessible(true);
+            return new File(new File(System.getProperty("java.io.tmpdir"), "correlation_buffers"), (String) name.invoke(state));
         }
     }
 

@@ -239,7 +239,18 @@ public class StructureRenderingState {
      *
      * @return true if a task was successfully cancelled, false otherwise.
      */
+    /** What else a cancel of the drawing stops: its job's handle (B2d, B2a's B2f). */
+    private volatile Runnable cancelHook;
+
+    public void setCancelHook(Runnable hook) {
+        this.cancelHook = hook;
+    }
+
     public boolean cancelRendering() {
+        Runnable hook = cancelHook;
+        if (hook != null) {
+            hook.run();
+        }
         stateLock.lock();
         try {
             Promise<?> task = this.renderingTask;

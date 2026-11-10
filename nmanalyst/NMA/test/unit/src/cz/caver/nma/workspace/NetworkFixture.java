@@ -259,7 +259,7 @@ final class NetworkFixture {
         choose(structure);
     }
 
-    private static Structure choose(Structure structure, String... chosen) throws Exception {
+    static Structure choose(Structure structure, String... chosen) throws Exception {
         nma.getIsStructAlternateMap().put(structure, structure.getAllAtoms().size() != structure.getAtoms().size());
         List<String> all = structure.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList());
         Field lists = NMAController.class.getDeclaredField("activeChainCompSelListByStruct");

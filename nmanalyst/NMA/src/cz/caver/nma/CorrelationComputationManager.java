@@ -134,6 +134,11 @@ public class CorrelationComputationManager {
     /**
      * Finishes progress tracking for a structure with proper cleanup
      */
+    /** True while the handle is the structure's bar: a replaced request's is not (S4). */
+    public boolean isCurrentProgressHandle(Structure structure, ProgressHandle handle) {
+        return structure != null && handle != null && progressHandles.get(structure) == handle;
+    }
+
     public void finishProgress(Structure structure) {
         if (structure == null) {
             return;
@@ -330,6 +335,19 @@ public class CorrelationComputationManager {
      *
      * @param structure The structure to end computation for
      */
+    /** As {@link #endComputation(Structure)}, for one task: nothing when the structure's task is another one (S4). */
+    public void endComputation(Structure structure, Future<?> task) {
+        if (structure == null) {
+            return;
+        }
+        Future<?> current = activeTasks.get(structure);
+        if (current != null && current != task) {
+            LOG.info("Another correlation computation runs for " + structure.getName() + ": its task is kept");
+            return;
+        }
+        endComputation(structure);
+    }
+
     public void endComputation(Structure structure) {
         if (structure == null) {
             return;

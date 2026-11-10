@@ -931,7 +931,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // 1) Build chain list and flatten residues (unchanged)
         AtomicReference<List<String>> tempComputedChains = new AtomicReference<>();
-        tempComputedChains.set(nmaController.getTempComputedForChainListByStruct(structure));
+        // the drawn matrix's own chains: its buffer's, else the matrix last drawn to its end, else the live list (T39)
+        List<String> shownChains = renderingManager.getState(structure).getComputedChains();
+        if (shownChains == null || shownChains.isEmpty()) {
+            shownChains = nmaController.getShownCorrelationChains(structure);
+        }
+        tempComputedChains.set(shownChains != null && !shownChains.isEmpty() ? shownChains
+                : nmaController.getTempComputedForChainListByStruct(structure));
         if (tempComputedChains.get() == null) {
             tempComputedChains.set(Collections.emptyList());
         }
