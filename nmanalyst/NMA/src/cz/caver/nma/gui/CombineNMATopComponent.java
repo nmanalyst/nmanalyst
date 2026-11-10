@@ -362,10 +362,14 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 nmaController, structure, tunnel, comb,
                 message -> handle.progress(message, Math.min(step.incrementAndGet(), totalSteps)),
                 run);
+        // the ranking's work is registered: the conformer button waits for its end (T46)
+        updateConformerReadout();
 
         task.addTaskListener(t -> WindowManager.getDefault().invokeWhenUIReady(() -> {
             handle.finish();
             rankByGateOpeningButton.setEnabled(true);
+            // the ranking has ended, stopped or finished: the conformer button may compute again (T46)
+            updateConformerReadout();
             // The worker found the trajectory on another structure than the one
             // the ranking was started for, and stopped before computing anything.
             if (run.getStopMessage() != null) {
@@ -965,7 +969,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         conformerAmplitudeReadout.setText(text);
         conformerAmplitudeReadout.setToolTipText(tip != null ? tip : tip("conformerAmplitudeReadout"));
         if (computeConformerTrajectoryButton != null) {
-            computeConformerTrajectoryButton.setEnabled(canCompute);
+            // disabled while the column's structure is ranked by gate opening, as the rank button is (T46)
+            computeConformerTrajectoryButton.setEnabled(canCompute
+                    && !(selected != null && nmaController.isGateRankingRunning(selected.getStructure())));
         }
         // The predicted-RMSD line multiplies K by the amplitude just written, so
         // it is stale until refreshed here.

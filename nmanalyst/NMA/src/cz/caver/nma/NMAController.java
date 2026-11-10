@@ -2926,6 +2926,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
+    /** True while a gate ranking of the structure has not ended its work, a stopped one included (T46). */
+    public boolean isGateRankingRunning(Structure structure) {
+        RunningWork work = structure == null ? null : rankingWorkByStruct.get(structure);
+        return work != null && !work.ended.isDone();
+    }
+
     /** True while the handle's ranking is its structure's latest request and the structure is loaded (B2e). */
     public boolean isLatestGateRanking(Structure structure, ComputationHandle handle) {
         RunningWork work = rankingWorkByStruct.get(structure);
