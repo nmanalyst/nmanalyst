@@ -31,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.openide.NotifyDescriptor;
@@ -56,6 +58,51 @@ public class MustangWrapper {
      * binaries in {@code NMA/release/lib/mustang/} when upgrading Mustang.
      */
     private static final String MUSTANG_BINARY = "mustang-3.2.4";
+
+    /** A test's stand-in for the Mustang executable, run in its place; null in the application. */
+    static volatile String executableForTest;
+
+    /** Set once the alignment is no longer wanted (B2m): no process starts after it, and the running one is ended. */
+    private boolean stopped;
+    private String stopReason;
+    private Process process;
+
+    /**
+     * Stops the run (B2m): a process not yet started never starts; a running one is ended (destroy, then destroyForcibly
+     * if it has not ended within two seconds, on a thread of its own so that the caller does not wait).
+     */
+    public void stopProcess(String reason) {
+        Process running;
+        synchronized (this) {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
+            stopReason = reason;
+            running = process;
+        }
+        if (running != null && running.isAlive()) {
+            running.destroy();
+            Thread forcibly = new Thread(() -> {
+                try {
+                    if (!running.waitFor(2, TimeUnit.SECONDS)) {
+                        running.destroyForcibly();
+                    }
+                } catch (InterruptedException interrupted) {
+                    running.destroyForcibly();
+                }
+            }, "Mustang stop");
+            forcibly.setDaemon(true);
+            forcibly.start();
+        }
+    }
+
+    /** A stopped run ends here, with no dialog: its caller logs its stop line (B2m). */
+    private synchronized void stopIfStopped() {
+        if (stopped) {
+            throw new CancellationException(stopReason != null ? stopReason : "the alignment was stopped");
+        }
+    }
 
     private Map<Structure, List<String>> alignmentData; // Map of Structure to alignment data
 
@@ -380,7 +427,7 @@ public class MustangWrapper {
         String osName = System.getProperty("os.name").toLowerCase();
 
         // Create Mustang path
-        String mustangExecutablePath = constructMustangPath(osName);
+        String mustangExecutablePath = executableForTest != null ? executableForTest : constructMustangPath(osName);
         if (mustangExecutablePath == null) {
             LOG_NMA.error("Mustang executable could not be located; cannot compute alignment.");
             Dialogs.showMessageDialog("<html><body>The Mustang executable could not be located.</body></html>",
@@ -409,7 +456,12 @@ public class MustangWrapper {
         ProcessBuilder processBuilder = new ProcessBuilder(command);
         Process process;
         try {
-            process = processBuilder.start();
+            // started only while the run is wanted, and kept so that a stop ends it (B2m)
+            synchronized (this) {
+                stopIfStopped();
+                process = processBuilder.start();
+                this.process = process;
+            }
         } catch (IOException e) {
             // os.arch is the JVM's, which is what decides whether the child can run at all.
             String osArch = System.getProperty("os.arch");
@@ -428,6 +480,7 @@ public class MustangWrapper {
         try {
             output = readProcessStreams(process);
         } catch (IOException e) {
+            stopIfStopped();
             LOG_NMA.error("Failed to read Mustang output", e);
             Dialogs.showMessageDialog("<html><body>Failed to read Mustang output.</body></html>",
                     "NMA Computation",
@@ -440,6 +493,7 @@ public class MustangWrapper {
         try {
             exitCode = process.waitFor();
         } catch (InterruptedException e) {
+            stopIfStopped();
             LOG_NMA.error("Mustang process was interrupted", e);
             Dialogs.showMessageDialog("<html><body>Mustang process was interrupted.</body></html>",
                     "NMA Mustang Computation",
@@ -447,6 +501,8 @@ public class MustangWrapper {
             return null;
         }
 
+        // a process ended by a stop is no failure: no dialog (B2m)
+        stopIfStopped();
         if (exitCode != 0) {
             LOG_NMA.error("Mustang alignment failed with exit code " + exitCode);
             if (!error.isEmpty()) {

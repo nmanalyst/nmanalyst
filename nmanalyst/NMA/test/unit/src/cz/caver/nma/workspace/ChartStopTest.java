@@ -1762,6 +1762,425 @@ public class ChartStopTest {
         }
     }
 
+    // ---------------------------------------------------------------- r, Mustang's alignment (B2m)
+
+    static final String ALIGN_BAR = "Apply Mustang Multiple Structure Alignment.";
+
+    /** r1 (a): the bar's Cancel while Mustang runs, another structure's fluctuations computing beside it. */
+    @Test
+    public void r1AlignmentBarCancel() throws Exception {
+        Prepared other = prepare("aln_r1_other");
+        Structure[] pair = alignmentPair("aln_r1");
+        Aligned g = new Aligned("r1", pair);
+        SafePoints.Hold flucts = heldAt("fluctuations.compute", other.structure.getName());
+        Promise<?> fluctuations = NetworkFixture.nma.computeFluctuations(other.result);
+        assertTrue("the other structure's fluctuations reached their computation", flucts.awaitReached(300));
+        g.request(pair);
+        int fluctStops = StopWorkTest.stopLines(other.structure.getName(), "fluctuations");
+        cancelBar(ALIGN_BAR);
+        // the other structure's fluctuations let go first: the checks below wait for every task of the controller
+        flucts.release();
+        settle(fluctuations);
+        g.stoppedChecks("r1", 1);
+        check("r1: the other structure's fluctuations went on to their profile",
+                NetworkFixture.nma.getFluctuationsByStruct(other.structure) != null
+                && StopWorkTest.stopLines(other.structure.getName(), "fluctuations") == fluctStops);
+        g.finishState("r1");
+        finish("r1 alignment, the bar's Cancel", null);
+    }
+
+    /** r2 (b): one of the aligned structures removed mid-run; nothing applied to the one that remains. */
+    @Test
+    public void r2AlignmentStructureRemoved() throws Exception {
+        Structure[] pair = alignmentPair("aln_r2");
+        Aligned g = new Aligned("r2", pair);
+        g.request(pair);
+        RoundTrip.structures.clearActiveStructures();
+        RoundTrip.structures.setActiveStructure(pair[0]);
+        NetworkFixture.close(pair[1]);
+        g.stoppedChecks("r2", 1);
+        g.finishState("r2");
+        finish("r2 alignment, a structure removed", null);
+    }
+
+    /** r3 (c): a superseding request (the pair in the other order): the first ends before the second starts. */
+    @Test
+    public void r3AlignmentSuperseded() throws Exception {
+        Structure[] pair = alignmentPair("aln_r3");
+        Aligned g = new Aligned("r3", pair);
+        g.request(pair);
+        Structure[] reversed = {pair[1], pair[0]};
+        Promise<?> second = NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(reversed));
+        boolean secondStarted = g.standIn.awaitStarted(2, 60);
+        boolean firstAliveThen = g.standIn.alive(1);
+        if (g.standIn.alive(1)) {
+            // the first was not stopped: let it end, as it would
+            g.standIn.release(1, "run");
+        }
+        assertTrue("the second request's Mustang started", secondStarted);
+        g.standIn.release(2, "run");
+        settle(second);
+        g.awaitEnded(1);
+        g.awaitEnded(2);
+        waitForCharts();
+        check("r3: the first's Mustang had ended when the second's started", !firstAliveThen);
+        int n = StopWorkTest.stopLines(pair[0].getName(), "alignment");
+        check("r3: one stop line, the first's (" + n + ")", n == 1);
+        Object reference = field(NetworkFixture.nma, "referenceStructure");
+        Map.Entry<List<Structure>, ?> kept = NetworkFixture.nma.getMustangWrapperMapByStructList();
+        check("r3: the alignment applied is the second's (reference " + (reference == null ? "none" : ((Structure) reference).getName()) + ")",
+                reference == pair[1] && kept != null && kept.getKey().get(0) == pair[1]);
+        check("r3: the structure aligned to the reference moved", !g.before.get(pair[0]).equals(transforms(pair[0])));
+        g.finishState("r3");
+        finish("r3 alignment, superseded", null);
+    }
+
+    /** r4 (d): quitting mid-run. */
+    @Test
+    public void r4AlignmentQuit() throws Exception {
+        Structure[] pair = alignmentPair("aln_r4");
+        Aligned g = new Aligned("r4", pair);
+        g.request(pair);
+        quit();
+        g.stoppedChecks("r4", 1);
+        g.finishState("r4");
+        finish("r4 alignment, quit", null);
+    }
+
+    /** r5 (d): a workspace load mid-run. */
+    @Test
+    public void r5AlignmentWorkspaceLoad() throws Exception {
+        Structure[] pair = alignmentPair("aln_r5");
+        Aligned g = new Aligned("r5", pair);
+        g.request(pair);
+        Thread loading = new Thread(() -> {
+            try {
+                load();
+            } catch (Exception e) {
+                FAILURES.add("load: " + e);
+            }
+        }, "aln-r5-load");
+        loading.start();
+        long end = System.currentTimeMillis() + 60_000;
+        while (!NetworkFixture.nma.isWorkspaceLoadInProgress() && loading.isAlive() && System.currentTimeMillis() < end) {
+            Thread.sleep(5);
+        }
+        g.stoppedChecks("r5", 1);
+        loading.join(300_000);
+        g.finishState("r5");
+        finish("r5 alignment, workspace load", null);
+    }
+
+    /**
+     * r6 (f): no structure lock while Mustang runs (a screen step's read lock is taken at once), and the alignment
+     * applied in its own step under the structures' locks.
+     */
+    @Test
+    public void r6AlignmentLocks() throws Exception {
+        Structure[] pair = alignmentPair("aln_r6");
+        Aligned g = new Aligned("r6", pair);
+        g.request(pair);
+        boolean[] taken = new boolean[1];
+        SwingUtilities.invokeAndWait(() -> {
+            taken[0] = RoundTrip.structures.tryLockStructureRead(pair[0]);
+            if (taken[0]) {
+                RoundTrip.structures.unlockStructureRead(pair[0]);
+            }
+        });
+        check("r6: while Mustang runs, a screen step takes a structure's lock at once", taken[0]);
+        SafePoints.Hold apply = heldAt("alignment.apply", pair[0].getName());
+        g.standIn.release(1, "run");
+        assertTrue("the alignment reached its apply step", apply.awaitReached(300));
+        check("r6: the apply step holds both structures' locks (" + readLocks(pair[0]) + ", " + readLocks(pair[1]) + ")",
+                readLocks(pair[0]) > 0 && readLocks(pair[1]) > 0);
+        apply.release();
+        settle(g.promise);
+        g.awaitEnded(1);
+        waitForCharts();
+        check("r6: no lock left after it (" + readLocks(pair[0]) + ", " + readLocks(pair[1]) + ")",
+                readLocks(pair[0]) == 0 && readLocks(pair[1]) == 0);
+        check("r6: the alignment was applied", !g.before.get(pair[1]).equals(transforms(pair[1])));
+        g.finishState("r6");
+        finish("r6 alignment, locks", null);
+    }
+
+    /** r7 (g): an input changed mid-run (the second structure's alignment file, as its reference frame changes). */
+    @Test
+    public void r7AlignmentInputChanged() throws Exception {
+        Structure[] pair = alignmentPair("aln_r7");
+        // the second structure has two frames, each its own file (as an MD or imported structure has)
+        File other = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r7_b2", 'B');
+        List<File> sources = new ArrayList<>(pair[1].getSources());
+        sources.add(other);
+        pair[1].setSources(sources);
+        @SuppressWarnings("unchecked")
+        Map<Structure, Integer> frames = (Map<Structure, Integer>) field(NetworkFixture.nma, "activeInitialStructureSnapshotIdMapByStruct");
+        frames.put(pair[1], 0);
+        Aligned g = new Aligned("r7", pair);
+        g.request(pair);
+        frames.put(pair[1], 1);
+        g.standIn.release(1, "run");
+        settle(g.promise);
+        g.awaitEnded(1);
+        waitForCharts();
+        check("r7: nothing applied to the first structure", g.before.get(pair[0]).equals(transforms(pair[0])));
+        check("r7: nothing applied to the second", g.before.get(pair[1]).equals(transforms(pair[1])));
+        g.finishState("r7");
+        finish("r7 alignment, an input changed", null);
+    }
+
+    /** r8 (h): one real alignment of the pair, to its end: the applied transforms, digested (compared across runs). */
+    @Test
+    public void r8AlignmentRegression() throws Exception {
+        Structure[] pair = alignmentPair("aln_r8");
+        Map<Structure, String> before = new java.util.HashMap<>();
+        for (Structure s : pair) {
+            before.put(s, transforms(s));
+        }
+        setStandIn(null);
+        Promise<?> p = NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(pair));
+        settle(p);
+        waitForCharts();
+        String after = transforms(pair[0]) + " | " + transforms(pair[1]);
+        System.out.println("ALIGN|r8 " + digestText(after) + " " + after);
+        check("r8: the alignment was applied (the second structure moved)", !before.get(pair[1]).equals(transforms(pair[1])));
+        check("r8: no Mustang process left", mustangProcesses().isEmpty());
+        quiet();
+        finish("r8 alignment, regression", null);
+    }
+
+    /** 1T3R's chains A and B, each its own file and structure, both selected. */
+    private Structure[] alignmentPair(String name) throws Exception {
+        Structure a = NetworkFixture.open(NetworkFixture.onlyChain(NetworkFixture.t3r(), name + "_a", 'A'), name + "_a");
+        Structure b = NetworkFixture.open(NetworkFixture.onlyChain(NetworkFixture.t3r(), name + "_b", 'B'), name + "_b");
+        opened.add(a);
+        opened.add(b);
+        RoundTrip.structures.setActiveStructure(a);
+        RoundTrip.structures.addActiveStructure(b);
+        renderable(a);
+        renderable(b);
+        return new Structure[]{a, b};
+    }
+
+    /** The structure's renderable in the renderer (the application's renderer makes it as the structure is added). */
+    @SuppressWarnings("unchecked")
+    private static void renderable(Structure s) throws Exception {
+        cz.caver.renderer.RenderManager rm = org.openide.util.Lookup.getDefault().lookup(cz.caver.renderer.RenderManager.class);
+        assertNotNull("the renderer", rm);
+        Field f = cz.caver.renderer.RenderManager.class.getDeclaredField("renderableStructures");
+        f.setAccessible(true);
+        Map<Structure, cz.caver.renderer.renderable.RenderableStructure> map = (Map<Structure, cz.caver.renderer.renderable.RenderableStructure>) f.get(rm);
+        if (!map.containsKey(s)) {
+            map.put(s, new cz.caver.renderer.renderable.RenderableStructure(s));
+        }
+    }
+
+    /** A structure's render transforms (rotation, translation, centering), as bits. */
+    private static String transforms(Structure s) {
+        cz.caver.renderer.RenderManager rm = org.openide.util.Lookup.getDefault().lookup(cz.caver.renderer.RenderManager.class);
+        cz.caver.renderer.renderable.RenderableStructure rs = rm == null ? null : rm.getRenderableStructure(s);
+        if (rs == null) {
+            return "none";
+        }
+        StringBuilder b = new StringBuilder();
+        javax.vecmath.Matrix4f r = rs.getRotation();
+        for (int i = 0; i < 4; i++) {
+            for (int j = 0; j < 4; j++) {
+                b.append(Integer.toHexString(Float.floatToIntBits(r.getElement(i, j)))).append(',');
+            }
+        }
+        for (javax.vecmath.Vector3f v : new javax.vecmath.Vector3f[]{rs.getTranslation(), rs.getCenteringTranslation()}) {
+            b.append(v == null ? "null" : Integer.toHexString(Float.floatToIntBits(v.x)) + "," + Integer.toHexString(Float.floatToIntBits(v.y))
+                    + "," + Integer.toHexString(Float.floatToIntBits(v.z))).append(';');
+        }
+        return b.toString();
+    }
+
+    private static String digestText(String text) throws Exception {
+        byte[] d = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        StringBuilder h = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            h.append(String.format("%02x", d[i]));
+        }
+        return h.toString();
+    }
+
+    /** The structure's read locks held now (StructureController's lock of it). */
+    private static int readLocks(Structure s) throws Exception {
+        Map<?, ?> locks = (Map<?, ?>) field(RoundTrip.structures, "locks");
+        java.util.concurrent.locks.ReentrantReadWriteLock l = (java.util.concurrent.locks.ReentrantReadWriteLock) locks.get(s);
+        return l == null ? -1 : l.getReadLockCount();
+    }
+
+    /** MustangWrapper's executable for this test: a stand-in's path, or null for the real Mustang. */
+    private static void setStandIn(String path) throws Exception {
+        Field f = Class.forName("cz.caver.nma.MustangWrapper").getDeclaredField("executableForTest");
+        f.setAccessible(true);
+        f.set(null, path);
+    }
+
+    /** Mustang and stand-in processes now running (their pid and command), from ps. */
+    static List<String> mustangProcesses() throws Exception {
+        Process ps = new ProcessBuilder("ps", "-axo", "pid=,command=").redirectErrorStream(true).start();
+        List<String> found = new ArrayList<>();
+        try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(ps.getInputStream(), StandardCharsets.UTF_8))) {
+            for (String line; (line = in.readLine()) != null;) {
+                // the process's own executable (or the shell running the stand-in), not a command line that names it
+                String[] words = line.trim().split("\\s+");
+                boolean mustang = words.length > 1 && words[1].endsWith("/mustang-3.2.4");
+                boolean standIn = words.length > 1 && (words[1].endsWith("/mustang-standin.sh")
+                        || (words[1].endsWith("bash") && words.length > 2 && words[2].endsWith("/mustang-standin.sh")));
+                if (mustang || standIn) {
+                    found.add(line.trim());
+                }
+            }
+        }
+        ps.waitFor();
+        return found;
+    }
+
+    /** One structure's (or pair's) alignment through a stand-in, watched from outside. */
+    private final class Aligned {
+
+        final StandIn standIn;
+        final Structure[] pair;
+        final Map<Structure, String> before = new java.util.HashMap<>();
+        Promise<?> promise;
+        int stopLinesBefore;
+
+        Aligned(String name, Structure[] pair) throws Exception {
+            this.pair = pair;
+            standIn = new StandIn(name);
+            setStandIn(standIn.script.getAbsolutePath());
+            for (Structure s : pair) {
+                before.put(s, transforms(s));
+            }
+            stopLinesBefore = StopWorkTest.stopLines(pair[0].getName(), "alignment");
+        }
+
+        /** The window's request (applyMustangMultipleStructureAlignment); waits until its Mustang has started. */
+        void request(Structure[] structures) throws Exception {
+            promise = NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(structures));
+            assertTrue("Mustang started for " + structures[0].getName(), standIn.awaitStarted(1, 60));
+        }
+
+        void awaitEnded(int run) throws Exception {
+            standIn.awaitGone(run, 120);
+        }
+
+        /** What a stopped alignment must show: its Mustang ended by the stop, its worker ended, nothing applied. */
+        void stoppedChecks(String t, int run) throws Exception {
+            boolean ended = standIn.awaitGone(run, 10);
+            check(t + ": the stop ended its Mustang (within 10 s)", ended);
+            if (!ended) {
+                // not stopped: let it run to its end, as it would
+                standIn.release(run, "run");
+                standIn.awaitGone(run, 120);
+            }
+            settle(promise);
+            waitForCharts();
+            int n = StopWorkTest.stopLines(pair[0].getName(), "alignment") - stopLinesBefore;
+            check(t + ": one line \"Stopped alignment of " + pair[0].getName() + "\" (" + n + ")", n == 1);
+            for (Structure s : pair) {
+                if (RoundTrip.structures.getStructures().contains(s)) {
+                    check(t + ": nothing applied to " + s.getName(), before.get(s).equals(transforms(s)));
+                }
+            }
+            quiet();
+        }
+
+        /** B2c's e for the alignment: no Mustang process, no handle, the wrapper not kept for a stopped run, permits. */
+        void finishState(String t) throws Exception {
+            List<String> left = mustangProcesses();
+            check(t + ": no Mustang or stand-in process left " + left, left.isEmpty());
+            for (Structure s : pair) {
+                check(t + ": no alignment handle left for " + s.getName(), handle(s, "Alignment") == null);
+            }
+            permits("after " + t);
+            setStandIn(null);
+        }
+    }
+
+    /**
+     * A stand-in for Mustang in the test home: each run takes its own folder (run1, run2, ...), records its pid and its
+     * start, then waits for the test's word on its FIFO: "run" runs the real Mustang with its arguments, anything else
+     * ends it.
+     */
+    private static final class StandIn {
+
+        final File dir;
+        final File script;
+
+        StandIn(String name) throws Exception {
+            dir = RoundTrip.folder("mustang_" + name);
+            script = new File(dir, "mustang-standin.sh");
+            File real = new File(NetworkFixture.suite(), "cz.caver.nma/lib/mustang/mustang-3.2.4");
+            assertTrue("the real Mustang " + real, real.canExecute());
+            String text = "#!/bin/bash\n"
+                    + "D='" + dir.getAbsolutePath() + "'\n"
+                    + "n=1\n"
+                    + "while ! mkdir \"$D/run$n\" 2>/dev/null; do n=$((n+1)); done\n"
+                    + "R=\"$D/run$n\"\n"
+                    + "mkfifo \"$R/release.fifo\"\n"
+                    + "echo $$ > \"$R/pid\"\n"
+                    + ": > \"$R/started\"\n"
+                    + "read -r word < \"$R/release.fifo\"\n"
+                    + "if [ \"$word\" = run ]; then exec '" + real.getAbsolutePath() + "' \"$@\"; fi\n"
+                    + "exit 3\n";
+            java.nio.file.Files.write(script.toPath(), text.getBytes(StandardCharsets.UTF_8));
+            assertTrue("the stand-in is executable", script.setExecutable(true));
+        }
+
+        File run(int n) {
+            return new File(dir, "run" + n);
+        }
+
+        boolean awaitStarted(int n, int seconds) throws Exception {
+            File started = new File(run(n), "started");
+            long end = System.currentTimeMillis() + seconds * 1000L;
+            while (!started.exists() && System.currentTimeMillis() < end) {
+                Thread.sleep(10);
+            }
+            return started.exists();
+        }
+
+        String pid(int n) throws Exception {
+            File f = new File(run(n), "pid");
+            return f.exists() ? new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim() : null;
+        }
+
+        boolean alive(int n) throws Exception {
+            String pid = pid(n);
+            return pid != null && new ProcessBuilder("kill", "-0", pid).start().waitFor() == 0;
+        }
+
+        boolean awaitGone(int n, int seconds) throws Exception {
+            long end = System.currentTimeMillis() + seconds * 1000L;
+            while (alive(n) && System.currentTimeMillis() < end) {
+                Thread.sleep(20);
+            }
+            return !alive(n);
+        }
+
+        /** The word to a run still waiting on its FIFO (nothing when it has ended). */
+        void release(int n, String word) throws Exception {
+            if (!alive(n)) {
+                return;
+            }
+            File fifo = new File(run(n), "release.fifo");
+            Thread writer = new Thread(() -> {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(fifo)) {
+                    out.write((word + "\n").getBytes(StandardCharsets.UTF_8));
+                } catch (java.io.IOException gone) {
+                    // the run ended before reading
+                }
+            }, "stand-in-release");
+            writer.setDaemon(true);
+            writer.start();
+            writer.join(10_000);
+        }
+    }
+
     private static final class Ranking {
 
         final cz.caver.nma.batch.SignScanBatch.RankingRun run = new cz.caver.nma.batch.SignScanBatch.RankingRun();

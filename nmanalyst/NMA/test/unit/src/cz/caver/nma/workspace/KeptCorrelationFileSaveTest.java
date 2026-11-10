@@ -134,6 +134,11 @@ public class KeptCorrelationFileSaveTest {
         @Override
         public void deactivateStructureRenderingType(Structure structure, RenderingType renderingType) {
         }
+
+        /** No scene to refresh: allocated without its constructor, its fields are unset (B2m, an alignment's end). */
+        @Override
+        public void refresh() {
+        }
     }
 
     private static Controller nma;

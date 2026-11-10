@@ -1053,6 +1053,139 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** The chains of each structure's correlation matrix last drawn to its end: what the window's labels name (T39). */
     private final Map<Structure, List<String>> shownCorrelationChainsByStruct = new ConcurrentHashMap<>();
 
+    /**
+     * A Mustang alignment request (B2m): numbered, with its structures and their alignment files kept; one handle per
+     * structure, each stopping on every trigger (its structure's removal, quitting, a promise's cancel on the first),
+     * and a stop of any one stops the whole run and ends its process.
+     */
+    private final class AlignmentRun {
+
+        final long number;
+        final List<Structure> structures;
+        final List<String> files;
+        final List<ComputationHandle> handles = new ArrayList<>();
+        final RunningWork work;
+        volatile MustangWrapper wrapper;
+
+        AlignmentRun(long number, List<Structure> structures, List<String> files) {
+            this.number = number;
+            this.structures = structures;
+            this.files = files;
+            for (Structure s : structures) {
+                handles.add(computationRegistry.startComputation("Alignment", s).stopOnEveryTrigger());
+            }
+            work = new RunningWork(handles.get(0));
+            for (ComputationHandle h : handles) {
+                h.onCleanup(() -> {
+                    if (h.getToken().isCancelled()) {
+                        stop(h.getToken().getCancellationReason());
+                    }
+                });
+            }
+        }
+
+        /** The first stopped handle's token, or null while the run is wanted. */
+        CancellationToken stoppedToken() {
+            for (ComputationHandle h : handles) {
+                if (h.getToken().isCancelled()) {
+                    return h.getToken();
+                }
+            }
+            return null;
+        }
+
+        void stop(String reason) {
+            for (ComputationHandle h : handles) {
+                if (!h.getToken().isCancelled()) {
+                    h.cancel(reason);
+                }
+            }
+            MustangWrapper w = wrapper;
+            if (w != null) {
+                w.stopProcess(reason);
+            }
+        }
+
+        void stopIfStopped() {
+            CancellationToken t = stoppedToken();
+            if (t != null) {
+                throw new CancellationException(t.getCancellationReason());
+            }
+        }
+    }
+
+    /** The alignment request still working, or null: a newer request supersedes it (B2m). */
+    private final AtomicReference<AlignmentRun> runningAlignment = new AtomicReference<>();
+    private final AtomicLong alignmentRequests = new AtomicLong();
+
+    /** An alignment request's own controller: its bar's Cancel cancels that request alone (B2m). */
+    private class AlignmentController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(String message, ListenableRunnable runnable) {
+            return computeAsyncTask(message, runnable);
+        }
+    }
+
+    /** An alignment's end, on its worker: its stop line if it was stopped, a stopped run's wrapper not kept (B2m). */
+    private void endAlignment(AlignmentRun run) {
+        CancellationToken stopped = run.stoppedToken();
+        if (stopped != null) {
+            logStopped("alignment", run.structures.get(0), stopped);
+            // a save copies no output of a stopped run
+            Map.Entry<List<Structure>, MustangWrapper> kept = mustangWrapperMapByStructList;
+            if (kept != null && run.wrapper != null && kept.getValue() == run.wrapper) {
+                mustangWrapperMapByStructList = null;
+            }
+        }
+        for (ComputationHandle h : run.handles) {
+            computationRegistry.unregister(h);
+        }
+        run.work.end();
+        runningAlignment.compareAndSet(run, null);
+    }
+
+    /** Each structure's file Mustang aligns (its source, or its reference frame's file). */
+    private List<String> alignmentFiles(List<Structure> structures) {
+        List<String> files = new ArrayList<>();
+        for (Structure s : structures) {
+            String absolutePath = "";
+            int sizeSources = s.getSources().size();
+            if (sizeSources == 1) {
+                absolutePath = s.getSources().get(0).getAbsolutePath();
+            } else if (sizeSources > 1) {
+                absolutePath = alignmentFile(s.getSources(), getActiveInitialStructureSnapshotIdByStruct(s)).getAbsolutePath();
+            }
+            files.add(absolutePath);
+        }
+        return files;
+    }
+
+    /**
+     * Takes every structure's read lock for the alignment's apply step, none or all (a write step may hold one: then
+     * the taken ones are let go and it is tried again); false if the run is stopped meanwhile (B2m).
+     */
+    private boolean lockStructuresForApply(AlignmentRun run) throws InterruptedException {
+        while (true) {
+            List<Structure> taken = new ArrayList<>();
+            for (Structure s : run.structures) {
+                if (!structureController.tryLockStructureRead(s)) {
+                    break;
+                }
+                taken.add(s);
+            }
+            if (taken.size() == run.structures.size()) {
+                return true;
+            }
+            for (Structure s : taken) {
+                structureController.unlockStructureRead(s);
+            }
+            if (run.stoppedToken() != null) {
+                return false;
+            }
+            Thread.sleep(20);
+        }
+    }
+
     /** Each structure's latest SNMV and CNMV request: only it may show, store or cache its chart. */
     private final Map<Structure, Long> latestSnmvRequestByStruct = new ConcurrentHashMap<>();
     private final Map<Structure, Long> latestCnmvRequestByStruct = new ConcurrentHashMap<>();
@@ -3390,6 +3523,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void onWorkspaceLoadStarted() {
+        // the alignment still running is no longer wanted: its process is ended (B2m)
+        AlignmentRun aligning = runningAlignment.get();
+        if (aligning != null) {
+            aligning.stop("workspace load");
+        }
         // A workspace load starting: the trajectories still running are no longer wanted (they stop at their next
         // safe point; the load's later stop of the old generation comes after the structures' own load)
         for (RunningWork running : trajectoryWorkByStruct.values()) {
@@ -24866,16 +25004,56 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public Promise<List<List<String>>> applyMustangMultipleStructureAlignment(List<Structure> structList) throws IOException {
 
+        // the request, numbered, with its structures and their files kept; the alignment still working is superseded,
+        // and this one waits for its end (B2m)
+        final List<Structure> structures = new ArrayList<>(structList);
+        final AlignmentRun run = new AlignmentRun(alignmentRequests.incrementAndGet(), structures, alignmentFiles(structures));
+        final AlignmentRun previous = runningAlignment.getAndSet(run);
+        if (previous != null) {
+            previous.stop("superseded by a newer alignment request");
+        }
+        final AtomicBoolean started = new AtomicBoolean(false);
+
         // Prepare the wrapping of mustang
         ListenableRunnable runnable = new ListenableRunnable(1) {
             @Override
             public void run() throws Exception {
-                compAlign(structList);
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
+                try {
+                    if (previous != null) {
+                        try {
+                            waitForStoppedWork(previous.work, run.handles.get(0).getToken(), structures.get(0), "alignment");
+                        } catch (CancellationException stopped) {
+                            // ends at the check below
+                        } catch (ExecutionException notExpected) {
+                            // the previous work's end is a plain completion
+                        }
+                    }
+                    run.stopIfStopped();
+                    compAlign(structures, run);
+                } catch (CancellationException stopped) {
+                    // its stop line is logged as its work ends
+                } finally {
+                    endAlignment(run);
+                }
             }
         };
-        return computeAsyncTask(
-                "Apply Mustang Multiple Structure Alignment.", runnable)
-                .thenApply(r -> null);
+        // its own controller: its bar's Cancel cancels this alignment alone, and reaches its token (B2m)
+        Promise<List<Void>> promise = new AlignmentController().runComputation(
+                "Apply Mustang Multiple Structure Alignment.", runnable);
+        run.handles.get(0).setPromise(promise);
+        promise.whenComplete((result, error) -> {
+            if (run.stoppedToken() != null && started.compareAndSet(false, true)) {
+                // cancelled before its worker started: it never runs
+                endAlignment(run);
+            } else if (run.stoppedToken() != null) {
+                run.work.showStopping("alignment of " + structures.stream().map(Structure::getName)
+                        .collect(Collectors.joining(", ")));
+            }
+        });
+        return promise.thenApply(r -> null);
 
     }
 
@@ -24902,20 +25080,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public Map<Structure, List<String>> compAlign(List<Structure> inputStructList) throws IOException, InterruptedException {
+        return compAlign(inputStructList, null);
+    }
 
-        String[] absPathStructArray = inputStructList.stream()
-                .map(inputStruct -> {
-                    String absolutePath = "";
-                    int sizeSources = inputStruct.getSources().size();
-                    if (sizeSources == 1) {
-                        absolutePath = inputStruct.getSources().get(0).getAbsolutePath();
-                    } else if (sizeSources > 1) {
-                        absolutePath = alignmentFile(inputStruct.getSources(),
-                                getActiveInitialStructureSnapshotIdByStruct(inputStruct)).getAbsolutePath();
-                    }
-                    return absolutePath;
-                })
-                .collect(Collectors.toList()).toArray(new String[0]);
+    /**
+     * The alignment of the structures; with a request (B2m), it stops at its checks, ends its process on a stop, and is
+     * applied only if it is still the latest request, every structure is still loaded and their files are unchanged,
+     * in its own step under the structures' read locks.
+     */
+    private Map<Structure, List<String>> compAlign(List<Structure> inputStructList, AlignmentRun run)
+            throws IOException, InterruptedException {
+
+        String[] absPathStructArray = (run != null ? run.files : alignmentFiles(inputStructList)).toArray(new String[0]);
 
         // Get the caver3 application directory
         Configuration cfg = Lookup.getDefault().lookup(Configuration.class);
@@ -24947,6 +25123,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         StatusDisplayer.getDefault().setStatusText("Computing structural alignment...");
 
         setMustangWrapperMapByStructList(inputStructList, mustangWrapper);
+        if (run != null) {
+            // a stop from here on ends the process (or keeps it from starting)
+            run.wrapper = mustangWrapper;
+            if (run.stoppedToken() != null) {
+                mustangWrapper.stopProcess(run.stoppedToken().getCancellationReason());
+            }
+        }
 
         Map<Structure, List<String>> runAlignment = null;
         try {
@@ -24954,6 +25137,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             returnAlignment = runAlignment;
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
+        }
+        if (run != null) {
+            run.stopIfStopped();
         }
 
         // parse mustang output files
@@ -24982,6 +25168,32 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             return returnAlignment;
         }
+
+        if (run != null) {
+            run.stopIfStopped();
+            // applied only for the latest request whose structures are all loaded and whose files are unchanged (B2m)
+            if (runningAlignment.get() != run) {
+                throw new CancellationException("superseded by a newer alignment request");
+            }
+            for (Structure s : inputStructList) {
+                if (isStructureRemoved(s)) {
+                    run.stop("its structure " + s.getName() + " was removed");
+                    run.stopIfStopped();
+                }
+            }
+            if (!alignmentFiles(inputStructList).equals(run.files)) {
+                ReasonLog.info("The alignment of " + inputStructList.stream().map(Structure::getName)
+                        .collect(Collectors.joining(", ")) + " was not applied: a structure's file changed during the run.");
+                return returnAlignment;
+            }
+            // its own step, under the structures' read locks; none is held while Mustang runs or its output is read
+            if (!lockStructuresForApply(run)) {
+                run.stopIfStopped();
+            }
+        }
+        try {
+        // a test may hold the alignment here, before it is applied
+        SafePoints.pass("alignment.apply", inputStructList.get(0).getName());
 
         // align visualized molecules
         int structCpt = 0;
@@ -25031,6 +25243,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         CenteringUtils.centerStructures(inputStructList);
+        } finally {
+            if (run != null) {
+                for (Structure s : run.structures) {
+                    structureController.unlockStructureRead(s);
+                }
+            }
+        }
 
         //renderManager.activateStructureRenderingType(NMARenderingType.ALIGNMENT_DEBUG);
         renderManager.refresh();
