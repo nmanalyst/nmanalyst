@@ -193,7 +193,8 @@ public class SuggestionComputationManager {
         }
 
         String computationType = "Suggestion-" + type.name();
-        ComputationHandle handle = computationRegistry.startComputation(computationType, structure);
+        // stopped by every trigger: its structure's removal, a workspace load, quitting and its promise's cancel (B2d)
+        ComputationHandle handle = computationRegistry.startComputation(computationType, structure).stopOnEveryTrigger();
 
         // Register cleanup callback
         handle.onComplete(() -> {

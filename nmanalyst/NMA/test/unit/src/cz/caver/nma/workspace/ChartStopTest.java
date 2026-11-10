@@ -127,6 +127,15 @@ public class ChartStopTest {
     private final List<Structure> opened = new ArrayList<>();
     private final List<String> checks = new ArrayList<>();
     private final List<String> failed = new ArrayList<>();
+    /** The holds this test set (B2d's tests): each released at the test's end, reached or not. */
+    private final List<SafePoints.Hold> holds = new ArrayList<>();
+
+    /** A hold at the point for the subject, released at the test's end whatever happens. */
+    private SafePoints.Hold heldAt(String point, String subject) {
+        SafePoints.Hold h = SafePoints.hold(point, subject);
+        holds.add(h);
+        return h;
+    }
 
     @BeforeClass
     public static void install() throws Exception {
@@ -232,6 +241,11 @@ public class ChartStopTest {
 
     @After
     public void release() throws Exception {
+        // a hold reached and not released (a test that failed while it held a worker) lets its worker go
+        for (SafePoints.Hold h : holds) {
+            h.release();
+        }
+        holds.clear();
         SafePoints.clear();
         waitForCharts();
         for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
@@ -938,6 +952,512 @@ public class ChartStopTest {
     }
 
     /** A gate ranking of the structure's active combination through submitRanking, held at a combination until released. */
+    // ---------------------------------------------------------------- o, the Suggest (B2d): Combination and Modes
+
+    static final String SUGGEST_BAR = "Computing composition suggestions";
+    static final String COMPOSITION = "Suggestion-COMPOSITION_SUGGESTION";
+    static final String ENHANCEMENT = "Suggestion-ENHANCEMENT_SUGGESTION";
+    /** Suggest Combination held before Tier 1 and inside Tier 2's loop; Suggest Modes before its loop. */
+    static final String[] SUGGEST_POINTS = {"suggest.tier1", "suggest.tier2", "suggest.modes"};
+
+    /** o1 (B2c's a): the structure removed mid-run. */
+    @Test
+    public void o1SuggestStructureRemoved() throws Exception {
+        for (String point : SUGGEST_POINTS) {
+            Prepared p = prepare("sug_o1_" + point.substring(8));
+            Suggest g = new Suggest(p, point).start(null);
+            NetworkFixture.close(p.structure);
+            suggestStopped(p, g, "o1 " + point);
+            Map<?, ?> residues = (Map<?, ?>) field(NetworkFixture.nma, "sphereResidueMapByStruct");
+            check("o1 " + point + ": no sphere residue map kept for the removed structure", !residues.containsKey(p.structure));
+        }
+        finish("o1 Suggest, structure removed", null);
+    }
+
+    /**
+     * o2 (B2c's b): a superseding request. Suggest Combination: an Automatic request held, then a Cα-only one; Suggest
+     * Modes: mode 11's held, then mode 12's. The first ends before the second works, and only the second's proposal is
+     * stored, with its own inputs' labels.
+     */
+    @Test
+    public void o2SuggestSuperseded() throws Exception {
+        for (String point : new String[]{"suggest.tier1", "suggest.modes"}) {
+            boolean modes = point.equals("suggest.modes");
+            Prepared p = prepare("sug_o2_" + point.substring(8));
+            Suggest first = new Suggest(p, point).start(null);
+            if (modes) {
+                NetworkFixture.nma.setActiveModeByStruct(p.structure, NetworkFixture.mode(p.result, 12), false);
+            }
+            Promise<Void> second = suggest(p, modes, calphaOnly());
+            // two workers at work at once while the first is held, if the second does not wait for it
+            long end = System.currentTimeMillis() + 3000;
+            while (System.currentTimeMillis() < end) {
+                first.mostAtOnce = Math.max(first.mostAtOnce, first.working());
+                Thread.sleep(2);
+            }
+            first.release();
+            first.watchOverlap = true;
+            first.watch();
+            settle(second);
+            String t = "o2 " + point + ": ";
+            check(t + "the first worker ended before the second worked (S3; most at once " + first.mostAtOnce
+                    + (first.overlapSeen == null ? "" : ", seen:" + first.overlapSeen) + ")", first.mostAtOnce <= 1);
+            int n = StopWorkTest.stopLines(p.structure.getName(), "Suggest") - first.stopLinesBefore;
+            check(t + "one stop line, the first's (" + n + ")", n == 1);
+            if (modes) {
+                check(t + "no proposal of the first request (mode 11)", NetworkFixture.nma.getEnhancementResult(p.structure,
+                        p.tunnel.getInternalId(), NetworkFixture.mode(p.result, 11).getNumber()) == null);
+                cz.caver.nma.EnhancementResult r = NetworkFixture.nma.getEnhancementResult(p.structure, p.tunnel.getInternalId(),
+                        NetworkFixture.mode(p.result, 12).getNumber());
+                check(t + "the second's proposal stored, with its own mode", r != null
+                        && r.getSelectedModeNumber() == NetworkFixture.mode(p.result, 12).getNumber());
+            } else {
+                cz.caver.nma.SuggestionResult r = NetworkFixture.nma.getSuggestionResult(p.structure);
+                check(t + "the proposal stored is the second's, Cα-only, for its tunnel ("
+                        + (r == null ? "none" : r.getAlgorithmMode() + ", " + r.getTunnelName()) + ")", r != null
+                        && r.getAlgorithmMode() == cz.caver.nma.computation.SuggestionSettings.AlgorithmMode.CALPHA_ONLY
+                        && r.getTunnelInternalId() == p.tunnel.getInternalId());
+            }
+            check(t + "the first's handle is not COMPLETED (" + (first.handle == null ? "none" : first.handle.getState()) + ")",
+                    first.handle != null && first.handle.getState() != ComputationHandle.State.COMPLETED);
+            suggestState(p, t);
+            quiet();
+        }
+        finish("o2 Suggest, superseded", null);
+    }
+
+    /** o3 (B2c's c): quitting mid-run. */
+    @Test
+    public void o3SuggestQuit() throws Exception {
+        for (String point : new String[]{"suggest.tier1", "suggest.modes"}) {
+            Prepared p = prepare("sug_o3_" + point.substring(8));
+            Suggest g = new Suggest(p, point).start(null);
+            quit();
+            suggestStopped(p, g, "o3 " + point);
+        }
+        finish("o3 Suggest, quit", null);
+    }
+
+    /** o4 (B2c's c): a workspace load mid-run; nothing is stored after it. */
+    @Test
+    public void o4SuggestWorkspaceLoad() throws Exception {
+        Prepared p = prepare("sug_o4");
+        Suggest g = new Suggest(p, "suggest.tier1").start(null);
+        Thread loading = new Thread(() -> {
+            try {
+                load();
+            } catch (Exception e) {
+                FAILURES.add("load: " + e);
+            }
+        }, "sug-o4-load");
+        loading.start();
+        long end = System.currentTimeMillis() + 60_000;
+        while (!NetworkFixture.nma.isWorkspaceLoadInProgress() && loading.isAlive() && System.currentTimeMillis() < end) {
+            Thread.sleep(5);
+        }
+        suggestStopped(p, g, "o4");
+        loading.join(300_000);
+        check("o4: no proposal stored after the load: " + suggestStored(p), suggestStored(p).isEmpty());
+        finish("o4 Suggest, workspace load", null);
+    }
+
+    /**
+     * o5 (B2c's d): the bar's Cancel of one Suggest Combination ends that one only: another structure's Suggest Modes,
+     * running beside it, gives its proposal.
+     */
+    @Test
+    public void o5SuggestBarCancel() throws Exception {
+        Prepared p = prepare("sug_o5");
+        Prepared q = prepare("sug_o5_other");
+        // a Suggest runs on a selected structure: both selected, as a user would select them
+        RoundTrip.structures.setActiveStructure(p.structure);
+        RoundTrip.structures.addActiveStructure(q.structure);
+        Suggest g = new Suggest(p, "suggest.tier1").start(null);
+        Suggest other = new Suggest(q, "suggest.modes").start(null);
+        cancelBar(SUGGEST_BAR);
+        other.release();
+        settle(other.promise);
+        other.watch();
+        check("o5: the other structure's Suggest Modes gave its proposal", NetworkFixture.nma.getEnhancementResult(q.structure,
+                q.tunnel.getInternalId(), NetworkFixture.mode(q.result, 11).getNumber()) != null);
+        check("o5: the other structure's Suggest was not stopped", StopWorkTest.stopLines(q.structure.getName(), "Suggest") == 0);
+        suggestStopped(p, g, "o5");
+        // one structure selected for the close (the headless renderer cannot unselect one of two)
+        RoundTrip.structures.clearActiveStructures();
+        RoundTrip.structures.setActiveStructure(p.structure);
+        finish("o5 Suggest, the bar's Cancel", null);
+    }
+
+    /**
+     * o6 (B2c-4, finding F): a Cancel while the Suggest waits for the residue masses' preload ends the wait, the preload
+     * still running; no interrupt.
+     */
+    @Test
+    public void o6SuggestCancelInTheMassesWait() throws Exception {
+        Prepared p = prepare("sug_o6");
+        SphereMapsUsersTest.massMaps().remove(p.structure);
+        Suggest g = new Suggest(p, null);
+        g.stopLinesBefore = StopWorkTest.stopLines(p.structure.getName(), "Suggest");
+        Map<String, Double> unread = SphereMapsUsersTest.holdPreload();
+        try {
+            g.promise = suggest(p, false, null);
+            Thread worker = SphereMapsUsersTest.waitingForMasses(300);
+            assertNotNull("the Suggest waits for the masses' preload", worker);
+            g.runClass = runClassOf(worker.getStackTrace());
+            g.handle = handle(p.structure, COMPOSITION);
+            NetworkFixture.nma.cancelSuggestionComputation(p.structure);
+            long end = System.currentTimeMillis() + 10_000;
+            boolean waiting = true;
+            while (waiting && System.currentTimeMillis() < end) {
+                waiting = false;
+                for (StackTraceElement f : worker.getStackTrace()) {
+                    waiting |= f.getMethodName().equals("awaitMassPreload");
+                }
+                Thread.sleep(20);
+            }
+            check("o6: the Cancel ended the masses' wait within 10 s, the preload still running", !waiting);
+        } finally {
+            SphereMapsUsersTest.releasePreload(unread);
+        }
+        suggestStopped(p, g, "o6");
+        finish("o6 Suggest, Cancel in the masses' wait", null);
+    }
+
+    /**
+     * o7 (B2c-4, finding E): after a preload that failed, the Suggest stops with its reason line and ends as stopped,
+     * not as a failed computation with an error report.
+     */
+    @Test
+    public void o7SuggestFailedPreloadIsAStop() throws Exception {
+        Prepared p = prepare("sug_o7");
+        SphereMapsUsersTest.massMaps().remove(p.structure);
+        int stops = StopWorkTest.stopLines(p.structure.getName(), "Suggest");
+        java.util.concurrent.atomic.AtomicReference<Throwable> ended = new java.util.concurrent.atomic.AtomicReference<>();
+        CountDownLatch done = new CountDownLatch(1);
+        Map<String, Double> unread = SphereMapsUsersTest.holdPreload();
+        try {
+            // the preload has ended, failed: its end flag set with only part of the masses read
+            SphereMapsUsersTest.preloadEnded().set(true);
+            Promise<Void> s = suggest(p, false, null);
+            s.whenComplete((r, t) -> {
+                ended.set(t);
+                done.countDown();
+            });
+            assertTrue("the Suggest ended", done.await(300, TimeUnit.SECONDS));
+            // its worker logs its stop as it ends
+            waitUntil(() -> StopWorkTest.stopLines(p.structure.getName(), "Suggest") > stops, 10);
+        } finally {
+            SphereMapsUsersTest.releasePreload(unread);
+        }
+        Throwable t = ended.get();
+        // as the window reads it (SingleNMATopComponent.handleSuggestionError): a cancellation shows no error dialog
+        boolean stopped = t instanceof java.util.concurrent.CancellationException
+                || (t != null && t.getCause() instanceof java.util.concurrent.CancellationException);
+        check("o7: the Suggest ended as stopped, not failed (" + t + ")", stopped);
+        String lines = RoundTrip.linesWith("Stopped Suggest of " + p.structure.getName());
+        int n = StopWorkTest.stopLines(p.structure.getName(), "Suggest") - stops;
+        check("o7: one stop line naming the residue masses (" + n + ": " + lines + ")", n == 1 && lines.contains("residue masses"));
+        check("o7: no proposal stored: " + suggestStored(p), suggestStored(p).isEmpty());
+        check("o7: no mass map kept", !SphereMapsUsersTest.massMaps().containsKey(p.structure));
+        suggestState(p, "o7: ");
+        quiet();
+        finish("o7 Suggest, a failed preload", null);
+    }
+
+    /** o8 (B2c's g): a Suggest stopped mid-way (in Tier 2), then the same request: equal to its clean run, bit for bit. */
+    @Test
+    public void o8SuggestStoppedThenSame() throws Exception {
+        Prepared p = prepare("sug_o8");
+        ComputationHandle[] clean = new ComputationHandle[1];
+        String alone = suggestDigest(p, clean);
+        check("o8: the clean run's handle is COMPLETED (" + (clean[0] == null ? "none" : clean[0].getState()) + ")",
+                clean[0] != null && clean[0].getState() == ComputationHandle.State.COMPLETED);
+        NetworkFixture.nma.clearSuggestionResult(p.structure, p.tunnel.getInternalId());
+        Suggest g = new Suggest(p, "suggest.tier2").start(null);
+        NetworkFixture.nma.cancelSuggestionComputation(p.structure);
+        suggestStopped(p, g, "o8");
+        String again = suggestDigest(p, null);
+        check("o8: the same request after the stopped one equals its clean run (" + alone + ", " + again + ")", alone.equals(again));
+        finish("o8 Suggest, stopped then the same", null);
+    }
+
+    /**
+     * o9 (B2c's h): a proposal requested for one tunnel and finished after the user made another tunnel active is stored
+     * only under its own tunnel, with its own labels, or not at all; nothing under the new tunnel.
+     */
+    @Test
+    public void o9SuggestTunnelChanged() throws Exception {
+        for (String point : new String[]{"suggest.tier1", "suggest.modes"}) {
+            boolean modes = point.equals("suggest.modes");
+            Prepared p = prepare("sug_o9_" + point.substring(8));
+            Tunnel second = secondTunnel(p);
+            Suggest g = new Suggest(p, point).start(null);
+            NetworkFixture.nma.setActiveTunnel(second, true);
+            g.release();
+            settle(g.promise);
+            g.watch();
+            String t = "o9 " + point + ": ";
+            if (modes) {
+                int mode = NetworkFixture.mode(p.result, 11).getNumber();
+                check(t + "nothing under the new tunnel", NetworkFixture.nma.getEnhancementResult(p.structure, second.getInternalId(), mode) == null);
+                cz.caver.nma.EnhancementResult r = NetworkFixture.nma.getEnhancementResult(p.structure, p.tunnel.getInternalId(), mode);
+                check(t + "under its own tunnel, its own labels or none", r == null || r.getTunnelInternalId() == p.tunnel.getInternalId());
+                check(t + "a discarded run keeps no proposals (" + NetworkFixture.nma.getNmaCombinationMapByStruct(p.structure) + ")",
+                        r != null || !NetworkFixture.nma.nmaCombinationMapByStruct.containsKey(p.structure));
+            } else {
+                check(t + "nothing under the new tunnel", NetworkFixture.nma.getSuggestionResult(p.structure, second.getInternalId()) == null);
+                cz.caver.nma.SuggestionResult r = NetworkFixture.nma.getSuggestionResult(p.structure, p.tunnel.getInternalId());
+                check(t + "under its own tunnel, its own labels or none (" + (r == null ? "none" : r.getTunnelName()) + ")",
+                        r == null || (r.getTunnelInternalId() == p.tunnel.getInternalId() && r.getTunnelName().equals(p.tunnel.getName())));
+            }
+            suggestState(p, t);
+            quiet();
+        }
+        finish("o9 Suggest, tunnel changed", null);
+    }
+
+    /** A Suggest request (Combination, Automatic unless settings are given; or Modes, mode 11 selected), as the window asks. */
+    static Promise<Void> suggest(Prepared p, boolean modes, cz.caver.nma.computation.SuggestionSettings settings) {
+        NetworkFixture.nma.setAmplitude2SliderValue(5f);
+        NetworkFixture.nma.setModeSliderValue(MODE_RANGE);
+        NetworkFixture.nma.testModeExploration(p.structure, false);
+        if (modes) {
+            // the modes in vibrational form, as an earlier chart leaves them in the application (Suggest Modes does not
+            // convert them itself, and gives an empty ranking for raw modes)
+            NetworkFixture.nma.ensureModesVibrational(p.result.getNMAs().getNMAList(), p.result.getNMAs());
+            if (NetworkFixture.nma.getActiveModeByStruct(p.structure) == null) {
+                NetworkFixture.nma.setActiveModeByStruct(p.structure, NetworkFixture.mode(p.result, 11), false);
+            }
+            List<String> names = NetworkFixture.chosenChains(p.structure);
+            List<Chain> chains = p.structure.getChains().stream().filter(c -> names.contains(c.getIdentifier()))
+                    .collect(Collectors.toList());
+            return NetworkFixture.nma.suggestEnhanceChartTunnelSecure(p.result, chains, p.tunnel);
+        }
+        return NetworkFixture.nma.suggestCompositionChartTunnelSecure(p.result, p.tunnel, settings != null ? settings
+                : new cz.caver.nma.computation.SuggestionSettings.Builder()
+                        .algorithmMode(cz.caver.nma.computation.SuggestionSettings.AlgorithmMode.AUTOMATIC).build());
+    }
+
+    private static cz.caver.nma.computation.SuggestionSettings calphaOnly() {
+        return new cz.caver.nma.computation.SuggestionSettings.Builder()
+                .algorithmMode(cz.caver.nma.computation.SuggestionSettings.AlgorithmMode.CALPHA_ONLY).build();
+    }
+
+    /** A clean Suggest Combination to its end: its ranking's modes and scores (bits), digested; its handle given back. */
+    private String suggestDigest(Prepared p, ComputationHandle[] handleOut) throws Exception {
+        Promise<Void> s = suggest(p, false, null);
+        if (handleOut != null) {
+            handleOut[0] = handle(p.structure, COMPOSITION);
+        }
+        s.get(300, TimeUnit.SECONDS);
+        cz.caver.nma.SuggestionResult r = NetworkFixture.nma.getSuggestionResult(p.structure);
+        assertNotNull("the Suggest's result", r);
+        StringBuilder b = new StringBuilder();
+        for (Map.Entry<NMA, Double> e : r.getRankedModesAsLinkedHashMap().entrySet()) {
+            b.append(e.getKey().getNumber()).append('=').append(Long.toHexString(Double.doubleToLongBits(e.getValue()))).append(' ');
+        }
+        return r.getRankedModesAsLinkedHashMap().size() + " " + digest(b.toString());
+    }
+
+    private static String digest(String text) throws Exception {
+        byte[] d = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        StringBuilder h = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            h.append(String.format("%02x", d[i]));
+        }
+        return h.toString();
+    }
+
+    /** What the structure's Suggests have stored: results, rankings, proposals; empty when none. */
+    private static List<String> suggestStored(Prepared p) throws Exception {
+        List<String> stored = new ArrayList<>();
+        Map<?, ?> results = (Map<?, ?>) field(NetworkFixture.nma, "suggestionResultsByStructAndTunnel");
+        Map<?, ?> mine = (Map<?, ?>) results.get(p.structure);
+        if (mine != null && !mine.isEmpty()) {
+            stored.add("suggestion results " + mine.keySet());
+        }
+        Map<?, ?> enhancements = (Map<?, ?>) field(NetworkFixture.nma, "enhancementResultsByContext");
+        for (Object v : enhancements.values()) {
+            if (((cz.caver.nma.EnhancementResult) v).getStructure() == p.structure) {
+                stored.add("an enhancement result");
+            }
+        }
+        if (((Map<?, ?>) field(NetworkFixture.nma, "returnSortedMapSingleModeByStruct")).containsKey(p.structure)) {
+            stored.add("a Suggest Modes ranking");
+        }
+        if (NetworkFixture.nma.nmaCombinationMapByStruct.containsKey(p.structure)) {
+            stored.add("Suggest Modes proposals");
+        }
+        return stored;
+    }
+
+    /** What a stopped Suggest must show: its worker ended, one stop line, nothing stored, no exception, its state back. */
+    private void suggestStopped(Prepared p, Suggest g, String label) throws Exception {
+        g.release();
+        if (g.promise != null) {
+            try {
+                g.promise.get(300, TimeUnit.SECONDS);
+            } catch (Exception endedOtherwise) {
+                // a stopped Suggest's promise
+            }
+        }
+        g.watch();
+        waitForCharts();
+        String t = label + ": ";
+        check(t + "the worker ended", g.endAt >= 0);
+        int n = StopWorkTest.stopLines(p.structure.getName(), "Suggest") - g.stopLinesBefore;
+        check(t + "one line \"Stopped Suggest of " + p.structure.getName() + "\" (" + n + ")", n == 1);
+        check(t + "nothing stored: " + suggestStored(p), suggestStored(p).isEmpty());
+        check(t + "its handle is not COMPLETED (" + (g.handle == null ? "none" : g.handle.getState()) + ")",
+                g.handle == null || g.handle.getState() != ComputationHandle.State.COMPLETED);
+        suggestState(p, t);
+        quiet();
+    }
+
+    /** B2c's e for the Suggest: no Suggest handle left, none tracked, the chart permit and the maps' lock free. */
+    private void suggestState(Prepared p, String t) throws Exception {
+        check(t + "no Suggest handle left", handle(p.structure, COMPOSITION) == null && handle(p.structure, ENHANCEMENT) == null);
+        int tracked = NetworkFixture.nma.getSuggestionManager().getActiveComputationCount();
+        check(t + "the Suggest manager tracks none (" + tracked + ")", tracked == 0);
+        permits("after " + t);
+        java.util.concurrent.locks.ReentrantLock maps = (java.util.concurrent.locks.ReentrantLock) field(NetworkFixture.nma, "sphereMapsLock");
+        check(t + "the sphere maps' lock is free", !maps.isLocked());
+    }
+
+    /** The class of the Suggest's worker (the controller's anonymous runnable) on this stack, below the frame given. */
+    private static String runClassOf(StackTraceElement[] stack) {
+        for (StackTraceElement e : stack) {
+            if (e.getClassName().startsWith("cz.caver.nma.NMAController$") && e.getMethodName().equals("run")) {
+                return e.getClassName();
+            }
+        }
+        return null;
+    }
+
+    /** A Suggest request, held at a safe point of its own loop and watched from outside by its worker's stack. */
+    private final class Suggest {
+
+        final Prepared p;
+        final String point;
+        final boolean modes;
+        Promise<Void> promise;
+        SafePoints.Hold hold;
+        String runClass;
+        ComputationHandle handle;
+        int stopLinesBefore;
+        long endAt = -1;
+        boolean watchOverlap;
+        int mostAtOnce;
+        String overlapSeen;
+
+        Suggest(Prepared p, String point) {
+            this.p = p;
+            this.point = point;
+            this.modes = "suggest.modes".equals(point);
+        }
+
+        /** Starts the request with its hold set and waits until its worker is held there. */
+        Suggest start(cz.caver.nma.computation.SuggestionSettings settings) throws Exception {
+            stopLinesBefore = StopWorkTest.stopLines(p.structure.getName(), "Suggest");
+            hold = heldAt(point, p.structure.getName());
+            promise = suggest(p, modes, settings);
+            long until = System.currentTimeMillis() + 300_000;
+            boolean reached = false;
+            while (!reached && System.currentTimeMillis() < until) {
+                reached = hold.awaitReached(1);
+                if (!reached && promise.isDone()) {
+                    String outcome;
+                    try {
+                        promise.get();
+                        outcome = "ended normally";
+                    } catch (Exception e) {
+                        outcome = "ended with " + e + (e.getCause() != null ? " caused by " + e.getCause() : "");
+                    }
+                    fail("the Suggest of " + p.structure.getName() + " " + outcome + " before " + point + "; its lines: "
+                            + RoundTrip.linesWith("uggestion") + RoundTrip.linesWith("ancel"));
+                }
+            }
+            assertTrue("the Suggest of " + p.structure.getName() + " reached " + point, reached);
+            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+                for (int i = 0; i < stack.length && runClass == null; i++) {
+                    if (stack[i].getClassName().equals(SafePoints.class.getName()) && stack[i].getMethodName().equals("pass")) {
+                        String c = runClassOf(stack);
+                        boolean mine = false;
+                        for (StackTraceElement e : stack) {
+                            mine |= e.getMethodName().equals(modes ? "computeSuggestOverlapMode" : "run");
+                        }
+                        runClass = mine ? c : null;
+                    }
+                }
+            }
+            assertNotNull("the held Suggest's worker", runClass);
+            handle = handle(p.structure, modes ? ENHANCEMENT : COMPOSITION);
+            return this;
+        }
+
+        void release() {
+            if (hold != null) {
+                hold.release();
+            }
+        }
+
+        /** The worker threads at work now (as Run.working counts them): in run(), less those waiting for a stopped one. */
+        int working() {
+            int n = 0;
+            StringBuilder seen = new StringBuilder();
+            for (Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) {
+                StackTraceElement[] stack = t.getValue();
+                int run = -1;
+                boolean waiting = false;
+                for (int i = 0; i < stack.length; i++) {
+                    StackTraceElement e = stack[i];
+                    if (run < 0 && e.getClassName().equals(runClass) && e.getMethodName().equals("run")) {
+                        run = i;
+                    }
+                    waiting |= e.getMethodName().equals("waitForStoppedWork");
+                }
+                boolean atWork = false;
+                for (int i = 0; i < run; i++) {
+                    atWork |= !stack[i].getMethodName().startsWith("access$");
+                }
+                if (run >= 0 && atWork && !waiting) {
+                    n++;
+                    seen.append(" | ").append(t.getKey().getName()).append(": ").append(StopWorkTest.Worker.top(stack, 6));
+                }
+            }
+            if (n > 1 && overlapSeen == null) {
+                overlapSeen = seen.toString();
+            }
+            return n;
+        }
+
+        boolean alive() {
+            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+                for (StackTraceElement e : stack) {
+                    if (e.getClassName().startsWith(runClass) && e.getMethodName().equals("run")) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /** Until no thread is inside the worker's class (two minutes at most). */
+        void watch() throws Exception {
+            long end = System.currentTimeMillis() + 120_000;
+            while (System.currentTimeMillis() < end) {
+                if (watchOverlap) {
+                    mostAtOnce = Math.max(mostAtOnce, working());
+                }
+                if (!alive()) {
+                    endAt = System.currentTimeMillis();
+                    return;
+                }
+                Thread.sleep(2);
+            }
+        }
+    }
+
     private static final class Ranking {
 
         final cz.caver.nma.batch.SignScanBatch.RankingRun run = new cz.caver.nma.batch.SignScanBatch.RankingRun();

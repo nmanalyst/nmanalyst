@@ -1024,6 +1024,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, RunningWork> cnmvWorkByStruct = new ConcurrentHashMap<>();
     /** Each structure's gate ranking whose worker has not ended (B2e): a newer request of the structure supersedes it. */
     private final Map<Structure, RunningWork> rankingWorkByStruct = new ConcurrentHashMap<>();
+    /**
+     * Each structure's Suggest Combination and Suggest Modes whose worker has not ended (B2d): a newer request of the
+     * structure supersedes the one of its kind still working, which it waits for; only the latest stores its proposal.
+     */
+    private final Map<Structure, RunningWork> compositionSuggestWorkByStruct = new ConcurrentHashMap<>();
+    private final Map<Structure, RunningWork> enhancementSuggestWorkByStruct = new ConcurrentHashMap<>();
     /** Each structure's latest SNMV and CNMV request: only it may show, store or cache its chart. */
     private final Map<Structure, Long> latestSnmvRequestByStruct = new ConcurrentHashMap<>();
     private final Map<Structure, Long> latestCnmvRequestByStruct = new ConcurrentHashMap<>();
@@ -2857,6 +2863,46 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
+    /**
+     * A Suggest's end, on its worker (B2d): a stop, by its token or from inside it (a CancellationException, such as a
+     * failed mass preload's), ends it as stopped: its handle takes the reason, so its promise ends cancelled and no
+     * error report is shown, and its stop line is logged. Its work then ends and its handle goes.
+     */
+    private void endSuggestWork(Map<Structure, RunningWork> works, Structure structure, RunningWork work, String stopReason) {
+        ComputationHandle handle = work.handle;
+        if (stopReason != null && !handle.getToken().isCancelled()) {
+            handle.cancel(stopReason);
+        }
+        if (handle.getToken().isCancelled()) {
+            logStopped("Suggest", structure, handle.getToken());
+        }
+        endWork(works, structure, work);
+    }
+
+    /** The reason of a stop thrown inside a Suggest (a CancellationException, or one as its cause), or null (B2d). */
+    private static String stopReasonOf(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof CancellationException) {
+                return t.getMessage() != null ? t.getMessage() : "stopped";
+            }
+        }
+        return null;
+    }
+
+    /** A Suggest promise cancelled before its worker started: it never runs, so its work ends here (B2d). */
+    private void whenSuggestCancelled(Promise<?> promise, Map<Structure, RunningWork> works, Structure structure,
+            RunningWork work, AtomicBoolean started, String what) {
+        promise.whenComplete((result, error) -> {
+            if (work.handle.getToken().isCancelled() && started.compareAndSet(false, true)) {
+                suggestionManager.completeComputation(work.handle);
+                logStopped("Suggest", structure, work.handle.getToken());
+                endWork(works, structure, work);
+            } else if (work.handle.getToken().isCancelled()) {
+                work.showStopping(what + " of " + structure.getName());
+            }
+        });
+    }
+
     /** True while the handle's ranking is its structure's latest request and the structure is loaded (B2e). */
     public boolean isLatestGateRanking(Structure structure, ComputationHandle handle) {
         RunningWork work = rankingWorkByStruct.get(structure);
@@ -3501,6 +3547,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         public Promise<List<Void>> runComputation(ListenableRunnable runnable) {
             return computeAsyncTask("Computing Normal Mode combination.", runnable);
+        }
+    }
+
+    /** A Suggest request's own controller: its progress bar's Cancel cancels that request's promise alone (B2d). */
+    private class SuggestController extends AbstractController {
+
+        public Promise<List<Void>> runComputation(String message, ListenableRunnable runnable) {
+            return computeAsyncTask(message, runnable);
         }
     }
 
@@ -6393,6 +6447,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Compute overlap with each candidate mode
         int modeIndex = 0;
+        // a test may hold Suggest Modes here, before its loop over the modes
+        SafePoints.pass("suggest.modes", structure.getName());
 
         for (NMA mode : allModes) {
             // Check cancellation every 5 modes
@@ -7419,6 +7475,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             NMA mode = allModes.get(modeIdx);
+            // a test may hold the Suggest here, inside its Tier 2 loop
+            SafePoints.pass("suggest.tier2", structure.getName());
 
             WallRebuild rebuild = coefficients -> computeKabschSCRebuild(
                     mode, calphaTunnelAtomList, cAlphaAtomList, cAlphaIndexMap,
@@ -8246,6 +8304,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         final CancellationToken token = handle.getToken();
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
+        // the request, the structure's latest Suggest Modes: the one still working is superseded and waited for (B2d)
+        final RunningWork work = new RunningWork(handle);
+        final RunningWork previous = supersedeChart(enhancementSuggestWorkByStruct, structure, work, "Suggest Modes");
+        final AtomicBoolean started = new AtomicBoolean(false);
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
 
@@ -8253,7 +8315,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
+                String stopReason = null;
                 try {
+                    try {
+                        waitForStoppedWork(previous, token, structure, "Suggest Modes");
+                    } catch (CancellationException stopped) {
+                        // ends at the first check below
+                    } catch (ExecutionException notExpected) {
+                        // the previous work's end is a plain completion
+                    }
+                    // the masses' preload, waited for with the token: a Cancel ends the wait (B2c-4, finding F)
+                    awaitMassPreload(token);
                     if (token.isCancelled()) {
                         LOG_NMA.info("Enhancement suggestion cancelled before start: " + token.getCancellationReason());
                         exitedDueToCancellation = true;
@@ -8341,8 +8416,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
                             60, "Processing mode combinations");
 
-                    // Process mode enhancements (create combinations)
-                    processModeEnhancements(structure, overlapResult, token);
+                    // Process mode enhancements (create combinations); kept below only when they are stored
+                    HashMap<NMACombination, Double> proposals = processModeEnhancements(structure, overlapResult, token);
 
                     // Final validity checks
                     if (!isStructureValid(structure)) {
@@ -8399,6 +8474,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // Also store in legacy map for backward compatibility
                     returnSortedMapSingleModeByStruct.put(structure, overlapResult);
+                    // its proposals, with its result only: a discarded run leaves none (B2d)
+                    if (proposals != null) {
+                        nmaCombinationMapByStruct.put(structure, proposals);
+                    }
+                    if (isStructureRemoved(structure)) {
+                        // removed while it stored: what it stored goes again
+                        clearAllEnhancementResults(structure);
+                        returnSortedMapSingleModeByStruct.remove(structure);
+                        nmaCombinationMapByStruct.remove(structure);
+                    }
 
                     LOG_NMA.info(enhancementResult.getLogSummary());
 
@@ -8415,7 +8500,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     computationFuture.complete(null);
 
                 } catch (Exception e) {
-                    if (token.isCancelled()) {
+                    // a stop thrown inside it (a failed mass preload's) is a stop, not a failure (B2c-4, finding E)
+                    stopReason = stopReasonOf(e);
+                    if (token.isCancelled() || stopReason != null) {
                         LOG_NMA.info("Exception during cancelled enhancement suggestion (ignored): " + e.getMessage());
                         exitedDueToCancellation = true;
                         computationFuture.complete(null);
@@ -8425,6 +8512,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 } finally {
                     suggestionManager.completeComputation(handle);
+                    endSuggestWork(enhancementSuggestWorkByStruct, structure, work, stopReason);
                     if (exitedDueToCancellation) {
                         LOG_NMA.info("Enhancement suggestion gracefully terminated for: " + structure.getName());
                     }
@@ -8441,7 +8529,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return false;
             }
 
-            private void processModeEnhancements(Structure structure,
+            private HashMap<NMACombination, Double> processModeEnhancements(Structure structure,
                     LinkedHashMap<NMA, Double> sortedMap,
                     CancellationToken token) {
 
@@ -8454,13 +8542,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 if (sortedMap == null || sortedMap.isEmpty()) {
                     LOG_NMA.warn("No sorted mode map available for enhancement");
-                    return;
+                    return null;
                 }
 
                 int availableModes = sortedMap.size();
                 if (availableModes < 2) {
                     LOG_NMA.warn("Not enough modes for combinations: " + availableModes);
-                    return;
+                    return null;
                 }
 
                 HashMap<NMACombination, Double> tempNmaCombinationMap = new HashMap<>();
@@ -8477,12 +8565,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 if (!tempNmaCombinationMap.isEmpty() && !token.isCancelled()) {
-                    nmaCombinationMapByStruct.put(structure, tempNmaCombinationMap);
+                    return tempNmaCombinationMap;
                 } else if (token.isCancelled()) {
                     LOG_NMA.info("Mode combination creation cancelled");
                 } else {
                     LOG_NMA.warn("No valid combinations could be created for structure: " + structure.getName());
                 }
+                return null;
             }
 
             private void createModeCombination(Structure structure,
@@ -8524,10 +8613,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         };
 
-        Promise<Void> resultPromise = computeAsyncTask("Computing enhancement suggestions", runnable)
+        // its own controller: its bar's Cancel cancels this request alone (B2d)
+        Promise<Void> resultPromise = new SuggestController().runComputation("Computing enhancement suggestions", runnable)
                 .thenApply(r -> null);
 
         handle.setPromise(resultPromise);
+        whenSuggestCancelled(resultPromise, enhancementSuggestWorkByStruct, structure, work, started, "Suggest Modes");
         return resultPromise;
     }
 
@@ -8684,6 +8775,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Create cancellable computation
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
+        // the request, the structure's latest Suggest Combination: the one still working is superseded and waited for
+        // (B2d)
+        final RunningWork work = new RunningWork(handle);
+        final RunningWork previous = supersedeChart(compositionSuggestWorkByStruct, structure, work, "Suggest Combination");
+        final AtomicBoolean started = new AtomicBoolean(false);
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
 
@@ -8692,7 +8788,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException {
+                if (!started.compareAndSet(false, true)) {
+                    return;
+                }
+                String stopReason = null;
                 try {
+                    try {
+                        waitForStoppedWork(previous, token, structure, "Suggest Combination");
+                    } catch (CancellationException stopped) {
+                        // ends at the first check below
+                    } catch (ExecutionException notExpected) {
+                        // the previous work's end is a plain completion
+                    }
+                    // the masses' preload, waited for with the token: a Cancel ends the wait (B2c-4, finding F)
+                    awaitMassPreload(token);
                     // ============ MODIFIED: Check token FIRST, before accessing structure ============
                     if (token.isCancelled()) {
                         LOG_NMA.info("Composition suggestion cancelled before start: " + token.getCancellationReason());
@@ -8881,7 +8990,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 }
                                 sphereResidueMapByStructTemp.put(entry.getKey(), resSet);
                             }
-                            sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
+                            // none kept for a removed structure (B2d)
+                            if (!isStructureRemoved(structure)) {
+                                sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
+                                if (isStructureRemoved(structure)) {
+                                    sphereResidueMapByStruct.remove(structure);
+                                }
+                            }
 
                             int totalPairs = sphereAtomMap.values().stream().mapToInt(List::size).sum();
                             LOG_NMA.info("Sphere-atom detection: " + totalPairs + " pairs across "
@@ -9354,11 +9469,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             SuggestionResult suggestionResult = resultBuilder.build();
 
+                            // Final structure validity check, before anything is stored (B2d)
+                            if (!isStructureValid(structure) || isStructureRemoved(structure)) {
+                                LOG_NMA.info("Structure was removed during computation - discarding results");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
+                            // ============ MODIFIED: Final cancellation check before storing results (B2d) ============
+                            if (token.isCancelled()) {
+                                LOG_NMA.info("Composition suggestion cancelled before applying results");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
                             // Benchmark instrumentation (throwaway): dump the ranked scores.
                             logRankedScoreDump(sortedOverlapMap, computationTier, structure,
                                     tunnel, amplitude, tunnelSnapshotId);
 
                             storeSuggestionResult(suggestionResult);
+                            if (isStructureRemoved(structure)) {
+                                // removed while it stored: what it stored goes again
+                                clearAllSuggestionResults(structure);
+                            }
 
                             // ========== ENHANCED LOGGING (E.2) ==========
                             LOG_NMA.info(suggestionResult.getLogSummary());
@@ -9366,22 +9501,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             suggestionManager.notifyProgress(structure,
                                     SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
                                     90, "Finalizing results");
-
-                            // Final structure validity check
-                            if (!isStructureValid(structure)) {
-                                LOG_NMA.info("Structure was removed during computation - discarding results");
-                                exitedDueToCancellation = true;
-                                computationFuture.complete(null);
-                                return;
-                            }
-
-                            // ============ MODIFIED: Final cancellation check before applying results ============
-                            if (token.isCancelled()) {
-                                LOG_NMA.info("Composition suggestion cancelled before applying results");
-                                exitedDueToCancellation = true;
-                                computationFuture.complete(null);
-                                return;
-                            }
 
                             // ============ NEW: Check if active tunnel still matches before refreshing chart ============
                             Tunnel currentActiveTunnel = getActiveTunnelByStruct(structure);
@@ -9438,7 +9557,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 } catch (Exception e) {
                     // ============ MODIFIED: Check if exception is due to cancellation ============
-                    if (token.isCancelled()) {
+                    // a stop thrown inside it (a failed mass preload's) is a stop, not a failure (B2c-4, finding E)
+                    stopReason = stopReasonOf(e);
+                    if (token.isCancelled() || stopReason != null) {
                         LOG_NMA.info("Exception during cancelled composition suggestion (ignored): " + e.getMessage());
                         exitedDueToCancellation = true;
                         computationFuture.complete(null);
@@ -9459,6 +9580,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     releaseSphereMapsIfHeld();
                     // ============ NEW: Complete the computation handle ============
                     suggestionManager.completeComputation(handle);
+                    endSuggestWork(compositionSuggestWorkByStruct, structure, work, stopReason);
 
                     if (exitedDueToCancellation) {
                         // ============ NEW: Safe structure name in finally block ============
@@ -9490,10 +9612,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         };
 
         // ============ MODIFIED: Set promise on handle ============
-        Promise<Void> resultPromise = computeAsyncTask("Computing composition suggestions", runnable)
+        // its own controller: its bar's Cancel cancels this request alone (B2d)
+        Promise<Void> resultPromise = new SuggestController().runComputation("Computing composition suggestions", runnable)
                 .thenApply(r -> null);
 
         handle.setPromise(resultPromise);
+        whenSuggestCancelled(resultPromise, compositionSuggestWorkByStruct, structure, work, started, "Suggest Combination");
 
         return resultPromise;
     }
@@ -17641,6 +17765,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void cancelSuggestionComputation(Structure structure) {
         suggestionManager.cancelComputation(structure);
+    }
+
+    /** The Suggest window's Cancel: that kind of Suggest of the structure, and only it (B2d). */
+    public void cancelSuggestionComputation(Structure structure, SuggestionComputationManager.ComputationType type) {
+        suggestionManager.cancelComputation(structure, type);
     }
 
     public void cancelAllSuggestionComputations() {

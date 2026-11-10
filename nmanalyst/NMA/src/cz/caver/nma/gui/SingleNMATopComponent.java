@@ -953,7 +953,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 new Cancellable() {
             @Override
             public boolean cancel() {
-                nmaController.cancelSuggestionComputation(selectedStructure);
+                nmaController.cancelSuggestionComputation(selectedStructure,
+                        SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION);
                 return true;
             }
         });
@@ -1092,7 +1093,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 new Cancellable() {
             @Override
             public boolean cancel() {
-                nmaController.cancelSuggestionComputation(selectedStructure);
+                nmaController.cancelSuggestionComputation(selectedStructure,
+                        SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION);
                 return true;
             }
         }

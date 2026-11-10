@@ -469,7 +469,7 @@ public class SphereMapsUsersTest {
 
     /** The structures' mass maps (NMAController.myMassValuesMapByStruct). */
     @SuppressWarnings("unchecked")
-    private static Map<Structure, Map<Residue, Double>> massMaps() throws Exception {
+    static Map<Structure, Map<Residue, Double>> massMaps() throws Exception {
         Field f = cz.caver.nma.NMAController.class.getDeclaredField("myMassValuesMapByStruct");
         f.setAccessible(true);
         return (Map<Structure, Map<Residue, Double>>) f.get(NetworkFixture.nma);
@@ -477,14 +477,14 @@ public class SphereMapsUsersTest {
 
     /** The preload's masses (NMAController.RESIDUE_MASS_CACHE). */
     @SuppressWarnings("unchecked")
-    private static Map<String, Double> preloadedMasses() throws Exception {
+    static Map<String, Double> preloadedMasses() throws Exception {
         Field f = cz.caver.nma.NMAController.class.getDeclaredField("RESIDUE_MASS_CACHE");
         f.setAccessible(true);
         return (Map<String, Double>) f.get(null);
     }
 
     /** The preload's end flag (NMAController.MASS_DATA_LOADED), which NetworkFixture sets as the preload's thread does. */
-    private static AtomicBoolean preloadEnded() throws Exception {
+    static AtomicBoolean preloadEnded() throws Exception {
         Field f = cz.caver.nma.NMAController.class.getDeclaredField("MASS_DATA_LOADED");
         f.setAccessible(true);
         return (AtomicBoolean) f.get(null);
@@ -494,7 +494,7 @@ public class SphereMapsUsersTest {
      * The preload held as running, half of its masses read (the first half of its residue names): its end flag unset,
      * the other half's masses taken out and returned.
      */
-    private static Map<String, Double> holdPreload() throws Exception {
+    static Map<String, Double> holdPreload() throws Exception {
         preloadEnded().set(false);
         Map<String, Double> cache = preloadedMasses();
         List<String> names = new ArrayList<>(new TreeSet<>(cache.keySet()));
@@ -507,13 +507,13 @@ public class SphereMapsUsersTest {
     }
 
     /** The preload ends, all its masses read: the rest put back, then its end flag, in the preload's own order. */
-    private static void releasePreload(Map<String, Double> unread) throws Exception {
+    static void releasePreload(Map<String, Double> unread) throws Exception {
         preloadedMasses().putAll(unread);
         preloadEnded().set(true);
     }
 
     /** The thread that waits in the masses' preload wait (awaitMassPreload), within the seconds; null if none came. */
-    private static Thread waitingForMasses(long seconds) throws Exception {
+    static Thread waitingForMasses(long seconds) throws Exception {
         long end = System.currentTimeMillis() + seconds * 1000L;
         while (System.currentTimeMillis() < end) {
             for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
