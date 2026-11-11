@@ -982,7 +982,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         synchronized void end() {
-            ended.complete(null);
             if (stopping != null) {
                 stopping.finish();
                 stopping = null;
@@ -990,6 +989,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (byPromise != null) {
                 byPromise.remove(promise);
             }
+            // last: what waits for this work's end goes on only once nothing of it is left to do (B2-2)
+            ended.complete(null);
         }
     }
 
@@ -1142,8 +1143,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         for (ComputationHandle h : run.handles) {
             computationRegistry.unregister(h);
         }
-        run.work.end();
         runningAlignment.compareAndSet(run, null);
+        // last, as endWork does (B2-2)
+        run.work.end();
     }
 
     /** Each structure's file Mustang aligns (its source, or its reference frame's file). */
@@ -19852,8 +19854,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** A computation's worker has ended: what waits for it goes on, its Stopping bar closes, its handle goes. */
     private void endWork(Map<Structure, RunningWork> works, Structure structure, RunningWork work) {
         works.remove(structure, work);
-        work.end();
         computationRegistry.unregister(work.handle);
+        // last: a superseded work's thread is out of its end when the next request's worker starts (B2-2)
+        work.end();
     }
 
     /**
