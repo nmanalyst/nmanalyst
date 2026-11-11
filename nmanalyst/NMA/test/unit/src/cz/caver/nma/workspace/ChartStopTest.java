@@ -3085,6 +3085,27 @@ public class ChartStopTest {
         return result;
     }
 
+    /** One frame of the structure, every amino-acid atom, bit for bit: a digest (apply 122). */
+    private static String frameDigest(Structure s, int frame) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        for (com.caversoft.structure.primary.Atom a : s.getAtoms()) {
+            if (a.getResidue() == null || !a.getResidue().isAminoAcid()) {
+                continue;
+            }
+            javax.vecmath.Vector3f v = a.getPosition(frame);
+            for (float x : v == null ? new float[]{Float.NaN} : new float[]{v.x, v.y, v.z}) {
+                int b = Float.floatToIntBits(x);
+                md.update(new byte[]{(byte) (b >>> 24), (byte) (b >>> 16), (byte) (b >>> 8), (byte) b});
+            }
+        }
+        StringBuilder hex = new StringBuilder();
+        byte[] d = md.digest();
+        for (int i = 0; i < 12; i++) {
+            hex.append(String.format("%02x", d[i]));
+        }
+        return hex.toString();
+    }
+
     /** The structure's frames, every amino-acid atom in every frame, bit for bit: the frame count and a digest. */
     private static String frames(Structure s) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -3199,6 +3220,10 @@ public class ChartStopTest {
         check("before: a trajectory record and label", shownTrajectory(p.structure) != null
                 && NetworkFixture.nma.getActiveTrajectoryModes(p.structure) != null);
         check("before: a selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) != null);
+        int baseId = NetworkFixture.nma.getActiveInitialStructureSnapshotIdByStruct(p.structure);
+        String base = frameDigest(p.structure, baseId);
+        check("before: the trajectory's frames on screen (" + p.structure.getSnapshotCount() + ", tunnel "
+                + p.tunnel.getTunnelSnapshots().size() + ")", p.structure.getSnapshotCount() > 1);
         int drops = lines("New normal modes of " + p.structure.getName() + ": dropped", null);
         recompute(p);
         waitForCharts();
@@ -3213,6 +3238,15 @@ public class ChartStopTest {
         check("no trajectory label (" + NetworkFixture.nma.getActiveTrajectoryModes(p.structure) + ")",
                 NetworkFixture.nma.getActiveTrajectoryModes(p.structure) == null);
         check("no selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) == null);
+        // apply 122, B2-2's F1: the old frames go, the structure shows its base frame alone and the tunnel follows
+        waitUntil(() -> p.tunnel.getTunnelSnapshots().size() == p.structure.getSnapshotCount(), 60);
+        flushScreen();
+        check("the structure shows one frame (" + p.structure.getSnapshotCount() + ")", p.structure.getSnapshotCount() == 1);
+        check("that frame is the base frame, bit for bit (" + base + " | " + frameDigest(p.structure, 0) + ")",
+                p.structure.getSnapshotCount() == 1 && base.equals(frameDigest(p.structure, 0)));
+        check("the tunnel's frames follow (" + p.tunnel.getTunnelSnapshots().size() + ")", p.tunnel.getTunnelSnapshots().size() == 1);
+        check("the base frame id is 0 (" + NetworkFixture.nma.getActiveInitialStructureSnapshotIdByStruct(p.structure) + ")",
+                NetworkFixture.nma.getActiveInitialStructureSnapshotIdByStruct(p.structure) == 0);
         int n = lines("New normal modes of " + p.structure.getName() + ": dropped", null) - drops;
         check("one line naming the structure and what was dropped (" + n + "): "
                 + RoundTrip.linesWith("New normal modes of " + p.structure.getName()).trim(), n == 1);

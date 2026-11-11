@@ -44371,6 +44371,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (trajectoryLabel) {
             dropped.add("the trajectory's label");
         }
+        // the old trajectory's frames go too: the structure shows its base frame alone, and its tunnel follows (apply 122)
+        boolean framesDropped = showBaseFrameAlone(structure);
+        if (framesDropped) {
+            dropped.add("the trajectory's frames");
+        }
         if (getActiveCnmvPhaseSelection(structure) != null) {
             dropped.add("the selected CNMV column");
         }
@@ -44378,8 +44383,54 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         invalidateComboOverlay();
         ReasonLog.info("New normal modes of " + structure.getName() + ": dropped what the old ones gave: "
                 + String.join(", ", dropped)
-                + (trajectoryRecord || trajectoryLabel ? "; the trajectory's frames stay on screen until a trajectory replaces them" : "")
+                + (framesDropped ? "; it shows its base frame" : "")
                 + ".");
+    }
+
+    /**
+     * On the screen thread, the structure's write lock taken and released here: a structure showing a trajectory's
+     * frames shows its base frame alone (the positions the modes were computed on), its trajectory no sweep; then, off
+     * the screen thread, its tunnel's frames follow (apply 122, B2-2's F1). False when it showed one frame.
+     */
+    private boolean showBaseFrameAlone(Structure structure) {
+        AtomPositions positions = structure.getAtomPositions();
+        if (positions == null || positions.getSnapshotCount() <= 1) {
+            return false;
+        }
+        int baseId = getActiveInitialStructureSnapshotIdByStruct(structure);
+        if (baseId < 0 || baseId >= positions.getSnapshotCount()) {
+            baseId = 0;
+        }
+        List<Vector3f> baseFrame = new ArrayList<>();
+        for (Vector3f v : positions.getSnapshot(baseId)) {
+            baseFrame.add(new Vector3f(v));
+        }
+        List<List<Vector3f>> frames = new ArrayList<>();
+        frames.add(baseFrame);
+        structureController.lockStructureWrite(structure);
+        try {
+            // the frame kept, the one left on the structure dropped after it
+            EDTStructureModifier.applyTrajectoryModifications(structure, new EDTStructureModifier.TrajectoryModificationResult(
+                    frames, null, 0, true, 0, 1, new ArrayList<>())).get();
+            structure.setCurrentFrame(0);
+        } catch (Exception e) {
+            LOG_NMA.error("The base frame of " + structure.getName() + " was not shown", e);
+            return false;
+        } finally {
+            structureController.unlockStructureWrite(structure);
+        }
+        activeInitialStructureSnapshotIdMapByStruct.put(structure, 0);
+        ModeTrajectory trajectory = getTopCompModeTrajectory(structure);
+        if (trajectory != null) {
+            trajectory.clearShownSweep();
+            // the tunnel's frames follow, off the screen thread as a trajectory's do
+            CompletableFuture.runAsync(() -> {
+                if (!isStructureRemoved(structure)) {
+                    fixTunnelSnapshotOnTrajectory(trajectory, structure, false);
+                }
+            });
+        }
+        return true;
     }
 
     /** True when the two modes' vectors are equal, bit for bit. */
