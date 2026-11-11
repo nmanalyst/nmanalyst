@@ -25134,7 +25134,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Generate a unique subdirectory for this alignment session
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
-        File alignmentSessionDir = new File(mustangDir, "session_" + timestamp);
+        // with its request's number (B2g): two alignments started in one second no longer share a folder
+        File alignmentSessionDir = new File(mustangDir, "session_" + timestamp + (run != null ? "_r" + run.number : ""));
         alignmentSessionDir.mkdirs();
 
         // Create the base output file path (without extension)
@@ -25272,6 +25273,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         CenteringUtils.centerStructures(inputStructList);
+        // applied: the window's Align toggle shows aligned from now on, not before (B2g)
+        setAlignStructuresToggleButtonState(true);
         } finally {
             if (run != null) {
                 for (Structure s : run.structures) {

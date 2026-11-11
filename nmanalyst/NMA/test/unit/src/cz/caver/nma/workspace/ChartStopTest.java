@@ -991,10 +991,14 @@ public class ChartStopTest {
                 NetworkFixture.nma.setActiveModeByStruct(p.structure, NetworkFixture.mode(p.result, 12), false);
             }
             Promise<Void> second = suggest(p, modes, calphaOnly());
-            // two workers at work at once while the first is held, if the second does not wait for it
+            // two workers at work at once while the first is held, if the second does not wait for it; the sampling
+            // ends once the second is seen waiting for the first's end (it cannot work beside it from there)
             long end = System.currentTimeMillis() + 3000;
             while (System.currentTimeMillis() < end) {
                 first.mostAtOnce = Math.max(first.mostAtOnce, first.working());
+                if (waitingForStoppedWork()) {
+                    break;
+                }
                 Thread.sleep(2);
             }
             first.release();
@@ -1026,6 +1030,26 @@ public class ChartStopTest {
             quiet();
         }
         finish("o2 Suggest, superseded", null);
+    }
+
+    /**
+     * True while a worker waits in waitForStoppedWork on a stopped computation's end (o2's second request): inside its
+     * wait on the end (CompletableFuture.get), so a worker only passing through, with nothing to wait for, is not seen.
+     */
+    private static boolean waitingForStoppedWork() {
+        for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+            for (int i = 0; i < stack.length; i++) {
+                if (stack[i].getMethodName().equals("waitForStoppedWork")
+                        && stack[i].getClassName().equals("cz.caver.nma.NMAController")) {
+                    for (int j = 0; j < i; j++) {
+                        if (stack[j].getClassName().equals("java.util.concurrent.CompletableFuture")) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** o3 (B2c's c): quitting mid-run. */
@@ -1420,7 +1444,11 @@ public class ChartStopTest {
                 }
                 boolean atWork = false;
                 for (int i = 0; i < run; i++) {
-                    atWork |= !stack[i].getMethodName().startsWith("access$");
+                    // the worker's started flag, checked before its wait, is not work (B2g: a sample there counted a
+                    // second worker not yet in waitForStoppedWork as working beside the held first)
+                    String c = stack[i].getClassName();
+                    atWork |= !stack[i].getMethodName().startsWith("access$") && !c.startsWith("java.util.concurrent.atomic.")
+                            && !c.equals("sun.misc.Unsafe");
                 }
                 if (run >= 0 && atWork && !waiting) {
                     n++;
@@ -1950,6 +1978,57 @@ public class ChartStopTest {
     }
 
     /** 1T3R's chains A and B, each its own file and structure, both selected. */
+    /**
+     * r9 (5a, B2m's finding): the window's Align pressed, then the alignment stopped by one of its structures' removal:
+     * the controller's Align state and the window's Align toggle are as before the press (the press flipped the state,
+     * and it stayed flipped after the stop).
+     */
+    @Test
+    public void r9AlignToggleAfterAStop() throws Exception {
+        Structure[] pair = alignmentPair("aln_r9");
+        Aligned g = new Aligned("r9", pair);
+        boolean before = NetworkFixture.nma.isAlignStructuresToggleButtonState();
+        java.util.concurrent.atomic.AtomicReference<cz.caver.nma.gui.fluctuation.FluctuationTopComponent> window
+                = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> window.set(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent()));
+        try {
+            flushScreen();
+            javax.swing.JButton align = (javax.swing.JButton) field(window.get(), "alignStructuresJButton");
+            SwingUtilities.invokeAndWait(align::doClick);
+            assertTrue("Mustang started for the window's request", g.standIn.awaitStarted(1, 60));
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(pair[0]);
+            NetworkFixture.close(pair[1]);
+            g.stoppedChecks("r9", 1);
+            flushScreen();
+            boolean state = NetworkFixture.nma.isAlignStructuresToggleButtonState();
+            boolean shown = ((javax.swing.JToggleButton) field(window.get(), "structuralAlignmentToggleButton")).isSelected();
+            check("r9: the controller's Align state is as before the press (" + before + " | " + state + ")", state == before);
+            check("r9: the window's Align toggle shows it (" + shown + ")", shown == before);
+        } finally {
+            NetworkFixture.nma.setAlignStructuresToggleButtonState(before);
+            detach(window.get());
+        }
+        g.finishState("r9");
+        finish("r9 the Align toggle after a stopped alignment", null);
+    }
+
+    /** The window's listeners taken off the controllers it registered with (it has no close step that does). */
+    @SuppressWarnings("unchecked")
+    private static void detach(cz.caver.nma.gui.fluctuation.FluctuationTopComponent w) throws Exception {
+        if (w == null) {
+            return;
+        }
+        com.caversoft.structure.controller.StructureController structures
+                = (com.caversoft.structure.controller.StructureController) field(w, "structureController");
+        structures.removeStructureListener(w);
+        structures.removeStructureActivityListener(w);
+        ((List<Object>) field(structures, "structureModificationListeners")).remove(w);
+        ((cz.caver.controller.selection.SelectionController) field(w, "selectionController")).removeSelectionListener(w);
+        ((cz.caver.nma.NMAController) field(w, "nmaController")).removeListener(w);
+        ((cz.caver.workspace.WorkspaceController) field(w, "workspaceController")).removeWorkspaceStateListener(w);
+    }
+
     private Structure[] alignmentPair(String name) throws Exception {
         Structure a = NetworkFixture.open(NetworkFixture.onlyChain(NetworkFixture.t3r(), name + "_a", 'A'), name + "_a");
         Structure b = NetworkFixture.open(NetworkFixture.onlyChain(NetworkFixture.t3r(), name + "_b", 'B'), name + "_b");

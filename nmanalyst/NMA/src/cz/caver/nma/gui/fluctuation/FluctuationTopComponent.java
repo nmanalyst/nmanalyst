@@ -1205,9 +1205,9 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         }
 
         try {
-            // Infom the controller that hte button state has changed
-            Boolean currenButtonState = nmaController.isAlignStructuresToggleButtonState();
-            nmaController.setAlignStructuresToggleButtonState(!currenButtonState);
+            // the Align toggle shows aligned only once an alignment has been applied: the controller sets it in the
+            // alignment's apply step, and the toggle shows it when the request ends, applied, stopped or not applied
+            // (B2g; it was flipped here, before the request, and stayed flipped after a stop)
 
             // Store the selected structures which are being aligned
             List<Integer> indicesList = filteredSelectedStructList.stream().map(s -> structList.indexOf(s)).collect(Collectors.toList());
@@ -1217,7 +1217,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             nmaController.applyMustangMultipleStructureAlignment(filteredSelectedStructList)
                     .whenComplete((r, t) -> {
                         // either fnished or failed, re-enable all GUI components
-                        WindowManager.getDefault().invokeWhenUIReady(() -> setGUIEnabled(true));
+                        WindowManager.getDefault().invokeWhenUIReady(() -> {
+                            setGUIEnabled(true);
+                            showAlignmentState();
+                        });
                     });
         } catch (Exception ex) {
             throw new NullPointerException(ex.getMessage());
@@ -1228,6 +1231,12 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             }
         }
     }//GEN-LAST:event_alignStructuresJButtonActionPerformed
+
+    /** The Align toggle shows the controller's state: aligned once an alignment has been applied (B2g). */
+    private void showAlignmentState() {
+        structuralAlignmentToggleButton.setSelected(nmaController.isAlignStructuresToggleButtonState());
+        nmaController.setIsStructuralAlignmentToggle(nmaController.isAlignStructuresToggleButtonState());
+    }
 
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
         if (isUpdatingFromSlider) {
