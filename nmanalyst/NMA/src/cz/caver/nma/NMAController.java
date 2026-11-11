@@ -6759,10 +6759,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return new LinkedHashMap<>();
         }
 
-        // Sort by absolute overlap (ascending: least similar first)
+        // Sort by absolute overlap (ascending: least similar first); equal scores by ascending mode number, so a tie
+        // gives one order in every session, not the modes' hash order (T40)
         LinkedHashMap<NMA, Double> linkedMap = new LinkedHashMap<>();
         modeOverlapMap.entrySet().stream()
-                .sorted(Map.Entry.comparingByValue(Comparator.comparingDouble(Math::abs)))
+                .sorted(Map.Entry.<NMA, Double>comparingByValue(Comparator.comparingDouble(Math::abs))
+                        .thenComparingInt(e -> e.getKey().getNumber()))
                 .forEachOrdered(x -> linkedMap.put(x.getKey(), x.getValue()));
 
         return linkedMap;

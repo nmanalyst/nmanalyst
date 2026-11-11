@@ -283,6 +283,239 @@ public class ModeSumOrderTest {
         return p;
     }
 
+    /**
+     * (f, T40) Ties at a Suggest's cut follow the mode numbers, whatever order the structure's modes iterate a HashMap
+     * in. Suggest Modes (mode 11 selected) on two copies of outp: in each, the third-ranked mode is given the
+     * second-ranked mode's displacement, so their scores are equal at the 2-mode proposal's cut. The first copy's modes
+     * take their ids as in a fresh session (from 1), the second's from an id at which the two modes iterate a HashMap
+     * the other way. Both rankings and the 2-, 3- and 4-mode proposals are the same on both copies. The Suggest's tier
+     * check (TierValidation.compareTopK), with two modes tied at its top-3 cut, likewise gives one result on both.
+     */
+    @Test
+    public void fTiesAtASuggestsCutFollowTheModeNumbers() throws Exception {
+        Field counter = NMAController.class.getDeclaredField("NMAIdCounter");
+        counter.setAccessible(true);
+        int before = counter.getInt(NetworkFixture.nma);
+        ChartContextTest.Prepared a;
+        counter.setInt(NetworkFixture.nma, 1);
+        try {
+            a = new ChartContextTest().prepare("tie_f_a");
+        } finally {
+            counter.setInt(NetworkFixture.nma, Math.max(before, counter.getInt(NetworkFixture.nma)));
+        }
+        // the plain ranking gives the second- and third-ranked modes
+        List<NMA> plain = new ArrayList<>(suggestModes(a, true).keySet());
+        int x = plain.get(plain.size() - 2).getNumber();
+        int y = plain.get(plain.size() - 3).getNumber();
+        tie(a, x, y);
+        LinkedHashMap<NMA, Double> rankedA = suggestModes(a, false);
+        assertEquals("the two tied modes' scores are equal, bit for bit (else this test cannot fail)",
+                Long.toHexString(Double.doubleToLongBits(Math.abs(rankedA.get(byNumber(a, x))))),
+                Long.toHexString(Double.doubleToLongBits(Math.abs(rankedA.get(byNumber(a, y))))));
+        List<Integer> orderA = numbers(rankedA);
+        List<String> proposalsA = proposals(a.structure);
+        System.out.println("TIE f: fresh session (ids from 1): modes " + (x + 1) + " (id " + byNumber(a, x).getInternalId()
+                + ") and " + (y + 1) + " (id " + byNumber(a, y).getInternalId() + ") tied at " + rankedA.get(byNumber(a, x))
+                + " and " + rankedA.get(byNumber(a, y)) + "; ranking tail " + orderA.subList(orderA.size() - 4, orderA.size())
+                + "; proposals " + proposalsA + "; a HashMap of the modes iterates " + (pairOrder(a.result.getNMAs().getNMAList(), x, y)
+                ? (x + 1) + " first" : (y + 1) + " first"));
+        int firstIdA = byNumber(a, 0).getInternalId();
+        NetworkFixture.close(a.structure);
+        ChartStopTest.waitForCharts();
+
+        // B's modes numbered from an id at which x and y iterate a HashMap the other way
+        int start = flippedStart(firstIdA, x, y, plain.size() + 1);
+        ChartContextTest.Prepared b;
+        counter.setInt(NetworkFixture.nma, start);
+        try {
+            b = new ChartContextTest().prepare("tie_f_b");
+        } finally {
+            counter.setInt(NetworkFixture.nma, Math.max(before, counter.getInt(NetworkFixture.nma)));
+        }
+        tie(b, x, y);
+        assertNotEquals("the two copies' tied modes iterate a HashMap differently (else this test cannot fail)",
+                pairOrder(a.result.getNMAs().getNMAList(), x, y), pairOrder(b.result.getNMAs().getNMAList(), x, y));
+        LinkedHashMap<NMA, Double> rankedB = suggestModes(b, false);
+        assertEquals("the second copy's tied scores are equal, bit for bit",
+                Long.toHexString(Double.doubleToLongBits(Math.abs(rankedB.get(byNumber(b, x))))),
+                Long.toHexString(Double.doubleToLongBits(Math.abs(rankedB.get(byNumber(b, y))))));
+        List<Integer> orderB = numbers(rankedB);
+        List<String> proposalsB = proposals(b.structure);
+        System.out.println("TIE f: second copy (ids from " + start + "): ranking tail " + orderB.subList(orderB.size() - 4, orderB.size())
+                + "; proposals " + proposalsB);
+        List<String> failed = new ArrayList<>();
+        if (!orderA.equals(orderB)) {
+            failed.add("Suggest Modes' rankings differ: tail " + orderA.subList(orderA.size() - 4, orderA.size()) + " against "
+                    + orderB.subList(orderB.size() - 4, orderB.size()));
+        }
+        if (!proposalsA.equals(proposalsB)) {
+            failed.add("Suggest Modes' proposals differ: " + proposalsA + " against " + proposalsB);
+        }
+        // the tier check: two modes tied at its top-3 cut, the same scores on both copies' mode objects
+        String tierA = null;
+        String tierB = null;
+        for (int m = 20; m < 200 && tierA == null; m++) {
+            int[] four = {7, 8, m, m + 1};
+            List<Integer> oa = setOrder(a, four);
+            List<Integer> ob = setOrder(b, four);
+            if ((oa.indexOf(m) < oa.indexOf(m + 1)) == (ob.indexOf(m) < ob.indexOf(m + 1))) {
+                continue;
+            }
+            tierA = tierCheck(a, four);
+            tierB = tierCheck(b, four);
+            System.out.println("TIE f: tier check with modes " + Arrays.toString(four) + ": " + tierA + " | " + tierB);
+        }
+        assertTrue("two modes whose HashSet order differs between the copies (else the tier check cannot fail)", tierA != null);
+        if (!tierA.equals(tierB)) {
+            failed.add("the tier check differs: " + tierA + " against " + tierB);
+        }
+        assertEquals("ties at a Suggest's cut", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * Suggest Modes of the structure (mode 11 selected) to its end: its ranking, ascending by |overlap|. The modes are
+     * put in vibrational form first when asked (as an earlier chart leaves them in the application); a conversion
+     * remakes every mode's displacement, so it is not asked again once two modes are tied.
+     */
+    private static LinkedHashMap<NMA, Double> suggestModes(ChartContextTest.Prepared p, boolean convert) throws Exception {
+        if (convert) {
+            NetworkFixture.nma.ensureModesVibrational(p.result.getNMAs().getNMAList(), p.result.getNMAs());
+        }
+        NetworkFixture.nma.setActiveModeByStruct(p.structure, NetworkFixture.mode(p.result, 11), false);
+        NetworkFixture.nma.testModeExploration(p.structure, false);
+        List<String> names = NetworkFixture.chosenChains(p.structure);
+        List<com.caversoft.structure.primary.Chain> chains = new ArrayList<>();
+        for (com.caversoft.structure.primary.Chain c : p.structure.getChains()) {
+            if (names.contains(c.getIdentifier())) {
+                chains.add(c);
+            }
+        }
+        NetworkFixture.nma.suggestEnhanceChartTunnelSecure(p.result, chains, p.tunnel).get(300, java.util.concurrent.TimeUnit.SECONDS);
+        cz.caver.nma.EnhancementResult r = NetworkFixture.nma.getEnhancementResult(p.structure, p.tunnel.getInternalId(),
+                NetworkFixture.mode(p.result, 11).getNumber());
+        assertTrue("Suggest Modes gave its ranking", r != null && !r.getRankedModes().isEmpty());
+        return new LinkedHashMap<>(r.getRankedModes());
+    }
+
+    /** Mode y given mode x's displacement (every atom), so that their overlaps with any mode are equal. */
+    private static void tie(ChartContextTest.Prepared p, int x, int y) {
+        NetworkFixture.nma.ensureModesVibrational(p.result.getNMAs().getNMAList(), p.result.getNMAs());
+        Map<Atom, Vector3f> vx = byNumber(p, x).getVibrationalAtomMap();
+        Map<Atom, Vector3f> vy = byNumber(p, y).getVibrationalAtomMap();
+        assertTrue("the modes are in vibrational form", vx != null && vy != null && !vx.isEmpty());
+        for (Map.Entry<Atom, Vector3f> e : vx.entrySet()) {
+            vy.put(e.getKey(), new Vector3f(e.getValue()));
+        }
+    }
+
+    private static NMA byNumber(ChartContextTest.Prepared p, int number) {
+        for (NMA m : p.result.getNMAs().getNMAList()) {
+            if (m.getNumber() == number) {
+                return m;
+            }
+        }
+        throw new AssertionError("no mode " + number);
+    }
+
+    private static List<Integer> numbers(Map<NMA, Double> ranked) {
+        List<Integer> n = new ArrayList<>();
+        for (NMA m : ranked.keySet()) {
+            n.add(m.getNumber() + 1);
+        }
+        return n;
+    }
+
+    /** The structure's Suggest Modes proposals: each combination's modes, in its own order, sorted as text. */
+    private static List<String> proposals(Structure s) {
+        List<String> out = new ArrayList<>();
+        Map<NMACombination, Double> map = NetworkFixture.nma.getNmaCombinationMapByStruct(s);
+        if (map != null) {
+            for (NMACombination c : map.keySet()) {
+                List<Integer> n = new ArrayList<>();
+                for (NMA m : c.getNmaSet()) {
+                    n.add(m.getNumber() + 1);
+                }
+                out.add(n + " " + c.getPhases());
+            }
+        }
+        Collections.sort(out);
+        return out;
+    }
+
+    /** True when x comes before y in a HashMap of the modes 7 and up, filled in their order (as Suggest Modes fills it). */
+    private static boolean pairOrder(List<NMA> modes, int x, int y) {
+        Map<NMA, Double> m = new HashMap<>();
+        for (NMA n : modes.subList(6, modes.size())) {
+            m.put(n, 0.0);
+        }
+        for (NMA n : m.keySet()) {
+            if (n.getNumber() == x) {
+                return true;
+            }
+            if (n.getNumber() == y) {
+                return false;
+            }
+        }
+        throw new AssertionError("neither mode");
+    }
+
+    /**
+     * A first mode id from which, the modes numbered from it as the first copy's were, x and y fall in a HashMap of
+     * the modes (capacity 2048) in the other order than with the first copy's ids (NMA.hashCode is
+     * 79 * (79 * 7 + number) + internal id; the map spreads it as h ^ (h >>> 16)).
+     */
+    private static int flippedStart(int firstIdA, int x, int y, int count) {
+        boolean a = bucketBefore(firstIdA, x, y);
+        for (int s = 18000; s < 400000; s += 2) {
+            if (bucketBefore(s, x, y) != a) {
+                return s;
+            }
+        }
+        throw new AssertionError("no id flips modes " + x + " and " + y);
+    }
+
+    private static boolean bucketBefore(int firstId, int x, int y) {
+        int bx = bucket(79 * (79 * 7 + x) + firstId + x);
+        int by = bucket(79 * (79 * 7 + y) + firstId + y);
+        return bx != by ? bx < by : x < y;
+    }
+
+    private static int bucket(int h) {
+        return (h ^ (h >>> 16)) & 2047;
+    }
+
+    /** The order of the modes in a HashSet of them, as the tier check builds its common set. */
+    private static List<Integer> setOrder(ChartContextTest.Prepared p, int[] numbers) {
+        Set<NMA> set = new HashSet<>();
+        for (int n : numbers) {
+            set.add(NetworkFixture.mode(p.result, n));
+        }
+        List<Integer> order = new ArrayList<>();
+        for (NMA m : set) {
+            order.add(m.getNumber() + 1);
+        }
+        return order;
+    }
+
+    /**
+     * The tier check over four modes, the last two tied in Tier 1 at its top-3 cut: Tier 1 0.9, 0.8, 0.5, 0.5; Tier 2
+     * 0.9, 0.8, 0.95, 0.1 (which tied mode is in the top 3 changes the correlation).
+     */
+    private static String tierCheck(ChartContextTest.Prepared p, int[] four) {
+        Map<NMA, Double> t1 = new HashMap<>();
+        Map<NMA, Double> t2 = new HashMap<>();
+        double[] s1 = {0.9, 0.8, 0.5, 0.5};
+        double[] s2 = {0.9, 0.8, 0.95, 0.1};
+        for (int i = 0; i < 4; i++) {
+            NMA m = NetworkFixture.mode(p.result, four[i]);
+            t1.put(m, s1[i]);
+            t2.put(m, s2[i]);
+        }
+        cz.caver.nma.computation.TierValidation.ValidationResult v
+                = cz.caver.nma.computation.TierValidation.compareTopK(t1, t2, 0.7, 3, 3, 0.1);
+        return Long.toHexString(Double.doubleToLongBits(v.spearmanCorrelation)) + " " + v.tier1Reliable + " " + v.modesCompared;
+    }
+
     /** The structure's CNMV at the amplitude, computed and cached. */
     private static IDataset<?> cnmv(ChartContextTest.Prepared p) throws Exception {
         ChartStopTest.settle(ChartContextTest.cnmv(p, AMPLITUDE));
