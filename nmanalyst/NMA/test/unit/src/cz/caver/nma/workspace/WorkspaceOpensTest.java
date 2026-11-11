@@ -120,6 +120,12 @@ public class WorkspaceOpensTest {
         return n;
     }
 
+    /** The log's lines from the line numbered from on, read from one copy: the log grows meanwhile (B2-2). */
+    private static List<String> logFrom(int from) {
+        List<String> all = new ArrayList<>(RoundTrip.log.lines);
+        return all.subList(Math.min(from, all.size()), all.size());
+    }
+
     /** The error lines from index from on that KNOWN does not name. */
     private static List<String> unknownErrors(int from) {
         List<String> all = new ArrayList<>(RoundTrip.log.lines);
@@ -181,7 +187,7 @@ public class WorkspaceOpensTest {
     /** The guard's reason lines from the line numbered from on (apply 97 B2-1): a table said to meet modes of the other sign. */
     private static int guardLines(int from) {
         int n = 0;
-        for (String line : new ArrayList<>(RoundTrip.log.lines).subList(from, RoundTrip.log.lines.size())) {
+        for (String line : logFrom(from)) {
             n += line.contains("gate-scan") && line.contains("sign") ? 1 : 0;
         }
         return n;
@@ -196,7 +202,7 @@ public class WorkspaceOpensTest {
     /** The log's lines with the fragment from the line numbered from on. */
     private static int linesFrom(int from, String fragment) {
         int n = 0;
-        for (String line : new ArrayList<>(RoundTrip.log.lines).subList(from, RoundTrip.log.lines.size())) {
+        for (String line : logFrom(from)) {
             n += line.contains(fragment) ? 1 : 0;
         }
         return n;
@@ -273,7 +279,7 @@ public class WorkspaceOpensTest {
             assertEquals(what + "the line saying it records no build", noBuildBefore + 1,
                     count("The workspace records no build"));
             int errors = 0;
-            for (String line : new ArrayList<>(RoundTrip.log.lines).subList(from, RoundTrip.log.lines.size())) {
+            for (String line : logFrom(from)) {
                 errors += line.startsWith("ERROR|") ? 1 : 0;
             }
             System.out.println("WorkspaceOpensTest: " + source.getName() + " opened: " + s.getName() + ", "
