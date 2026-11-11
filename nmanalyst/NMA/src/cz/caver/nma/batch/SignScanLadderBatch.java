@@ -118,6 +118,7 @@ public final class SignScanLadderBatch {
      * manifest. Returns immediately; the work happens off the calling thread.
      */
     public static void submit(final File parent) {
+        final SignScanBatch.BatchRun run = SignScanBatch.BatchRun.withBar("WP7 ladder");
         SignScanBatch.postToWorker(new Runnable() {
             @Override
             public void run() {
@@ -131,9 +132,11 @@ public final class SignScanLadderBatch {
                             + " between 1.00 and 1.50 A, where a_lin sits. Levels 0.90 and"
                             + " 1.20 are each produced by two runs; that duplication is a"
                             + " deliberate cross-check, not waste.",
-                            levelFields());
+                            levelFields(), run);
                 } catch (Exception ex) {
                     LOG.log(Level.SEVERE, "WP7LADDER aborted", ex);
+                } finally {
+                    run.finishBar();
                 }
             }
         });

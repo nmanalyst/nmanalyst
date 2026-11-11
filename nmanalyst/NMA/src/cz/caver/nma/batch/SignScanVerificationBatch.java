@@ -222,26 +222,37 @@ public final class SignScanVerificationBatch {
      * could run against it.</p>
      */
     public static void submit(final File parent) {
-        SignScanBatch.postToWorker(new Runnable() {
+        submit(parent, SignScanBatch.BatchRun.withBar("Verification triple"));
+    }
+
+    /** The triple with its own run (B2g): its Cancel and every trigger of its sweeps' work stop it, as a stop. */
+    public static org.openide.util.RequestProcessor.Task submit(final File parent, final SignScanBatch.BatchRun run) {
+        return SignScanBatch.postToWorker(new Runnable() {
             @Override
             public void run() {
                 try {
-                    runTriple(parent);
+                    runTriple(parent, run);
                 } catch (Exception ex) {
                     LOG.log(Level.SEVERE, "WP6VERIFY aborted", ex);
+                } finally {
+                    run.finishBar();
                 }
             }
         });
     }
 
     static void runTriple(File parent) throws Exception {
+        runTriple(parent, new SignScanBatch.BatchRun());
+    }
+
+    static void runTriple(File parent, SignScanBatch.BatchRun run) throws Exception {
         runSequence(parent, RUNS, "WP6VERIFY", "wp6_manifest.json",
                 "1 control at the fixed amplitude, 2 targeted",
                 "WP6 verification triple. Written by"
                 + " cz.caver.nma.batch.SignScanVerificationBatch. Run 1 is the"
                 + " fixed-amplitude control; runs 2 and 3 are the targeted pair"
                 + " whose shared coefficients make the geometry identity check"
-                + " possible.", null);
+                + " possible.", null, run);
     }
 
     /**
@@ -262,6 +273,15 @@ public final class SignScanVerificationBatch {
      */
     static void runSequence(File parent, Run[] runs, String tag, String manifestName,
             String blurb, String about, String extraManifestFields) throws Exception {
+        runSequence(parent, runs, tag, manifestName, blurb, about, extraManifestFields, new SignScanBatch.BatchRun());
+    }
+
+    /**
+     * The sequence under one run's stop (B2g): a stop ends the run in progress, starts no other, and the manifest says
+     * stopped; nothing of a stopped sequence reads as complete.
+     */
+    static void runSequence(File parent, Run[] runs, String tag, String manifestName,
+            String blurb, String about, String extraManifestFields, SignScanBatch.BatchRun run) throws Exception {
         LOG.info(tag + "_BEGIN parent=" + parent.getAbsolutePath()
                 + " runs=" + runs.length
                 + " (" + blurb + ")"
@@ -272,9 +292,17 @@ public final class SignScanVerificationBatch {
         String structureName = null;
         String tunnelName = null;
         List<Integer> modeNumbers = Collections.emptyList();
+        String stopped = null;
 
         for (int i = 0; i < runs.length; i++) {
             Run r = runs[i];
+            if (run.isStopRequested()) {
+                stopped = "cancelled from its progress bar";
+                LOG.info(tag + "_STOPPED before run " + (i + 1) + "/" + runs.length + ": " + stopped
+                        + ". The remaining runs were not started.");
+                allCompleted = false;
+                break;
+            }
             File dir = new File(parent, r.dirName);
             if (!dir.isDirectory() && !dir.mkdirs()) {
                 LOG.severe(tag + "_HALT cannot create " + dir.getAbsolutePath());
@@ -289,7 +317,7 @@ public final class SignScanVerificationBatch {
                             : String.format(Locale.US, "%.6g", r.target))
                     + " dir=" + dir.getAbsolutePath());
 
-            SignScanBatch.BatchOutcome outcome = SignScanBatch.runBatch(dir, r.target);
+            SignScanBatch.BatchOutcome outcome = SignScanBatch.runBatch(dir, r.target, run);
             long t1 = System.currentTimeMillis();
 
             if (outcome.structureName != null) {
@@ -307,6 +335,15 @@ public final class SignScanVerificationBatch {
                     + String.format(Locale.US, " elapsedSeconds=%.1f", (t1 - t0) / 1000.0)
                     + (outcome.completed ? "" : " haltReason=" + outcome.haltReason));
 
+            if (outcome.isStopped()) {
+                // a stop, not a finding (B2g): logged as a stop, and the manifest says so
+                stopped = outcome.haltReason;
+                LOG.info(tag + "_STOPPED run " + (i + 1) + "/" + runs.length
+                        + " (" + r.dirName + "): " + stopped
+                        + ". The remaining runs were not started; each folder on disk is whole.");
+                allCompleted = false;
+                break;
+            }
             if (!outcome.completed) {
                 // A partial result is a finding. Stop the sequence: the runs are
                 // only comparable against each other if all of them are complete,
@@ -324,7 +361,7 @@ public final class SignScanVerificationBatch {
 
         File manifest = new File(parent, manifestName);
         writeManifest(manifest, parent, allCompleted, structureName, tunnelName,
-                modeNumbers, entries, about, extraManifestFields);
+                modeNumbers, entries, about, extraManifestFields, stopped);
         LOG.info(tag + "_END allCompleted=" + allCompleted
                 + " runs=" + entries.size() + "/" + runs.length
                 + " manifest=" + manifest.getAbsolutePath());
@@ -423,6 +460,14 @@ public final class SignScanVerificationBatch {
     static void writeManifest(File manifest, File parent, boolean allCompleted,
             String structureName, String tunnelName, List<Integer> modeNumbers,
             List<String> entries, String about, String extraFields) {
+        writeManifest(manifest, parent, allCompleted, structureName, tunnelName, modeNumbers, entries, about,
+                extraFields, null);
+    }
+
+    /** The manifest; a stopped sequence's names its stop (B2g), which a completed one does not carry. */
+    static void writeManifest(File manifest, File parent, boolean allCompleted,
+            String structureName, String tunnelName, List<Integer> modeNumbers,
+            List<String> entries, String about, String extraFields, String stopped) {
         try (Writer w = new OutputStreamWriter(
                 Files.newOutputStream(manifest.toPath()), StandardCharsets.UTF_8)) {
             w.write("{\n");
@@ -431,6 +476,9 @@ public final class SignScanVerificationBatch {
             w.write("  \"build\": " + json(cz.caver.nma.BuildInfo.line()) + ",\n");
             w.write("  \"parent\": " + json(parent.getAbsolutePath()) + ",\n");
             w.write("  \"all_runs_completed\": " + allCompleted + ",\n");
+            if (stopped != null) {
+                w.write("  \"stopped\": " + json(stopped) + ",\n");
+            }
             w.write("  \"structure\": "
                     + (structureName == null ? "null" : json(structureName)) + ",\n");
             w.write("  \"tunnel\": "

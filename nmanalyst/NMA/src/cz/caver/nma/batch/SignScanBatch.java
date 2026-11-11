@@ -12,6 +12,7 @@ import cz.caver.nma.GateScanTable;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.ReasonLog;
 import cz.caver.nma.computation.ComputationHandle;
+import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.StorableGateScanProvenance;
 import cz.caver.nma.StorableGateScanRow;
 import cz.caver.nma.model.NMA;
@@ -31,11 +32,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.vecmath.Vector3f;
+import org.netbeans.api.progress.ProgressHandle;
+import org.netbeans.api.progress.ProgressHandleFactory;
 import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 
@@ -198,8 +202,8 @@ public final class SignScanBatch {
      * with nothing preventing anything else being posted between them, and the
      * sweeps mutate one shared structure.
      */
-    static void postToWorker(Runnable task) {
-        RP.post(task);
+    static RequestProcessor.Task postToWorker(Runnable task) {
+        return RP.post(task);
     }
 
     /**
@@ -209,16 +213,141 @@ public final class SignScanBatch {
      * fixed amplitude
      */
     public static void submit(final File batchRoot, final Double targetRmsdCA) {
-        RP.post(new Runnable() {
+        submit(batchRoot, targetRmsdCA, BatchRun.withBar("Phase scan batch"));
+    }
+
+    /**
+     * The batch with its own run (B2g): its Cancel (the bar's) and every trigger of its structure's work stop it; a
+     * stop ends it with its stop line, never as "aborted".
+     */
+    public static RequestProcessor.Task submit(final File batchRoot, final Double targetRmsdCA, final BatchRun run) {
+        return RP.post(new Runnable() {
             @Override
             public void run() {
                 try {
-                    runBatch(batchRoot, targetRmsdCA);
+                    runBatch(batchRoot, targetRmsdCA, run);
                 } catch (Exception ex) {
                     LOG.log(Level.SEVERE, "SIGNSCAN aborted", ex);
+                } finally {
+                    run.finishBar();
                 }
             }
         });
+    }
+
+    /**
+     * One batch request's stop (B2g, as RankingRun is the ranking's): its bar's Cancel, and the work handle each of its
+     * sweeps of a structure runs under, stopped by that structure's removal, a workspace load and quitting. A
+     * sequence of runs (the verification, the ladder) shares one, so a Cancel stops the run in progress and starts no
+     * other.
+     */
+    public static final class BatchRun {
+
+        private static final String CANCELLED = "cancelled from its progress bar";
+
+        private final AtomicBoolean cancelRequested = new AtomicBoolean();
+        private volatile ComputationHandle handle;
+        private volatile Structure structure;
+        private volatile NMAController controller;
+        private volatile ProgressHandle bar;
+        private volatile String what = "sign-scan batch";
+
+        /** A run shown by a bar whose Cancel stops it. */
+        static BatchRun withBar(String name) {
+            final BatchRun run = new BatchRun();
+            run.what = name;
+            run.bar = ProgressHandleFactory.createHandle(name, () -> {
+                run.cancel();
+                return true;
+            });
+            run.bar.start();
+            return run;
+        }
+
+        /** The bar's Cancel: the batch stops at its next check, between combinations, in the sweep or in the export. */
+        public void cancel() {
+            cancelRequested.set(true);
+            ComputationHandle h = handle;
+            if (h != null) {
+                h.cancel(CANCELLED);
+            }
+            showStopping();
+        }
+
+        /** Its Cancel, or a trigger of its current sweep's work. */
+        public boolean isStopRequested() {
+            ComputationHandle h = handle;
+            return cancelRequested.get() || (h != null && h.getToken().isCancelled());
+        }
+
+        /** The work of one run on its structure begins: stopped at once if its Cancel came first. */
+        void start(NMAController controller, Structure structure) {
+            ComputationHandle h = controller.startSignScanWork(structure);
+            this.controller = controller;
+            this.structure = structure;
+            this.handle = h;
+            h.onCleanup(this::showStopping);
+            if (cancelRequested.get()) {
+                h.cancel(CANCELLED);
+            }
+        }
+
+        cz.caver.nma.computation.CancellationToken token() {
+            ComputationHandle h = handle;
+            return h == null ? null : h.getToken();
+        }
+
+        /** A check: once the run is no longer wanted, a CancellationException with its reason. */
+        void stopIfStopped() {
+            ComputationHandle h = handle;
+            if (h != null && h.getToken().isCancelled()) {
+                throw new CancellationException(h.getToken().getCancellationReason());
+            }
+            if (cancelRequested.get()) {
+                throw new CancellationException(CANCELLED);
+            }
+        }
+
+        /** A stop thrown inside the run (its token's, or another's such as an interrupted wait): its handle takes it. */
+        String stopped(String reason) {
+            ComputationHandle h = handle;
+            if (h != null && !h.getToken().isCancelled()) {
+                h.cancel(reason == null ? "stopped" : reason);
+            }
+            return h != null ? h.getToken().getCancellationReason() : (reason == null ? CANCELLED : reason);
+        }
+
+        /** The run's work ends, in its worker's finally: its stop line if it was stopped, its handle gone. */
+        void end() {
+            ComputationHandle h = handle;
+            if (h != null) {
+                handle = null;
+                controller.endSignScanWork(structure, h);
+            }
+        }
+
+        void progress(String message) {
+            ProgressHandle b = bar;
+            if (b != null && !cancelRequested.get()) {
+                b.progress(message);
+            }
+        }
+
+        private void showStopping() {
+            ProgressHandle b = bar;
+            ComputationHandle h = handle;
+            if (b != null && (cancelRequested.get() || (h != null && h.getToken().isCancelled()))) {
+                b.setDisplayName("Stopping " + what);
+            }
+        }
+
+        void finishBar() {
+            ProgressHandle b = bar;
+            bar = null;
+            if (b != null) {
+                b.finish();
+            }
+        }
     }
 
     // ================================================================
@@ -684,6 +813,20 @@ public final class SignScanBatch {
                     Collections.<Integer>emptyList(),
                     Collections.<CombinationRecord>emptyList());
         }
+
+        private boolean stopped;
+
+        /** True when the run was stopped (its Cancel, a trigger of its work), not halted by a guard (B2g). */
+        public boolean isStopped() {
+            return stopped;
+        }
+
+        /** A run stopped before its end (B2g): not completed, its reason "stopped: ...". */
+        static BatchOutcome stopped(String reason) {
+            BatchOutcome outcome = halt("stopped: " + reason);
+            outcome.stopped = true;
+            return outcome;
+        }
     }
 
     /** One combination's sweep parameters, as they were actually applied. */
@@ -713,6 +856,28 @@ public final class SignScanBatch {
      * @return what the run did; never null
      */
     static BatchOutcome runBatch(File batchRoot, Double targetRmsdCA) throws Exception {
+        return runBatch(batchRoot, targetRmsdCA, new BatchRun());
+    }
+
+    /**
+     * The batch under its run's stop (B2g): a stop ends it as stopped, with its stop line logged as its work ends and
+     * nothing of it reading as complete (no END or SUMMARY line, no gate-scan table); each folder written before it is
+     * whole.
+     */
+    static BatchOutcome runBatch(File batchRoot, Double targetRmsdCA, BatchRun run) throws Exception {
+        try {
+            return sweepBatch(batchRoot, targetRmsdCA, run);
+        } catch (CancellationException stop) {
+            String reason = run.stopped(stop.getMessage());
+            LOG.info("SIGNSCAN_STOPPED " + reason + ": the folders written before the stop are whole, no further"
+                    + " combination was written, and no gate-scan table was stamped.");
+            return BatchOutcome.stopped(reason);
+        } finally {
+            run.end();
+        }
+    }
+
+    private static BatchOutcome sweepBatch(File batchRoot, Double targetRmsdCA, BatchRun run) throws Exception {
         NMAController controller = Lookup.getDefault().lookup(NMAController.class);
         StructureController structureController
                 = Lookup.getDefault().lookup(StructureController.class);
@@ -760,6 +925,8 @@ public final class SignScanBatch {
             LOG.severe("SIGNSCAN: cannot create batch root " + batchRoot);
             return BatchOutcome.halt("cannot create batch root " + batchRoot);
         }
+        // its work on the structure from here (B2g): stopped by the bar's Cancel and every trigger of the structure
+        run.start(controller, structure);
 
         // Modes in getNmaSet() order. That order is insertion order (the set is
         // a LinkedHashSet) and is the order buildSignMap will iterate, so a
@@ -771,8 +938,7 @@ public final class SignScanBatch {
             display[i] = modes.get(i).getNumber() + 1;
         }
 
-        // Belt-and-braces: no path may reintroduce the CNMV selection.
-        controller.clearActiveCnmvPhaseSelection(structure);
+        // the user's CNMV column stays selected: the batch sweeps its own copy of the signs (B2g, as B2e did for the ranking)
 
         Optional<NMAResult> nmaRes
                 = controller.getLatestCompletedNMAResultByStructure(structure);
@@ -880,6 +1046,9 @@ public final class SignScanBatch {
         List<CombinationRecord> records = new ArrayList<>();
 
         for (int mask = 0; mask < totalCombinations; mask++) {
+            // stopped between combinations (B2g): what is written so far is whole, nothing further starts
+            run.stopIfStopped();
+            run.progress("Combination " + (mask + 1) + " of " + totalCombinations);
             float[] signs = signsForMask(mask, modes.size());
             String label = folderName(display, signs);
             String echo = echoOf(display, signs);
@@ -938,18 +1107,20 @@ public final class SignScanBatch {
             controller.clearSphereComputationMaps();
 
             EDTStructureModifier.TrajectoryModificationResult result;
-            // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3)
-            controller.awaitMassPreload(null);
+            // the batch's own copy of its inputs (B2g, as B2e gave the ranking): the mask's signs and its amplitude.
+            // Nothing of the user's is written: not the live combination's phases, the trajectory's conformer
+            // amplitude, or the CNMV column (B2e's finding B: the batch left its last mask's signs and cleared the
+            // column). The shared initial snapshot id is set as the sweep set it before, since the frames it
+            // indexes are the batch's.
+            List<Float> phases = new ArrayList<>(signs.length);
+            for (float s : signs) {
+                phases.add(s);
+            }
+            ModeTrajectory.RequestInputs inputs = controller.gateRankingInputs(structure, phases, sweepAmplitude);
+            // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3); a stop ends it
+            controller.awaitMassPreload(run.token());
             structureController.lockStructureWrite(structure);
             try {
-                // Fresh list every iteration: setPhases stores BY REFERENCE, so
-                // a reused list would be mutated under the combination and
-                // under any deferred read of it.
-                List<Float> phases = new ArrayList<>(signs.length);
-                for (float s : signs) {
-                    phases.add(s);
-                }
-
                 // G0. The combination was captured once, before the loop. If the
                 // controller has since swapped in a different object, setPhases
                 // would write this mask's signs onto an object the trajectory no
@@ -959,6 +1130,8 @@ public final class SignScanBatch {
                 // iteration.
                 NMACombination live = controller.getActiveCombinationByStruct(structure);
                 if (!activeCombinationUnchanged(comb, live)) {
+                    // the combination gone with its structure's removal or a workspace load: a stop, not a halt (B2g)
+                    run.stopIfStopped();
                     LOG.severe("SIGNSCAN_HALT G0 supersession at mask=" + mask
                             + " folder=" + label
                             + ": the active combination is no longer the object this"
@@ -971,21 +1144,22 @@ public final class SignScanBatch {
                     return BatchOutcome.halt("G0: active combination superseded at mask=" + mask + " folder=" + label);
                 }
 
-                comb.setPhases(phases);
-
-                if (!phasePreconditionHolds(comb)) {
+                if (!phasePreconditionHolds(inputs.phases, modes.size())) {
                     LOG.severe("SIGNSCAN_HALT G1 failed at mask=" + mask
-                            + ": phases=" + comb.getPhases()
-                            + " modes=" + comb.getNmaSet().size()
+                            + ": phases=" + inputs.phases
+                            + " modes=" + modes.size()
                             + " — this is a driver bug, not a data problem.");
                     return BatchOutcome.halt("G1: phase precondition failed at mask=" + mask);
                 }
 
-                modeTraj.setConformerAmplitude(sweepAmplitude);
-                result = modeTraj.compTrajectoryUnified(comb.getNmaSet(), null);
+                controller.setActiveInitialStructureSnapshotIdFromModeTraj(structure);
+                // the sweep stops at its safe points once the batch is no longer wanted (its token)
+                result = modeTraj.compTrajectoryUnified(new LinkedHashSet<>(modes), null, run.token(), inputs);
             } finally {
                 structureController.unlockStructureWrite(structure);
             }
+            // a stop during the sweep: this combination's frames are neither shown nor written
+            run.stopIfStopped();
 
             if (result == null) {
                 failed.add(label + " (compute returned null)");
@@ -1001,13 +1175,8 @@ public final class SignScanBatch {
                         + result.getSnapshots().size() + " expected=" + EXPECTED_FRAMES);
                 continue;
             }
-            if (!requestedSignsSurvived(comb, signs)) {
-                // G2. Something overwrote the phases between setPhases and here.
-                failed.add(label + " (G2 phases overwritten -> " + comb.getPhases() + ")");
-                LOG.warning("SIGNSCAN_FAILED mask=" + mask + " reason=G2 phases="
-                        + comb.getPhases());
-                continue;
-            }
+            // (G2, the live combination's phases still the mask's, no longer applies: the signs are the batch's own
+            // copy, which nothing else writes; G4 below still compares the signs the sweep applied)
 
             // G4. APPLIED versus REQUESTED, in process, before any PDB is
             // written. G2 reads the phase list back off the combination, which
@@ -1040,8 +1209,10 @@ public final class SignScanBatch {
                 return BatchOutcome.halt("G4: applied-versus-requested mismatch at mask=" + mask + " folder=" + label);
             }
 
-            // Step 8: frames reach the structure. Blocking, off the EDT.
+            // Step 8: frames reach the structure. Blocking, off the EDT. Its frame map becomes the trajectory's with
+            // them, as the sweep made it before (the estimator below reads it).
             EDTStructureModifier.applyTrajectoryModifications(structure, result).get();
+            modeTraj.publishSweepFrames(result);
 
             // Step 9: this is what reaches addTunnelSnapshsotFromTrajectory and
             // therefore emits TRAJ_GATE / TRAJ_FRAME. buildTrajFrameGate does
@@ -1084,8 +1255,10 @@ public final class SignScanBatch {
                 }
             }
 
+            // the folder is written whole or not at all (B2g): under a temporary name, renamed when every file is in
+            run.stopIfStopped();
             File dir = new File(batchRoot, label);
-            int written = exportSnapshots(structure, dir);
+            int written = exportWhole(structure, batchRoot, label, run);
             if (written != EXPECTED_FRAMES) {
                 failed.add(label + " (export wrote " + written + ")");
                 LOG.warning("SIGNSCAN_FAILED mask=" + mask + " reason=export written="
@@ -1097,6 +1270,9 @@ public final class SignScanBatch {
             LOG.info("SIGNSCAN_PASSED mask=" + mask + " " + echo
                     + " frames=" + written + " folder=" + dir.getAbsolutePath());
         }
+
+        // a stop after the last combination: no table and no END line, so nothing of the batch reads as complete
+        run.stopIfStopped();
 
         // ---- assemble and stamp the gate-scan table
         if (gate != null && !gateRows.isEmpty()) {
@@ -1925,6 +2101,11 @@ public final class SignScanBatch {
      * multi-iteration loop could not wait on any particular export.</p>
      */
     static int exportSnapshots(Structure structure, File dir) {
+        return exportSnapshots(structure, dir, null);
+    }
+
+    /** The export, checked for its run's stop before each file (none: nothing stops it). */
+    private static int exportSnapshots(Structure structure, File dir, BatchRun run) {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             LOG.warning("SIGNSCAN: cannot create " + dir);
             return -1;
@@ -1932,6 +2113,10 @@ public final class SignScanBatch {
         int written = 0;
         PDBStructureExporter exporter = new PDBStructureExporter();
         for (int s = 0; s < structure.getSnapshotCount(); s++) {
+            if (run != null) {
+                SafePoints.pass("batch.export", structure.getName());
+                run.stopIfStopped();
+            }
             File file = new File(dir, structure.toString() + String.format("_%04d.pdb", s + 1));
             try {
                 exporter.exportStructure(structure, s, file, false);
@@ -1942,6 +2127,65 @@ public final class SignScanBatch {
             }
         }
         return written;
+    }
+
+    /**
+     * One combination's folder, whole or not at all (B2g): its files are written into a temporary folder beside it
+     * ("." + label + ".partial", inside the batch's own root), which becomes the folder when every file is in. A stop
+     * or a short export removes the temporary folder and its files, so no folder under a combination's name ever holds
+     * part of its set. A folder of that name already there (a batch run again into the same root) takes the new files
+     * in place of its own, as the export wrote over them before.
+     *
+     * @return the files written, as exportSnapshots counts them; the folder exists only when they are all there
+     */
+    static int exportWhole(Structure structure, File batchRoot, String label, BatchRun run) {
+        File dir = new File(batchRoot, label);
+        File temp = new File(batchRoot, "." + label + ".partial");
+        removeTemporary(temp);
+        int written;
+        try {
+            written = exportSnapshots(structure, temp, run);
+        } catch (RuntimeException stop) {
+            removeTemporary(temp);
+            throw stop;
+        }
+        if (written != structure.getSnapshotCount() || written != EXPECTED_FRAMES) {
+            removeTemporary(temp);
+            return written;
+        }
+        try {
+            if (!dir.exists()) {
+                java.nio.file.Files.move(temp.toPath(), dir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } else {
+                File[] files = temp.listFiles();
+                for (File f : files == null ? new File[0] : files) {
+                    java.nio.file.Files.move(f.toPath(), new File(dir, f.getName()).toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                removeTemporary(temp);
+            }
+        } catch (java.io.IOException ex) {
+            LOG.log(Level.WARNING, "SIGNSCAN: cannot move the whole folder into place: " + dir, ex);
+            removeTemporary(temp);
+            return -1;
+        }
+        return written;
+    }
+
+    /** A temporary folder of the batch's own, with the files in it (nothing else is ever removed). */
+    private static void removeTemporary(File temp) {
+        if (!temp.isDirectory() || !temp.getName().endsWith(".partial") || !temp.getName().startsWith(".")) {
+            return;
+        }
+        File[] files = temp.listFiles();
+        for (File f : files == null ? new File[0] : files) {
+            if (f.isFile() && !f.delete()) {
+                LOG.warning("SIGNSCAN: cannot remove " + f);
+            }
+        }
+        if (!temp.delete()) {
+            LOG.warning("SIGNSCAN: cannot remove the temporary folder " + temp);
+        }
     }
 
     /**

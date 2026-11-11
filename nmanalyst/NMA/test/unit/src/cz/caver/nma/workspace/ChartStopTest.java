@@ -2181,6 +2181,361 @@ public class ChartStopTest {
         }
     }
 
+    // ---------------------------------------------------------------- s, the sign-scan batches (B2g)
+
+    /** The column the batch tests select over modes 7, 8 and 9 (alternate signs): a batch of four combinations. */
+    private static final String THREE_ALTERNATE = "7,-8,9";
+
+    /**
+     * s1 (3a finished, 3b, 3e): a batch of three modes to its end, a CNMV column selected: the combination's modes and
+     * phases, the trajectory's amplitude and the column are as before it (they were the last mask's signs and the
+     * batch's amplitude, the column cleared); the conformer button then sweeps the column's own signs; and every file
+     * the batch wrote, digested, to compare the tip's with the change's.
+     */
+    @Test
+    public void s1BatchToItsEnd() throws Exception {
+        Prepared p = prepare("batch_s1");
+        ModeTrajectory t = batchReady(p);
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        NMACombination column = NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure);
+        String before = userState(p, t, combination, column, true);
+        Batch b = new Batch("s1", p).start(null);
+        check("the batch ended", b.end());
+        waitForCharts();
+        check("the batch completed (" + b.log.count("SIGNSCAN_END passed=4 failed=0") + " end line)",
+                b.log.count("SIGNSCAN_END passed=4 failed=0") == 1);
+        check("four whole folders, none in part " + b.folders(), b.wholeFolders() == 4 && b.partFolders() == 0);
+        String after = userState(p, t, combination, column, true);
+        check("the user's combination, amplitude and column are as before (" + before + " | " + after + ")",
+                before.equals(after));
+        String files = b.digest();
+        out.println("BATCHFILES|" + files);
+        System.out.println("BATCHFILES|" + files);
+        conformer(p);
+        String label = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        check("the conformer swept the selected column's signs " + THREE_ALTERNATE + " (" + label + ")",
+                THREE_ALTERNATE.equals(label));
+        quiet();
+        finish("s1 a batch to its end", null);
+    }
+
+    /**
+     * s2 (3c): the verification's Cancel in its first run's second combination, before its sweep: the run ends there,
+     * with one stop line and no "aborted" or SEVERE line; the first combination's folder is whole and no other is
+     * written; the manifest says stopped, no run reads as complete; the user's state is as before.
+     */
+    @Test
+    public void s2VerificationCancelMidMask() throws Exception {
+        Prepared p = prepare("batch_s2");
+        ModeTrajectory t = batchReady(p);
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        NMACombination column = NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure);
+        String before = userState(p, t, combination, column, true);
+        Batch b = new Batch("s2", p).verification("SIGNSCAN_AMPLITUDE mask=1");
+        b.awaitHeld();
+        b.run.cancel();
+        batchStopped(b, "s2", 1, true);
+        String manifest = b.manifest("wp6_manifest.json");
+        check("the manifest says stopped, no run complete (" + manifest.length() + " chars)",
+                manifest.contains("\"all_runs_completed\": false") && manifest.contains("\"stopped\": ")
+                && !manifest.contains("\"completed\": true"));
+        check("one run begun (" + b.log.count("WP6VERIFY_RUN_BEGIN") + ")", b.log.count("WP6VERIFY_RUN_BEGIN") == 1);
+        String after = userState(p, t, combination, column, true);
+        check("the user's combination, amplitude and column are as before (" + before + " | " + after + ")",
+                before.equals(after));
+        finish("s2 the verification's Cancel mid-mask", null);
+    }
+
+    /** s3 (3d): the structure removed in the batch's second combination. */
+    @Test
+    public void s3BatchStructureRemoved() throws Exception {
+        Prepared p = prepare("batch_s3");
+        ModeTrajectory t = batchReady(p);
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        String before = userState(p, t, combination, null, false);
+        Batch b = new Batch("s3", p).start("SIGNSCAN_AMPLITUDE mask=1");
+        b.awaitHeld();
+        NetworkFixture.close(p.structure);
+        batchStopped(b, "s3", 1, false);
+        String after = userState(p, t, combination, null, false);
+        check("the combination and amplitude are as before (" + before + " | " + after + ")", before.equals(after));
+        finish("s3 a batch, structure removed", null);
+    }
+
+    /** s4 (3d): quitting in the batch's second combination. */
+    @Test
+    public void s4BatchQuit() throws Exception {
+        Prepared p = prepare("batch_s4");
+        ModeTrajectory t = batchReady(p);
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        NMACombination column = NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure);
+        String before = userState(p, t, combination, column, true);
+        Batch b = new Batch("s4", p).start("SIGNSCAN_AMPLITUDE mask=1");
+        b.awaitHeld();
+        quit();
+        batchStopped(b, "s4", 1, true);
+        String after = userState(p, t, combination, column, true);
+        check("the user's combination, amplitude and column are as before (" + before + " | " + after + ")",
+                before.equals(after));
+        finish("s4 a batch, quit", null);
+    }
+
+    /** s5 (3d): a workspace load in the batch's second combination. */
+    @Test
+    public void s5BatchWorkspaceLoad() throws Exception {
+        Prepared p = prepare("batch_s5");
+        ModeTrajectory t = batchReady(p);
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        String before = userState(p, t, combination, null, false);
+        Batch b = new Batch("s5", p).start("SIGNSCAN_AMPLITUDE mask=1");
+        b.awaitHeld();
+        Thread loading = new Thread(() -> {
+            try {
+                load();
+            } catch (Exception e) {
+                FAILURES.add("load: " + e);
+            }
+        }, "batch-s5-load");
+        loading.start();
+        long end = System.currentTimeMillis() + 60_000;
+        while (!NetworkFixture.nma.isWorkspaceLoadInProgress() && loading.isAlive() && System.currentTimeMillis() < end) {
+            Thread.sleep(5);
+        }
+        batchStopped(b, "s5", 1, false);
+        loading.join(300_000);
+        String after = userState(p, t, combination, null, false);
+        check("the combination and amplitude are as before (" + before + " | " + after + ")", before.equals(after));
+        finish("s5 a batch, workspace load", null);
+    }
+
+    /**
+     * s6 (3c): the Cancel while the first combination's files are written: no folder under a combination's name ever
+     * holds part of its set (the folder was there, filling, under its own name), and after the stop no folder and no
+     * temporary one is left.
+     */
+    @Test
+    public void s6BatchCancelInTheExport() throws Exception {
+        Prepared p = prepare("batch_s6");
+        batchReady(p);
+        SafePoints.Hold export = heldAt("batch.export", p.structure.getName());
+        Batch b = new Batch("s6", p).start(null);
+        assertTrue("the batch's export is held", export.awaitReached(300));
+        check("while its files are written, no folder under a combination's name holds part of its set "
+                + b.folders(), b.namedPart() == 0);
+        b.run.cancel();
+        export.release();
+        batchStopped(b, "s6", 0, true);
+        finish("s6 the Cancel in a batch's export", null);
+    }
+
+    /** A structure ready for a batch: its trajectory, modes 7 to 9 combined (phases -, +, +), amplitude 3.5, a column. */
+    private static ModeTrajectory batchReady(Prepared p) throws Exception {
+        ModeTrajectory t = trajectory(p);
+        java.util.LinkedHashSet<NMA> three = new java.util.LinkedHashSet<>();
+        for (int m = 7; m <= 9; m++) {
+            three.add(NetworkFixture.mode(p.result, m));
+        }
+        NMACombination combination = new NMACombination(NetworkFixture.nma.generateNMACombinationId(), p.structure, three,
+                java.awt.Color.CYAN);
+        NetworkFixture.nma.setActiveCombinationByStruct(p.structure, combination, true, false);
+        waitForCharts();
+        combination.setPhases(new ArrayList<>(Arrays.asList(-1f, 1f, 1f)));
+        t.setConformerAmplitude(3.5f);
+        columnSelected(p);
+        return t;
+    }
+
+    /** What a stopped batch must show: its worker ended, one stop line, no end line, folders whole, no work left. */
+    private void batchStopped(Batch b, String test, int whole, boolean kept) throws Exception {
+        check(test + ": the worker ended", b.end());
+        waitForCharts();
+        int n = StopWorkTest.stopLines(b.p.structure.getName(), "sign-scan batch") - b.stopLinesBefore;
+        check(test + ": one stop line \"Stopped sign-scan batch of " + b.p.structure.getName() + "\" (" + n + ")", n == 1);
+        check(test + ": no end line (" + b.log.count("SIGNSCAN_END") + ")", b.log.count("SIGNSCAN_END") == 0);
+        check(test + ": " + whole + " whole folder(s), none in part, no temporary one " + b.folders(),
+                b.wholeFolders() == whole && b.partFolders() == 0);
+        check(test + ": no gate-scan table stored", NetworkFixture.nma.getGateScanTableByStruct(b.p.structure) == null);
+        check(test + ": no sign-scan handle left", handle(b.p.structure, "SignScan") == null);
+        permits("after " + test);
+        java.util.concurrent.locks.ReentrantLock maps = (java.util.concurrent.locks.ReentrantLock) field(NetworkFixture.nma, "sphereMapsLock");
+        check(test + ": the sphere maps' lock is free", !maps.isLocked());
+        if (kept) {
+            boolean free = RoundTrip.structures.tryLockStructureRead(b.p.structure);
+            if (free) {
+                RoundTrip.structures.unlockStructureRead(b.p.structure);
+            }
+            check(test + ": no structure lock left", free);
+        }
+        quiet();
+    }
+
+    /** The batch's own log (NMAnalyst.SignScan), kept by a test; the line with a fragment holds its worker. */
+    private static final class BatchLog extends Handler {
+
+        final List<String> lines = new CopyOnWriteArrayList<>();
+        final CountDownLatch held = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        volatile String holdOn;
+
+        @Override
+        public void publish(LogRecord r) {
+            String m = r.getMessage();
+            if (m == null) {
+                return;
+            }
+            lines.add(m);
+            String h = holdOn;
+            if (h != null && m.contains(h)) {
+                holdOn = null;
+                held.countDown();
+                try {
+                    release.await(300, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+
+        int count(String fragment) {
+            int n = 0;
+            for (String l : lines) {
+                n += l.contains(fragment) ? 1 : 0;
+            }
+            return n;
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    /** A batch request of the test, with its own run (its Cancel), its log and its root in the test home. */
+    private static final class Batch {
+
+        final cz.caver.nma.batch.SignScanBatch.BatchRun run = new cz.caver.nma.batch.SignScanBatch.BatchRun();
+        final BatchLog log = new BatchLog();
+        final Prepared p;
+        final File root;
+        final int stopLinesBefore;
+        org.openide.util.RequestProcessor.Task task;
+
+        Batch(String name, Prepared p) {
+            this.p = p;
+            this.root = new File(RoundTrip.folder("b2g_batches"), name);
+            this.stopLinesBefore = StopWorkTest.stopLines(p.structure.getName(), "sign-scan batch");
+        }
+
+        /** The phase-scan batch (runBatch), at the fixed amplitude, held at the line with the fragment if one. */
+        Batch start(String holdOn) {
+            log.holdOn = holdOn;
+            Logger.getLogger("NMAnalyst.SignScan").addHandler(log);
+            task = cz.caver.nma.batch.SignScanBatch.submit(root, null, run);
+            return this;
+        }
+
+        /** The verification triple (its three runs through runBatch), held as start is. */
+        Batch verification(String holdOn) {
+            log.holdOn = holdOn;
+            Logger.getLogger("NMAnalyst.SignScan").addHandler(log);
+            task = cz.caver.nma.batch.SignScanVerificationBatch.submit(root, run);
+            return this;
+        }
+
+        void awaitHeld() throws InterruptedException {
+            assertTrue("the batch reached its held line", log.held.await(300, TimeUnit.SECONDS));
+        }
+
+        /** Lets it go on; true when its worker ended within ten minutes. */
+        boolean end() throws InterruptedException {
+            log.release.countDown();
+            boolean ended = task.waitFinished(600_000);
+            Logger.getLogger("NMAnalyst.SignScan").removeHandler(log);
+            return ended;
+        }
+
+        /** Every combination folder (comb_*) and temporary one under the root, with its file count. */
+        List<File> combinationFolders() {
+            List<File> found = new ArrayList<>();
+            java.util.Deque<File> todo = new java.util.ArrayDeque<>();
+            todo.add(root);
+            while (!todo.isEmpty()) {
+                File[] kids = todo.poll().listFiles();
+                for (File f : kids == null ? new File[0] : kids) {
+                    if (f.isDirectory() && (f.getName().startsWith("comb_") || f.getName().endsWith(".partial"))) {
+                        found.add(f);
+                    } else if (f.isDirectory()) {
+                        todo.add(f);
+                    }
+                }
+            }
+            return found;
+        }
+
+        String folders() {
+            StringBuilder s = new StringBuilder("[");
+            for (File f : combinationFolders()) {
+                String[] files = f.list();
+                s.append(f.getName()).append('=').append(files == null ? 0 : files.length).append(' ');
+            }
+            return s.append(']').toString();
+        }
+
+        int wholeFolders() {
+            int n = 0;
+            for (File f : combinationFolders()) {
+                String[] files = f.list();
+                n += f.getName().startsWith("comb_") && files != null && files.length == 17 ? 1 : 0;
+            }
+            return n;
+        }
+
+        /** Folders under a combination's name holding part of its set, and temporary ones. */
+        int partFolders() {
+            return combinationFolders().size() - wholeFolders();
+        }
+
+        /** Folders under a combination's name (comb_*) holding part of its set (a temporary one not counted). */
+        int namedPart() {
+            int n = 0;
+            for (File f : combinationFolders()) {
+                String[] files = f.list();
+                n += f.getName().startsWith("comb_") && (files == null || files.length != 17) ? 1 : 0;
+            }
+            return n;
+        }
+
+        String manifest(String name) throws Exception {
+            File m = new File(root, name);
+            return m.isFile() ? new String(java.nio.file.Files.readAllBytes(m.toPath()), StandardCharsets.UTF_8) : "";
+        }
+
+        /** Every file under the root, by its path there, each digested; the whole set digested. */
+        String digest() throws Exception {
+            List<String> rows = new ArrayList<>();
+            try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(root.toPath())) {
+                for (java.nio.file.Path f : all.filter(java.nio.file.Files::isRegularFile).collect(Collectors.toList())) {
+                    MessageDigest md = MessageDigest.getInstance("SHA-256");
+                    StringBuilder hex = new StringBuilder();
+                    for (byte x : md.digest(java.nio.file.Files.readAllBytes(f))) {
+                        hex.append(String.format("%02x", x));
+                    }
+                    rows.add(root.toPath().relativize(f) + " " + hex);
+                }
+            }
+            Collections.sort(rows);
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            StringBuilder hex = new StringBuilder();
+            for (byte x : md.digest(String.join("\n", rows).getBytes(StandardCharsets.UTF_8))) {
+                hex.append(String.format("%02x", x));
+            }
+            return rows.size() + " files " + hex;
+        }
+    }
+
     private static final class Ranking {
 
         final cz.caver.nma.batch.SignScanBatch.RankingRun run = new cz.caver.nma.batch.SignScanBatch.RankingRun();

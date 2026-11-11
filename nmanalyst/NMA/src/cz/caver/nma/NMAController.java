@@ -1024,6 +1024,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, RunningWork> cnmvWorkByStruct = new ConcurrentHashMap<>();
     /** Each structure's gate ranking whose worker has not ended (B2e): a newer request of the structure supersedes it. */
     private final Map<Structure, RunningWork> rankingWorkByStruct = new ConcurrentHashMap<>();
+    /** Each structure's sign-scan batch whose worker has not ended (B2g): batches queue on their worker, none supersedes. */
+    private final Map<Structure, RunningWork> signScanWorkByStruct = new ConcurrentHashMap<>();
     /**
      * Each structure's Suggest Combination and Suggest Modes whose worker has not ended (B2d): a newer request of the
      * structure supersedes the one of its kind still working, which it waits for; only the latest stores its proposal.
@@ -3014,6 +3016,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         RunningWork work = rankingWorkByStruct.get(structure);
         if (work != null && work.handle == handle) {
             endWork(rankingWorkByStruct, structure, work);
+        } else {
+            computationRegistry.unregister(handle);
+        }
+    }
+
+    /**
+     * A sign-scan batch's work on its structure, from its start until its worker ends (B2g, as B2e gave the gate
+     * ranking): its handle stops on every trigger (the structure's removal, a workspace load, quitting, the bar's
+     * Cancel). Batches run one at a time on their own worker, so none supersedes another. Its worker ends it with
+     * endSignScanWork in its finally.
+     */
+    public ComputationHandle startSignScanWork(Structure structure) {
+        ComputationHandle handle = computationRegistry.startComputation("SignScan", structure).stopOnEveryTrigger();
+        signScanWorkByStruct.put(structure, new RunningWork(handle));
+        return handle;
+    }
+
+    /** A sign-scan batch's worker has ended: its stop line if it was stopped, its handle unregistered, its work gone. */
+    public void endSignScanWork(Structure structure, ComputationHandle handle) {
+        if (handle.getToken().isCancelled()) {
+            logStopped("sign-scan batch", structure, handle.getToken());
+        }
+        RunningWork work = signScanWorkByStruct.get(structure);
+        if (work != null && work.handle == handle) {
+            endWork(signScanWorkByStruct, structure, work);
         } else {
             computationRegistry.unregister(handle);
         }
