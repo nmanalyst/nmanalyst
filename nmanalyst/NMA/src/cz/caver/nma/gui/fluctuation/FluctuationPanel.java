@@ -270,7 +270,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private void updateChainAwareAxis() {
         if (chainAwareXAxis != null) {
             // Don't use chain-aware axis in structural alignment mode
-            if (controller.isStructuralAlignmentToggle) {
+            if (controller.drawsAlignedView()) {
                 chainAwareXAxis.updateChainConfiguration(null);  // Disable multi-chain mode
                 LOG_FLUCTS.info("Chain-aware axis disabled for structural alignment mode");
             } else {
@@ -378,7 +378,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         // Compute new series data based on current mode
         // NOTE: This only populates seriesByStruct, NOT mainCollection
-        if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
+        if (controller.isComparativeModeFlucts && controller.drawsAlignedView()) {
             // Comparative mode with structural alignment
             List<String> residuesWithGaps = controller.getReturnAlignment().get(structure);
             if (residuesWithGaps != null) {
@@ -920,7 +920,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     .collect(Collectors.toList());
 
             // Comparative mode flucts + Structural alignment
-            if (controller.isComparativeModeFlucts && controller.isStructuralAlignmentToggle) {
+            if (controller.isComparativeModeFlucts && controller.drawsAlignedView()) {
                 StringBuilder sb = new StringBuilder("Comparative:");
 
                 // each structure with its own modes, as its curve is drawn (B2c-3, T39: one structure's modes for all)
@@ -998,7 +998,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     }
                 }
             } // Compartive mode flucts + NOT Structural alignment
-            else if (controller.isComparativeModeFlucts && !controller.isStructuralAlignmentToggle) {
+            else if (controller.isComparativeModeFlucts && !controller.drawsAlignedView()) {
                 StringBuilder sb = new StringBuilder("Comparative:");
 
                 // Set xAxis label to AlignmentID
@@ -2240,7 +2240,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             List<ProcessedSeries> processedSeries;
 
             if (controller.isComparativeModeFlucts) {
-                if (controller.isStructuralAlignmentToggle) {
+                if (controller.drawsAlignedView()) {
                     processedSeries = processComparativeAlignedSelection(structure, selection);
                 } else {
                     processedSeries = processComparativeNonAlignedSelection(selection);
@@ -2568,7 +2568,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         LOG_FLUCTS.info("Main collection series count: " + mainCollection.getSeriesCount());
         LOG_FLUCTS.info("Active selections: " + selectionController.getActiveSelectionCount());
         LOG_FLUCTS.info("Comparative mode: " + controller.isComparativeModeFlucts);
-        LOG_FLUCTS.info("Alignment mode: " + controller.isStructuralAlignmentToggle);
+        LOG_FLUCTS.info("Alignment mode: " + controller.drawsAlignedView());
 
         if (getChart() != null) {
             XYPlot plot = (XYPlot) getChart().getPlot();
@@ -2860,7 +2860,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                             .thenComparingInt(res -> res.getSequenceNumber()));
 
                     // Comparative Mode Flucts + NOT Structure alignment
-                    if (!controller.isStructuralAlignmentToggle) {
+                    if (!controller.drawsAlignedView()) {
 
                         // ========== FIXED: Build sequences with proper gap handling and chain-aware coordinates ==========
                         sequences1 = new HashSet<>();
@@ -3241,7 +3241,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 List<Residue> returnedChainsResidueStartList = new ArrayList<>();
                 List<Residue> returnedChainsResidueEndList = new ArrayList<>();
                 // Comparative Mode + structural alignment
-                if (controller.isStructuralAlignmentToggle) {
+                if (controller.drawsAlignedView()) {
 
                     // Calculate the x-coordinates using the value-to-coordinate transformation of the domain axis
                     x1 = (int) domainAxis.valueToJava2D(sequence1.start, adjustedDataArea, RectangleEdge.BOTTOM);
@@ -3740,7 +3740,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         // Only draw in non-comparative, non-alignment mode with multiple chains
-        if (controller.isComparativeModeFlucts || controller.isStructuralAlignmentToggle) {
+        if (controller.isComparativeModeFlucts || controller.drawsAlignedView()) {
             return;
         }
 
@@ -4340,7 +4340,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // ============ COMPARATIVE MODE ============
 
                 // Comparative Mode WITHOUT structural alignment
-                if (!controller.isStructuralAlignmentToggle) {
+                if (!controller.drawsAlignedView()) {
                     for (Structure struct : structureController.getStructures()) {
                         if (struct == null || controller.getTempComputedForChainListByStruct(struct) == null) {
                             continue;
@@ -4424,7 +4424,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                     }
 
                     // Comparative Mode WITH structural alignment
-                } else if (controller.isStructuralAlignmentToggle) {
+                } else if (controller.drawsAlignedView()) {
                     for (Structure struct : structureController.getStructures()) {
                         if (struct == null) {
                             continue;

@@ -535,7 +535,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private boolean isScRebuildRMS = false;
     private boolean isInitializationCompleted = false;
     private boolean matrixSelectionFilterJButtonState = false;
-    private boolean alignStructuresToggleButtonState = false;
+    /** The structures an applied alignment includes, by a press or a load's re-apply; each until removed (T53). */
+    private final Set<Structure> alignedStructures = ConcurrentHashMap.newKeySet();
 
     private Map<Integer, Structure> selectedStructuresForAlignmentMapByIndex = new HashMap<>();
 
@@ -1275,7 +1276,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public boolean isCombineMatrixPlotChanged = false;
     public boolean isComparativeModeFlucts = false;
     public boolean isStructuralAlignmentToggle = false;
-    public boolean isAlignementButtonActivable = true;
 
     private HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
 
@@ -24489,6 +24489,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         // Apply transformations relative to reference
                         alignVisualizedMolecules(alignmentOrderedList, rotationMatrices, translationMatrices);
+                        // the stored transforms re-applied: these structures are aligned, whatever the saved view (T53)
+                        markAligned(alignmentOrderedList);
 
                         // Center the camera on all aligned structures without moving them
                         centerCameraOnAlignedStructures(alignmentOrderedList);
@@ -25459,8 +25461,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         CenteringUtils.centerStructures(inputStructList);
-        // applied: the window's Align toggle shows aligned from now on, not before (B2g)
-        setAlignStructuresToggleButtonState(true);
+        // applied: each structure of the alignment is aligned from now on, not before (B2g, T53)
+        markAligned(inputStructList);
         } finally {
             if (run != null) {
                 for (Structure s : run.structures) {
@@ -32204,6 +32206,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure removedStructure = e.getStructure();
         // First, so every later step here and any concurrent background task sees it.
         markStructureRemoved(removedStructure);
+        // its aligned state goes with it (T53)
+        alignedStructures.remove(removedStructure);
         // Its computations stop at their next safe point. Before any map is cleared: a computation that fails on
         // what the clearing removes then finds its token already cancelled, and ends as stopped.
         computationRegistry.cancelForStructure(removedStructure, "structure removed");
@@ -38533,8 +38537,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // load the saved state of the comparative mode button
                         setIsComparativeModeFlucts(sf.comparativeToggleButtonState, false);
 
-                        // load the saved state of the structural alignment mode button
-                        setAlignStructuresToggleButtonState(sf.structuralAlignmentToggleButtonState);
+                        // the fluctuation chart's aligned view as saved, a view preference; whether the structures are
+                        // aligned comes from the stored alignment's re-apply (T53)
+                        setIsStructuralAlignmentToggle(Boolean.TRUE.equals(sf.structuralAlignmentToggleButtonState));
 
                         LOG_NMA.debug("Structure " + structureName + " has fluctuations enabled: " + fluctuationJToggleButtonState);
                     } else {
@@ -46950,12 +46955,41 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.matrixSelectionFilterJButtonState = matrixSelectionFilterJButtonState;
     }
 
-    public boolean isAlignStructuresToggleButtonState() {
-        return alignStructuresToggleButtonState;
+    /** True once an applied alignment included the structure, by a press or by a load's re-apply (T53). */
+    public boolean isAligned(Structure structure) {
+        return structure != null && alignedStructures.contains(structure);
     }
 
-    public void setAlignStructuresToggleButtonState(boolean alignStructuresToggleButtonState) {
-        this.alignStructuresToggleButtonState = alignStructuresToggleButtonState;
+    /** The structures of an applied alignment, each aligned from now on; no pair is kept (T53). */
+    private void markAligned(Collection<Structure> structures) {
+        for (Structure s : structures) {
+            if (s != null && !isStructureRemoved(s)) {
+                alignedStructures.add(s);
+            }
+        }
+    }
+
+    /**
+     * True when the structures the fluctuation window shows (its selection) are two or more, each aligned and each in
+     * the latest alignment's gap map, which the aligned view draws from (T53).
+     */
+    public boolean areShownAligned() {
+        Set<Structure> shown = getSelectedStructuresFromFirst();
+        Map<Structure, List<String>> gaps = getReturnAlignment();
+        if (shown == null || shown.size() < 2 || gaps == null) {
+            return false;
+        }
+        for (Structure s : shown) {
+            if (!isAligned(s) || !gaps.containsKey(s)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The fluctuation chart draws its aligned view when the user chose it and the shown structures are aligned (T53). */
+    public boolean drawsAlignedView() {
+        return isStructuralAlignmentToggle && areShownAligned();
     }
 
     public void storeSelectedStructuresForAlignment(List<Integer> indicesList, List<Structure> selectedStructureList) {
@@ -47861,14 +47895,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 throw e;
             }
         }
-    }
-
-    public boolean isAlignmentButtonActivable() {
-        return isAlignementButtonActivable;
-    }
-
-    public void setIsAlignmentButtonActivable(boolean isAlignmentButtonActivable) {
-        this.isAlignementButtonActivable = isAlignmentButtonActivable;
     }
 
     public boolean isStructuralAlignmentToggle() {

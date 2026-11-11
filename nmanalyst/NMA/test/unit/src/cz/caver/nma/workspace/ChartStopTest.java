@@ -2009,6 +2009,449 @@ public class ChartStopTest {
         return false;
     }
 
+    // ---------------------------------------------------------------- r11 to r16, the Align control (T53, apply 122)
+
+    /** A structure's aligned state: the controller's own per structure (apply 122), at the tip its one global flag. */
+    private static boolean aligned(Structure s) throws Exception {
+        try {
+            return (Boolean) cz.caver.nma.NMAController.class.getMethod("isAligned", Structure.class).invoke(NetworkFixture.nma, s);
+        } catch (NoSuchMethodException tip) {
+            return (Boolean) cz.caver.nma.NMAController.class.getMethod("isAlignStructuresToggleButtonState").invoke(NetworkFixture.nma);
+        }
+    }
+
+    /** Whether the fluctuation chart draws its aligned view (apply 122), at the tip the view flag it reads. */
+    private static boolean drawsAlignedView() throws Exception {
+        try {
+            return (Boolean) cz.caver.nma.NMAController.class.getMethod("drawsAlignedView").invoke(NetworkFixture.nma);
+        } catch (NoSuchMethodException tip) {
+            return NetworkFixture.nma.isStructuralAlignmentToggle();
+        }
+    }
+
+    /** A fluctuation window, its listeners registered with the controllers, as r9 makes it. */
+    private static cz.caver.nma.gui.fluctuation.FluctuationTopComponent fluctuationWindow() throws Exception {
+        try {
+            // at the tip only: the block a structure's addition lifts, as the application's window does on structureAdded
+            cz.caver.nma.NMAController.class.getMethod("setIsAlignmentButtonActivable", boolean.class).invoke(NetworkFixture.nma, true);
+        } catch (NoSuchMethodException noBlock) {
+            // after T53 there is no block
+        }
+        java.util.concurrent.atomic.AtomicReference<cz.caver.nma.gui.fluctuation.FluctuationTopComponent> w
+                = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> w.set(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent()));
+        flushScreen();
+        return w.get();
+    }
+
+    /** The window's controls as it sets them (its setGUIEnabled, as after a request's end or a selection change). */
+    private static void refresh(cz.caver.nma.gui.fluctuation.FluctuationTopComponent w) throws Exception {
+        Method m = cz.caver.nma.gui.fluctuation.FluctuationTopComponent.class.getDeclaredMethod("setGUIEnabled", boolean.class);
+        m.setAccessible(true);
+        java.util.concurrent.atomic.AtomicReference<Exception> failed = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                m.invoke(w, true);
+            } catch (Exception e) {
+                failed.set(e);
+            }
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+    }
+
+    private static javax.swing.JButton alignButton(cz.caver.nma.gui.fluctuation.FluctuationTopComponent w) throws Exception {
+        return (javax.swing.JButton) field(w, "alignStructuresJButton");
+    }
+
+    private static javax.swing.JToggleButton viewToggle(cz.caver.nma.gui.fluctuation.FluctuationTopComponent w) throws Exception {
+        return (javax.swing.JToggleButton) field(w, "structuralAlignmentToggleButton");
+    }
+
+    /** The structures selected, as a user selects them in the structure list. */
+    private static void select(Structure... structures) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(structures[0]);
+            for (int i = 1; i < structures.length; i++) {
+                RoundTrip.structures.addActiveStructure(structures[i]);
+            }
+        });
+        flushScreen();
+    }
+
+    /** The window's Align pressed, the stand-in's run let go into the real Mustang, its apply step reached, its end. */
+    private boolean pressAndApply(cz.caver.nma.gui.fluctuation.FluctuationTopComponent w, Aligned g, int run, Structure first)
+            throws Exception {
+        SafePoints.Hold apply = heldAt("alignment.apply", first.getName());
+        SwingUtilities.invokeAndWait(alignButton(w)::doClick);
+        if (!g.standIn.awaitStarted(run, 30)) {
+            return false;
+        }
+        g.standIn.release(run, "run");
+        boolean reached = apply.awaitReached(180);
+        apply.release();
+        g.awaitEnded(run);
+        waitForCharts();
+        flushScreen();
+        return reached;
+    }
+
+    private Structure third(String name, char chain) throws Exception {
+        Structure c = NetworkFixture.open(NetworkFixture.onlyChain(NetworkFixture.t3r(), name, chain), name);
+        opened.add(c);
+        renderable(c);
+        return c;
+    }
+
+    /** r11 (T53 a): two structures aligned, then Align pressed again on the same selection: enabled, computed, applied. */
+    @Test
+    public void r11AlignPressedTwice() throws Exception {
+        Structure[] pair = alignmentPair("aln_r11");
+        Aligned g = new Aligned("r11", pair);
+        cz.caver.nma.gui.fluctuation.FluctuationTopComponent w = fluctuationWindow();
+        try {
+            refresh(w);
+            check("r11: Align enabled with two selected", alignButton(w).isEnabled());
+            check("r11: the first alignment computed and applied", pressAndApply(w, g, 1, pair[0]));
+            check("r11: both aligned", aligned(pair[0]) && aligned(pair[1]));
+            refresh(w);
+            check("r11: Align enabled again for the same selection", alignButton(w).isEnabled());
+            check("r11: a second alignment computed and applied", pressAndApply(w, g, 2, pair[0]));
+            check("r11: both still aligned", aligned(pair[0]) && aligned(pair[1]));
+        } finally {
+            detach(w);
+        }
+        g.finishState("r11");
+        finish("r11 Align pressed twice", null);
+    }
+
+    /** r12 (T53 b): A and B aligned, then B and C: enabled and applied; A, B and C each aligned; no pair kept. */
+    @Test
+    public void r12ThreeStructuresTwoByTwo() throws Exception {
+        Structure[] pair = alignmentPair("aln_r12");
+        Structure c = third("aln_r12_c", 'A');
+        select(pair[0], pair[1]);
+        Aligned g = new Aligned("r12", pair);
+        cz.caver.nma.gui.fluctuation.FluctuationTopComponent w = fluctuationWindow();
+        try {
+            check("r12: A and B aligned", pressAndApply(w, g, 1, pair[0]));
+            select(pair[1], c);
+            refresh(w);
+            check("r12: Align enabled for B and C", alignButton(w).isEnabled());
+            check("r12: B and C computed and applied", pressAndApply(w, g, 2, pair[1]));
+            check("r12: A, B and C each aligned (" + aligned(pair[0]) + ", " + aligned(pair[1]) + ", " + aligned(c) + ")",
+                    aligned(pair[0]) && aligned(pair[1]) && aligned(c));
+            List<String> pairs = new ArrayList<>();
+            for (Field f : cz.caver.nma.NMAController.class.getDeclaredFields()) {
+                String t = f.getGenericType().getTypeName();
+                if (f.getName().toLowerCase(java.util.Locale.ROOT).contains("align") && t.contains("Pair")) {
+                    pairs.add(f.getName());
+                }
+            }
+            check("r12: no alignment field keeps a pair " + pairs, pairs.isEmpty());
+        } finally {
+            detach(w);
+        }
+        g.finishState("r12");
+        finish("r12 three structures aligned two by two", null);
+    }
+
+    /**
+     * r13 (T53 c): the state is set by the apply step only: a stopped alignment (a structure removed) and a refused one
+     * (a structure busy) leave it as it was; a removed structure's state goes with it; the button stays usable.
+     */
+    @Test
+    public void r13AlignedStateByTheApplyOnly() throws Exception {
+        Structure[] pair = alignmentPair("aln_r13");
+        Structure c = third("aln_r13_c", 'A');
+        Structure d = third("aln_r13_d", 'B');
+        select(pair[0], pair[1]);
+        Aligned g = new Aligned("r13", pair);
+        cz.caver.nma.gui.fluctuation.FluctuationTopComponent w = fluctuationWindow();
+        try {
+            check("r13: A and B aligned", pressAndApply(w, g, 1, pair[0]));
+            check("r13: C not aligned before its request", !aligned(c));
+            select(pair[1], c);
+            refresh(w);
+            SwingUtilities.invokeAndWait(alignButton(w)::doClick);
+            boolean started = g.standIn.awaitStarted(2, 30);
+            check("r13: B and C requested", started);
+            if (started) {
+                RoundTrip.structures.clearActiveStructures();
+                RoundTrip.structures.setActiveStructure(pair[0]);
+                NetworkFixture.close(c);
+                if (!g.standIn.awaitGone(2, 30)) {
+                    g.standIn.release(2, "run");
+                    g.standIn.awaitGone(2, 120);
+                }
+                waitForCharts();
+            }
+            flushScreen();
+            check("r13: a stopped alignment leaves A and B aligned", aligned(pair[0]) && aligned(pair[1]));
+            check("r13: and the removed C not aligned (" + aligned(c) + ")", !aligned(c));
+            // refused: a structure busy (a write step holds its lock) when Align is pressed
+            select(d, pair[0]);
+            refresh(w);
+            boolean dBefore = aligned(d);
+            RoundTrip.structures.lockStructureWrite(d);
+            try {
+                SwingUtilities.invokeAndWait(alignButton(w)::doClick);
+            } finally {
+                RoundTrip.structures.unlockStructureWrite(d);
+            }
+            flushScreen();
+            check("r13: a refused alignment leaves D as it was (" + dBefore + " | " + aligned(d) + ")", aligned(d) == dBefore);
+            check("r13: no Mustang started for the refused press", !g.standIn.awaitStarted(3, 5));
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(d);
+            NetworkFixture.close(pair[1]);
+            flushScreen();
+            check("r13: the removed B's state went with it (" + aligned(pair[1]) + ")", !aligned(pair[1]));
+            select(pair[0], d);
+            refresh(w);
+            check("r13: Align usable for the others", alignButton(w).isEnabled());
+        } finally {
+            detach(w);
+        }
+        g.finishState("r13");
+        finish("r13 the aligned state by the apply only", null);
+    }
+
+    /** Reopens the workspace as this class's c3 and c4 load one: the NMA controller listening to the workspace. */
+    private static boolean loadAsTheApplication(File cws, com.caversoft.structure.controller.StructureListener renderer)
+            throws Exception {
+        RoundTrip.isolate();
+        // after isolate, which drops the session's structure listeners: the renderer's, then the controller's
+        RoundTrip.structures.addStructureListener(renderer);
+        RoundTrip.structures.addStructureListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceStateListener(NetworkFixture.nma);
+        try {
+            java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                return loader.submit(() -> RoundTrip.workspace.load(cws)).get(300, TimeUnit.SECONDS);
+            } finally {
+                loader.shutdown();
+            }
+        } finally {
+            RoundTrip.structures.removeStructureListener(NetworkFixture.nma);
+            RoundTrip.structures.removeStructureListener(renderer);
+            RoundTrip.workspace.removeWorkspaceListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceStateListener(NetworkFixture.nma);
+        }
+    }
+
+    /**
+     * One save and reopen in the test home (T53 d, e): a pair with fluctuations (a save keeps the view flag only for a
+     * structure that has them), aligned or not, the view on or off. Returns what the reopen shows: transforms re-applied,
+     * each structure's aligned state, the view flag, and what the chart draws.
+     */
+    private String saveAndReopen(String tag, boolean align, boolean viewOn) throws Exception {
+        Structure[] pair = alignmentPair(tag);
+        for (Structure s : pair) {
+            NMAResult r = NetworkFixture.modes(s);
+            NetworkFixture.nma.computeFluctuationsSequentially(s, r);
+            NetworkFixture.nma.setFluctuationBooleanStructMap(s, true);
+        }
+        if (align) {
+            setStandIn(null);
+            settle(NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(pair)));
+            waitForCharts();
+        } else {
+            // a session without an alignment, as a fresh one: an earlier test's alignment of structures since removed
+            // stays in the controller and a save would store it (reported as a finding, apply 122)
+            Field wrapper = cz.caver.nma.NMAController.class.getDeclaredField("mustangWrapperMapByStructList");
+            wrapper.setAccessible(true);
+            wrapper.set(NetworkFixture.nma, null);
+            NetworkFixture.nma.getReturnAlignment().clear();
+        }
+        Map<String, String> before = new java.util.HashMap<>();
+        for (Structure s : pair) {
+            before.put(s.getName(), transforms(s));
+        }
+        NetworkFixture.nma.setIsStructuralAlignmentToggle(viewOn);
+        File cws = new File(RoundTrip.folder("apply122_align/" + tag), tag + ".cws");
+        // saved as this class saves its c3 and c4 workspace: the NMA controller listening to the workspace
+        RoundTrip.isolate();
+        RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
+        try {
+            assertTrue(tag + ": saved", RoundTrip.workspace.save(cws, true, true));
+        } finally {
+            RoundTrip.workspace.removeWorkspaceListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
+        }
+        for (Structure s : pair) {
+            NetworkFixture.close(s);
+        }
+        RoundTrip.clearSession();
+        int applied = lines("Applying reference-based alignment", null);
+        int nmaLoaded = lines("(NMA load part) completed successfully", null);
+        // the renderer makes a structure's renderable as it is added, as the application's does
+        com.caversoft.structure.controller.StructureListener renderer = new com.caversoft.structure.controller.StructureListener() {
+            @Override
+            public void structureAdded(com.caversoft.structure.controller.StructureEvent e) {
+                for (Structure s : RoundTrip.structures.getStructures()) {
+                    try {
+                        renderable(s);
+                    } catch (Exception ignored) {
+                        // none made: transforms read "none"
+                    }
+                }
+            }
+
+            @Override
+            public void structureRemoved(com.caversoft.structure.controller.StructureEvent e) {
+            }
+
+            @Override
+            public void structureChanged(com.caversoft.structure.controller.StructureEvent e) {
+            }
+        };
+        StringBuilder out = new StringBuilder();
+        try {
+            assertTrue(tag + ": reopened", loadAsTheApplication(cws, renderer));
+            long end = System.currentTimeMillis() + 180_000;
+            while (System.currentTimeMillis() < end && (RoundTrip.structures.getStructures().size() < 2
+                    || lines("(NMA load part) completed successfully", null) < nmaLoaded + 2
+                    || (align && lines("Applying reference-based alignment", null) == applied))) {
+                Thread.sleep(50);
+            }
+            waitForCharts();
+            flushScreen();
+            List<Structure> loaded = new ArrayList<>(RoundTrip.structures.getStructures());
+            boolean reapplied = true;
+            for (Structure s : loaded) {
+                reapplied &= before.get(s.getName()) != null && before.get(s.getName()).equals(transforms(s));
+                opened.add(s);
+            }
+            out.append("transforms ").append(align ? (reapplied ? "re-applied" : "NOT re-applied") : "as before")
+                    .append(", aligned");
+            for (Structure s : loaded) {
+                out.append(' ').append(aligned(s));
+            }
+            out.append(", view ").append(NetworkFixture.nma.isStructuralAlignmentToggle());
+            select(loaded.toArray(new Structure[0]));
+            out.append(", chart draws the aligned view ").append(drawsAlignedView());
+        } finally {
+            RoundTrip.structures.removeStructureListener(renderer);
+        }
+        return out.toString();
+    }
+
+    /**
+     * r14 (T53 d): the load by a real save and reopen. Saved aligned with the view on: re-applied, aligned, view on (as
+     * today). Saved aligned with the view off: re-applied, aligned, view off (today: not aligned). Saved without an
+     * alignment, the view on: not aligned, the view as saved.
+     */
+    @Test
+    public void r14AlignmentSavedAndReopened() throws Exception {
+        String on = saveAndReopen("aln_r14_on", true, true);
+        check("r14: saved aligned, view on: " + on, on.startsWith("transforms re-applied, aligned true true, view true"));
+        RoundTrip.clearSession();
+        String off = saveAndReopen("aln_r14_off", true, false);
+        check("r14: saved aligned, view off: " + off, off.startsWith("transforms re-applied, aligned true true, view false"));
+        RoundTrip.clearSession();
+        String none = saveAndReopen("aln_r14_none", false, true);
+        check("r14: saved without an alignment, view on: " + none, none.startsWith("transforms as before, aligned false false, view true"));
+        out.println("ALIGNREOPEN|" + on + " || " + off + " || " + none);
+        System.out.println("ALIGNREOPEN|" + on + " || " + off + " || " + none);
+        quiet();
+        finish("r14 an alignment saved and reopened", null);
+    }
+
+    /**
+     * r15 (T53 e): reopening the window keeps the view flag as the user set it (an aligned pair, the view off), and the
+     * aligned view is offered only when the shown structures are aligned; what the chart draws otherwise.
+     */
+    @Test
+    public void r15TheViewIsAPreference() throws Exception {
+        Structure[] pair = alignmentPair("aln_r15");
+        Structure c = third("aln_r15_c", 'A');
+        setStandIn(null);
+        settle(NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(pair)));
+        waitForCharts();
+        NetworkFixture.nma.setIsStructuralAlignmentToggle(false);
+        cz.caver.nma.gui.fluctuation.FluctuationTopComponent w = fluctuationWindow();
+        try {
+            Method componentOpened = cz.caver.nma.gui.fluctuation.FluctuationTopComponent.class.getDeclaredMethod("componentOpened");
+            componentOpened.setAccessible(true);
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    componentOpened.invoke(w);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            flushScreen();
+            check("r15: reopening the window keeps the view off (" + NetworkFixture.nma.isStructuralAlignmentToggle() + ")",
+                    !NetworkFixture.nma.isStructuralAlignmentToggle());
+            select(pair[0], pair[1]);
+            refresh(w);
+            check("r15: the aligned view offered for the aligned pair", viewToggle(w).isEnabled());
+            NetworkFixture.nma.setIsStructuralAlignmentToggle(true);
+            select(pair[0], c);
+            refresh(w);
+            boolean offered = viewToggle(w).isEnabled() && !viewToggle(w).isSelected();
+            boolean draws = drawsAlignedView();
+            out.println("ALIGNVIEW|A and C (C not aligned), the view on: toggle enabled " + viewToggle(w).isEnabled()
+                    + ", selected " + viewToggle(w).isSelected() + ", the chart draws the aligned view " + draws);
+            check("r15: with a structure not aligned shown, the chart does not draw the aligned view (" + draws + ")", !draws);
+            NetworkFixture.nma.setIsStructuralAlignmentToggle(false);
+            refresh(w);
+            check("r15: and the aligned view is not offered (" + viewToggle(w).isEnabled() + ")", !viewToggle(w).isEnabled());
+        } finally {
+            NetworkFixture.nma.setIsStructuralAlignmentToggle(false);
+            detach(w);
+        }
+        quiet();
+        finish("r15 the view is a preference", null);
+    }
+
+    /**
+     * r16 (T53 f): an aligned pair's fluctuations and the alignment's gap map, the aligned view's inputs, digested
+     * (compared across runs, tip against the change; r8 digests the transforms).
+     */
+    @Test
+    public void r16AlignedChartInputs() throws Exception {
+        Structure[] pair = alignmentPair("aln_r16");
+        for (Structure s : pair) {
+            NMAResult r = NetworkFixture.modes(s);
+            NetworkFixture.nma.computeFluctuationsSequentially(s, r);
+        }
+        setStandIn(null);
+        settle(NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(pair)));
+        waitForCharts();
+        StringBuilder b = new StringBuilder();
+        for (Structure s : pair) {
+            b.append(s.getName()).append(" gaps ").append(NetworkFixture.nma.getReturnAlignment().get(s)).append(" flucts");
+            Map<String, String> byMode = new java.util.TreeMap<>();
+            Map<NMA, Map<com.caversoft.structure.primary.Residue, Double>> flucts = NetworkFixture.nma.getFluctMapRawByMode(s);
+            for (Map.Entry<NMA, Map<com.caversoft.structure.primary.Residue, Double>> e
+                    : (flucts == null ? new java.util.HashMap<NMA, Map<com.caversoft.structure.primary.Residue, Double>>() : flucts).entrySet()) {
+                Map<String, String> byResidue = new java.util.TreeMap<>();
+                for (Map.Entry<com.caversoft.structure.primary.Residue, Double> v : e.getValue().entrySet()) {
+                    com.caversoft.structure.primary.Residue r = v.getKey();
+                    byResidue.put(String.format("%s%06d", r.getChain() == null ? "" : r.getChain().getIdentifier(), r.getSequenceNumber()),
+                            Long.toHexString(Double.doubleToLongBits(v.getValue())));
+                }
+                byMode.put(String.format("%05d", e.getKey().getNumber()), byResidue.toString());
+            }
+            b.append(byMode).append('\n');
+        }
+        String d = digestText(b.toString());
+        out.println("ALIGNFLUCT|r16 " + d);
+        System.out.println("ALIGNFLUCT|r16 " + d);
+        check("r16: both structures in the alignment's map", NetworkFixture.nma.getReturnAlignment().containsKey(pair[0])
+                && NetworkFixture.nma.getReturnAlignment().containsKey(pair[1]));
+        quiet();
+        finish("r16 the aligned chart's inputs", null);
+    }
+
     /** r8 (h): one real alignment of the pair, to its end: the applied transforms, digested (compared across runs). */
     @Test
     public void r8AlignmentRegression() throws Exception {
@@ -2039,7 +2482,7 @@ public class ChartStopTest {
     public void r9AlignToggleAfterAStop() throws Exception {
         Structure[] pair = alignmentPair("aln_r9");
         Aligned g = new Aligned("r9", pair);
-        boolean before = NetworkFixture.nma.isAlignStructuresToggleButtonState();
+        boolean before = aligned(pair[0]) || aligned(pair[1]);
         java.util.concurrent.atomic.AtomicReference<cz.caver.nma.gui.fluctuation.FluctuationTopComponent> window
                 = new java.util.concurrent.atomic.AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> window.set(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent()));
@@ -2053,12 +2496,11 @@ public class ChartStopTest {
             NetworkFixture.close(pair[1]);
             g.stoppedChecks("r9", 1);
             flushScreen();
-            boolean state = NetworkFixture.nma.isAlignStructuresToggleButtonState();
+            boolean state = aligned(pair[0]) || aligned(pair[1]);
             boolean shown = ((javax.swing.JToggleButton) field(window.get(), "structuralAlignmentToggleButton")).isSelected();
-            check("r9: the controller's Align state is as before the press (" + before + " | " + state + ")", state == before);
-            check("r9: the window's Align toggle shows it (" + shown + ")", shown == before);
+            check("r9: the structures' aligned state is as before the press (" + before + " | " + state + ")", state == before);
+            check("r9: the window's toggle shows the view as set (" + shown + ")", shown == NetworkFixture.nma.isStructuralAlignmentToggle());
         } finally {
-            NetworkFixture.nma.setAlignStructuresToggleButtonState(before);
             detach(window.get());
         }
         g.finishState("r9");

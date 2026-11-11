@@ -156,7 +156,7 @@ public class FluctuationTopComponentSliderWriteTest {
             locks.put(s, new ReentrantReadWriteLock());
         }
         NMAController controller = FluctuationTopComponentFixture.controller;
-        boolean state = controller.isAlignStructuresToggleButtonState();
+        boolean state = controller.isAligned(busy);
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Thread step = new Thread(() -> {
@@ -189,14 +189,13 @@ public class FluctuationTopComponentSliderWriteTest {
                 }
             });
             noWait = answered.await(5, TimeUnit.SECONDS);
-            stateWhileBusy = controller.isAlignStructuresToggleButtonState();
+            stateWhileBusy = controller.isAligned(busy);
         } finally {
             release.countDown();
             step.join(60_000);
         }
         assertTrue("the screen thread answered once the step ended", answered.await(300, TimeUnit.SECONDS));
         FluctuationTopComponentFixture.flush();
-        controller.setAlignStructuresToggleButtonState(state);
         for (Structure s : both) {
             locks.remove(s);
         }

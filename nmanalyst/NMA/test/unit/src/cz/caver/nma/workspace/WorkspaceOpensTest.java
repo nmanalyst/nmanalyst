@@ -285,6 +285,15 @@ public class WorkspaceOpensTest {
             System.out.println("WorkspaceOpensTest: " + source.getName() + " opened: " + s.getName() + ", "
                     + s.getAtomCount() + " atoms, NMA result loaded; " + errors + " known error lines; dialogs " + DIALOGS
                     + "; records no build: " + (count("The workspace records no build") - noBuildBefore));
+            // the Align control's two flags after the load (apply 122, T53): each structure's aligned state, the view
+            String alignedState;
+            try {
+                alignedState = String.valueOf(NMAController.class.getMethod("isAligned", Structure.class).invoke(NetworkFixture.nma, s));
+            } catch (NoSuchMethodException tip) {
+                alignedState = String.valueOf(NMAController.class.getMethod("isAlignStructuresToggleButtonState").invoke(NetworkFixture.nma));
+            }
+            System.out.println("ALIGNFLAGS|" + source.getName() + ": aligned " + alignedState + ", view "
+                    + NetworkFixture.nma.isStructuralAlignmentToggle());
             if (then != null) {
                 then.check(s, from);
             }
