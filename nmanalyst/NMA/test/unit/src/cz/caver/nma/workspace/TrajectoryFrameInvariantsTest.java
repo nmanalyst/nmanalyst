@@ -445,6 +445,30 @@ public class TrajectoryFrameInvariantsTest {
         assertEquals("atoms of the merged residue that left it, its second CA among them", 0, stretched);
     }
 
+    /**
+     * Stage C item 11 (apply 97 B2-2): in the frames the Suggest ranking and the SNMV read (localCompSnapshotRebuildSC),
+     * the merged residue moves as one too: its second CA, no node, with the rest of it (it stayed at its initial place).
+     */
+    @Test
+    public void theMergedResidueMovesAsOneInTheRankingFrames() throws Exception {
+        NetworkFixture.Prepared p = insertion();
+        Residue merged = p.structure.getChain("A").getResidue("99");
+        List<Atom> atoms = new ArrayList<>(merged.getAtoms());
+        Map<Atom, Vector3f> frame = p.trajectory.localCompSnapshotRebuildSC(p.nodes,
+                new ArrayList<>(Arrays.asList(NetworkFixture.mode(p.result, 7))), new ArrayList<>(Arrays.asList(25f)));
+        Atom first = merged.getAlphaCarbon();
+        assertTrue("the first CA moved", distance(frame.get(first), first.getPosition(0)) > 0.01f);
+        Atom n = atoms.stream().filter(a -> a.getName().equals("N")).findFirst().get();
+        int stretched = 0;
+        for (Atom a : atoms) {
+            if (a != first && frame.containsKey(a)
+                    && Math.abs(distance(frame.get(a), frame.get(n)) - distance(a.getPosition(0), n.getPosition(0))) > 0.01f) {
+                stretched++;
+            }
+        }
+        assertEquals("atoms of the merged residue that left it, its second CA among them", 0, stretched);
+    }
+
     // ---------------------------------------------------------------- 7, map and list agree, on the application's own path
 
     private static void assertMapAndListAgree(NetworkFixture.Prepared p) throws Exception {

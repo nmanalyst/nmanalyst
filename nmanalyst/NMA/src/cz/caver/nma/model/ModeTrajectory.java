@@ -2440,6 +2440,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                                 firstSCAtom = false;
                             }
                         }
+                    } else if (atRes != atom && nmaController.getAtomIsAlternateLocationMatching(atRes)) {
+                        // a Cα of the residue that is not its node (a merged residue's second Cα): it moves with its
+                        // residue, as the trajectory's rebuild moves it (B2-2, stage C item 11)
+                        Vector3f origPos = atRes.getPosition(initialSnapId);
+                        if (origPos != null) {
+                            resultVecMap.put(atRes, alignment.transform(origPos.x, origPos.y, origPos.z));
+                        }
                     } else if (nmaController.getAtomIsAlternateLocationMatching(atRes)) {
                         // Cα atom: use directly from pre-computed displaced positions
                         Vector3f dispPos = allCalphaDisplacedPositions.get(atRes);

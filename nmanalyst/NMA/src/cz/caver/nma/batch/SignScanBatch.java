@@ -2135,8 +2135,9 @@ public final class SignScanBatch {
      * One combination's folder, whole or not at all (B2g): its files are written into a temporary folder beside it
      * ("." + label + ".partial", inside the batch's own root), which becomes the folder when every file is in. A stop
      * or a short export removes the temporary folder and its files, so no folder under a combination's name ever holds
-     * part of its set. A folder of that name already there (a batch run again into the same root) takes the new files
-     * in place of its own, as the export wrote over them before.
+     * part of its set. A folder of that name already there (a batch run again into the same root) is replaced whole by
+     * renames (B2-2): set aside as "." + label + ".old", the new one moved in, the old one removed; a stop between the
+     * renames moves the old one back, whole.
      *
      * @return the files written, as exportSnapshots counts them; the folder exists only when they are all there
      */
@@ -2159,12 +2160,22 @@ public final class SignScanBatch {
             if (!dir.exists()) {
                 java.nio.file.Files.move(temp.toPath(), dir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             } else {
-                File[] files = temp.listFiles();
-                for (File f : files == null ? new File[0] : files) {
-                    java.nio.file.Files.move(f.toPath(), new File(dir, f.getName()).toPath(),
-                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                File old = new File(batchRoot, "." + label + ".old");
+                removeAside(old);
+                java.nio.file.Files.move(dir.toPath(), old.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                try {
+                    if (run != null) {
+                        // between the renames: a test may hold the batch here; a stop puts the old folder back whole
+                        SafePoints.pass("batch.replace", structure.getName());
+                        run.stopIfStopped();
+                    }
+                    java.nio.file.Files.move(temp.toPath(), dir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (RuntimeException | java.io.IOException notIn) {
+                    java.nio.file.Files.move(old.toPath(), dir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    removeTemporary(temp);
+                    throw notIn;
                 }
-                removeTemporary(temp);
+                removeAside(old);
             }
         } catch (java.io.IOException ex) {
             LOG.log(Level.WARNING, "SIGNSCAN: cannot move the whole folder into place: " + dir, ex);
@@ -2172,6 +2183,22 @@ public final class SignScanBatch {
             return -1;
         }
         return written;
+    }
+
+    /** A folder of the batch's own set aside by a replace, with the files in it (nothing else is ever removed). */
+    private static void removeAside(File old) {
+        if (!old.isDirectory() || !old.getName().endsWith(".old") || !old.getName().startsWith(".")) {
+            return;
+        }
+        File[] files = old.listFiles();
+        for (File f : files == null ? new File[0] : files) {
+            if (f.isFile() && !f.delete()) {
+                LOG.warning("SIGNSCAN: cannot remove " + f);
+            }
+        }
+        if (!old.delete()) {
+            LOG.warning("SIGNSCAN: cannot remove the folder set aside " + old);
+        }
     }
 
     /** A temporary folder of the batch's own, with the files in it (nothing else is ever removed). */

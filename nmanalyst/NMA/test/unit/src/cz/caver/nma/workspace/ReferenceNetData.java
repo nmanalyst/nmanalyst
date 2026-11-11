@@ -366,7 +366,11 @@ final class ReferenceNetData {
         return "amd64".equals(arch) ? "x86_64" : arch;
     }
 
-    /** Writes the values of this JVM's architecture, keeping the other's. Arguments: the output file (default the data file), "routeA" to key them as such. */
+    /**
+     * Writes this JVM's values, one ".any" key per item (after Route A every architecture computes the same bits), the
+     * item's per-architecture and plain keys dropped; other items' keys kept. Argument: the output file (default the
+     * data file).
+     */
     public static void main(String[] args) throws Exception {
         Class.forName(cz.caver.nma.SuiteBootstrapTest.class.getName());
         NetworkFixture.install();
@@ -387,7 +391,9 @@ final class ReferenceNetData {
             Structure s = NetworkFixture.open((File) st[1], (String) st[0]);
             for (Map.Entry<String, String> e : compute(s, (Boolean) st[2]).entrySet()) {
                 String key = st[0] + "." + e.getKey();
-                all.put(BY_ARCHITECTURE.contains(e.getKey()) ? key + "." + arch : key, e.getValue());
+                all.keySet().removeIf(k -> k.equals(key) || k.equals(key + ".any") || k.equals(key + "." + arch)
+                        || k.equals(key + ".x86_64") || k.equals(key + ".aarch64"));
+                all.put(key + ".any", e.getValue());
             }
             NetworkFixture.close(s);
         }

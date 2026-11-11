@@ -1957,6 +1957,58 @@ public class ChartStopTest {
         finish("r7 alignment, an input changed", null);
     }
 
+    /**
+     * r10 (B2-2, B2g's F2): the second structure's alignment file changed while the apply waits for the structures'
+     * locks (a write step holds one): checked again once the locks are held, nothing is applied and one line says why.
+     */
+    @Test
+    public void r10AlignmentInputChangedDuringTheLockWait() throws Exception {
+        Structure[] pair = alignmentPair("aln_r10");
+        File other = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r10_b2", 'B');
+        List<File> sources = new ArrayList<>(pair[1].getSources());
+        sources.add(other);
+        pair[1].setSources(sources);
+        @SuppressWarnings("unchecked")
+        Map<Structure, Integer> frames = (Map<Structure, Integer>) field(NetworkFixture.nma, "activeInitialStructureSnapshotIdMapByStruct");
+        frames.put(pair[1], 0);
+        String why = "was not applied: a structure's file changed during the run";
+        int whyBefore = lines(why, null);
+        Aligned g = new Aligned("r10", pair);
+        g.request(pair);
+        boolean waited;
+        RoundTrip.structures.lockStructureWrite(pair[1]);
+        try {
+            g.standIn.release(1, "run");
+            waitUntil(() -> inMethod("lockStructuresForApply"), 300);
+            waited = inMethod("lockStructuresForApply");
+            frames.put(pair[1], 1);
+        } finally {
+            RoundTrip.structures.unlockStructureWrite(pair[1]);
+        }
+        check("r10: the apply waited for the locks", waited);
+        settle(g.promise);
+        g.awaitEnded(1);
+        waitForCharts();
+        check("r10: nothing applied to the first structure", g.before.get(pair[0]).equals(transforms(pair[0])));
+        check("r10: nothing applied to the second", g.before.get(pair[1]).equals(transforms(pair[1])));
+        int n = lines(why, null) - whyBefore;
+        check("r10: one line saying why (" + n + ")", n == 1);
+        g.finishState("r10");
+        finish("r10 alignment, an input changed during the wait for its locks", null);
+    }
+
+    /** True while a thread is inside a method of that name. */
+    private static boolean inMethod(String method) {
+        for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+            for (StackTraceElement e : stack) {
+                if (e.getMethodName().equals(method)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** r8 (h): one real alignment of the pair, to its end: the applied transforms, digested (compared across runs). */
     @Test
     public void r8AlignmentRegression() throws Exception {
@@ -2548,6 +2600,101 @@ public class ChartStopTest {
             throw failed.get();
         }
         return ((javax.swing.JButton) field(panel, "computeTrajectoryJButton")).isEnabled();
+    }
+
+    /**
+     * s8 (B2-2): a batch run again into the same root replaces each combination's folder whole, by renames (the old one
+     * set aside, the new one in, the old one removed), never file by file: no file of the old folder is left in it, and
+     * nothing set aside stays; a stop between the renames leaves the old folder whole under its name.
+     */
+    @Test
+    public void s8ABatchReplacesAFolderWhole() throws Exception {
+        Prepared p = prepare("batch_s8");
+        batchReady(p);
+        Batch first = new Batch("s8", p).start(null);
+        check("the first batch ended", first.end());
+        waitForCharts();
+        List<File> folders = first.combinationFolders();
+        check("four folders " + first.folders(), folders.size() == 4 && first.partFolders() == 0);
+        for (File f : folders) {
+            java.nio.file.Files.write(new File(f, "old.marker").toPath(), "the old folder".getBytes(StandardCharsets.UTF_8));
+        }
+        Batch again = new Batch("s8", p).start(null);
+        check("the second batch ended", again.end());
+        waitForCharts();
+        int markers = 0;
+        for (File f : folders) {
+            markers += new File(f, "old.marker").exists() ? 1 : 0;
+        }
+        check("each folder replaced whole: no file of the old one left (" + markers + " of 4 kept one)", markers == 0);
+        check("nothing set aside or partial left " + aside(again.root) + " " + again.folders(),
+                aside(again.root).isEmpty() && again.partFolders() == 0);
+
+        List<String> old = new ArrayList<>();
+        for (File f : folders) {
+            java.nio.file.Files.write(new File(f, "old.marker").toPath(), "the old folder".getBytes(StandardCharsets.UTF_8));
+            old.add(folderDigest(f));
+        }
+        SafePoints.Hold between = heldAt("batch.replace", p.structure.getName());
+        Batch stopped = new Batch("s8", p).start(null);
+        boolean reached = false;
+        while (!reached && !stopped.task.isFinished()) {
+            reached = between.awaitReached(1);
+        }
+        check("the batch reached a folder's replace", reached);
+        stopped.run.cancel();
+        between.release();
+        check("the stopped batch ended", stopped.end());
+        waitForCharts();
+        List<String> now = new ArrayList<>();
+        for (File f : folders) {
+            now.add(folderDigest(f));
+        }
+        check("every old folder whole under its name (" + old + " | " + now + ")", old.equals(now));
+        // the old folders hold the marker as well (18 files): no temporary folder is what is counted here
+        long temporary = stopped.combinationFolders().stream().filter(f -> f.getName().endsWith(".partial")).count();
+        check("nothing set aside or temporary left " + aside(stopped.root) + " " + stopped.folders(),
+                aside(stopped.root).isEmpty() && temporary == 0);
+        quiet();
+        finish("s8 a batch replaces a folder whole", null);
+    }
+
+    /** The folders under the root set aside by a replace (named "." + label + ".old"). */
+    private static List<File> aside(File root) {
+        List<File> found = new ArrayList<>();
+        java.util.Deque<File> todo = new java.util.ArrayDeque<>();
+        todo.add(root);
+        while (!todo.isEmpty()) {
+            File[] kids = todo.poll().listFiles();
+            for (File f : kids == null ? new File[0] : kids) {
+                if (f.isDirectory() && f.getName().endsWith(".old")) {
+                    found.add(f);
+                } else if (f.isDirectory()) {
+                    todo.add(f);
+                }
+            }
+        }
+        return found;
+    }
+
+    /** A folder's files, names and bytes: their count and a digest. */
+    private static String folderDigest(File folder) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        File[] files = folder.listFiles();
+        List<File> sorted = new ArrayList<>(Arrays.asList(files == null ? new File[0] : files));
+        Collections.sort(sorted);
+        for (File f : sorted) {
+            md.update(f.getName().getBytes(StandardCharsets.UTF_8));
+            if (f.isFile()) {
+                md.update(java.nio.file.Files.readAllBytes(f.toPath()));
+            }
+        }
+        StringBuilder hex = new StringBuilder(sorted.size() + " files ");
+        byte[] d = md.digest();
+        for (int i = 0; i < 6; i++) {
+            hex.append(String.format("%02x", d[i]));
+        }
+        return hex.toString();
     }
 
     /** What a stopped batch must show: its worker ended, one stop line, no end line, folders whole, no work left. */

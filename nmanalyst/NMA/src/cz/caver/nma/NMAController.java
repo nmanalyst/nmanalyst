@@ -25402,6 +25402,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
         try {
+        if (run != null && !alignmentFiles(inputStructList).equals(run.files)) {
+            // checked again under the locks: a file may have changed while the apply waited for them (B2-2)
+            ReasonLog.info("The alignment of " + inputStructList.stream().map(Structure::getName)
+                    .collect(Collectors.joining(", ")) + " was not applied: a structure's file changed during the run.");
+            return returnAlignment;
+        }
         // a test may hold the alignment here, before it is applied
         SafePoints.pass("alignment.apply", inputStructList.get(0).getName());
 
