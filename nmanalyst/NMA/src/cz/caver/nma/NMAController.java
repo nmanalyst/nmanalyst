@@ -21181,7 +21181,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         double rConstAB = (8.6 * 100000) * r - (2.39 * 100000);
                         ks[i][j] = rConstAB;
                     } else {
-                        double rConstC = (1.28 * 100) * Math.pow(r, -6);
+                        // StrictMath, not Math: its result is defined bit for bit, so every platform gets the same
+                        // constants and so the same modes and signs. Math.pow differed from it in the last bit for
+                        // about 10 % of these arguments on x86_64, which flipped 135 of outp's modes (check 96)
+                        double rConstC = (1.28 * 100) * StrictMath.pow(r, -6);
                         ks[i][j] = rConstC;
                     }
                     ks[j][i] = ks[i][j];
@@ -21196,7 +21199,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         double rConstAB = (8.6 * 100000) * r - (2.39 * 100000);
                         ks[i][j] = rConstAB;
                     } else {
-                        double rConstC = (1.28 * 100) * Math.pow(r, -6);
+                        // StrictMath, not Math: its result is defined bit for bit, so every platform gets the same
+                        // constants and so the same modes and signs. Math.pow differed from it in the last bit for
+                        // about 10 % of these arguments on x86_64, which flipped 135 of outp's modes (check 96)
+                        double rConstC = (1.28 * 100) * StrictMath.pow(r, -6);
                         ks[i][j] = rConstC;
                     }
                     ks[j][i] = ks[i][j];
