@@ -2777,6 +2777,287 @@ public class ChartStopTest {
         return rows.size() + " rows " + hex;
     }
 
+    // ---------------------------------------------------------------- t, new normal modes (T51, apply 97 B2-2)
+
+    /**
+     * Turns a mode the other way, in place: its vector (shared with its atom maps) and, when already computed, its
+     * mass-weighted copy (other objects); the structure's modes then differ from what a recompute gives.
+     */
+    private static void negate(NMA mode) {
+        for (javax.vecmath.Vector3f v : mode.getModeArrayList()) {
+            v.negate();
+        }
+        for (javax.vecmath.Vector3f v : mode.getVibrationalArrayList()) {
+            v.negate();
+        }
+    }
+
+    /**
+     * New modes for the structure through the application's own Compute path (computeNormalModesAsync), to their
+     * publication and the callback after it; the prepared structure's result is the new one, as the windows read it.
+     */
+    private static NMAResult recompute(Prepared p) throws Exception {
+        java.util.concurrent.CompletableFuture<NMAResult> published = new java.util.concurrent.CompletableFuture<>();
+        Promise<?> computing = NetworkFixture.nma.computeNormalModesAsync(p.structure, published::complete);
+        assertNotNull("the modes computation started", computing);
+        try {
+            computing.get(300, TimeUnit.SECONDS);
+        } catch (Exception failed) {
+            throw new AssertionError("the modes computation did not end with modes", failed);
+        }
+        NMAResult result = published.get(60, TimeUnit.SECONDS);
+        // not waitForCharts: a test may hold a chart worker across the recompute
+        flushScreen();
+        p.result = result;
+        return result;
+    }
+
+    /** The structure's frames, every amino-acid atom in every frame, bit for bit: the frame count and a digest. */
+    private static String frames(Structure s) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        int count = s.getSnapshotCount();
+        for (com.caversoft.structure.primary.Atom a : s.getAtoms()) {
+            if (a.getResidue() == null || !a.getResidue().isAminoAcid()) {
+                continue;
+            }
+            for (int i = 0; i < count; i++) {
+                javax.vecmath.Vector3f v = a.getPosition(i);
+                for (float x : v == null ? new float[]{Float.NaN} : new float[]{v.x, v.y, v.z}) {
+                    int b = Float.floatToIntBits(x);
+                    md.update(new byte[]{(byte) (b >>> 24), (byte) (b >>> 16), (byte) (b >>> 8), (byte) b});
+                }
+            }
+        }
+        StringBuilder hex = new StringBuilder(count + " frames ");
+        for (byte x : md.digest()) {
+            hex.append(String.format("%02x", x));
+        }
+        return hex.substring(0, Math.min(hex.length(), 32 + String.valueOf(count).length() + 8));
+    }
+
+    /** True when every mode of the combination is one of the result's own objects. */
+    private static boolean ofResult(NMACombination combination, NMAResult result) {
+        for (NMA m : combination.getNmaSet()) {
+            boolean found = false;
+            for (NMA n : result.getNMAs().getNMAList()) {
+                found |= n == m;
+            }
+            if (!found) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<NMADataItem> itemsOf(IDataset<?> d) {
+        List<NMADataItem> items = new ArrayList<>();
+        if (d != null) {
+            for (Object o : d.getDataItems()) {
+                items.add((NMADataItem) o);
+            }
+        }
+        return items;
+    }
+
+    private static Object shownTrajectory(Structure s) throws Exception {
+        return ((Map<?, ?>) field(NetworkFixture.nma, "shownTrajectoryByStruct")).get(s);
+    }
+
+    /**
+     * t1 (T51 a, b): after new modes are published, the combination holds the new result's mode objects; an SNMV and a
+     * CNMV with the keys they had before are computed anew, not served from the cache; and that CNMV equals, bit for
+     * bit, the same request on a structure that only ever had the new modes.
+     */
+    @Test
+    public void t1TheCombinationAndTheChartsFollowNewModes() throws Exception {
+        Prepared p = prepare("rc_t1");
+        negate(NetworkFixture.mode(p.result, 8));
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        IDataset<?> snmvBefore = cachedAt(p.structure, false, SNMV_AMPLITUDE);
+        settle(cnmv(p, p.tunnel));
+        IDataset<?> cnmvBefore = cachedAt(p.structure, true, CNMV_AMPLITUDE);
+        check("both charts cached before the recompute", snmvBefore != null && cnmvBefore != null);
+        NMAResult fresh = recompute(p);
+        NMACombination combination = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        check("the combination holds the new result's mode objects", combination != null && ofResult(combination, fresh));
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        settle(cnmv(p, p.tunnel));
+        waitForCharts();
+        IDataset<?> snmvAfter = cachedAt(p.structure, false, SNMV_AMPLITUDE);
+        IDataset<?> cnmvAfter = cachedAt(p.structure, true, CNMV_AMPLITUDE);
+        check("the SNMV computed anew, not served from the cache", snmvAfter != null && snmvAfter != snmvBefore);
+        check("the CNMV computed anew, not served from the cache", cnmvAfter != null && cnmvAfter != cnmvBefore);
+        String after = fingerprint(itemsOf(cnmvAfter));
+        List<Float> phases = new ArrayList<>(combination.getPhases());
+        Prepared q = prepare("rc_t1_only_new");
+        if (!phases.isEmpty()) {
+            NetworkFixture.nma.getActiveCombinationByStruct(q.structure).setPhases(phases);
+        }
+        settle(cnmv(q, q.tunnel));
+        String only = fingerprint(itemsOf(cachedAt(q.structure, true, CNMV_AMPLITUDE)));
+        check("the CNMV equals the same request on a structure that only had the new modes, phases " + phases + " ("
+                + after + " | " + only + ")", after.equals(only));
+        quiet();
+        finish("t1 the combination and the charts follow new modes", null);
+    }
+
+    /**
+     * t2 (T51 c): what the old modes gave is neither shown nor kept: the shown SNMV and CNMV charts and their records,
+     * the gate table, the trajectory record and its label, the selected column; one line names the structure and
+     * what was dropped.
+     */
+    @Test
+    public void t2WhatTheOldModesGaveIsDropped() throws Exception {
+        Prepared p = prepare("rc_t2");
+        trajectory(p);
+        negate(NetworkFixture.mode(p.result, 8));
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        settle(cnmv(p, p.tunnel));
+        waitForCharts();
+        NetworkFixture.nma.setGateScanTableByStruct(p.structure, new GateScanTable(new cz.caver.nma.StorableGateScanProvenance(),
+                new ArrayList<>()));
+        columnSelected(p);
+        conformer(p);
+        columnSelected(p);
+        flushScreen();
+        check("before: the SNMV and CNMV charts shown", shown(p.structure, false) != null && shown(p.structure, true) != null);
+        check("before: their records", record(p.structure, p.tunnel, false) != null && record(p.structure, p.tunnel, true) != null);
+        check("before: a gate table", NetworkFixture.nma.getGateScanTableByStruct(p.structure) != null);
+        check("before: a trajectory record and label", shownTrajectory(p.structure) != null
+                && NetworkFixture.nma.getActiveTrajectoryModes(p.structure) != null);
+        check("before: a selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) != null);
+        int drops = lines("New normal modes of " + p.structure.getName() + ": dropped", null);
+        recompute(p);
+        waitForCharts();
+        flushScreen();
+        check("no SNMV chart of the structure shown: " + shown(p.structure, false), shown(p.structure, false) == null);
+        check("no CNMV chart of the structure shown: " + shown(p.structure, true), shown(p.structure, true) == null);
+        check("no SNMV record", record(p.structure, p.tunnel, false) == null);
+        check("no CNMV record", record(p.structure, p.tunnel, true) == null);
+        check("nothing cached", cachedAt(p.structure, false, SNMV_AMPLITUDE) == null && cachedAt(p.structure, true, CNMV_AMPLITUDE) == null);
+        check("no gate table", NetworkFixture.nma.getGateScanTableByStruct(p.structure) == null);
+        check("no trajectory record", shownTrajectory(p.structure) == null);
+        check("no trajectory label (" + NetworkFixture.nma.getActiveTrajectoryModes(p.structure) + ")",
+                NetworkFixture.nma.getActiveTrajectoryModes(p.structure) == null);
+        check("no selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) == null);
+        int n = lines("New normal modes of " + p.structure.getName() + ": dropped", null) - drops;
+        check("one line naming the structure and what was dropped (" + n + "): "
+                + RoundTrip.linesWith("New normal modes of " + p.structure.getName()).trim(), n == 1);
+        quiet();
+        finish("t2 what the old modes gave is dropped", null);
+    }
+
+    /** t3 (T51 f): modes computed again equal bit for bit keep everything, and no drop is said. Guards the choice. */
+    @Test
+    public void t3ModesEqualBitForBitKeepEverything() throws Exception {
+        Prepared p = prepare("rc_t3");
+        settle(cnmv(p, p.tunnel));
+        waitForCharts();
+        IDataset<?> cnmvBefore = cachedAt(p.structure, true, CNMV_AMPLITUDE);
+        Object recordBefore = record(p.structure, p.tunnel, true);
+        int drops = lines("New normal modes of " + p.structure.getName() + ": dropped", null);
+        NMAResult fresh = recompute(p);
+        waitForCharts();
+        check("the CNMV chart still shown", shown(p.structure, true) != null);
+        check("its record kept", recordBefore != null && record(p.structure, p.tunnel, true) == recordBefore);
+        check("the cached CNMV kept", cnmvBefore != null && cachedAt(p.structure, true, CNMV_AMPLITUDE) == cnmvBefore);
+        check("the combination holds the new result's mode objects",
+                ofResult(NetworkFixture.nma.getActiveCombinationByStruct(p.structure), fresh));
+        check("no drop said", lines("New normal modes of " + p.structure.getName() + ": dropped", null) == drops);
+        quiet();
+        finish("t3 modes equal bit for bit keep everything", null);
+    }
+
+    /**
+     * t4 (T51 d): a mode that only turned (its new vector opposite to the old one) has its phase turned too, so the
+     * combination's trajectory after the recompute has the frames it had before, bit for bit; the label shows the new
+     * signed numbers and one line gives the old and the new name. A mode changed otherwise keeps its phase, and the
+     * line says which.
+     */
+    @Test
+    public void t4TheCombinationsSignsFollowTheModes() throws Exception {
+        Prepared p = prepare("rc_t4");
+        trajectory(p);
+        negate(NetworkFixture.mode(p.result, 8));
+        NetworkFixture.nma.getActiveCombinationByStruct(p.structure).setPhases(new ArrayList<>(Arrays.asList(1f, -1f, 1f, -1f, 1f, -1f)));
+        conformer(p);
+        String before = frames(p.structure);
+        String labelBefore = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        String follows = "The combination of " + p.structure.getName() + " follows its new normal modes";
+        int names = lines(follows, null);
+        recompute(p);
+        NMACombination after = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        check("the phase of mode 8 turned with it (" + after.getPhases() + ")",
+                new ArrayList<>(Arrays.asList(1f, 1f, 1f, -1f, 1f, -1f)).equals(after.getPhases()));
+        conformer(p);
+        String again = frames(p.structure);
+        String label = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        check("the trajectory has the frames it had before, bit for bit (" + before + " | " + again + ")", before.equals(again));
+        check("the label shows the new signed numbers (" + labelBefore + " | " + label + ")", "7,8,9,-10,11,-12".equals(label));
+        String line = RoundTrip.linesWith(follows).trim();
+        check("one line with the old and the new name: " + line, lines(follows, null) - names == 1
+                && line.contains("[7, -8, 9, -10, 11, -12] is now [7, 8, 9, -10, 11, -12]") && line.contains("[8] turned"));
+
+        // a mode changed otherwise (another mode's vector, not only turned) keeps its phase, and the line says which
+        Prepared q = prepare("rc_t4_other");
+        NMA ten = NetworkFixture.mode(q.result, 10);
+        List<javax.vecmath.Vector3f> thirteen = NetworkFixture.mode(q.result, 13).getModeArrayList();
+        for (int i = 0; i < ten.getModeArrayList().size(); i++) {
+            ten.getModeArrayList().get(i).set(thirteen.get(i));
+        }
+        NetworkFixture.nma.getActiveCombinationByStruct(q.structure).setPhases(new ArrayList<>(Arrays.asList(1f, -1f, 1f, -1f, 1f, -1f)));
+        String otherFollows = "The combination of " + q.structure.getName() + " follows its new normal modes";
+        recompute(q);
+        List<Float> kept = NetworkFixture.nma.getActiveCombinationByStruct(q.structure).getPhases();
+        check("the phase of mode 10, changed otherwise, kept (" + kept + ")",
+                new ArrayList<>(Arrays.asList(1f, -1f, 1f, -1f, 1f, -1f)).equals(kept));
+        String otherLine = RoundTrip.linesWith(otherFollows).trim();
+        check("the line says mode 10 changed otherwise: " + otherLine, otherLine.contains("[10] changed otherwise"));
+        quiet();
+        finish("t4 the combination's signs follow the modes", null);
+    }
+
+    /** t5 (T51 e): an SNMV of the structure running when its new modes are published stops and shows nothing. */
+    @Test
+    public void t5AnSnmvRunningWhenNewModesArePublished() throws Exception {
+        Prepared p = prepare("rc_t5");
+        negate(NetworkFixture.mode(p.result, 8));
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> recompute(p));
+        held.release();
+        stoppedChecks(p, r, false);
+        finish("t5 an SNMV running when new modes are published", r);
+    }
+
+    /** t6 (T51 e): the conformer's trajectory of the structure, running when its new modes are published, stops. */
+    @Test
+    public void t6ATrajectoryRunningWhenNewModesArePublished() throws Exception {
+        Prepared p = prepare("rc_t6");
+        trajectory(p);
+        negate(NetworkFixture.mode(p.result, 8));
+        String before = frames(p.structure);
+        int stops = StopWorkTest.stopLines(p.structure.getName(), "trajectory");
+        int ends = lines("Chart-based computation runnable finished", null);
+        SafePoints.Hold held = heldAt("chart.before-apply", p.structure.getName());
+        assertNotNull("the conformer request started", NetworkFixture.nma.computeCombineTrajFromChart());
+        assertTrue("the conformer reached its apply", held.awaitReached(300));
+        recompute(p);
+        held.release();
+        waitUntil(() -> lines("Chart-based computation runnable finished", null) > ends, 300);
+        waitForCharts();
+        flushScreen();
+        int n = StopWorkTest.stopLines(p.structure.getName(), "trajectory") - stops;
+        check("one stop line \"Stopped trajectory of " + p.structure.getName() + "\" (" + n + ")", n == 1);
+        check("its frames not shown (" + before + " | " + frames(p.structure) + ")", before.equals(frames(p.structure)));
+        check("no trajectory label (" + NetworkFixture.nma.getActiveTrajectoryModes(p.structure) + ")",
+                NetworkFixture.nma.getActiveTrajectoryModes(p.structure) == null);
+        check("no trajectory record", shownTrajectory(p.structure) == null);
+        quiet();
+        finish("t6 a trajectory running when new modes are published", null);
+    }
+
     // ---------------------------------------------------------------- the fixture
 
     /** A structure with its modes, the case study's tunnel active, its modes 7 to 12 combined, the structure selected. */

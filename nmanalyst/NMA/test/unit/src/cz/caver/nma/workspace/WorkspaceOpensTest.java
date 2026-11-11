@@ -3,6 +3,9 @@ package cz.caver.nma.workspace;
 import com.caversoft.loader.LoaderController;
 import com.caversoft.structure.Structure;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.model.NMA;
+import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.model.NMAResult;
 import java.awt.Dialog;
 import java.io.File;
 import java.nio.file.Files;
@@ -184,7 +187,27 @@ public class WorkspaceOpensTest {
         return n;
     }
 
+    /** What a test checks on the opened structure, before the session is cleared; from: the load's first log line. */
+    private interface Opened {
+
+        void check(Structure s, int from) throws Exception;
+    }
+
+    /** The log's lines with the fragment from the line numbered from on. */
+    private static int linesFrom(int from, String fragment) {
+        int n = 0;
+        for (String line : new ArrayList<>(RoundTrip.log.lines).subList(from, RoundTrip.log.lines.size())) {
+            n += line.contains(fragment) ? 1 : 0;
+        }
+        return n;
+    }
+
     private static void assertOpens(File source, String structureName, int atoms, boolean storesGateTable) throws Exception {
+        assertOpens(source, structureName, atoms, storesGateTable, null);
+    }
+
+    private static void assertOpens(File source, String structureName, int atoms, boolean storesGateTable, Opened then)
+            throws Exception {
         File copy = new File(RoundTrip.folder("opens/" + structureName + "_" + source.length()), source.getName());
         Files.copy(source.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
         RoundTrip.clearSession();
@@ -243,6 +266,9 @@ public class WorkspaceOpensTest {
                 }
             }
             assertEquals(what + "lines saying a gate-scan table meets modes of the other sign", 0, guardLines(from));
+            // a load publishes its stored modes with their stored results: nothing is dropped or rebound (T51, B2-2)
+            assertEquals(what + "lines saying new modes dropped or rebound anything", 0,
+                    linesFrom(from, "New normal modes of") + linesFrom(from, "follows its new normal modes"));
             // saved before builds were recorded (T24): the load says the file records none
             assertEquals(what + "the line saying it records no build", noBuildBefore + 1,
                     count("The workspace records no build"));
@@ -253,6 +279,9 @@ public class WorkspaceOpensTest {
             System.out.println("WorkspaceOpensTest: " + source.getName() + " opened: " + s.getName() + ", "
                     + s.getAtomCount() + " atoms, NMA result loaded; " + errors + " known error lines; dialogs " + DIALOGS
                     + "; records no build: " + (count("The workspace records no build") - noBuildBefore));
+            if (then != null) {
+                then.check(s, from);
+            }
         } finally {
             RoundTrip.clearSession();
         }
@@ -288,6 +317,129 @@ public class WorkspaceOpensTest {
     @Test
     public void figure2Opens() throws Exception {
         assertOpens(siFile("Figure-2_"), "outp", 3173, true);
+    }
+
+    /**
+     * T51 (apply 97 B2-2): Figure 2 opened, then its modes computed again by the application's own Compute path. Its
+     * stored modes 11, 69 and 130 come out turned the other way on this platform (check 120), its other modes the same
+     * way: the combination takes the new mode objects with the phases of its turned modes turned, so it is the same
+     * deformation, and nothing the stored modes gave is kept (the trajectory's record and label, the gate table, the
+     * selected column, the charts on screen); one line says what was dropped and one how the combination's name changed.
+     */
+    @Test
+    public void figure2ModesComputedAgain() throws Exception {
+        assertOpens(siFile("Figure-2_"), "outp", 3173, true, WorkspaceOpensTest::computedAgain);
+    }
+
+    private static double cosine(NMA a, NMA b) {
+        List<javax.vecmath.Vector3f> u = a.getModeArrayList();
+        List<javax.vecmath.Vector3f> v = b.getModeArrayList();
+        assertEquals("mode " + (a.getNumber() + 1) + "'s length", u.size(), v.size());
+        double dot = 0, uu = 0, vv = 0;
+        for (int i = 0; i < u.size(); i++) {
+            javax.vecmath.Vector3f p = u.get(i), q = v.get(i);
+            dot += (double) p.x * q.x + (double) p.y * q.y + (double) p.z * q.z;
+            uu += (double) p.x * p.x + (double) p.y * p.y + (double) p.z * p.z;
+            vv += (double) q.x * q.x + (double) q.y * q.y + (double) q.z * q.z;
+        }
+        return dot / Math.sqrt(uu * vv);
+    }
+
+    private static void computedAgain(Structure s, int from) throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        NMAResult stored = nma.getLatestCompletedNMAResultByStructure(s).get();
+        // the load restores the combination and the chains chosen for the computation after its NMA result: waited for
+        long until = System.currentTimeMillis() + 60_000;
+        while ((nma.getActiveCombinationByStruct(s) == null || nma.getActiveChainCompSelectionByStruct(s).isEmpty())
+                && System.currentTimeMillis() < until) {
+            Thread.sleep(50);
+        }
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        NMACombination combination = nma.getActiveCombinationByStruct(s);
+        String made = "restored";
+        if (combination == null) {
+            // headless, the CNMV chart's restore stops at its stored tunnel and brings back no combination: the SI's one,
+            // as the file names it (modes 11, 33, 61, 63, 69, 130 with their stored signs), made as the user makes it
+            List<NMA> six = new ArrayList<>();
+            for (int k : new int[]{11, 33, 61, 63, 69, 130}) {
+                six.add(NetworkFixture.mode(stored, k));
+            }
+            nma.addModeInActiveCombinationOrCreate(s, six);
+            combination = nma.getActiveCombinationByStruct(s);
+            combination.setPhases(new ArrayList<>(java.util.Arrays.asList(1f, -1f, -1f, 1f, 1f, -1f)));
+            made = "made (none restored headless)";
+        }
+        assertTrue("a combination of the stored modes", combination != null && combination.getNmaSet().size() >= 2);
+        List<NMA> storedModes = new ArrayList<>(combination.getNmaSet());
+        List<Float> storedPhases = new ArrayList<>(combination.getPhases());
+        String storedLabel = nma.getActiveTrajectoryModes(s);
+        int drops = count("New normal modes of " + s.getName() + ": dropped");
+        int follows = count("The combination of " + s.getName() + " follows its new normal modes");
+        if (nma.getActiveChainCompSelectionByStruct(s).isEmpty()) {
+            // headless, no NMA window sets the chains chosen for the computation: the stored modes' chains, as it would
+            java.util.TreeSet<String> chains = new java.util.TreeSet<>();
+            for (com.caversoft.structure.primary.Atom a : NetworkFixture.mode(stored, 7).getModeAtomMap().keySet()) {
+                chains.add(a.getResidue().getChain().getIdentifier());
+            }
+            NetworkFixture.choose(s, chains.toArray(new String[0]));
+            System.out.println("WorkspaceOpensTest: Figure 2's chains chosen for the computation, as the window would: " + chains);
+        }
+        java.util.concurrent.CompletableFuture<NMAResult> published = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.Future<?> computing = nma.computeNormalModesAsync(s, published::complete);
+        assertTrue("the modes computation started", computing != null);
+        try {
+            computing.get(600, TimeUnit.SECONDS);
+        } catch (Exception failed) {
+            throw new AssertionError("the modes computation did not end with modes", failed);
+        }
+        NMAResult fresh = published.get(60, TimeUnit.SECONDS);
+        for (int i = 0; i < 3; i++) {
+            SwingUtilities.invokeAndWait(() -> {
+            });
+        }
+        // the three modes check 120 found turned, turned again here, whatever the combination holds
+        for (int k : new int[]{11, 69, 130}) {
+            double c = cosine(NetworkFixture.mode(stored, k), NetworkFixture.mode(fresh, k));
+            assertTrue("mode " + k + " turned the other way (cos " + c + ")", c <= -0.999);
+        }
+        List<Integer> turned = new ArrayList<>();
+        List<Float> expected = new ArrayList<>();
+        for (int i = 0; i < storedModes.size(); i++) {
+            NMA old = storedModes.get(i);
+            double c = cosine(old, NetworkFixture.mode(fresh, old.getNumber() + 1));
+            assertTrue("mode " + (old.getNumber() + 1) + " the same mode, turned or not (cos " + c + ")", Math.abs(c) >= 0.999);
+            float phase = storedPhases.size() == storedModes.size() ? storedPhases.get(i) : 1f;
+            if (c < 0) {
+                turned.add(old.getNumber() + 1);
+                phase = -phase;
+            }
+            expected.add(phase);
+        }
+        List<NMA> now = new ArrayList<>(nma.getActiveCombinationByStruct(s).getNmaSet());
+        for (int i = 0; i < now.size(); i++) {
+            assertTrue("the combination holds the new result's mode " + (now.get(i).getNumber() + 1),
+                    now.get(i) == NetworkFixture.mode(fresh, now.get(i).getNumber() + 1));
+        }
+        if (!turned.isEmpty() || storedPhases.size() == storedModes.size()) {
+            assertEquals("the phases translated (stored " + storedPhases + ")", expected, nma.getActiveCombinationByStruct(s).getPhases());
+        }
+        java.lang.reflect.Field record = NMAController.class.getDeclaredField("shownTrajectoryByStruct");
+        record.setAccessible(true);
+        assertEquals("no trajectory label (stored " + storedLabel + ")", null, nma.getActiveTrajectoryModes(s));
+        assertEquals("no trajectory record", null, ((java.util.Map<?, ?>) record.get(nma)).get(s));
+        assertEquals("no gate table", null, nma.getGateScanTableByStruct(s));
+        assertEquals("no selected column", null, nma.getActiveCnmvPhaseSelection(s));
+        String drop = RoundTrip.linesWith("New normal modes of " + s.getName() + ": dropped").trim();
+        String follow = RoundTrip.linesWith("The combination of " + s.getName() + " follows its new normal modes").trim();
+        assertEquals("one line of what was dropped: " + drop, drops + 1, count("New normal modes of " + s.getName() + ": dropped"));
+        assertEquals("one line of the combination's new name: " + follow, follows + 1,
+                count("The combination of " + s.getName() + " follows its new normal modes"));
+        if (!turned.isEmpty()) {
+            assertTrue("the line names the turned modes " + turned + ": " + follow, follow.contains("modes " + turned + " turned"));
+        }
+        System.out.println("WorkspaceOpensTest: Figure 2 computed again: combination " + made + " " + storedPhases + " over "
+                + storedModes.size() + " modes, turned " + turned + "; stored label " + storedLabel + "; " + follow + " | " + drop);
     }
 
     @Test

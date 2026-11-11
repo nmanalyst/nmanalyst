@@ -19693,8 +19693,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     NMAResult latestResult = nmaResultSet.iterator().next();
 
                     // Store in old map for backward compatibility
+                    NMAResult previousResult = latestCompletedNMAResultMap.get(structure);
                     latestCompletedNMAResultMap.put(structure, latestResult);
                     publishModeSignatures(latestResult);
+                    // nothing computed from the structure's old modes is shown, served or combined (T51, B2-2)
+                    followNewModes(structure, previousResult, latestResult);
 
                     LOG_NMA.debug("Stored NMAResult in latestCompletedNMAResultMap for " + structure.getName()
                             + " with " + latestResult.getStructure().getResidues().size() + " residues");
@@ -44087,6 +44090,222 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             modes.add(mode);
         }
         return StorableGateScanProvenance.signatureOf(modes);
+    }
+
+    /** |cos| at or above which a recomputed mode is the old one, the same way or turned (B2-2). */
+    static final double SAME_MODE_COSINE = 0.999;
+
+    /** The computation types of the work done on a structure's modes (B2-2): stopped when new modes are published. */
+    private static boolean worksOnModes(String type) {
+        return type != null && (type.equals("SNMV") || type.equals("CNMV") || type.equals("Trajectory")
+                || type.equals("GateRanking") || type.equals("SignScan") || type.startsWith("Suggestion"));
+    }
+
+    /**
+     * New normal modes computed for a structure that had modes (T51, apply 97 B2-2): nothing computed from the old ones
+     * is shown, served or combined. Modes equal bit for bit (vectors and eigenvalues) keep everything, since nothing
+     * they gave would differ: the combination only takes the new objects. Otherwise the structure's work on its modes
+     * stops at once, each with its own stop line, so that none shows a result after this; then, in one screen step,
+     * work requested since stops too, the combination takes the new mode objects (a mode turned the other way, its new
+     * vector opposite to the old one, with its phase turned too, so the combination is the same deformation), and what
+     * the old modes gave is dropped: the shown SNMV and CNMV charts and their records, the chart caches, the gate
+     * table, the Suggest's results, the trajectory record and its label, the selected CNMV column. One line says what
+     * was dropped, one how the combination's name changed. A workspace load publishes stored modes with their stored
+     * results elsewhere and comes nowhere near here.
+     */
+    private void followNewModes(Structure structure, NMAResult previous, NMAResult published) {
+        if (structure == null || previous == null || published == null || previous == published
+                || previous.getNMAs() == null || published.getNMAs() == null) {
+            return;
+        }
+        Map<Integer, NMA> newModes = new HashMap<>();
+        for (NMA mode : published.getNMAs().getNMAList()) {
+            newModes.put(mode.getNumber(), mode);
+        }
+        boolean equal = previous.getNMAs().getNMAList().size() == newModes.size()
+                && java.util.Objects.equals(previous.getNMAs().getEigenvalues(), published.getNMAs().getEigenvalues());
+        for (NMA mode : previous.getNMAs().getNMAList()) {
+            if (!equal) {
+                break;
+            }
+            NMA other = newModes.get(mode.getNumber());
+            equal = other != null && sameVector(mode, other);
+        }
+        final boolean same = equal;
+        if (!same) {
+            stopWorkOnModes(structure);
+        }
+        SwingUtilities.invokeLater(() -> {
+            if (isStructureRemoved(structure)) {
+                return;
+            }
+            if (!same) {
+                stopWorkOnModes(structure);
+            }
+            followCombination(structure, newModes, same);
+            if (same) {
+                LOG_NMA.info("New normal modes of " + structure.getName() + " equal the old ones bit for bit: kept what they gave");
+                return;
+            }
+            dropWhatOldModesGave(structure);
+        });
+    }
+
+    /** Stops the structure's work on its modes still running, each with its own stop line (B2-2). */
+    private void stopWorkOnModes(Structure structure) {
+        for (ComputationHandle handle : new ArrayList<>(computationRegistry.getComputationsForStructure(structure))) {
+            if (!handle.isEnded() && worksOnModes(handle.getType())) {
+                handle.cancel("new normal modes of " + structure.getName() + " were computed");
+            }
+        }
+    }
+
+    /** On the screen thread: what the structure's old modes gave, dropped, and one line saying what (B2-2). */
+    private void dropWhatOldModesGave(Structure structure) {
+        List<String> dropped = new ArrayList<>();
+        boolean snmvShown = structure.equals(extractStructureFromDataset(getDataset(NMADataType.NMA)));
+        boolean cnmvShown = structure.equals(extractStructureFromDataset(getDataset(NMADataType.COMBINE)));
+        boolean snmvRecord = displayedSnmvRecordByStructAndTunnel.remove(structure) != null;
+        boolean cnmvRecord = displayedCnmvRecordByStructAndTunnel.remove(structure) != null;
+        if (snmvShown) {
+            setDataset(NMADataType.NMA, null);
+        }
+        if (cnmvShown) {
+            setDataset(NMADataType.COMBINE, null);
+        }
+        if (snmvShown || snmvRecord) {
+            dropped.add("the SNMV chart");
+        }
+        if (cnmvShown || cnmvRecord) {
+            dropped.add("the CNMV chart");
+        }
+        chartCacheManager.invalidateEntriesForStructure(structure);
+        dropped.add("the cached charts");
+        if (gateScanTableByStruct.remove(structure) != null) {
+            dropped.add("the gate-scan table");
+        }
+        boolean suggest = getSuggestionResult(structure) != null || nmaCombinationMapByStruct.containsKey(structure);
+        nmaCombinationMapByStruct.remove(structure);
+        clearAllSuggestionResults(structure);
+        clearAllEnhancementResults(structure);
+        if (suggest) {
+            dropped.add("the Suggest's results");
+        }
+        boolean trajectoryRecord = shownTrajectoryByStruct.remove(structure) != null;
+        boolean trajectoryLabel = activeTrajectoryModes.remove(structure) != null;
+        if (trajectoryRecord) {
+            dropped.add("the trajectory record");
+        }
+        if (trajectoryLabel) {
+            dropped.add("the trajectory's label");
+        }
+        if (getActiveCnmvPhaseSelection(structure) != null) {
+            dropped.add("the selected CNMV column");
+        }
+        clearActiveCnmvPhaseSelection(structure);
+        invalidateComboOverlay();
+        ReasonLog.info("New normal modes of " + structure.getName() + ": dropped what the old ones gave: "
+                + String.join(", ", dropped)
+                + (trajectoryRecord || trajectoryLabel ? "; the trajectory's frames stay on screen until a trajectory replaces them" : "")
+                + ".");
+    }
+
+    /** True when the two modes' vectors are equal, bit for bit. */
+    private static boolean sameVector(NMA a, NMA b) {
+        List<javax.vecmath.Vector3f> u = a.getModeArrayList();
+        List<javax.vecmath.Vector3f> v = b.getModeArrayList();
+        if (u == null || v == null || u.size() != v.size()) {
+            return false;
+        }
+        for (int i = 0; i < u.size(); i++) {
+            javax.vecmath.Vector3f p = u.get(i);
+            javax.vecmath.Vector3f q = v.get(i);
+            if (Float.floatToIntBits(p.x) != Float.floatToIntBits(q.x) || Float.floatToIntBits(p.y) != Float.floatToIntBits(q.y)
+                    || Float.floatToIntBits(p.z) != Float.floatToIntBits(q.z)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The cosine of the angle between two modes' vectors (0 when they cannot be compared). */
+    static double modeCosine(NMA a, NMA b) {
+        List<javax.vecmath.Vector3f> u = a.getModeArrayList();
+        List<javax.vecmath.Vector3f> v = b.getModeArrayList();
+        if (u == null || v == null || u.size() != v.size() || u.isEmpty()) {
+            return 0;
+        }
+        double dot = 0;
+        double uu = 0;
+        double vv = 0;
+        for (int i = 0; i < u.size(); i++) {
+            javax.vecmath.Vector3f p = u.get(i);
+            javax.vecmath.Vector3f q = v.get(i);
+            dot += (double) p.x * q.x + (double) p.y * q.y + (double) p.z * q.z;
+            uu += (double) p.x * p.x + (double) p.y * p.y + (double) p.z * p.z;
+            vv += (double) q.x * q.x + (double) q.y * q.y + (double) q.z * q.z;
+        }
+        return uu == 0 || vv == 0 ? 0 : dot / Math.sqrt(uu * vv);
+    }
+
+    /**
+     * On the screen thread: the structure's combination takes the new mode objects, in its order (B2-2). A mode turned
+     * the other way has its phase turned with it; a mode changed otherwise keeps its phase; the line names both, with
+     * the old and the new signed name. Modes equal bit for bit: the objects only, nothing said.
+     */
+    private void followCombination(Structure structure, Map<Integer, NMA> newModes, boolean same) {
+        NMACombination combination = getActiveCombinationByStruct(structure);
+        if (combination == null || combination.getNmaSet() == null || combination.getNmaSet().size() < 2) {
+            return;
+        }
+        List<NMA> old = new ArrayList<>(combination.getNmaSet());
+        List<NMA> taken = new ArrayList<>(old.size());
+        for (NMA mode : old) {
+            NMA other = newModes.get(mode.getNumber());
+            if (other == null) {
+                ReasonLog.warn("The combination of " + structure.getName() + " keeps its old modes: mode "
+                        + (mode.getNumber() + 1) + " is not among the new ones.");
+                return;
+            }
+            taken.add(other);
+        }
+        boolean already = true;
+        for (int i = 0; i < old.size(); i++) {
+            already &= old.get(i) == taken.get(i);
+        }
+        if (already) {
+            return;
+        }
+        List<Float> phases = combination.getPhases();
+        boolean signed = phases != null && phases.size() == old.size();
+        List<Float> followed = new ArrayList<>(old.size());
+        List<Integer> turned = new ArrayList<>();
+        List<Integer> changed = new ArrayList<>();
+        for (int i = 0; i < old.size(); i++) {
+            float phase = signed ? phases.get(i) : 1f;
+            double cosine = same ? 1 : modeCosine(old.get(i), taken.get(i));
+            if (cosine <= -SAME_MODE_COSINE) {
+                turned.add(old.get(i).getNumber() + 1);
+                phase = -phase;
+            } else if (cosine < SAME_MODE_COSINE) {
+                changed.add(old.get(i).getNumber() + 1);
+            }
+            followed.add(phase);
+        }
+        String before = signedModeNumbers(old, signed ? phases : null).toString();
+        combination.addToNmaSet(taken);
+        combination.removeFromNmaSet(old);
+        if (signed || !turned.isEmpty()) {
+            combination.setPhases(followed);
+        }
+        if (same) {
+            return;
+        }
+        String after = signedModeNumbers(taken, signed || !turned.isEmpty() ? followed : null).toString();
+        ReasonLog.info("The combination of " + structure.getName() + " follows its new normal modes: " + before
+                + " is now " + after
+                + (turned.isEmpty() ? "" : "; modes " + turned + " turned the other way, their phases with them")
+                + (changed.isEmpty() ? "" : "; modes " + changed + " changed otherwise, their phases kept") + ".");
     }
 
     /** Each published mode's signature (StorableGateScanProvenance.signatureOf), computed once (apply 97 B2-1). */
