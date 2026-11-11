@@ -831,6 +831,38 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
+    /** The frame maps and sweep record the trajectory shows now (T47, B2-2): kept while a batch shows others. */
+    public static final class ShownSweep {
+
+        private final SweepRecord record;
+        private final Map<Integer, Map<Atom, Vector3f>> maps;
+
+        private ShownSweep(SweepRecord record, Map<Integer, Map<Atom, Vector3f>> maps) {
+            this.record = record;
+            this.maps = maps;
+        }
+    }
+
+    /** What the trajectory shows now: its sweep record and a copy of its frame maps (T47, B2-2). */
+    public ShownSweep shownSweep() {
+        Map<Integer, Map<Atom, Vector3f>> maps = new HashMap<>();
+        synchronized (currSnapMapBySnapId) {
+            for (Map.Entry<Integer, Map<Atom, Vector3f>> e : currSnapMapBySnapId.entrySet()) {
+                maps.put(e.getKey(), new HashMap<>(e.getValue()));
+            }
+        }
+        return new ShownSweep(shownSweepRecord, maps);
+    }
+
+    /** The trajectory shows again what shownSweep() kept (T47, B2-2). */
+    public void restoreShownSweep(ShownSweep shown) {
+        shownSweepRecord = shown.record;
+        synchronized (currSnapMapBySnapId) {
+            currSnapMapBySnapId.clear();
+            currSnapMapBySnapId.putAll(shown.maps);
+        }
+    }
+
     /** The complete sweep's frame maps become the trajectory's, when its frames are shown. */
     public void publishSweepFrames() {
         Map<Integer, Map<Atom, Vector3f>> maps = pendingSweepMaps;

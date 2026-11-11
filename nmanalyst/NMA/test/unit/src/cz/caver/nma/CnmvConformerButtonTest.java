@@ -96,6 +96,63 @@ public class CnmvConformerButtonTest {
                 Arrays.asList(true, false, true, false, true), states);
     }
 
+    /**
+     * T47 (apply 97 B2-2): while a sign-scan batch runs on the column's structure, the conformer and rank buttons are
+     * disabled, and enabled again at its end, finished or stopped. The batch's start and end reach the window by the
+     * controller's own notification (the fixture's window manager hands it the window): no refresh by the test.
+     */
+    @Test
+    public void theButtonsWaitForItsStructuresBatch() throws Exception {
+        List<Float> signs = new ArrayList<>();
+        for (int k = 0; k < f.combination.getNmaSet().size(); k++) {
+            signs.add(1f);
+        }
+        f.combination.setPhases(signs);
+        StorableGateScanRow row = new StorableGateScanRow();
+        row.key = GateScanTable.foldedKey(f.combination);
+        row.peakCoeff = 2.5;
+        row.cleanInWindow = Boolean.TRUE;
+        GateScanTable empty = CnmvWindowFixture.gateTable(CnmvWindowFixture.TUNNEL, CnmvWindowFixture.CAVER_ID);
+        CnmvWindowFixture.controller.setGateScanTableByStruct(f.structure,
+                new GateScanTable(empty.getProvenance(), Collections.singletonList(row)));
+
+        CombineNMATopComponent window = f.buildWindow();
+        JButton conformer = new JButton();
+        JButton rank = new JButton();
+        JLabel readout = new JLabel();
+        CnmvWindowFixture.set(window, "computeConformerTrajectoryButton", conformer);
+        CnmvWindowFixture.set(window, "rankByGateOpeningButton", rank);
+        CnmvWindowFixture.set(window, "conformerAmplitudeReadout", readout);
+        CnmvWindowFixture.set(window, "combineNMAPanel1", shown(f.combination));
+
+        List<String> states = new ArrayList<>();
+        refresh(window);
+        states.add(conformer.isEnabled() + "/" + rank.isEnabled());
+        ComputationHandle finished = CnmvWindowFixture.controller.startSignScanWork(f.structure);
+        screen();
+        states.add(conformer.isEnabled() + "/" + rank.isEnabled());
+        CnmvWindowFixture.controller.endSignScanWork(f.structure, finished);
+        screen();
+        states.add(conformer.isEnabled() + "/" + rank.isEnabled());
+        ComputationHandle stopped = CnmvWindowFixture.controller.startSignScanWork(f.structure);
+        screen();
+        states.add(conformer.isEnabled() + "/" + rank.isEnabled());
+        stopped.cancel("its bar's Cancel");
+        CnmvWindowFixture.controller.endSignScanWork(f.structure, stopped);
+        screen();
+        states.add(conformer.isEnabled() + "/" + rank.isEnabled());
+        assertEquals("the conformer and rank buttons before, during and after a finished batch, then during and after a"
+                + " stopped one", Arrays.asList("true/true", "false/false", "true/true", "false/false", "true/true"), states);
+    }
+
+    /** The screen thread's queue, done (twice: a step it posts runs too). */
+    private static void screen() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        SwingUtilities.invokeAndWait(() -> {
+        });
+    }
+
     private static void refresh(CombineNMATopComponent window) throws Exception {
         SwingUtilities.invokeAndWait(window::updateConformerReadout);
     }

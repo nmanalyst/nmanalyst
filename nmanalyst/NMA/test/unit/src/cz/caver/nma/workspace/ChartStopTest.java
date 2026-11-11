@@ -2424,6 +2424,132 @@ public class ChartStopTest {
         return t;
     }
 
+    /**
+     * s7 (T47, apply 97 B2-2): while a batch runs on the structure, the mode panel's trajectory button is disabled, and
+     * enabled again at its end; after the batch, finished or stopped by its bar's Cancel, the structure shows again the
+     * trajectory it showed before it, frames bit for bit, with its label and record, its tunnel's frames with it; and a
+     * structure that showed none shows none again, its one frame as before.
+     */
+    @Test
+    public void s7ABatchLeavesTheTrajectoryAsItWas() throws Exception {
+        Prepared p = prepare("batch_s7");
+        batchReady(p);
+        conformer(p);
+        String frames = frames(p.structure);
+        String label = NetworkFixture.nma.getActiveTrajectoryModes(p.structure);
+        Object record = shownTrajectory(p.structure);
+        String tunnel = tunnelFrames(p.tunnel);
+        Object panel = modePanel();
+        if (NetworkFixture.nma.getActiveChainListByStruct(p.structure) == null) {
+            // the chains the mode panel's list selects, as its selection sets them
+            List<String> names = NetworkFixture.chosenChains(p.structure);
+            NetworkFixture.nma.setActiveChainListByStruct(p.structure, p.structure.getChains().stream()
+                    .filter(c -> names.contains(c.getIdentifier())).collect(Collectors.toList()));
+        }
+        check("before: a trajectory shown (" + frames + ", " + label + ")", label != null && record != null);
+        check("before: the mode panel's trajectory button enabled", trajectoryButton(panel, p.structure));
+        Batch b = new Batch("s7", p).start("SIGNSCAN_AMPLITUDE mask=1");
+        b.awaitHeld();
+        check("during: the batch's frames on the structure", !frames.equals(frames(p.structure)));
+        check("during: the mode panel's trajectory button disabled", !trajectoryButton(panel, p.structure));
+        check("the batch ended", b.end());
+        waitForCharts();
+        flushScreen();
+        check("after: the button enabled again", trajectoryButton(panel, p.structure));
+        shownAsBefore(p, "after a finished batch", frames, label, record, tunnel);
+        Batch c = new Batch("s7_cancel", p).start("SIGNSCAN_AMPLITUDE mask=1");
+        c.awaitHeld();
+        c.run.cancel();
+        check("the stopped batch ended", c.end());
+        waitForCharts();
+        flushScreen();
+        check("after a stopped batch: the button enabled again", trajectoryButton(panel, p.structure));
+        shownAsBefore(p, "after a stopped batch", frames, label, record, tunnel);
+
+        Prepared q = prepare("batch_s7_none");
+        batchReady(q);
+        String one = frames(q.structure);
+        check("before: no trajectory shown (" + one + ")", q.structure.getSnapshotCount() == 1
+                && NetworkFixture.nma.getActiveTrajectoryModes(q.structure) == null && shownTrajectory(q.structure) == null);
+        Batch d = new Batch("s7_none", q).start(null);
+        check("the batch ended", d.end());
+        waitForCharts();
+        flushScreen();
+        check("after: its one frame as before (" + one + " | " + frames(q.structure) + ")", one.equals(frames(q.structure)));
+        check("after: no label (" + NetworkFixture.nma.getActiveTrajectoryModes(q.structure) + ") and no record",
+                NetworkFixture.nma.getActiveTrajectoryModes(q.structure) == null && shownTrajectory(q.structure) == null);
+        check("after: the tunnel's frames as many as the structure's (" + q.tunnel.getTunnelSnapshots().size() + ")",
+                q.tunnel.getTunnelSnapshots().size() == q.structure.getSnapshotCount());
+        quiet();
+        finish("s7 a batch leaves the trajectory as it was", null);
+    }
+
+    private void shownAsBefore(Prepared p, String when, String frames, String label, Object record, String tunnel) throws Exception {
+        check(when + ": the frames as before, bit for bit (" + frames + " | " + frames(p.structure) + ")",
+                frames.equals(frames(p.structure)));
+        check(when + ": the label as before (" + label + " | " + NetworkFixture.nma.getActiveTrajectoryModes(p.structure) + ")",
+                label.equals(NetworkFixture.nma.getActiveTrajectoryModes(p.structure)));
+        check(when + ": the record as before", shownTrajectory(p.structure) == record);
+        check(when + ": the tunnel's frames as before (" + tunnel + " | " + tunnelFrames(p.tunnel) + ")",
+                tunnel.equals(tunnelFrames(p.tunnel)));
+    }
+
+    /** The tunnel's frames: each snapshot's spheres, bit for bit: their count and a digest. */
+    private static String tunnelFrames(Tunnel t) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        int n = 0;
+        for (Object o : t.getTunnelSnapshots()) {
+            com.caversoft.tunnel.model.TunnelSnapshot ts = (com.caversoft.tunnel.model.TunnelSnapshot) o;
+            n++;
+            for (Vector4f v : ts.getSpheres()) {
+                md.update(bits(v).getBytes(StandardCharsets.UTF_8));
+            }
+            md.update((byte) '|');
+        }
+        StringBuilder hex = new StringBuilder(n + " snapshots ");
+        byte[] d = md.digest();
+        for (int i = 0; i < 8; i++) {
+            hex.append(String.format("%02x", d[i]));
+        }
+        return hex.toString();
+    }
+
+    /** The mode panel, allocated without its constructor: only its trajectory controls are read. */
+    private static Object modePanel() throws Exception {
+        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        theUnsafe.setAccessible(true);
+        Object w = ((sun.misc.Unsafe) theUnsafe.get(null)).allocateInstance(cz.caver.nma.gui.NMATopComponent.class);
+        Object[][] fields = {{"nmaController", NetworkFixture.nma}, {"computeTrajectoryJButton", new javax.swing.JButton()},
+            {"nmaSlider", new javax.swing.JSlider()}, {"chainList", new javax.swing.JList<String>()},
+            {"amplitude", new javax.swing.JLabel()}, {"isTrajMinimized", new javax.swing.JCheckBox()},
+            {"trajToAllTunnelsCheckBox", new javax.swing.JCheckBox()}, {"jButton1", new javax.swing.JButton()},
+            {"advancedSettingsCheckBox", new javax.swing.JCheckBox()}, {"testListSel", new javax.swing.JList<NMA>()}};
+        for (Object[] f : fields) {
+            Field field = cz.caver.nma.gui.NMATopComponent.class.getDeclaredField((String) f[0]);
+            field.setAccessible(true);
+            field.set(w, f[1]);
+        }
+        return w;
+    }
+
+    /** The mode panel's trajectory button for the structure, as the panel sets it (setTrajectoryGUIEnabled). */
+    private static boolean trajectoryButton(Object panel, Structure s) throws Exception {
+        Method set = cz.caver.nma.gui.NMATopComponent.class.getDeclaredMethod("setTrajectoryGUIEnabled", boolean.class, Structure.class);
+        set.setAccessible(true);
+        java.util.concurrent.atomic.AtomicReference<Exception> failed = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                set.invoke(panel, true, s);
+            } catch (Exception e) {
+                failed.set(e);
+            }
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+        return ((javax.swing.JButton) field(panel, "computeTrajectoryJButton")).isEnabled();
+    }
+
     /** What a stopped batch must show: its worker ended, one stop line, no end line, folders whole, no work left. */
     private void batchStopped(Batch b, String test, int whole, boolean kept) throws Exception {
         check(test + ": the worker ended", b.end());

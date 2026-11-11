@@ -3032,7 +3032,165 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public ComputationHandle startSignScanWork(Structure structure) {
         ComputationHandle handle = computationRegistry.startComputation("SignScan", structure).stopOnEveryTrigger();
         signScanWorkByStruct.put(structure, new RunningWork(handle));
+        // what the structure shows now, put back at the batch's end; its trajectory controls wait for that end (T47)
+        ShownBeforeBatch shown = onScreen(() -> new ShownBeforeBatch(structure));
+        if (shown != null) {
+            shownBeforeBatchByStruct.put(structure, shown);
+        }
+        notifySignScanChanged();
         return handle;
+    }
+
+    /** True while a sign-scan batch of the structure has not ended its work, a stopped one included (T47). */
+    public boolean isSignScanRunning(Structure structure) {
+        RunningWork work = structure == null ? null : signScanWorkByStruct.get(structure);
+        return work != null && !work.ended.isDone();
+    }
+
+    /** True while a sign-scan batch of any structure has not ended its work (T47). */
+    public boolean isAnySignScanRunning() {
+        for (RunningWork work : signScanWorkByStruct.values()) {
+            if (!work.ended.isDone()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What each structure showed when its sign-scan batch started (T47, B2-2): put back at the batch's end. */
+    private final Map<Structure, ShownBeforeBatch> shownBeforeBatchByStruct = new ConcurrentHashMap<>();
+
+    /** A structure's frames, its trajectory's frame map, sweep record, base frame, label and record (T47, B2-2). */
+    private final class ShownBeforeBatch {
+
+        final List<List<Vector3f>> frames = new ArrayList<>();
+        final float frame;
+        final ModeTrajectory trajectory;
+        final ModeTrajectory.ShownSweep sweep;
+        final Integer baseFrame;
+        final String label;
+        final ShownTrajectory record;
+
+        /** On the screen thread. */
+        ShownBeforeBatch(Structure structure) {
+            AtomPositions positions = structure.getAtomPositions();
+            for (int i = 0; positions != null && i < positions.getSnapshotCount(); i++) {
+                List<Vector3f> copy = new ArrayList<>();
+                for (Vector3f v : positions.getSnapshot(i)) {
+                    copy.add(new Vector3f(v));
+                }
+                frames.add(copy);
+            }
+            frame = structure.getCurrentFrame();
+            trajectory = getTopCompModeTrajectory(structure);
+            sweep = trajectory == null ? null : trajectory.shownSweep();
+            baseFrame = activeInitialStructureSnapshotIdMapByStruct.get(structure);
+            label = activeTrajectoryModes.get(structure);
+            record = shownTrajectoryByStruct.get(structure);
+        }
+
+        /** On the screen thread, under the structure's write lock taken and released here: what was shown, again. */
+        void show(Structure structure) throws Exception {
+            if (frames.isEmpty()) {
+                return;
+            }
+            structureController.lockStructureWrite(structure);
+            try {
+                // every frame kept, the one left on the structure dropped after them
+                EDTStructureModifier.applyTrajectoryModifications(structure, new EDTStructureModifier.TrajectoryModificationResult(
+                        frames, null, 0, true, 0, frames.size(), new ArrayList<>())).get();
+                structure.setCurrentFrame(frame);
+            } finally {
+                structureController.unlockStructureWrite(structure);
+            }
+            if (trajectory != null && sweep != null) {
+                trajectory.restoreShownSweep(sweep);
+            }
+            if (baseFrame != null) {
+                activeInitialStructureSnapshotIdMapByStruct.put(structure, baseFrame);
+            } else {
+                activeInitialStructureSnapshotIdMapByStruct.remove(structure);
+            }
+            if (label != null) {
+                activeTrajectoryModes.put(structure, label);
+            } else {
+                activeTrajectoryModes.remove(structure);
+            }
+            if (record != null) {
+                shownTrajectoryByStruct.put(structure, record);
+            } else {
+                shownTrajectoryByStruct.remove(structure);
+            }
+        }
+    }
+
+    /** Runs the step on the screen thread and returns its value; null when it failed or the screen did not run it in time. */
+    private <T> T onScreen(java.util.concurrent.Callable<T> step) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            try {
+                return step.call();
+            } catch (Exception e) {
+                LOG_NMA.error("A step on the screen thread failed", e);
+                return null;
+            }
+        }
+        CompletableFuture<T> done = new CompletableFuture<>();
+        SwingUtilities.invokeLater(() -> {
+            try {
+                done.complete(step.call());
+            } catch (Exception e) {
+                done.completeExceptionally(e);
+            }
+        });
+        try {
+            return done.get(60, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            LOG_NMA.error("A step on the screen thread did not end", e);
+            return null;
+        }
+    }
+
+    /** The structure shows again what it showed when its batch started, frames and tunnel included (T47, B2-2). */
+    private void showAgainAfterBatch(Structure structure) {
+        ShownBeforeBatch shown = shownBeforeBatchByStruct.remove(structure);
+        if (shown == null || isStructureRemoved(structure)) {
+            return;
+        }
+        Boolean done = onScreen(() -> {
+            if (isStructureRemoved(structure)) {
+                return false;
+            }
+            shown.show(structure);
+            return true;
+        });
+        if (!Boolean.TRUE.equals(done)) {
+            return;
+        }
+        if (shown.trajectory != null) {
+            // the tunnel's frames follow the structure's, off the screen thread as the batch made them
+            fixTunnelSnapshotOnTrajectory(shown.trajectory, structure, false);
+        }
+        LOG_NMA.info("After its sign-scan batch, " + structure.getName() + " shows again what it showed before it: "
+                + (shown.label != null ? "the trajectory of modes " + shown.label : "no trajectory") + ", "
+                + shown.frames.size() + " frame(s)");
+    }
+
+    /** The trajectory controls of the windows follow a batch's start and end (T47, B2-2). */
+    private void notifySignScanChanged() {
+        SwingUtilities.invokeLater(() -> {
+            WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
+            if (wm == null) {
+                return;
+            }
+            TopComponent modes = wm.findTopComponent(NMATopComponent.UNIQUE_NAME);
+            if (modes instanceof NMATopComponent) {
+                ((NMATopComponent) modes).refreshTrajectoryButton();
+            }
+            TopComponent cnmv = wm.findTopComponent(cz.caver.nma.gui.CombineNMATopComponent.UNIQUE_NAME);
+            if (cnmv instanceof cz.caver.nma.gui.CombineNMATopComponent) {
+                ((cz.caver.nma.gui.CombineNMATopComponent) cnmv).refreshForSignScan();
+            }
+        });
     }
 
     /** A sign-scan batch's worker has ended: its stop line if it was stopped, its handle unregistered, its work gone. */
@@ -3040,12 +3198,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (handle.getToken().isCancelled()) {
             logStopped("sign-scan batch", structure, handle.getToken());
         }
+        // before its work ends: what waits for that end finds the structure showing what it showed before (T47);
+        // not while the application closes
+        if ("application closing".equals(handle.getToken().getCancellationReason())) {
+            shownBeforeBatchByStruct.remove(structure);
+        } else {
+            showAgainAfterBatch(structure);
+        }
         RunningWork work = signScanWorkByStruct.get(structure);
         if (work != null && work.handle == handle) {
             endWork(signScanWorkByStruct, structure, work);
         } else {
             computationRegistry.unregister(handle);
         }
+        notifySignScanChanged();
     }
 
     /**

@@ -6042,6 +6042,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * of the application. It is therefore driven from the same field the
      * computation reads, not from a copy.</p>
      */
+    /** A sign-scan batch started or ended (T47, B2-2): the trajectory button follows the selected structure's. */
+    public void refreshTrajectoryButton() {
+        setTrajectoryGUIEnabled(!panelBusy, getSelectedStructure());
+    }
+
     public void refreshCnmvPhaseReadout() {
         if (cnmvPhaseReadoutLabel == null) {
             return;
@@ -6422,7 +6427,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         computeTrajectoryJButton.setEnabled(hasActiveSelection
                 && nmaListSelModelNotEmpty
                 && nmaController.getActiveChainListByStruct(selectedStructure) != null
-                && !nmaController.getActiveChainListByStruct(selectedStructure).isEmpty());
+                && !nmaController.getActiveChainListByStruct(selectedStructure).isEmpty()
+                // not while a sign-scan batch runs on the structure (T47)
+                && !nmaController.isSignScanRunning(selectedStructure));
 
         trajToAllTunnelsCheckBox.setEnabled(hasActiveSelection
                 && nmaListSelModelNotEmpty
@@ -6440,6 +6447,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         if (computeTrajectoryJButton.isEnabled()) {
             computeTrajectoryJButton.setToolTipText("Compute a trajectory along the selected mode(s) at the current amplitude.");
+        } else if (nmaController.isSignScanRunning(selectedStructure)) {
+            computeTrajectoryJButton.setToolTipText("A sign-scan batch runs on this structure: compute a trajectory once it has ended.");
         } else {
             computeTrajectoryJButton.setToolTipText("Requires an active mode or combination and at least one active chain.");
         }

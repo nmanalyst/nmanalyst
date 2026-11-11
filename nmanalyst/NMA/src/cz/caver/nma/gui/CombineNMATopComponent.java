@@ -318,6 +318,11 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             return;
         }
         Structure structure = guard.getStructure();
+        // the button is disabled while a batch runs, but a click can land in the gap before it is (T47)
+        if (nmaController.isSignScanRunning(structure)) {
+            warn("A sign-scan batch runs on " + structure.getName() + ".\nRank again once it has ended.");
+            return;
+        }
 
         Tunnel tunnel = nmaController.resolveActiveTunnelForStructure(structure);
         if (tunnel == null) {
@@ -337,6 +342,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         }
 
         rankByGateOpeningButton.setEnabled(false);
+        rankingRuns = true;
 
         // Constructed here so the cancel hook can reach it: the hook runs on
         // whichever thread the progress UI dispatches from, NOT on the worker, so
@@ -367,7 +373,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
         task.addTaskListener(t -> WindowManager.getDefault().invokeWhenUIReady(() -> {
             handle.finish();
-            rankByGateOpeningButton.setEnabled(true);
+            rankingRuns = false;
+            // enabled again unless a sign-scan batch runs (T47)
+            rankByGateOpeningButton.setEnabled(!nmaController.isAnySignScanRunning());
             // the ranking has ended, stopped or finished: the conformer button may compute again (T46)
             updateConformerReadout();
             // The worker found the trajectory on another structure than the one
@@ -907,6 +915,20 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      * misleading of the two, and the button is disabled either way, so a stale
      * field cannot be built from.</p>
      */
+    /**
+     * A sign-scan batch started or ended (T47, B2-2): the rank button waits for every batch's end and for its own
+     * ranking's; the conformer button follows its column's structure.
+     */
+    public void refreshForSignScan() {
+        if (rankByGateOpeningButton != null) {
+            rankByGateOpeningButton.setEnabled(!nmaController.isAnySignScanRunning() && !rankingRuns);
+        }
+        updateConformerReadout();
+    }
+
+    /** True from the rank button's press until its ranking's end (T47): a batch's end does not enable it meanwhile. */
+    private boolean rankingRuns;
+
     public void updateConformerReadout() {
         if (conformerAmplitudeReadout == null) {
             return;
@@ -971,7 +993,9 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         if (computeConformerTrajectoryButton != null) {
             // disabled while the column's structure is ranked by gate opening, as the rank button is (T46)
             computeConformerTrajectoryButton.setEnabled(canCompute
-                    && !(selected != null && nmaController.isGateRankingRunning(selected.getStructure())));
+                    && !(selected != null && nmaController.isGateRankingRunning(selected.getStructure()))
+                    // and while a sign-scan batch runs on it (T47)
+                    && !(selected != null && nmaController.isSignScanRunning(selected.getStructure())));
         }
         // The predicted-RMSD line multiplies K by the amplitude just written, so
         // it is stale until refreshed here.
