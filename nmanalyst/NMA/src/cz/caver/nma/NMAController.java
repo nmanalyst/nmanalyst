@@ -19692,6 +19692,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // Store in old map for backward compatibility
                     latestCompletedNMAResultMap.put(structure, latestResult);
+                    publishModeSignatures(latestResult);
 
                     LOG_NMA.debug("Stored NMAResult in latestCompletedNMAResultMap for " + structure.getName()
                             + " with " + latestResult.getStructure().getResidues().size() + " residues");
@@ -20039,6 +20040,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 set.add(nmaRes);
                 stopIfCancelled(token);
                 latestCompletedNMAResultMap.put(finalStructure, nmaRes);
+                publishModeSignatures(nmaRes);
                 published = nmaRes;
                 setComputationState(finalStructure, ComputationState.NMA_LOADED);
 
@@ -44051,11 +44053,55 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + rows.size() + " rows, not the canonical 32 for a six-mode fold.");
         }
 
+        // a table saved before the sign guard has no signature: it takes the modes loaded beside it, the ones it was
+        // made with, so a later Compute normal modes that turns a sign is caught (apply 97 B2-1)
+        if (prov.modeSignature == null && prov.modes != null) {
+            prov.modeSignature = signatureOfLoadedModes(structure, prov.modes);
+        }
         setGateScanTableByStruct(structure, new GateScanTable(prov, rows));
         LOG_NMA.info("Restored gate-scan table for " + structure.getName()
                 + " from the workspace: " + rows.size() + " rows, gate sphere "
                 + prov.gateSphereIndex + ", modes " + prov.modes
                 + ", rederiveSha=" + prov.rederiveSha256);
+    }
+
+    /** The signature of the structure's loaded modes with these 1-based numbers, in their order; null if one is missing. */
+    private List<Integer> signatureOfLoadedModes(Structure structure, List<Integer> numbers) {
+        Optional<NMAResult> loaded = getLatestCompletedNMAResultByStructure(structure);
+        if (!loaded.isPresent() || loaded.get().getNMAs() == null) {
+            return null;
+        }
+        Map<Integer, NMA> byNumber = new HashMap<>();
+        for (NMA mode : loaded.get().getNMAs().getNMAList()) {
+            byNumber.put(mode.getNumber() + 1, mode);
+        }
+        List<NMA> modes = new ArrayList<>(numbers.size());
+        for (Integer number : numbers) {
+            NMA mode = number == null ? null : byNumber.get(number);
+            if (mode == null) {
+                return null;
+            }
+            modes.add(mode);
+        }
+        return StorableGateScanProvenance.signatureOf(modes);
+    }
+
+    /** Each published mode's signature (StorableGateScanProvenance.signatureOf), computed once (apply 97 B2-1). */
+    private final Map<NMA, Integer> modeSignatures = Collections.synchronizedMap(new java.util.WeakHashMap<NMA, Integer>());
+
+    /** Where modes are published, computed or loaded: each mode's signature, once. */
+    private void publishModeSignatures(NMAResult result) {
+        if (result == null || result.getNMAs() == null) {
+            return;
+        }
+        for (NMA mode : result.getNMAs().getNMAList()) {
+            modeSignatures.put(mode, StorableGateScanProvenance.signatureOf(mode));
+        }
+    }
+
+    /** The mode's signature as computed when its modes were published, or null. */
+    public Integer getPublishedModeSignature(NMA mode) {
+        return mode == null ? null : modeSignatures.get(mode);
     }
 
     // After setting the dataset but before chart rendering

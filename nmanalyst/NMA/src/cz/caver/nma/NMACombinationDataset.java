@@ -715,8 +715,33 @@ public class NMACombinationDataset extends NMADataset {
                 return false;
             }
         }
+        // the signs (apply 97 B2-1): the rows are named by the signs of the modes the table was made with, so modes with
+        // the other sign at a stored row would read rows of other combinations; the table is not read, and why is said
+        // once per table (a repaint reads it on every column)
+        if (prov.modeSignature != null && prov.modeSignature.size() == prov.modes.size()) {
+            List<Integer> turned = new ArrayList<>();
+            int j = 0;
+            for (NMA mode : sample.getNmaSet()) {
+                Integer signature = prov.modeSignature.get(j++);
+                if (signature != null && !StorableGateScanProvenance.signAgrees(signature, mode)) {
+                    turned.add(mode.getNumber() + 1);
+                }
+            }
+            if (!turned.isEmpty()) {
+                if (SIGN_REPORTED.add(table)) {
+                    cz.caver.nma.ReasonLog.info("The gate-scan table of " + structure.getName() + " is not shown: modes "
+                            + turned + " now have the other sign than the modes it was ranked with, so its rows would name"
+                            + " other combinations. Rank by gate opening again.");
+                }
+                return false;
+            }
+        }
         return true;
     }
+
+    /** The tables whose sign mismatch has been said (apply 97 B2-1): once each. */
+    private static final Set<GateScanTable> SIGN_REPORTED = Collections.synchronizedSet(
+            Collections.newSetFromMap(new WeakHashMap<GateScanTable, Boolean>()));
 
     /**
      * The per-sort gate resolution, aligned positionally with the list

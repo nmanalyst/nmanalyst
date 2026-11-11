@@ -40,7 +40,7 @@ import java.util.List;
  */
 @WorkspaceType(uuid = "7b58a98a-052b-405f-83d6-0529efc72dc0",
         fieldOrder = {"structure", "tunnelName", "tunnelCaverId", "modes",
-            "gateSphereIndex", "refBaseR", "rederiveSha256"})
+            "gateSphereIndex", "refBaseR", "rederiveSha256", "modeSignature"})
 public class StorableGateScanProvenance {
 
     /**
@@ -92,7 +92,63 @@ public class StorableGateScanProvenance {
     @XStreamAlias("rederiveSha256")
     public String rederiveSha256;
 
+    /**
+     * The sign of each of {@link #modes} as the modes the table was made with had it (apply 97 B2-1): per mode, the
+     * 1-based row of its largest component, negative when that component is negative. The rows are named by signs, so
+     * modes with the other sign at a stored row describe other combinations and must not read the table. Only that
+     * sign is compared, so a file's six-decimal modes cannot trip it. Absent (null) in a workspace saved before it:
+     * {@code NMAController.restoreGateScanTable} gives such a table the signature of the modes loaded beside it.
+     */
+    @XStreamAlias("modeSignature")
+    public List<Integer> modeSignature;
+
     public StorableGateScanProvenance() {
         // For deserialization
+    }
+
+    /** A mode's signature: the 1-based row of its largest component (the first of equals), negative when that is; 0 for none. */
+    public static int signatureOf(cz.caver.nma.model.NMA mode) {
+        List<javax.vecmath.Vector3f> vectors = mode == null ? null : mode.getModeArrayList();
+        int row = 0;
+        float largest = 0;
+        float sign = 1;
+        for (int a = 0; vectors != null && a < vectors.size(); a++) {
+            javax.vecmath.Vector3f v = vectors.get(a);
+            float[] xyz = {v.x, v.y, v.z};
+            for (int k = 0; k < 3; k++) {
+                if (Math.abs(xyz[k]) > largest) {
+                    largest = Math.abs(xyz[k]);
+                    row = a * 3 + k + 1;
+                    sign = Math.signum(xyz[k]);
+                }
+            }
+        }
+        return (int) (row * sign);
+    }
+
+    /** The modes' signatures, in their order: each as computed when its modes were published, else computed here. */
+    public static List<Integer> signatureOf(java.util.Collection<cz.caver.nma.model.NMA> modes) {
+        NMAController controller = NMAController.getDefault();
+        List<Integer> signatures = new java.util.ArrayList<>(modes.size());
+        for (cz.caver.nma.model.NMA mode : modes) {
+            Integer published = controller == null ? null : controller.getPublishedModeSignature(mode);
+            signatures.add(published != null ? published : signatureOf(mode));
+        }
+        return signatures;
+    }
+
+    /** True when the mode has, at the signature's row, the signature's sign (0, no signature: nothing to compare). */
+    public static boolean signAgrees(int signature, cz.caver.nma.model.NMA mode) {
+        if (signature == 0) {
+            return true;
+        }
+        int row = Math.abs(signature) - 1;
+        List<javax.vecmath.Vector3f> vectors = mode == null ? null : mode.getModeArrayList();
+        if (vectors == null || row / 3 >= vectors.size()) {
+            return false;
+        }
+        javax.vecmath.Vector3f v = vectors.get(row / 3);
+        float component = row % 3 == 0 ? v.x : row % 3 == 1 ? v.y : v.z;
+        return component != 0 && (component > 0) == (signature > 0);
     }
 }

@@ -714,7 +714,7 @@ public final class SignScanBatch {
             return;
         }
 
-        stampGateScanTable(controller, structure, tunnel, display,
+        stampGateScanTable(controller, structure, tunnel, modes, display,
                 gateIndex, refBaseR, gateRows, gatePhases);
         if (run != null) {
             run.markStamped();
@@ -1276,7 +1276,7 @@ public final class SignScanBatch {
 
         // ---- assemble and stamp the gate-scan table
         if (gate != null && !gateRows.isEmpty()) {
-            stampGateScanTable(controller, structure, tunnel, display,
+            stampGateScanTable(controller, structure, tunnel, modes, display,
                     gateIndex, refBaseR, gateRows, gatePhases);
         } else if (gate != null) {
             LOG.warning("GATESCAN_NOT_STAMPED no rows were measured; the controller"
@@ -1876,7 +1876,7 @@ public final class SignScanBatch {
      * matches what the offline table did with them.</p>
      */
     private static void stampGateScanTable(NMAController controller, Structure structure,
-            Tunnel tunnel, int[] display, int gateIndex, double refBaseR,
+            Tunnel tunnel, List<NMA> sweptModes, int[] display, int gateIndex, double refBaseR,
             Map<String, AllAtomGateEstimator.Result> results,
             Map<String, List<Integer>> phasesByKey) {
 
@@ -1925,6 +1925,8 @@ public final class SignScanBatch {
         prov.gateSphereIndex = gateIndex;
         prov.refBaseR = refBaseR;
         prov.rederiveSha256 = ESTIMATOR_IDENTITY;
+        // the signs of the modes it swept (apply 97 B2-1): modes with the other sign do not read the table
+        prov.modeSignature = StorableGateScanProvenance.signatureOf(sweptModes);
 
         controller.setGateScanTableByStruct(structure, new GateScanTable(prov, rows));
 

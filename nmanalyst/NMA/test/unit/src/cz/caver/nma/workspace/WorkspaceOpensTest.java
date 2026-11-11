@@ -54,6 +54,8 @@ public class WorkspaceOpensTest {
     private static final String MISSING_ATOMS_FRAME = "ERROR|at com.caversoft.structure.gui.MissingAtomsWarningManager.missingAtoms(";
     private static final String NMA_LOADED = "(NMA load part) completed successfully";
     private static final String NMA_FAILED = "Error in async processing chain for structure: ";
+    /** The CNMV chart's restore stopping at a stored tunnel the session does not hold (headless: no tunnels loaded). */
+    private static final String CNMV_SKIPPED = "No stored active tunnel found for CNMV";
 
     private static final List<String> DIALOGS = new CopyOnWriteArrayList<>();
     private static Thread closer;
@@ -170,6 +172,19 @@ public class WorkspaceOpensTest {
     }
 
     private static void assertOpens(File source, String structureName, int atoms) throws Exception {
+        assertOpens(source, structureName, atoms, false);
+    }
+
+    /** The guard's reason lines from the line numbered from on (apply 97 B2-1): a table said to meet modes of the other sign. */
+    private static int guardLines(int from) {
+        int n = 0;
+        for (String line : new ArrayList<>(RoundTrip.log.lines).subList(from, RoundTrip.log.lines.size())) {
+            n += line.contains("gate-scan") && line.contains("sign") ? 1 : 0;
+        }
+        return n;
+    }
+
+    private static void assertOpens(File source, String structureName, int atoms, boolean storesGateTable) throws Exception {
         File copy = new File(RoundTrip.folder("opens/" + structureName + "_" + source.length()), source.getName());
         Files.copy(source.toPath(), copy.toPath(), StandardCopyOption.REPLACE_EXISTING);
         RoundTrip.clearSession();
@@ -179,6 +194,7 @@ public class WorkspaceOpensTest {
         int loadedBefore = count("structure " + structureName + " " + NMA_LOADED);
         int failedBefore = count(NMA_FAILED + structureName);
         int noBuildBefore = count("The workspace records no build");
+        int skippedBefore = count(CNMV_SKIPPED);
         try {
             boolean loaded = load(copy);
             SwingUtilities.invokeAndWait(() -> {
@@ -202,6 +218,31 @@ public class WorkspaceOpensTest {
             assertEquals(what + "the NMA result's end", failedBefore, count(NMA_FAILED + structureName));
             assertTrue(what + "the NMA result loaded", NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).isPresent());
             assertEquals(what + "error lines other than the known ones", new ArrayList<String>(), unknownErrors(from));
+            // the gate table's sign guard (apply 97 B2-1): saved before it, the workspace opens as today. Figure 2's stored
+            // table is restored and reads beside the loaded combination, the structure selected as a user selects it to
+            // see its CNMV; no table is said to meet modes of the other sign
+            // Headless, the loader brings back no tunnels, so the CNMV chart's restore stops at its stored tunnel and no
+            // table is restored, as before the guard; wherever the chart is restored, its table must read
+            if (storesGateTable) {
+                long until = System.currentTimeMillis() + 60_000;
+                while (NetworkFixture.nma.getGateScanTableByStruct(s) == null && count(CNMV_SKIPPED) == skippedBefore
+                        && System.currentTimeMillis() < until) {
+                    Thread.sleep(50);
+                }
+                boolean skipped = count(CNMV_SKIPPED) > skippedBefore;
+                System.out.println("WorkspaceOpensTest: " + source.getName() + ": the CNMV chart's restore "
+                        + (skipped ? "skipped for want of its stored tunnel (headless), so no gate-scan table, as before"
+                                : "ran") + "; table restored " + (NetworkFixture.nma.getGateScanTableByStruct(s) != null));
+                if (!skipped) {
+                    assertTrue(what + "its gate-scan table restored", NetworkFixture.nma.getGateScanTableByStruct(s) != null);
+                    if (NetworkFixture.nma.getSelectedStructure() != s) {
+                        RoundTrip.structures.setActiveStructure(s);
+                    }
+                    assertTrue(what + "its gate-scan table reads beside the loaded combination",
+                            cz.caver.nma.GateScanLookup.tableMatchesChart(NetworkFixture.nma.getActiveCombinationByStruct(s)));
+                }
+            }
+            assertEquals(what + "lines saying a gate-scan table meets modes of the other sign", 0, guardLines(from));
             // saved before builds were recorded (T24): the load says the file records none
             assertEquals(what + "the line saying it records no build", noBuildBefore + 1,
                     count("The workspace records no build"));
@@ -246,7 +287,7 @@ public class WorkspaceOpensTest {
 
     @Test
     public void figure2Opens() throws Exception {
-        assertOpens(siFile("Figure-2_"), "outp", 3173);
+        assertOpens(siFile("Figure-2_"), "outp", 3173, true);
     }
 
     @Test
