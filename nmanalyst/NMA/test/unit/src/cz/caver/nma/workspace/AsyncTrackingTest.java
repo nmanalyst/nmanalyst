@@ -84,6 +84,9 @@ public class AsyncTrackingTest {
         }
     };
     private static Thread.UncaughtExceptionHandler previousHandler;
+    /** The titles of the dialog windows the closer shut (the load's error dialog is a raw JOptionPane of its own). */
+    private static final List<String> DIALOGS = new CopyOnWriteArrayList<>();
+    private static Thread closer;
 
     private final List<Structure> opened = new ArrayList<>();
     private final List<CountDownLatch> latches = new ArrayList<>();
@@ -92,6 +95,26 @@ public class AsyncTrackingTest {
     public static void install() throws Exception {
         NetworkFixture.install(RecordingDialogs.class);
         Logger.getLogger("").addHandler(SEVERE);
+        // as WorkspaceOpensTest does: a dialog window that shows (the load's error dialog) is recorded and closed
+        closer = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    for (java.awt.Window w : java.awt.Window.getWindows()) {
+                        if (w instanceof java.awt.Dialog && w.isShowing()) {
+                            DIALOGS.add(String.valueOf(((java.awt.Dialog) w).getTitle()));
+                            SwingUtilities.invokeAndWait(w::dispose);
+                        }
+                    }
+                    Thread.sleep(50);
+                } catch (InterruptedException stop) {
+                    return;
+                } catch (Exception again) {
+                    // look again
+                }
+            }
+        }, "async-tracking-dialog-closer");
+        closer.setDaemon(true);
+        closer.start();
         previousHandler = Thread.getDefaultUncaughtExceptionHandler();
         // only what the code under test throws: the harness's own GUI stand-ins fail on their own at times
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
@@ -106,6 +129,9 @@ public class AsyncTrackingTest {
 
     @AfterClass
     public static void uninstall() throws Exception {
+        if (closer != null) {
+            closer.interrupt();
+        }
         Logger.getLogger("").removeHandler(SEVERE);
         Thread.setDefaultUncaughtExceptionHandler(previousHandler);
         NetworkFixture.uninstall();
@@ -385,6 +411,30 @@ public class AsyncTrackingTest {
 
     // ---------------------------------------------------------------- f: a workspace loaded during a computation
 
+    /** Why a load returned false: the controller's own flags, its refusal messages, its logged error, the dialogs shut. */
+    private static String whyNotLoaded(int logBefore, int dialogsBefore) {
+        StringBuilder b = new StringBuilder(" (it returned false:");
+        for (String name : new String[]{"lastLoadRefused", "loading", "registrationFailure"}) {
+            try {
+                Field f = RoundTrip.workspace.getClass().getDeclaredField(name);
+                f.setAccessible(true);
+                b.append(' ').append(name).append('=').append(f.get(RoundTrip.workspace)).append(';');
+            } catch (Exception e) {
+                b.append(' ').append(name).append(" unread (").append(e).append(");");
+            }
+        }
+        b.append(" refusal messages ").append(RecordingDialogs.MESSAGES).append(';');
+        List<String> lines = new ArrayList<>();
+        for (String l : RoundTrip.log.lines.subList(logBefore, RoundTrip.log.lines.size())) {
+            if ((l.startsWith("ERROR") || l.startsWith("WARN")) && lines.size() < 60) {
+                lines.add(l);
+            }
+        }
+        b.append(" its ERROR and WARN lines ").append(lines).append(';');
+        b.append(" dialogs shut ").append(DIALOGS.subList(dialogsBefore, DIALOGS.size())).append(')');
+        return b.toString();
+    }
+
     /**
      * f. A workspace loaded while modes are computed: the load succeeds, nothing fails, the old result goes nowhere.
      * The controller listens to structures and the workspace during the load, as the application registers it
@@ -413,9 +463,12 @@ public class AsyncTrackingTest {
         RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
         RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
         try {
+            int logBefore = RoundTrip.log.lines.size();
+            int dialogsBefore = DIALOGS.size();
             java.util.concurrent.Future<Boolean> load = java.util.concurrent.Executors.newSingleThreadExecutor()
                     .submit(() -> RoundTrip.workspace.load(cws));
-            assertTrue("the workspace loaded", load.get(300, TimeUnit.SECONDS));
+            boolean loaded = load.get(300, TimeUnit.SECONDS);
+            assertTrue("the workspace loaded" + (loaded ? "" : whyNotLoaded(logBefore, dialogsBefore)), loaded);
             assertTrue("the old computation ended", cancelled(p) || p.isDone());
             Thread.sleep(500);
             waitForTheEventThread();
