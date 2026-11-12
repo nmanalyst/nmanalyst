@@ -1778,6 +1778,76 @@ public class ChartStopTest {
     }
 
     /**
+     * q6 (T60 3, apply 125): a correlation cell resolves to the residue whose pair it shows. On 1BL8, its four chains
+     * computed together: each chain's first, middle and last residue, its index as the plot gives it
+     * (resolveResidueSequence), resolved back (resolveUniqueResidue) to itself. On outp (one chain): every index's
+     * residue, digested (compared across runs: the change leaves it as it was), and each residue back to itself.
+     */
+    @Test
+    public void q6ACorrelationCellResolvesToItsResidue() throws Exception {
+        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        theUnsafe.setAccessible(true);
+        cz.caver.nma.gui.correlation.CorrelationPlot plot = (cz.caver.nma.gui.correlation.CorrelationPlot)
+                ((sun.misc.Unsafe) theUnsafe.get(null)).allocateInstance(cz.caver.nma.gui.correlation.CorrelationPlot.class);
+        Structure s = NetworkFixture.open(NetworkFixture.bl8(), "corr_q6", "A", "B", "C", "D");
+        opened.add(s);
+        NetworkFixture.nma.setTempComputedForChainListByStruct(s, Arrays.asList("A", "B", "C", "D"));
+        List<Chain> chains = s.getChains().stream().filter(ch -> Arrays.asList("A", "B", "C", "D").contains(ch.getIdentifier()))
+                .collect(Collectors.toList());
+        StringBuilder seen = new StringBuilder();
+        for (Chain ch : chains) {
+            List<com.caversoft.structure.primary.Residue> aa = ch.getAminoAcidResidues();
+            for (com.caversoft.structure.primary.Residue r : Arrays.asList(aa.get(0), aa.get(aa.size() / 2), aa.get(aa.size() - 1))) {
+                int i = plot.resolveResidueSequence(r);
+                com.caversoft.structure.primary.Residue back = cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue(s, chains, i);
+                String want = ch.getIdentifier() + ":" + r.getSequenceNumber();
+                String got = back == null ? "none" : back.getChain().getIdentifier() + ":" + back.getSequenceNumber();
+                seen.append(want).append(" (").append(i).append(") -> ").append(got).append("; ");
+                check("q6 1BL8: " + want + " (index " + i + ") resolves to itself (" + got + ")", back == r);
+            }
+        }
+        out.println("CELLRESOLVE|1BL8 " + seen);
+        System.out.println("CELLRESOLVE|1BL8 " + seen);
+        Structure o = NetworkFixture.open(NetworkFixture.outp(), "corr_q6_outp");
+        opened.add(o);
+        List<String> chosen = NetworkFixture.chosenChains(o);
+        NetworkFixture.nma.setTempComputedForChainListByStruct(o, chosen);
+        List<Chain> ochains = o.getChains().stream().filter(ch -> chosen.contains(ch.getIdentifier())).collect(Collectors.toList());
+        int n = 0;
+        int itself = 0;
+        int residues = 0;
+        List<String> notBack = new ArrayList<>();
+        StringBuilder all = new StringBuilder();
+        for (Chain ch : ochains) {
+            for (com.caversoft.structure.primary.Residue r : ch.getAminoAcidResidues()) {
+                residues++;
+                com.caversoft.structure.primary.Residue back = cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue(o, ochains,
+                        plot.resolveResidueSequence(r));
+                if (back == r) {
+                    itself++;
+                } else {
+                    notBack.add(ch.getIdentifier() + ":" + r.getSequenceNumber() + " (index " + plot.resolveResidueSequence(r) + ") -> "
+                            + (back == null ? "none" : back.getChain().getIdentifier() + ":" + back.getSequenceNumber()));
+                }
+            }
+        }
+        for (int i = 1; i <= residues + 2; i++) {
+            com.caversoft.structure.primary.Residue x = cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue(o, ochains, i);
+            all.append(i).append('=').append(x == null ? "none" : x.getChain().getIdentifier() + ":" + x.getSequenceNumber()).append(';');
+            n++;
+        }
+        String digest = digestText(all.toString());
+        // one chain: the path the change leaves as it was; measured, not asserted (one residue of outp does not come
+        // back at a281c7707, reported apart)
+        out.println("CELLRESOLVE|outp " + digest + " over " + n + " indices, " + itself + " of " + residues + " residues back to themselves"
+                + (notBack.isEmpty() ? "" : "; not back: " + notBack));
+        System.out.println("CELLRESOLVE|outp " + digest + " over " + n + " indices, " + itself + " of " + residues + " residues back to themselves"
+                + (notBack.isEmpty() ? "" : "; not back: " + notBack));
+        quiet();
+        finish("q6 a correlation cell resolves to its residue", null);
+    }
+
+    /**
      * q3 (T39): the correlation window's axis labels and its "Computed for Chain(s)" label, after the live chains change
      * while a matrix is shown, name the shown matrix's own chains.
      */

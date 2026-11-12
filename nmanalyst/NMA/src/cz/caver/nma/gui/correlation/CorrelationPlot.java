@@ -2718,7 +2718,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 return false;
             }
         });
-        if (chIndex != null && chainType) {
+        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        if (chIndex != null && computedChains != null && computedChains.size() > 1) {
+            // several chains computed: the index counts the amino acids of the structure's chains before this one, then
+            // the sequence number from the chain's first amino acid (resolveResidueSequence); its inverse (T60, apply 125)
+            r = residueOfIndex(structure, structure.getChain(chIndex), i);
+        } else if (chIndex != null && chainType) {
             try {
                 List<Residue> resList = structure.getChain(chIndex).getAminoAcidResidues();
                 r = structure.findResidue(chIndex + ":" + String.valueOf(i + resList.get(0).getSequenceNumber() - 1));
@@ -2752,6 +2757,29 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             }
         }
         return r;
+    }
+
+    /**
+     * The residue of a chain whose index, as resolveResidueSequence gives it for several chains computed, is i: the
+     * amino acids of the structure's chains before it counted first (T60, apply 125). Null when there is none.
+     */
+    static Residue residueOfIndex(Structure structure, Chain chain, int i) {
+        if (structure == null || chain == null || chain.getAminoAcidResidues().isEmpty()) {
+            return null;
+        }
+        int offset = 0;
+        for (Chain other : structure.getChains()) {
+            if (other == chain) {
+                int sequenceNumber = i - offset + chain.getAminoAcidResidues().get(0).getSequenceNumber() - 1;
+                try {
+                    return structure.findResidue(chain.getIdentifier() + ":" + sequenceNumber);
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+            offset += other.getAminoAcidResidues().size();
+        }
+        return null;
     }
 
     public List<Residue> getAllResidues() {
