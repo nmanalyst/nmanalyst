@@ -1756,6 +1756,28 @@ public class ChartStopTest {
     }
 
     /**
+     * v1 (T60 2, apply 125): a workspace load ends without the WARNING "Attempted to end workspace loading but it was not
+     * active" (its post-load step ended a context that only a test starts).
+     */
+    @Test
+    public void v1ALoadEndsWithoutTheLoadingContextWarning() throws Exception {
+        try (Records r = new Records("Attempted to end workspace loading but it was not active", "Batch selection application complete")) {
+            assertTrue("loaded", load());
+            waitUntil(() -> r.count("Batch selection application complete") > 0, 120);
+            waitForCharts();
+            check("v1: the load's post-load step ended (" + r.count("Batch selection application complete") + ")",
+                    r.count("Batch selection application complete") > 0);
+            int warned = r.count("Attempted to end workspace loading");
+            check("v1: no such WARNING (" + warned + ")", warned == 0);
+        }
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            opened.add(s);
+        }
+        quiet();
+        finish("v1 a load ends without the loading context's WARNING", null);
+    }
+
+    /**
      * q3 (T39): the correlation window's axis labels and its "Computed for Chain(s)" label, after the live chains change
      * while a matrix is shown, name the shown matrix's own chains.
      */

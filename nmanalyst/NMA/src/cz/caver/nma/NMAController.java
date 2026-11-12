@@ -38936,8 +38936,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     });
                                 }
 
-                                // ONLY NOW end the loading context after ALL loading is done
-                                loadingContextManager.endWorkspaceLoading();
+                                // ONLY NOW end the loading context after ALL loading is done; ended only when one was
+                                // started, as the other three ends do: the application's own load starts none (T60)
+                                if (loadingContextManager.isLoadingWorkspace()) {
+                                    loadingContextManager.endWorkspaceLoading();
+                                }
                                 warnAboutUnappliedModeRangeRestores();
 
                                 // Apply any remaining batched selections
