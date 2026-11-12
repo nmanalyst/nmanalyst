@@ -28,14 +28,15 @@ import org.openide.DialogDisplayer;
 import org.openide.NotifyDescriptor;
 
 /**
- * A structure whose normal modes fail to load is reported once (item D1): the getter every window refresh calls,
- * getLatestCompletedNMAResultByStructure, shows no dialog, and the load's two chart steps do not add a failure of
- * their own. In check 42's W4 the same failure gave about 27 identical messages and two "Unexpected Error" dialogs.
+ * A structure whose normal modes fail to load is reported once (item D1): one message at the load's end, through the
+ * dialog displayer, and never as a failed asynchronous task (the SEVERE record the platform shows as its "Unexpected
+ * Error" dialog); the getter every window refresh calls, getLatestCompletedNMAResultByStructure, shows no dialog, and
+ * the load's two chart steps do not add a failure of their own. In check 42's W4 the same failure gave about 27
+ * identical messages and two "Unexpected Error" dialogs.
  *
  * <p>A real structure file read by the loader, a real file of normal modes that cannot be read, the application's
  * NMAController loading it for real. The dialogs are counted by a dialog displayer that records instead of showing;
- * the application's one report of a failed asynchronous task is its SEVERE log record (the platform shows it as the
- * "Unexpected Error" dialog), counted on the controller's logger.</p>
+ * the failed tasks by their SEVERE record on the controller's logger.</p>
  */
 public class FailedNormalModeLoadTest {
 
@@ -123,14 +124,14 @@ public class FailedNormalModeLoadTest {
         SwingUtilities.invokeAndWait(() -> {
         });
 
-        assertEquals("the chart steps reported the failed load again: " + singleFailed + ", " + combinedFailed,
-                1, TASK_FAILURES.get());
+        assertEquals("the chart steps reported the failed load as a failed task: " + singleFailed + ", " + combinedFailed,
+                0, TASK_FAILURES.get());
         assertEquals("a chart step asked for a dialog", 0, CountingDialogDisplayer.NOTIFIED.get());
     }
 
     /**
      * A structure read from a real file, and its normal modes loaded for real by a new controller from a real file
-     * that cannot be read: the load fails, and reports it once.
+     * that cannot be read: the load fails, and tells it once, in one message at its end, not as a failed task.
      *
      * @return the controller and the structure
      */
@@ -142,14 +143,19 @@ public class FailedNormalModeLoadTest {
         NMAController nma = new NMAController();
         NoRenderManager.installOn(nma);
         TASK_FAILURES.set(0);
+        CountingDialogDisplayer.NOTIFIED.set(0);
 
         CountDownLatch loaded = new CountDownLatch(1);
         nma.loadNormalModesAsync(structure, modes, result -> loaded.countDown());
         assertTrue("the normal-mode load never ended", loaded.await(ModalDriver.WAIT_MS, TimeUnit.MILLISECONDS));
         // the controller's state type is its package's own: compared by name
         assertEquals("the normal modes did not fail to load", "FAILED", String.valueOf((Object) nma.getComputationStatesByStruct(structure)));
-        assertTrue("the failed load was not reported once (" + TASK_FAILURES.get() + "):\n" + RoundTrip.linesWith("NMA file"),
-                ModalDriver.waitUntil(() -> TASK_FAILURES.get() == 1));
+        assertTrue("the failed load was not told once at its end (" + CountingDialogDisplayer.NOTIFIED.get() + " messages):\n"
+                + RoundTrip.linesWith("NMA file"), ModalDriver.waitUntil(() -> CountingDialogDisplayer.NOTIFIED.get() == 1));
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        assertEquals("the failed load was given to the platform's reporter", 0, TASK_FAILURES.get());
+        assertEquals("the failed load was told more than once", 1, CountingDialogDisplayer.NOTIFIED.get());
         return new Object[]{nma, structure};
     }
 

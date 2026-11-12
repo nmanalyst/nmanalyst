@@ -1011,6 +1011,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, RunningWork> normalModesWorkByStruct = new ConcurrentHashMap<>();
     /** The mode load of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> modeLoadWorkByStruct = new ConcurrentHashMap<>();
+    /** The mode loads running now; when the last ends, the failures since the last message are shown in one message. */
+    private final AtomicInteger runningModeLoads = new AtomicInteger();
+    /** Each failed mode load since the last message: its structure, its file and the reason (showFailedModeLoads). */
+    private final List<String> failedModeLoads = new ArrayList<>();
     /** The correlation computation of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> correlationWorkByStruct = new ConcurrentHashMap<>();
     /** The fluctuation computation of each structure whose worker has not ended, a stopped one included. */
@@ -20194,6 +20198,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final CancellationToken token = handle.getToken();
         final RunningWork work = new RunningWork(handle);
         modeLoadWorkByStruct.put(finalStructure, work);
+        runningModeLoads.incrementAndGet();
         final AtomicReference<Promise<LinkedHashSet<NMAResult>>> taskRef = new AtomicReference<>();
         final AtomicBoolean loadEnded = new AtomicBoolean(false);
 
@@ -20259,9 +20264,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.info("Load abandoned for a structure removed during it: " + structureName);
                     return new LinkedHashSet<>();
                 }
+                // its stack logged once, here; the user is told at the load's end (showFailedModeLoads), and the
+                // platform's reporter is not given it
                 LOG_NMA.error("Failed to load NMA file: " + fileName + " for structure: " + structureName, e);
                 setComputationState(finalStructure, ComputationState.FAILED);
-                throw new RuntimeException("Failed to load NMA file", e);
+                addFailedModeLoad(structureName, finalFile, reasonOf(e));
+                return new LinkedHashSet<>();
             } finally {
                 // Only close the file reader, not the data
                 if (loading != null) {
@@ -20355,7 +20363,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             callback.accept(null);
             return null;
-        });
+        }).whenComplete((done, ex) -> modeLoadEnded());
 
         // Store the task in the tasks map - CRITICAL for coordination; the load's end removes it
         synchronized (activeNMAResultStructPromiseSetMap) {
@@ -20363,6 +20371,57 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 activeNMAResultStructPromiseSetMap.put(finalStructure, task);
             }
         }
+    }
+
+    /** A failed mode load, for the message at the load's end. */
+    private void addFailedModeLoad(String structureName, File file, String reason) {
+        synchronized (failedModeLoads) {
+            failedModeLoads.add(structureName + " from " + file.getAbsolutePath() + ": " + reason);
+        }
+    }
+
+    /** The reason a load failed: its first cause's message, or that cause's name when it has none. */
+    private static String reasonOf(Throwable e) {
+        Throwable c = e;
+        while (c.getCause() != null && c.getCause() != c) {
+            c = c.getCause();
+        }
+        String m = c.getMessage();
+        return m == null || m.trim().isEmpty() ? c.getClass().getSimpleName() : c.getClass().getSimpleName() + ": " + m;
+    }
+
+    /**
+     * A mode load's end: when it was the last running and no workspace load runs, the failures since the last message
+     * are shown (a workspace load shows them at its own end, setGlobalLoadingFromWorkspace).
+     */
+    private void modeLoadEnded() {
+        if (runningModeLoads.decrementAndGet() <= 0 && !isGlobalLoadingFromWorkspace()) {
+            showFailedModeLoads();
+        }
+    }
+
+    /**
+     * One message naming each structure whose normal modes failed to load since the last message, its file and the
+     * reason, and saying that it is open without normal modes; none when nothing failed.
+     */
+    private void showFailedModeLoads() {
+        List<String> failed;
+        synchronized (failedModeLoads) {
+            if (failedModeLoads.isEmpty()) {
+                return;
+            }
+            failed = new ArrayList<>(failedModeLoads);
+            failedModeLoads.clear();
+        }
+        boolean one = failed.size() == 1;
+        StringBuilder text = new StringBuilder(one ? "The normal modes of this structure could not be loaded:\n\n"
+                : "The normal modes of these structures could not be loaded:\n\n");
+        for (String f : failed) {
+            text.append(f).append("\n");
+        }
+        text.append(one ? "\nThe structure is open without normal modes." : "\nThe structures are open without normal modes.");
+        LOG_NMA.warn("Normal modes not loaded, told the user: " + failed);
+        DialogDisplayer.getDefault().notifyLater(new NotifyDescriptor.Message(text.toString(), NotifyDescriptor.WARNING_MESSAGE));
     }
 
     public Promise<Void> minimizeNormalModes(Structure struct) {
@@ -39178,7 +39237,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             return null;
                         });
             } else {
-                future.completeExceptionally(new RuntimeException("Failed to load NMA Result"));
+                future.completeExceptionally(new ModeLoadFailedException("Failed to load NMA Result"));
             }
         });
 
@@ -39212,7 +39271,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (!verifyFileValidity(finalNmaFile)) {
                 LOG_NMA.error("Invalid NMA file provided: " + fileName);
                 setComputationState(finalStructure, ComputationState.FAILED);
-                throw new RuntimeException("Invalid NMA file: " + fileName);
+                addFailedModeLoad(structureName, finalNmaFile, "not a file of normal modes");
+                throw new ModeLoadFailedException("Invalid NMA file: " + fileName);
             }
 
             return null; // Continue to next step
@@ -39256,13 +39316,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 })
                 .handle((result, ex) -> {
                     if (ex != null) {
-                        LOG_NMA.error("Error during async NMA processing for structure: " + structureName, ex);
+                        Throwable cause = ex instanceof CompletionException && ex.getCause() != null ? ex.getCause() : ex;
+                        if (cause instanceof ModeLoadFailedException) {
+                            // logged with its stack where it failed, and told at the load's end
+                            LOG_NMA.warn("Normal modes not loaded for structure: " + structureName + " (" + cause.getMessage() + ")");
+                        } else {
+                            LOG_NMA.error("Error during async NMA processing for structure: " + structureName, ex);
+                        }
                         setComputationState(finalStructure, ComputationState.FAILED);
                         return null;
                     }
                     LOG_NMA.info("Async NMA processing completed successfully for: " + structureName);
                     return result;
                 });
+    }
+
+    /** A mode load that failed, already logged with its stack and kept for the message at the load's end. */
+    static final class ModeLoadFailedException extends RuntimeException {
+
+        ModeLoadFailedException(String message) {
+            super(message, null, false, false);
+        }
     }
 
     /**
@@ -48204,6 +48278,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void setGlobalLoadingFromWorkspace(boolean loading) {
         this.isGlobalLoadingFromWorkspace = loading;
+        // a workspace load's end: the modes that failed to load in it, in one message, once no mode load runs
+        if (!loading && runningModeLoads.get() <= 0) {
+            showFailedModeLoads();
+        }
     }
 
     public Map<CorrelationDataset, NMAResult> getDatasetCorrelationNMAResultMap() {
