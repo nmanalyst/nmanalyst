@@ -62,3 +62,7 @@ cz.caver.nma.workspace.ShownChartLabelTest	slow
 cz.caver.nma.workspace.TrajectoryStopTest	slow
 # slow: TrajectoryNoTraceTest runs both trajectory buttons to their ends and stopped, 30.6 s in B2e's fast tier (B2e-2, B2e finding C).
 cz.caver.nma.workspace.TrajectoryNoTraceTest	slow
+# slow: ReferenceNetTest took 34.7 s in the fast tier on Temurin x86_64 (over 30 s).
+cz.caver.nma.workspace.ReferenceNetTest	slow
+# slow: RendererPlacementReopenTest reopens five workspaces of aligned structures, 34.2 s in the fast tier on Temurin x86_64.
+cz.caver.nma.workspace.RendererPlacementReopenTest	slow
