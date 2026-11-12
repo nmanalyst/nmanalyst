@@ -2110,10 +2110,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                 if (progressHandle != null) {
                     int steps = completedSteps.incrementAndGet();
-                    progressHandle.progress(
-                            "Fluctuations retrieved from cache for " + structure.getName(),
-                            steps
-                    );
+                    progressForward(progressHandle, "Fluctuations retrieved from cache for " + structure.getName(), completedSteps);
                     if (steps >= totalSteps) {
                         progressHandle.finish();
                     }
@@ -2166,10 +2163,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                                 if (progressHandle != null) {
                                     SwingUtilities.invokeLater(() -> {
-                                        progressHandle.progress(
-                                                "Fluctuation computation failed for " + structure.getName(),
-                                                progressStep
-                                        );
+                                        // its message only: the unit it held may be below one reported since (T60)
+                                        progressHandle.progress("Fluctuation computation failed for " + structure.getName());
                                     });
                                 }
 
@@ -2237,7 +2232,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                             if (progressHandle != null) {
                                 int steps = completedSteps.incrementAndGet();
-                                progressHandle.progress(steps);
+                                progressForward(progressHandle, null, completedSteps);
                                 if (steps >= totalSteps) {
                                     progressHandle.finish();
                                 }
@@ -2342,10 +2337,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
 
                 if (progressHandle != null) {
-                    progressHandle.progress(
-                            "Fluctuations computed for " + structure.getName(),
-                            progressStep
-                    );
+                    // its message only: the unit it held may be below one reported since (T60)
+                    progressHandle.progress("Fluctuations computed for " + structure.getName());
                 }
 
                 log.info("Updated UI for active structure: " + structure.getName()
@@ -2376,10 +2369,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     .collect(Collectors.joining(", "))) + ")");
 
             if (progressHandle != null) {
-                progressHandle.progress(
-                        "Fluctuations computed for " + structure.getName() + " (background)",
-                        progressStep
-                );
+                // its message only: the unit it held may be below one reported since (T60)
+                progressHandle.progress("Fluctuations computed for " + structure.getName() + " (background)");
             }
         }
     }
@@ -3069,6 +3060,21 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * Orchestrates the NMA and Fluctuation computation workflow. Handles
      * cancellation, caching, progress tracking, and async execution.
      */
+    /**
+     * A computation's bar reported forward only (T60, apply 125): under the bar's lock, the count as it is now, so that a
+     * report made after a higher one, from another thread or the screen thread, never goes below it (the platform throws
+     * on a decrease, and nothing here catches it).
+     */
+    static void progressForward(ProgressHandle bar, String message, AtomicInteger done) {
+        synchronized (bar) {
+            if (message != null) {
+                bar.progress(message, done.get());
+            } else {
+                bar.progress(done.get());
+            }
+        }
+    }
+
     private class ComputationOrchestrator {
 
         private final HashSet<Structure> selectedStructures;
@@ -3383,7 +3389,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             // Compute fluctuations
             int fluctuationStep = completedSteps.incrementAndGet();
             if (progressHandle != null) {
-                progressHandle.progress("Using cached modes for " + structure.getName(), fluctuationStep);
+                progressForward(progressHandle, "Using cached modes for " + structure.getName(), completedSteps);
             }
 
             computeFluctuationForStructureAsync(
@@ -3669,11 +3675,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         private void updateProgress(String message, int stepsToAdd) {
             if (progressHandle != null) {
                 int steps = completedSteps.addAndGet(stepsToAdd);
-                if (message != null) {
-                    progressHandle.progress(message, steps);
-                } else {
-                    progressHandle.progress(steps);
-                }
+                progressForward(progressHandle, message, completedSteps);
                 if (steps >= totalSteps) {
                     progressHandle.finish();
                 }
@@ -3772,7 +3774,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         private void updateProgressForNMA() {
             if (progressHandle != null) {
                 int currentSteps = completedSteps.incrementAndGet();
-                progressHandle.progress("Normal modes computed for " + structure.getName(), currentSteps);
+                progressForward(progressHandle, "Normal modes computed for " + structure.getName(), completedSteps);
             }
         }
 

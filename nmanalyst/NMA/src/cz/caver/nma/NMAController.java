@@ -14234,6 +14234,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Creates a computation task with improved cancellation handling.
      */
+    /** The SNMV task's work units: the modes it computes (from mode 7 to the requested range), at least 1 (T60). */
+    private static int snmvModeUnits(NMAResult nmaRes, int requestModeRange) {
+        int modes = nmaRes == null || nmaRes.getNMAs() == null || nmaRes.getNMAs().getNMAList() == null ? 0
+                : nmaRes.getNMAs().getNMAList().size();
+        return Math.max(1, Math.min(modes - 6, requestModeRange - 6));
+    }
+
+    /**
+     * A correlation batch's bar reported forward only (T60, apply 125): under the bar's lock, the batch's count as it
+     * is now, so that a report made after a higher one never goes below it (the platform throws on a decrease, and a
+     * skip reports from the request's own loop).
+     */
+    private static void progressForward(ProgressHandle bar, String message, AtomicInteger done) {
+        synchronized (bar) {
+            bar.progress(message, done.get());
+        }
+    }
+
     private ListenableRunnable createSNMVComputationTask(
             NMAResult nmaRes, Tunnel tunnel, ModeExploration modeExpl,
             boolean isLargeComputation, boolean useWholeVectorSet, boolean useMassWeighted,
@@ -14243,8 +14261,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             long request, RunningWork work, RunningWork previous, AtomicBoolean started,
             ComputationStateNormalModeView state, float requestAmplitude, int requestModeRange) {
 
-        return new ListenableRunnable(1) {
+        // its bar counts the modes computed (T60, apply 125)
+        return new ListenableRunnable(snmvModeUnits(nmaRes, requestModeRange)) {
             private MemoryMonitor memoryMonitor;
+            /** The modes reported done on its bar so far: its progress adds what it is given. */
+            private int reportedModes;
             private ExecutorService executor;
             private boolean structurePanelDisabled = false;
 
@@ -14478,7 +14499,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int batchEnd = Math.min(batchStart + batchSize, modeList.size());
                             List<NMA> modeBatch = modeList.subList(batchStart, batchEnd);
 
-                            progress(batchStart);
+                            // the modes done before this batch, as its bar's units: only what is new (T60)
+                            progress(batchStart - reportedModes);
+                            reportedModes = batchStart;
                             LOG.info("Processing modes " + (batchStart + 1) + " to " + batchEnd
                                     + " of " + modeList.size() + " ("
                                     + String.format("%.1f", (100.0 * batchStart / modeList.size())) + "%)");
@@ -17845,7 +17868,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Update batch progress
             int completed = completedTasks.incrementAndGet();
-            batchProgress.progress(structure.getName() + " - skipped (invalid)", completed);
+            progressForward(batchProgress, structure.getName() + " - skipped (invalid)", completedTasks);
 
             if (completed >= totalStructures) {
                 completeComputation(results, batchProgress, batchFuture, onCompleteAll);
@@ -17864,7 +17887,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Update batch progress
             int completed = completedTasks.incrementAndGet();
-            batchProgress.progress(structure.getName() + " - skipped (no chains)", completed);
+            progressForward(batchProgress, structure.getName() + " - skipped (no chains)", completedTasks);
             if (completed >= totalStructures) {
                 completeComputation(results, batchProgress, batchFuture, onCompleteAll);
             }
@@ -17885,7 +17908,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " with chains: " + ChainKeyHelper.getSortedChainKey(requestedChains));
             correlationManager.endComputation(structure);
             int completed = completedTasks.incrementAndGet();
-            batchProgress.progress(structure.getName() + " - skipped (no NMA result for chains)", completed);
+            // a test may hold the skip here, between its count and its report (apply 125)
+            SafePoints.pass("correlations.batch-skip", structure.getName());
+            progressForward(batchProgress, structure.getName() + " - skipped (no NMA result for chains)", completedTasks);
             if (completed >= totalStructures) {
                 completeComputation(results, batchProgress, batchFuture, onCompleteAll);
             }
@@ -17908,7 +17933,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // Update batch progress
             int completed = completedTasks.incrementAndGet();
-            batchProgress.progress(structure.getName() + " - skipped (insufficient memory)", completed);
+            progressForward(batchProgress, structure.getName() + " - skipped (insufficient memory)", completedTasks);
 
             if (completed >= totalStructures) {
                 completeComputation(results, batchProgress, batchFuture, onCompleteAll);
@@ -18026,7 +18051,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Update batch progress
                 int completed = completedTasks.incrementAndGet();
                 String message = structure.getName() + " - " + (result != null ? "completed" : "failed");
-                batchProgress.progress(message, completed);
+                progressForward(batchProgress, message, completedTasks);
 
                 if (completed >= totalStructures) {
                     completeComputation(results, batchProgress, batchFuture, onCompleteAll);

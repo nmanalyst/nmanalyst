@@ -1674,6 +1674,87 @@ public class ChartStopTest {
         finish("q4 a correlation drawing that fails says so", null);
     }
 
+    /** The work unit a running progress bar with the text is at (the platform's handle's currentUnit), or -1. */
+    private static int barUnit(String text) throws Exception {
+        Class<?> controllerClass = Class.forName("org.netbeans.modules.progress.spi.Controller");
+        Object controller = controllerClass.getMethod("getDefault").invoke(null);
+        controllerClass.getMethod("runNow").invoke(controller);
+        Object model = controllerClass.getMethod("getModel").invoke(controller);
+        for (Object h : (Object[]) model.getClass().getMethod("getHandles").invoke(model)) {
+            if (text.equals(h.getClass().getMethod("getDisplayName").invoke(h))) {
+                for (Class<?> c = h.getClass(); c != null; c = c.getSuperclass()) {
+                    try {
+                        Field f = c.getDeclaredField("currentUnit");
+                        f.setAccessible(true);
+                        return f.getInt(h);
+                    } catch (NoSuchFieldException up) {
+                        // its superclass
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * q5 (T60 1, apply 125): the correlation batch's bar is never reported backwards. Three structures, the second
+     * skipped (no normal modes for its chains) and held between its count and its report (a test hook); the first's
+     * computation ends meanwhile and reports the higher count. The second's report must then not go below it: the
+     * platform throws on a decrease, and the skip runs in the request's own loop, so the third would never be computed.
+     */
+    @Test
+    public void q5TheCorrelationBatchBarNeverGoesBackwards() throws Exception {
+        Structure a = NetworkFixture.open(NetworkFixture.outp(), "corr_q5_a");
+        opened.add(a);
+        NMAResult ra = NetworkFixture.modes(a);
+        Structure b = NetworkFixture.open(NetworkFixture.t3r(), "corr_q5_b", "A");
+        opened.add(b);
+        Structure c = NetworkFixture.open(NetworkFixture.outp(), "corr_q5_c");
+        opened.add(c);
+        NMAResult rc = NetworkFixture.modes(c);
+        // all three selected (the batch skips as invalid a structure that is not), each with its renderable, as the
+        // application's renderer makes it (its removal of an active structure reads it)
+        renderable(a);
+        renderable(b);
+        renderable(c);
+        select(a, b, c);
+        Map<Structure, List<String>> request = new java.util.LinkedHashMap<>();
+        request.put(a, ra.getNMAs().getComputedForChainList());
+        request.put(b, Arrays.asList("A"));
+        request.put(c, rc.getNMAs().getComputedForChainList());
+        String bar = "Computing correlations for 3 structures";
+        SafePoints.Hold skip = heldAt("correlations.batch-skip", b.getName());
+        java.util.concurrent.atomic.AtomicReference<Throwable> thrown = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Promise<?>> promise = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread requester = new Thread(() -> {
+            try {
+                promise.set(NetworkFixture.nma.computeCorrelationsForChains(request, null));
+            } catch (Throwable t) {
+                thrown.set(t);
+            }
+        }, "corr-q5-request");
+        requester.start();
+        check("q5: the second structure's skip reached its hold", skip.awaitReached(120));
+        waitUntil(() -> {
+            try {
+                return barUnit(bar) >= 2;
+            } catch (Exception e) {
+                return false;
+            }
+        }, 300);
+        int unit = barUnit(bar);
+        check("q5: the first structure's end reported its count first (" + unit + ")", unit >= 2);
+        skip.release();
+        requester.join(300_000);
+        check("q5: the request's loop ended without an exception (" + thrown.get() + ")", thrown.get() == null);
+        settle(promise.get());
+        waitForCharts();
+        int third = lines("Successfully computed correlations for structure: " + c.getName(), null);
+        check("q5: the third structure computed (" + third + ")", third >= 1);
+        quiet();
+        finish("q5 the correlation batch bar never goes backwards", null);
+    }
+
     /**
      * q3 (T39): the correlation window's axis labels and its "Computed for Chain(s)" label, after the live chains change
      * while a matrix is shown, name the shown matrix's own chains.
@@ -4376,6 +4457,32 @@ public class ChartStopTest {
         }
         quiet();
         finish("u1 trajectory progress within its units", null);
+    }
+
+    /** The SNMV's mode range for u2: more modes than one batch of the SNMV holds (twice the processors at most). */
+    static final int U2_MODE_RANGE = 60;
+
+    /**
+     * u2 (T60 1, apply 125): an SNMV over more modes than one batch holds reports its progress within its bar's work
+     * units: no "Cannot process more work than scheduled" record (each with an IllegalArgumentException).
+     */
+    @Test
+    public void u2SnmvProgressWithinItsUnits() throws Exception {
+        Prepared p = prepare("u2_snmv");
+        try (Records r = new Records("Cannot process more work than scheduled", "Processing modes ")) {
+            NetworkFixture.nma.setAmplitude2SliderValue(SNMV_AMPLITUDE);
+            NetworkFixture.nma.setModeSliderValue(U2_MODE_RANGE);
+            NetworkFixture.nma.testModeExploration(p.structure, false);
+            settle(NetworkFixture.nma.computeLocalSpheresChart(p.result, p.tunnel, false, false, false, false, false));
+            waitForCharts();
+            int batches = r.count("Processing modes ");
+            int past = r.count("Cannot process more work than scheduled");
+            check("the SNMV ran in more than one batch (" + batches + ")", batches > 1);
+            String first = r.seen.stream().filter(m -> m.contains("Cannot process more work")).findFirst().orElse("");
+            check("no record beyond its bar's units (" + past + (past == 0 ? "" : ": " + first) + ")", past == 0);
+        }
+        quiet();
+        finish("u2 SNMV progress within its units", null);
     }
 
     /** t3 (T51 f): modes computed again equal bit for bit keep everything, and no drop is said. Guards the choice. */

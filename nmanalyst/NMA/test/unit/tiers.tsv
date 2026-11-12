@@ -13,6 +13,8 @@ cz.caver.nma.workspace.StopWorkTest	timing
 # timing: the worker ends within 500 ms of the pool being free; 2 s.
 cz.caver.nma.workspace.ModeLoadSetupStopTest	timing
 
+# slow: CorrelationLoadChecksTest took 35.6 s in the fast tier (apply 123's proof, over 30 s; apply 125).
+cz.caver.nma.CorrelationLoadChecksTest	slow
 # slow: WorkspaceOpensTest opens copies of the SI workspaces (and the frozen one when named), about 7 s each.
 cz.caver.nma.workspace.WorkspaceOpensTest	slow
 # slow: StopWorkTest's four sweeps, 36 to 92 s each (220 s together).
