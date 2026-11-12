@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -45,6 +44,47 @@ final class RoundTrip {
     private static final String[] BACKBONE = {"N", "CA", "C", "O"};
     private static final String[] GLN_SIDE = {"CB", "CG", "CD", "OE1", "NE2"};
     private static final String[] GLU_SIDE = {"CB", "CG", "CD", "OE1", "OE2"};
+
+    /**
+     * The application's log lines, appended to without copying: a copy-on-write list copied all of itself at every
+     * line, up to 85 us a line at ChartStopTest's end in the slow tier, which held a thread logging after its work's
+     * end in run() that long. Read by index or by iteration, which never throws for a line added meanwhile (a line added
+     * during an iteration may be seen); cleared as before.
+     */
+    static final class LogLines extends java.util.AbstractList<String> implements java.util.RandomAccess {
+
+        private Object[] items = new Object[4096];
+        private volatile int size;
+
+        @Override
+        public synchronized boolean add(String line) {
+            if (size == items.length) {
+                items = Arrays.copyOf(items, items.length * 2);
+            }
+            items[size] = line;
+            size++;
+            return true;
+        }
+
+        @Override
+        public synchronized String get(int index) {
+            if (index < 0 || index >= size) {
+                throw new IndexOutOfBoundsException("line " + index + " of " + size);
+            }
+            return (String) items[index];
+        }
+
+        @Override
+        public int size() {
+            return size;
+        }
+
+        @Override
+        public synchronized void clear() {
+            items = new Object[4096];
+            size = 0;
+        }
+    }
 
     /** Keeps every message of the application's log; built without its constructor (it needs the platform). */
     public static class CapturingLog extends LogController {
@@ -92,7 +132,7 @@ final class RoundTrip {
         Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         uf.setAccessible(true);
         log = (CapturingLog) ((sun.misc.Unsafe) uf.get(null)).allocateInstance(CapturingLog.class);
-        log.lines = new CopyOnWriteArrayList<>();
+        log.lines = new LogLines();
         Field level = LogController.class.getDeclaredField("level");
         level.setAccessible(true);
         level.set(log, SeverityLevel.ALL);
