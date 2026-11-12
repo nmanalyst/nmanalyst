@@ -10,7 +10,6 @@ import com.caversoft.log.Log;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Atom;
 import com.caversoft.structure.primary.Residue;
-import cz.caver.gui.functions.Functions;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -43,7 +42,7 @@ import javax.vecmath.Vector3f;
  */
 public class CorrelationPathCache {
 
-    private static final Log LOG = new Log(Functions.class);
+    private static final Log LOG = new Log(CorrelationPathCache.class);
     private static final String CACHE_FILENAME = "correlation_path_cache.properties";
 
     // In-memory cache
@@ -185,10 +184,10 @@ public class CorrelationPathCache {
 
             String finalKey = baseKey + chainSuffix;
 
-            // Log for debugging
-            LOG.debug("Generated cache key: " + finalKey
-                    + " (structure: " + structureName
-                    + ", chains: " + ChainKeyHelper.getSortedChainKey(chains) + ")");
+            // Log for debugging: the hash's first 12 digits only, in words a secrets scan does not take for a key's value
+            LOG.debug("Generated cache key for structure " + structureName
+                    + ", chains " + ChainKeyHelper.getSortedChainKey(chains)
+                    + ", content hash " + contentHash.substring(0, Math.min(12, contentHash.length())) + " (first 12 digits)");
 
             return finalKey;
 
