@@ -32400,6 +32400,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         removeFromModeDataMapsByStruct(removedStructure);
+        // every entry of the structure in the map of mode files, active mode or not: a structure loaded again is put
+        // in the map only when it holds none of it (Loading)
+        activeModeFileStructMap.values().removeIf(owner -> owner == removedStructure);
         removeFromStructureDataMapsByStruct(removedStructure);
         clearSliderStateForStructure(removedStructure);
         structureWithShortestResidueSeq = null;
