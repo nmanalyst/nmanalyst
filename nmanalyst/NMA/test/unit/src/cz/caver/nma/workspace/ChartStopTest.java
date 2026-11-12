@@ -1375,6 +1375,9 @@ public class ChartStopTest {
         boolean watchOverlap;
         int mostAtOnce;
         String overlapSeen;
+        /** The held worker, and its work's end: counted by working() until that end, not while it logs after it. */
+        Thread worker;
+        java.util.concurrent.CompletableFuture<?> workEnded;
 
         Suggest(Prepared p, String point) {
             this.p = p;
@@ -1404,7 +1407,8 @@ public class ChartStopTest {
                 }
             }
             assertTrue("the Suggest of " + p.structure.getName() + " reached " + point, reached);
-            for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+            for (Map.Entry<Thread, StackTraceElement[]> held : Thread.getAllStackTraces().entrySet()) {
+                StackTraceElement[] stack = held.getValue();
                 for (int i = 0; i < stack.length && runClass == null; i++) {
                     if (stack[i].getClassName().equals(SafePoints.class.getName()) && stack[i].getMethodName().equals("pass")) {
                         String c = runClassOf(stack);
@@ -1413,12 +1417,26 @@ public class ChartStopTest {
                             mine |= e.getMethodName().equals(modes ? "computeSuggestOverlapMode" : "run");
                         }
                         runClass = mine ? c : null;
+                        worker = mine ? held.getKey() : null;
                     }
                 }
             }
             assertNotNull("the held Suggest's worker", runClass);
             handle = handle(p.structure, modes ? ENHANCEMENT : COMPOSITION);
+            workEnded = workEnded();
             return this;
+        }
+
+        /** The held request's RunningWork.ended: completed last by NMAController.endWork, waited on by the next worker. */
+        private java.util.concurrent.CompletableFuture<?> workEnded() throws Exception {
+            Field works = cz.caver.nma.NMAController.class.getDeclaredField(modes ? "enhancementSuggestWorkByStruct"
+                    : "compositionSuggestWorkByStruct");
+            works.setAccessible(true);
+            Object work = ((Map<?, ?>) works.get(NetworkFixture.nma)).get(p.structure);
+            assertNotNull("the held Suggest's work", work);
+            Field ended = work.getClass().getDeclaredField("ended");
+            ended.setAccessible(true);
+            return (java.util.concurrent.CompletableFuture<?>) ended.get(work);
         }
 
         void release() {
@@ -1432,6 +1450,11 @@ public class ChartStopTest {
             int n = 0;
             StringBuilder seen = new StringBuilder();
             for (Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) {
+                if (t.getKey() == worker && workEnded != null && workEnded.isDone()) {
+                    // the held worker after its work's end: only its log lines are left (apply 125: it was counted
+                    // while one of them waited on the test's long log list, beside the next worker at work)
+                    continue;
+                }
                 StackTraceElement[] stack = t.getValue();
                 int run = -1;
                 boolean waiting = false;
