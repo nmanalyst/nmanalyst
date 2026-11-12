@@ -1135,11 +1135,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         CancellationToken stopped = run.stoppedToken();
         if (stopped != null) {
             logStopped("alignment", run.structures.get(0), stopped);
-            // a save copies no output of a stopped run
-            Map.Entry<List<Structure>, MustangWrapper> kept = mustangWrapperMapByStructList;
-            if (kept != null && run.wrapper != null && kept.getValue() == run.wrapper) {
-                mustangWrapperMapByStructList = null;
-            }
+            // a save copies no output of a run stopped before its apply: it was never kept; one stopped after its apply
+            // is on screen and stays kept (T56 A, apply 123)
         }
         for (ComputationHandle h : run.handles) {
             computationRegistry.unregister(h);
@@ -24400,6 +24397,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
                     }
 
+                    // re-applied only when the stored structures and the loaded ones match one to one: no two entries
+                    // on one structure, no entry unmatched; otherwise nothing is re-applied and nobody aligned (T57)
+                    String mismatch = oneToOneMismatch(originalOrderPaths, orderedStructureList);
+                    if (mismatch != null) {
+                        ReasonLog.info("The stored alignment of " + originalOrderPaths.stream().map(p -> extractFilenameFromPath(p))
+                                .collect(Collectors.joining(", ")) + " was not re-applied: " + mismatch + "; no structure is aligned.");
+                        return;
+                    }
+
                     // Validate we have at least the reference structure
                     if (referenceStructure == null) {
                         LOG_NMA.error("No structures could be matched from the alignment file");
@@ -24533,6 +24539,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         return computeAsyncTask("Apply Mustang Multiple Structure Alignment.", runnable)
                 .thenApply(r -> null);
+    }
+
+    /**
+     * Why the stored alignment's listed files (paths) and their matched structures (matched, null where none) are not one
+     * to one: an entry no loaded structure matched, or two entries matched to one structure; null when one to one (T57).
+     */
+    private String oneToOneMismatch(List<String> paths, List<Structure> matched) {
+        Map<Structure, List<String>> byStructure = new LinkedHashMap<>();
+        for (int i = 0; i < paths.size(); i++) {
+            Structure s = i < matched.size() ? matched.get(i) : null;
+            String file = extractFilenameFromPath(paths.get(i));
+            if (s == null) {
+                return file + " matches no loaded structure";
+            }
+            byStructure.computeIfAbsent(s, k -> new ArrayList<>()).add(file);
+        }
+        for (Map.Entry<Structure, List<String>> e : byStructure.entrySet()) {
+            if (e.getValue().size() > 1) {
+                return String.join(" and ", e.getValue()) + " match one structure, " + e.getKey().getName();
+            }
+        }
+        return null;
     }
 
     /**
@@ -25334,7 +25362,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Mustang alignment output directory: " + alignmentSessionDir.getAbsolutePath());
         StatusDisplayer.getDefault().setStatusText("Computing structural alignment...");
 
-        setMustangWrapperMapByStructList(inputStructList, mustangWrapper);
+        // kept (for a save) only once applied, below (T56, apply 123)
+        MustangWrapper ownWrapper = mustangWrapper;
         if (run != null) {
             // a stop from here on ends the process (or keeps it from starting)
             run.wrapper = mustangWrapper;
@@ -25346,7 +25375,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Map<Structure, List<String>> runAlignment = null;
         try {
             runAlignment = mustangWrapper.runAlignmentReloaded();
-            returnAlignment = runAlignment;
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
         }
@@ -25412,6 +25440,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         // a test may hold the alignment here, before it is applied
         SafePoints.pass("alignment.apply", inputStructList.get(0).getName());
+        // one alignment at a time (T57): the earlier one ends first, its structures back at their own placement, and this
+        // one is applied to its structures from their own placements, no earlier rotation composed in
+        endAppliedAlignment("a new alignment of " + names(inputStructList) + " replaces it", null);
 
         // align visualized molecules
         int structCpt = 0;
@@ -25461,6 +25492,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         StatusDisplayer.getDefault().setStatusText("Alignment computation for structures finished successfully.");
 
         CenteringUtils.centerStructures(inputStructList);
+        // the applied alignment is the one kept for a save and drawn from by the aligned view; a request that ends
+        // before its apply leaves the previous one as it was (T56 A, B, apply 123)
+        setMustangWrapperMapByStructList(inputStructList, ownWrapper);
+        returnAlignment = runAlignment;
         // applied: each structure of the alignment is aligned from now on, not before (B2g, T53)
         markAligned(inputStructList);
         } finally {
@@ -32208,6 +32243,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         markStructureRemoved(removedStructure);
         // its aligned state goes with it (T53)
         alignedStructures.remove(removedStructure);
+        // removing a structure of the applied alignment ends it at once: its other structures back at their own
+        // placement, none aligned, nothing of it kept for a save or the aligned view (T56 B, T57)
+        if (isMemberOfAppliedAlignment(removedStructure)) {
+            endAppliedAlignment(removedStructure.getName() + " was removed", removedStructure);
+        }
         // Its computations stop at their next safe point. Before any map is cleared: a computation that fails on
         // what the clearing removes then finds its token already cancelled, and ends as stopped.
         computationRegistry.cancelForStructure(removedStructure, "structure removed");
@@ -46953,6 +46993,68 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void setMatrixSelectionFilterJButtonState(boolean matrixSelectionFilterJButtonState) {
         this.matrixSelectionFilterJButtonState = matrixSelectionFilterJButtonState;
+    }
+
+    /** True when the structure is one of the session's applied alignment (its kept output or its gap map, T57). */
+    private boolean isMemberOfAppliedAlignment(Structure structure) {
+        Map.Entry<List<Structure>, MustangWrapper> kept = mustangWrapperMapByStructList;
+        Map<Structure, List<String>> gaps = returnAlignment;
+        return (kept != null && kept.getKey() != null && kept.getKey().contains(structure))
+                || (gaps != null && gaps.containsKey(structure));
+    }
+
+    /**
+     * Ends the session's one applied alignment (T57): its Mustang output and gap map are no longer kept (a save stores
+     * none of it), none of its structures is aligned, and each one still loaded goes back to its own placement, as a
+     * fresh load places it; one line names its structures and the reason. Nothing when no alignment is applied.
+     */
+    private void endAppliedAlignment(String reason, Structure removed) {
+        Map.Entry<List<Structure>, MustangWrapper> kept = mustangWrapperMapByStructList;
+        Map<Structure, List<String>> gaps = returnAlignment;
+        Set<Structure> members = new LinkedHashSet<>();
+        if (kept != null && kept.getKey() != null) {
+            members.addAll(kept.getKey());
+        }
+        if (gaps != null) {
+            members.addAll(gaps.keySet());
+        }
+        members.addAll(alignedStructures);
+        if (members.isEmpty()) {
+            return;
+        }
+        mustangWrapperMapByStructList = null;
+        returnAlignment = new HashMap<>();
+        alignedStructures.removeAll(members);
+        List<String> back = new ArrayList<>();
+        for (Structure s : members) {
+            if (!s.equals(removed) && !isStructureRemoved(s) && returnToOwnPlacement(s)) {
+                back.add(s.getName());
+            }
+        }
+        RenderingRefresher.requestRefresh();
+        ReasonLog.info("The alignment of " + names(members) + " ended: " + reason + "; "
+                + (back.isEmpty() ? "no structure of it left to place" : String.join(", ", back)
+                + (back.size() == 1 ? " back at its own placement, not aligned" : " back at their own placement, not aligned"))
+                + ".");
+    }
+
+    /** The structure placed as a fresh load places it: no rotation, no translation, centred on its own box (T57). */
+    private boolean returnToOwnPlacement(Structure structure) {
+        RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
+        RenderableStructure rs = rm == null ? null : rm.getRenderableStructure(structure);
+        if (rs == null) {
+            return false;
+        }
+        Matrix4f identity = new Matrix4f();
+        identity.setIdentity();
+        rs.setRotation(identity);
+        rs.setTranslation(new Vector3f(0, 0, 0));
+        rs.updateBoundingBox();
+        return true;
+    }
+
+    private static String names(Collection<Structure> structures) {
+        return structures.stream().map(Structure::getName).collect(Collectors.joining(", "));
     }
 
     /** True once an applied alignment included the structure, by a press or by a load's re-apply (T53). */

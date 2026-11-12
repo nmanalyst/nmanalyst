@@ -2105,7 +2105,11 @@ public class ChartStopTest {
         return c;
     }
 
-    /** r11 (T53 a): two structures aligned, then Align pressed again on the same selection: enabled, computed, applied. */
+    /**
+     * r11 (T53 a, T57): two structures aligned, then Align pressed again on the same selection: enabled, computed,
+     * applied; the first alignment ended (one line) and the second applied from their own placements, so each is where
+     * the first put it, bit for bit.
+     */
     @Test
     public void r11AlignPressedTwice() throws Exception {
         Structure[] pair = alignmentPair("aln_r11");
@@ -2116,10 +2120,17 @@ public class ChartStopTest {
             check("r11: Align enabled with two selected", alignButton(w).isEnabled());
             check("r11: the first alignment computed and applied", pressAndApply(w, g, 1, pair[0]));
             check("r11: both aligned", aligned(pair[0]) && aligned(pair[1]));
+            List<javax.vecmath.Point3f> first0 = placement(pair[0]);
+            List<javax.vecmath.Point3f> first1 = placement(pair[1]);
+            int ended = endedLines();
             refresh(w);
             check("r11: Align enabled again for the same selection", alignButton(w).isEnabled());
             check("r11: a second alignment computed and applied", pressAndApply(w, g, 2, pair[0]));
             check("r11: both still aligned", aligned(pair[0]) && aligned(pair[1]));
+            check("r11: the first alignment ended, one line (" + (endedLines() - ended) + ")", endedLines() - ended == 1);
+            String c0 = compared(first0, placement(pair[0]));
+            String c1 = compared(first1, placement(pair[1]));
+            check("r11: each where the first alignment put it (" + c0 + "; " + c1 + ")", "equal".equals(c0) && "equal".equals(c1));
         } finally {
             detach(w);
         }
@@ -2127,11 +2138,20 @@ public class ChartStopTest {
         finish("r11 Align pressed twice", null);
     }
 
-    /** r12 (T53 b): A and B aligned, then B and C: enabled and applied; A, B and C each aligned; no pair kept. */
+    /**
+     * r12 (T53 b, T57): A and B aligned, then B and C: enabled and applied; B and C aligned and superimposed (each where
+     * the B and C alignment puts it on fresh structures, bit for bit), A back at its own placement and not aligned; no
+     * pair kept.
+     */
     @Test
     public void r12ThreeStructuresTwoByTwo() throws Exception {
         Structure[] pair = alignmentPair("aln_r12");
         Structure c = third("aln_r12_c", 'A');
+        File fa = pair[0].getSources().get(0);
+        File fb = pair[1].getSources().get(0);
+        File fc = c.getSources().get(0);
+        Map<File, List<javax.vecmath.Point3f>> fresh = freshPlacements(fa);
+        Map<File, List<javax.vecmath.Point3f>> bc = alignedFresh(fb, fc);
         select(pair[0], pair[1]);
         Aligned g = new Aligned("r12", pair);
         cz.caver.nma.gui.fluctuation.FluctuationTopComponent w = fluctuationWindow();
@@ -2141,8 +2161,13 @@ public class ChartStopTest {
             refresh(w);
             check("r12: Align enabled for B and C", alignButton(w).isEnabled());
             check("r12: B and C computed and applied", pressAndApply(w, g, 2, pair[1]));
-            check("r12: A, B and C each aligned (" + aligned(pair[0]) + ", " + aligned(pair[1]) + ", " + aligned(c) + ")",
-                    aligned(pair[0]) && aligned(pair[1]) && aligned(c));
+            check("r12: B and C aligned, A not (" + aligned(pair[0]) + ", " + aligned(pair[1]) + ", " + aligned(c) + ")",
+                    !aligned(pair[0]) && aligned(pair[1]) && aligned(c));
+            String cb = compared(bc.get(fb), placement(pair[1]));
+            String cc = compared(bc.get(fc), placement(c));
+            String ca = compared(fresh.get(fa), placement(pair[0]));
+            check("r12: B and C superimposed as their alignment puts them (" + cb + "; " + cc + ")", "equal".equals(cb) && "equal".equals(cc));
+            check("r12: A at its own placement (" + ca + ")", "equal".equals(ca));
             List<String> pairs = new ArrayList<>();
             for (Field f : cz.caver.nma.NMAController.class.getDeclaredFields()) {
                 String t = f.getGenericType().getTypeName();
@@ -2206,9 +2231,16 @@ public class ChartStopTest {
             check("r13: no Mustang started for the refused press", !g.standIn.awaitStarted(3, 5));
             RoundTrip.structures.clearActiveStructures();
             RoundTrip.structures.setActiveStructure(d);
+            Map<File, List<javax.vecmath.Point3f>> freshA = freshPlacements(pair[0].getSources().get(0));
+            int ended = endedLines();
             NetworkFixture.close(pair[1]);
             flushScreen();
             check("r13: the removed B's state went with it (" + aligned(pair[1]) + ")", !aligned(pair[1]));
+            // T57 rule 3: the removal ends the alignment: A not aligned, back at its own placement, one line
+            String ca = compared(freshA.get(pair[0].getSources().get(0)), placement(pair[0]));
+            check("r13: B's removal ended the alignment: A not aligned (" + aligned(pair[0]) + ")", !aligned(pair[0]));
+            check("r13: A back at its own placement (" + ca + ")", "equal".equals(ca));
+            check("r13: one line of the ended alignment (" + (endedLines() - ended) + ")", endedLines() - ended == 1);
             select(pair[0], d);
             refresh(w);
             check("r13: Align usable for the others", alignButton(w).isEnabled());
@@ -2261,13 +2293,6 @@ public class ChartStopTest {
             setStandIn(null);
             settle(NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(pair)));
             waitForCharts();
-        } else {
-            // a session without an alignment, as a fresh one: an earlier test's alignment of structures since removed
-            // stays in the controller and a save would store it (reported as a finding, apply 122)
-            Field wrapper = cz.caver.nma.NMAController.class.getDeclaredField("mustangWrapperMapByStructList");
-            wrapper.setAccessible(true);
-            wrapper.set(NetworkFixture.nma, null);
-            NetworkFixture.nma.getReturnAlignment().clear();
         }
         Map<String, String> before = new java.util.HashMap<>();
         for (Structure s : pair) {
@@ -2343,6 +2368,14 @@ public class ChartStopTest {
         return out.toString();
     }
 
+    /** The session's structures removed as the application removes them: the controller told of each (apply 123). */
+    private static void closeAsTheApplication() throws Exception {
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        RoundTrip.clearSession();
+    }
+
     /**
      * r14 (T53 d): the load by a real save and reopen. Saved aligned with the view on: re-applied, aligned, view on (as
      * today). Saved aligned with the view off: re-applied, aligned, view off (today: not aligned). Saved without an
@@ -2352,10 +2385,10 @@ public class ChartStopTest {
     public void r14AlignmentSavedAndReopened() throws Exception {
         String on = saveAndReopen("aln_r14_on", true, true);
         check("r14: saved aligned, view on: " + on, on.startsWith("transforms re-applied, aligned true true, view true"));
-        RoundTrip.clearSession();
+        closeAsTheApplication();
         String off = saveAndReopen("aln_r14_off", true, false);
         check("r14: saved aligned, view off: " + off, off.startsWith("transforms re-applied, aligned true true, view false"));
-        RoundTrip.clearSession();
+        closeAsTheApplication();
         String none = saveAndReopen("aln_r14_none", false, true);
         check("r14: saved without an alignment, view on: " + none, none.startsWith("transforms as before, aligned false false, view true"));
         out.println("ALIGNREOPEN|" + on + " || " + off + " || " + none);
@@ -2452,6 +2485,432 @@ public class ChartStopTest {
         finish("r16 the aligned chart's inputs", null);
     }
 
+    // ---------------------------------------------------------------- r17 and r18, one alignment at a time (T56, T57)
+
+    /**
+     * Each atom's frame-0 position where the scene puts the structure: its renderable's centering translation, then its
+     * rotation (stored transposed), then its translation, as CenteringUtils.getStructureViewMatrix places a structure;
+     * the scene centre and the camera, the same for every structure, left out (apply 123).
+     */
+    private static List<javax.vecmath.Point3f> placement(Structure s) throws Exception {
+        renderable(s);
+        cz.caver.renderer.RenderManager rm = org.openide.util.Lookup.getDefault().lookup(cz.caver.renderer.RenderManager.class);
+        cz.caver.renderer.renderable.RenderableStructure rs = rm.getRenderableStructure(s);
+        javax.vecmath.Matrix4f t = new javax.vecmath.Matrix4f();
+        t.setIdentity();
+        t.setTranslation(rs.getTranslation());
+        javax.vecmath.Matrix4f c = new javax.vecmath.Matrix4f();
+        c.setIdentity();
+        c.setTranslation(rs.getCenteringTranslation());
+        javax.vecmath.Matrix4f r = new javax.vecmath.Matrix4f(rs.getRotation());
+        r.transpose();
+        javax.vecmath.Matrix4f m = new javax.vecmath.Matrix4f();
+        m.setIdentity();
+        m.mul(t);
+        m.mul(r);
+        m.mul(c);
+        List<javax.vecmath.Point3f> out = new ArrayList<>();
+        for (com.caversoft.structure.primary.Atom a : s.getAtoms()) {
+            javax.vecmath.Vector3f p = a.getPosition(0);
+            javax.vecmath.Point3f q = new javax.vecmath.Point3f(p.x, p.y, p.z);
+            m.transform(q);
+            out.add(q);
+        }
+        return out;
+    }
+
+    /** Two placements: "equal" bit for bit, or how many atoms differ and the largest distance. */
+    private static String compared(List<javax.vecmath.Point3f> a, List<javax.vecmath.Point3f> b) {
+        if (a == null || b == null || a.size() != b.size()) {
+            return "not comparable";
+        }
+        int differ = 0;
+        double worst = 0;
+        for (int i = 0; i < a.size(); i++) {
+            javax.vecmath.Point3f p = a.get(i);
+            javax.vecmath.Point3f q = b.get(i);
+            if (Float.floatToIntBits(p.x) != Float.floatToIntBits(q.x) || Float.floatToIntBits(p.y) != Float.floatToIntBits(q.y)
+                    || Float.floatToIntBits(p.z) != Float.floatToIntBits(q.z)) {
+                differ++;
+                worst = Math.max(worst, p.distance(q));
+            }
+        }
+        return differ == 0 ? "equal" : String.format(java.util.Locale.ROOT, "%d atoms differ, largest %.4f A", differ, worst);
+    }
+
+    private Structure openForReopen(File f, String name) throws Exception {
+        Structure s = NetworkFixture.open(f, name);
+        opened.add(s);
+        renderable(s);
+        NetworkFixture.modes(s);
+        return s;
+    }
+
+    private static void alignNow(Structure... structures) throws Exception {
+        setStandIn(null);
+        settle(NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(structures)));
+        waitForCharts();
+    }
+
+    /** T57's rule 4 lines so far: an alignment ended, its structures and the reason named. */
+    private static int endedLines() {
+        int n = 0;
+        for (String line : new ArrayList<>(RoundTrip.log.lines)) {
+            n += line.contains("The alignment of ") && line.contains(" ended: ") ? 1 : 0;
+        }
+        return n;
+    }
+
+    /** Each file's structure freshly loaded, alone: its placement. */
+    private static Map<File, List<javax.vecmath.Point3f>> freshPlacements(File... files) throws Exception {
+        Map<File, List<javax.vecmath.Point3f>> out = new java.util.LinkedHashMap<>();
+        for (File f : files) {
+            Structure s = NetworkFixture.open(f, "fresh_" + f.getName().replace(".pdb", ""));
+            renderable(s);
+            out.put(f, placement(s));
+            NetworkFixture.close(s);
+        }
+        return out;
+    }
+
+    /** The request applied to its structures freshly loaded from the same files, in the same order: their placements. */
+    private static Map<File, List<javax.vecmath.Point3f>> alignedFresh(File... files) throws Exception {
+        List<Structure> fresh = new ArrayList<>();
+        for (File f : files) {
+            Structure s = NetworkFixture.open(f, "fresh_" + f.getName().replace(".pdb", ""));
+            renderable(s);
+            fresh.add(s);
+        }
+        alignNow(fresh.toArray(new Structure[0]));
+        Map<File, List<javax.vecmath.Point3f>> out = new java.util.LinkedHashMap<>();
+        for (int k = 0; k < files.length; k++) {
+            out.put(files[k], placement(fresh.get(k)));
+        }
+        for (Structure s : fresh) {
+            NetworkFixture.close(s);
+        }
+        return out;
+    }
+
+    /** Waits for a reopen's NMA parts and its alignment's re-apply, then for the controller and the screen. */
+    private static void awaitReopened(int nmaLoadedBefore, int withModes) throws Exception {
+        long end = System.currentTimeMillis() + 180_000;
+        while (System.currentTimeMillis() < end && lines("(NMA load part) completed successfully", null) < nmaLoadedBefore + withModes) {
+            Thread.sleep(50);
+        }
+        waitForCharts();
+        flushScreen();
+    }
+
+    /** The renderer's part a test JVM lacks: a structure's renderable made as it is added, as the application's is. */
+    private static com.caversoft.structure.controller.StructureListener renderer() {
+        return new com.caversoft.structure.controller.StructureListener() {
+            @Override
+            public void structureAdded(com.caversoft.structure.controller.StructureEvent e) {
+                for (Structure s : RoundTrip.structures.getStructures()) {
+                    try {
+                        renderable(s);
+                    } catch (Exception ignored) {
+                        // none made
+                    }
+                }
+            }
+
+            @Override
+            public void structureRemoved(com.caversoft.structure.controller.StructureEvent e) {
+            }
+
+            @Override
+            public void structureChanged(com.caversoft.structure.controller.StructureEvent e) {
+            }
+        };
+    }
+
+    /** The session saved as this class saves its workspaces (the NMA controller listening). */
+    private static void saveSession(File cws) throws Exception {
+        RoundTrip.isolate();
+        RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
+        try {
+            assertTrue(cws.getName() + ": saved", RoundTrip.workspace.save(cws, true, true));
+        } finally {
+            RoundTrip.workspace.removeWorkspaceListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
+        }
+    }
+
+    /**
+     * One case of T57: (1) on screen now, each member of the current alignment (members) where the same request puts it on
+     * freshly loaded structures (current), every other structure where its fresh load puts it (fresh), bit for bit, and
+     * aligned exactly when a member; (3) the rule 4 lines since the case began; then a real save and reopen in the test
+     * home, (2) each structure's placement and aligned state after it as at the save. Returns the case's table row.
+     */
+    private String t57Case(String tag, Map<File, List<javax.vecmath.Point3f>> fresh, Map<File, List<javax.vecmath.Point3f>> current,
+            List<Structure> members, int endedSince, int endedExpected) throws Exception {
+        StringBuilder row = new StringBuilder(tag);
+        Map<String, List<javax.vecmath.Point3f>> atSave = new java.util.LinkedHashMap<>();
+        Map<String, Boolean> alignedAtSave = new java.util.LinkedHashMap<>();
+        int withModes = 0;
+        for (Structure s : RoundTrip.structures.getStructures()) {
+            boolean member = members.contains(s);
+            File f = s.getSources().get(0);
+            List<javax.vecmath.Point3f> now = placement(s);
+            String c = compared(member ? current.get(f) : fresh.get(f), now);
+            boolean a = aligned(s);
+            check("r17 " + tag + ": " + s.getName() + (member ? " where the alignment puts it on fresh structures (" : " at its own placement (")
+                    + c + ")", "equal".equals(c));
+            check("r17 " + tag + ": " + s.getName() + " aligned " + a + ", a member " + member, a == member);
+            row.append(" | ").append(s.getName()).append(member ? " member: " : ": ").append(c).append(", aligned ").append(a);
+            atSave.put(s.getName(), now);
+            alignedAtSave.put(s.getName(), a);
+            withModes += NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).isPresent() ? 1 : 0;
+        }
+        int ended = endedLines() - endedSince;
+        check("r17 " + tag + ": " + endedExpected + " line(s) of an ended alignment (" + ended + ")", ended == endedExpected);
+        row.append(" | ended lines ").append(ended);
+        File cws = new File(RoundTrip.folder("apply123_t57/" + tag), tag + ".cws");
+        saveSession(cws);
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        RoundTrip.clearSession();
+        int nmaLoaded = lines("(NMA load part) completed successfully", null);
+        assertTrue(tag + ": reopened", loadAsTheApplication(cws, renderer()));
+        awaitReopened(nmaLoaded, withModes);
+        row.append(" || reopened:");
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            opened.add(s);
+            String c = compared(atSave.get(s.getName()), placement(s));
+            boolean a = aligned(s);
+            check("r17 " + tag + ": " + s.getName() + " after the reopen where the save showed it (" + c + ")", "equal".equals(c));
+            check("r17 " + tag + ": " + s.getName() + " aligned after the reopen as at the save (" + alignedAtSave.get(s.getName())
+                    + " -> " + a + ")", Boolean.valueOf(a).equals(alignedAtSave.get(s.getName())));
+            row.append(" ").append(s.getName()).append(": ").append(c).append(", aligned ").append(a).append(';');
+        }
+        out.println("T57|" + row);
+        System.out.println("T57|" + row);
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        RoundTrip.clearSession();
+        return row.toString();
+    }
+
+    /**
+     * r17 (T57, T56 A, apply 123): one alignment at a time. A new alignment's apply first ends the earlier one (its
+     * structures back at their own placement), a removal ends the alignment it belongs to, a stopped or refused request
+     * ends nothing; a reopen shows each structure where the save showed it. The eleven cases a to m, each by placements.
+     */
+    @Test
+    public void r17OneAlignmentAtATime() throws Exception {
+        RoundTrip.clearSession();
+        File fa = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r17_a", 'A');
+        File fb = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r17_b", 'B');
+        File fc = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r17_c", 'A');
+        File fd = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r17_d", 'B');
+        Map<File, List<javax.vecmath.Point3f>> fresh = freshPlacements(fa, fb, fc, fd);
+        Map<File, List<javax.vecmath.Point3f>> ab = alignedFresh(fa, fb);
+        Map<File, List<javax.vecmath.Point3f>> bc = alignedFresh(fb, fc);
+        Map<File, List<javax.vecmath.Point3f>> cd = alignedFresh(fc, fd);
+        String probe = "fresh A against A as the reference of A and B: " + compared(fresh.get(fa), ab.get(fa));
+        out.println("PLACEMENT|" + probe);
+        System.out.println("PLACEMENT|" + probe);
+
+        int since = endedLines();
+        Structure a = openForReopen(fa, "aln_r17_a");
+        Structure b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        t57Case("a_A_B_aligned", fresh, ab, Arrays.asList(a, b), since, 0);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        NetworkFixture.close(b);
+        t57Case("b_B_removed", fresh, null, Collections.emptyList(), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        NetworkFixture.close(a);
+        NetworkFixture.close(b);
+        openForReopen(fa, "aln_r17_a");
+        openForReopen(fb, "aln_r17_b");
+        t57Case("c_same_files_again", fresh, null, Collections.emptyList(), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        NetworkFixture.close(a);
+        NetworkFixture.close(b);
+        openForReopen(fc, "aln_r17_c");
+        openForReopen(fd, "aln_r17_d");
+        t57Case("d_two_others", fresh, null, Collections.emptyList(), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        openForReopen(fc, "aln_r17_c");
+        t57Case("e_C_added", fresh, ab, Arrays.asList(a, b), since, 0);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        NetworkFixture.close(a);
+        t57Case("g_reference_removed", fresh, null, Collections.emptyList(), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        Structure c = openForReopen(fc, "aln_r17_c");
+        alignNow(a, b, c);
+        NetworkFixture.close(c);
+        t57Case("h_one_of_three_removed", fresh, null, Collections.emptyList(), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        c = openForReopen(fc, "aln_r17_c");
+        alignNow(a, b);
+        alignNow(b, c);
+        t57Case("j_A_B_then_B_C", fresh, bc, Arrays.asList(b, c), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        alignNow(a, b);
+        alignNow(a, b);
+        t57Case("k_A_B_twice", fresh, ab, Arrays.asList(a, b), since, 1);
+
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        c = openForReopen(fc, "aln_r17_c");
+        Structure d = openForReopen(fd, "aln_r17_d");
+        alignNow(a, b);
+        alignNow(c, d);
+        t57Case("l_A_B_then_C_D", fresh, cd, Arrays.asList(c, d), since, 1);
+
+        // m: A and B aligned; a request for B and C stopped by its bar's Cancel; one for B and E refused (E's file changed
+        // during the run); E then removed: A and B as they were, nothing ended
+        since = endedLines();
+        a = openForReopen(fa, "aln_r17_a");
+        b = openForReopen(fb, "aln_r17_b");
+        c = openForReopen(fc, "aln_r17_c");
+        alignNow(a, b);
+        StandIn held = new StandIn("r17_m");
+        setStandIn(held.script.getAbsolutePath());
+        Promise<?> stopped = NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(b, c));
+        check("r17 m: the request for B and C started", held.awaitStarted(1, 60));
+        cancelBar(ALIGN_BAR);
+        if (!held.awaitGone(1, 30)) {
+            held.release(1, "run");
+            held.awaitGone(1, 120);
+        }
+        settle(stopped);
+        waitForCharts();
+        Structure e = openForReopen(NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r17_e", 'A'), "aln_r17_e");
+        List<File> sources = new ArrayList<>(e.getSources());
+        sources.add(NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r17_e2", 'B'));
+        e.setSources(sources);
+        @SuppressWarnings("unchecked")
+        Map<Structure, Integer> frames = (Map<Structure, Integer>) field(NetworkFixture.nma, "activeInitialStructureSnapshotIdMapByStruct");
+        frames.put(e, 0);
+        int refusedBefore = lines("was not applied: a structure's file changed during the run", null);
+        Promise<?> refused = NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(b, e));
+        check("r17 m: the request for B and E started", held.awaitStarted(2, 60));
+        frames.put(e, 1);
+        held.release(2, "run");
+        held.awaitGone(2, 120);
+        settle(refused);
+        waitForCharts();
+        check("r17 m: the request for B and E refused, one line", lines("was not applied: a structure's file changed during the run", null)
+                - refusedBefore == 1);
+        setStandIn(null);
+        NetworkFixture.close(e);
+        t57Case("m_stopped_and_refused", fresh, ab, Arrays.asList(a, b), since, 0);
+        quiet();
+        finish("r17 one alignment at a time", null);
+    }
+
+    /** A field of the controller set, as an older version's session left it (r18 forges e464d053f's saves). */
+    private static void setControllerField(String name, Object value) throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(NetworkFixture.nma, value);
+    }
+
+    /**
+     * r18 (T57 rule 5, apply 123): a stored alignment whose listed structures and the loaded ones do not match one to
+     * one is not re-applied: nobody aligned, each structure where the save showed it, one line saying why. The session
+     * an older version saved in cases g and h (its kept alignment outliving a removed structure) is forged here by
+     * putting the kept alignment back after the removal.
+     */
+    @Test
+    public void r18TheLoadReappliesOnlyAOneToOneMatch() throws Exception {
+        RoundTrip.clearSession();
+        File fa = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r18_a", 'A');
+        File fb = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r18_b", 'B');
+        File fc = NetworkFixture.onlyChain(NetworkFixture.t3r(), "aln_r18_c", 'A');
+        for (String tag : new String[]{"g", "h"}) {
+            Structure a = openForReopen(fa, "aln_r18_a");
+            Structure b = openForReopen(fb, "aln_r18_b");
+            Structure c = tag.equals("h") ? openForReopen(fc, "aln_r18_c") : null;
+            if (c == null) {
+                alignNow(a, b);
+            } else {
+                alignNow(a, b, c);
+            }
+            Object kept = field(NetworkFixture.nma, "mustangWrapperMapByStructList");
+            @SuppressWarnings("unchecked")
+            Map<Structure, List<String>> gaps = new java.util.HashMap<>((Map<Structure, List<String>>) field(NetworkFixture.nma, "returnAlignment"));
+            NetworkFixture.close(c == null ? a : c);
+            setControllerField("mustangWrapperMapByStructList", kept);
+            setControllerField("returnAlignment", gaps);
+            Map<String, List<javax.vecmath.Point3f>> atSave = new java.util.LinkedHashMap<>();
+            int withModes = 0;
+            for (Structure s : RoundTrip.structures.getStructures()) {
+                atSave.put(s.getName(), placement(s));
+                withModes += NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).isPresent() ? 1 : 0;
+            }
+            File cws = new File(RoundTrip.folder("apply123_r18/" + tag), tag + ".cws");
+            saveSession(cws);
+            for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+                NetworkFixture.close(s);
+            }
+            RoundTrip.clearSession();
+            int nmaLoaded = lines("(NMA load part) completed successfully", null);
+            int why = lines("was not re-applied", null);
+            int applied = lines("Applying reference-based alignment", null);
+            assertTrue(tag + ": reopened", loadAsTheApplication(cws, renderer()));
+            awaitReopened(nmaLoaded, withModes);
+            StringBuilder row = new StringBuilder("r18 " + tag + ":");
+            for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+                opened.add(s);
+                String cmp = compared(atSave.get(s.getName()), placement(s));
+                check("r18 " + tag + ": " + s.getName() + " not aligned after the reopen", !aligned(s));
+                check("r18 " + tag + ": " + s.getName() + " where the save showed it (" + cmp + ")", "equal".equals(cmp));
+                row.append(' ').append(s.getName()).append(": ").append(cmp).append(", aligned ").append(aligned(s)).append(';');
+            }
+            int n = lines("was not re-applied", null) - why;
+            check("r18 " + tag + ": one line saying why (" + n + "): " + RoundTrip.linesWith("was not re-applied").trim(), n == 1);
+            check("r18 " + tag + ": nothing re-applied", lines("Applying reference-based alignment", null) == applied);
+            row.append(" lines ").append(n);
+            out.println("T57|" + row);
+            System.out.println("T57|" + row);
+            for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+                NetworkFixture.close(s);
+            }
+            RoundTrip.clearSession();
+        }
+        quiet();
+        finish("r18 the load re-applies only a one-to-one match", null);
+    }
+
     /** r8 (h): one real alignment of the pair, to its end: the applied transforms, digested (compared across runs). */
     @Test
     public void r8AlignmentRegression() throws Exception {
@@ -2521,6 +2980,33 @@ public class ChartStopTest {
         ((cz.caver.controller.selection.SelectionController) field(w, "selectionController")).removeSelectionListener(w);
         ((cz.caver.nma.NMAController) field(w, "nmaController")).removeListener(w);
         ((cz.caver.workspace.WorkspaceController) field(w, "workspaceController")).removeWorkspaceStateListener(w);
+        // and its fluctuation panel's own registrations, so that no panel of a test reacts in a later one (apply 123: a
+        // left panel read the active structures on the screen thread while r5's load changed them)
+        cz.caver.nma.gui.fluctuation.FluctuationPanel panel = w.getFluctuationPanel();
+        if (panel != null) {
+            structures.removeStructureListener(panel);
+            structures.removeStructureActivityListener(panel);
+            cz.caver.controller.selection.SelectionController selections
+                    = (cz.caver.controller.selection.SelectionController) field(panel, "selectionController");
+            if (selections != null) {
+                selections.removeSelectionListener(panel);
+                selections.removeSelectionActivityListener(panel);
+                selections.removeSelectionChangeListener(panel);
+            }
+            ((cz.caver.nma.NMAController) field(panel, "nmaController")).removeListener(panel);
+            cz.caver.workspace.WorkspaceController wc = org.openide.util.Lookup.getDefault().lookup(cz.caver.workspace.WorkspaceController.class);
+            if (wc != null) {
+                wc.removeWorkspaceStateListener(panel);
+            }
+            Object colors = field(panel, "structureColorController");
+            if (colors != null) {
+                for (Method m : colors.getClass().getMethods()) {
+                    if (m.getName().equals("removeColorListener") && m.getParameterCount() == 1) {
+                        m.invoke(colors, panel);
+                    }
+                }
+            }
+        }
     }
 
     private Structure[] alignmentPair(String name) throws Exception {
