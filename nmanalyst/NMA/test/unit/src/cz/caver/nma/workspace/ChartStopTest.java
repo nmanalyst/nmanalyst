@@ -2405,6 +2405,10 @@ public class ChartStopTest {
     public void r15TheViewIsAPreference() throws Exception {
         Structure[] pair = alignmentPair("aln_r15");
         Structure c = third("aln_r15_c", 'A');
+        // a save keeps the view flag only for a structure with fluctuations (T56 C's save below)
+        NMAResult fluctuations = NetworkFixture.modes(c);
+        NetworkFixture.nma.computeFluctuationsSequentially(c, fluctuations);
+        NetworkFixture.nma.setFluctuationBooleanStructMap(c, true);
         setStandIn(null);
         settle(NetworkFixture.nma.applyMustangMultipleStructureAlignment(Arrays.asList(pair)));
         waitForCharts();
@@ -2437,9 +2441,55 @@ public class ChartStopTest {
             NetworkFixture.nma.setIsStructuralAlignmentToggle(false);
             refresh(w);
             check("r15: and the aligned view is not offered (" + viewToggle(w).isEnabled() + ")", !viewToggle(w).isEnabled());
+
+            // T56 C (apply 123): the toggle shows what the chart draws, the preference kept meanwhile
+            NetworkFixture.nma.setIsStructuralAlignmentToggle(true);
+            select(pair[0], c);
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    componentOpened.invoke(w);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            refresh(w);
+            check("r15 C: the preference on, a shown structure not aligned: the toggle unpressed (" + viewToggle(w).isSelected() + ")",
+                    !viewToggle(w).isSelected());
+            check("r15 C: and disabled (" + viewToggle(w).isEnabled() + ")", !viewToggle(w).isEnabled());
+            check("r15 C: the chart unaligned", !drawsAlignedView());
+            check("r15 C: the preference kept", NetworkFixture.nma.isStructuralAlignmentToggle());
+            select(pair[0], pair[1]);
+            refresh(w);
+            check("r15 C: the shown structures aligned: the toggle pressed (" + viewToggle(w).isSelected() + ")", viewToggle(w).isSelected());
+            check("r15 C: and the aligned view drawn", drawsAlignedView());
+            check("r15 C: and enabled (" + viewToggle(w).isEnabled() + ")", viewToggle(w).isEnabled());
+            select(pair[0], c);
+            refresh(w);
+            check("r15 C: unaligned again before the save: the toggle unpressed (" + viewToggle(w).isSelected() + ")", !viewToggle(w).isSelected());
+        } finally {
+            detach(w);
+        }
+        // a save made in the unaligned state stores the preference (on), and a reopen keeps it
+        try {
+            File cws = new File(RoundTrip.folder("apply123_r15"), "r15.cws");
+            saveSession(cws);
+            int withModes = 0;
+            for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+                withModes += NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).isPresent() ? 1 : 0;
+                NetworkFixture.close(s);
+            }
+            RoundTrip.clearSession();
+            NetworkFixture.nma.setIsStructuralAlignmentToggle(false);
+            int nmaLoaded = lines("(NMA load part) completed successfully", null);
+            assertTrue("r15: reopened", loadAsTheApplication(cws, renderer()));
+            awaitReopened(nmaLoaded, withModes);
+            for (Structure s : RoundTrip.structures.getStructures()) {
+                opened.add(s);
+            }
+            check("r15 C: the preference saved in the unaligned state and kept by the reopen ("
+                    + NetworkFixture.nma.isStructuralAlignmentToggle() + ")", NetworkFixture.nma.isStructuralAlignmentToggle());
         } finally {
             NetworkFixture.nma.setIsStructuralAlignmentToggle(false);
-            detach(w);
         }
         quiet();
         finish("r15 the view is a preference", null);

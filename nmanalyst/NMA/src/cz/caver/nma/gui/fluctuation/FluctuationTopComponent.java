@@ -387,8 +387,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
         }
         if (structuralAlignmentToggleButton != null) {
-            // the view as the user set it, never rewritten from the aligned state (T53)
-            structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
+            // the toggle shows what the chart draws; the saved preference stays as set (T53, T56 C)
+            structuralAlignmentToggleButton.setSelected(nmaController.drawsAlignedView());
         }
 
         // Get the list of structures
@@ -1234,8 +1234,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
     /** The Align toggle shows the controller's state: aligned once an alignment has been applied (B2g). */
     private void showAlignmentState() {
-        // the view as the user set it, never rewritten from the aligned state (T53)
-        structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
+        // the toggle shows what the chart draws; the saved preference stays as set (T53, T56 C)
+        structuralAlignmentToggleButton.setSelected(nmaController.drawsAlignedView());
     }
 
     private void modeRangeSliderStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_modeRangeSliderStateChanged
@@ -1658,9 +1658,10 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
             boolean multipleSlectedStructures = muldipleStructureSet.size() > 1;
             boolean multipleStructures = structureController.getStructureCount() > 1;
 
-            // the aligned view offered only when the shown structures are aligned; a view chosen can still be turned off (T53)
-            structuralAlignmentToggleButton.setEnabled(nmaController.areShownAligned()
-                    || structuralAlignmentToggleButton.isSelected());
+            // the toggle shows what the chart draws: pressed exactly when the aligned view is drawn, offered only when the
+            // shown structures are aligned; the saved preference is kept meanwhile and takes effect when they are (T56 C)
+            structuralAlignmentToggleButton.setSelected(nmaController.drawsAlignedView());
+            structuralAlignmentToggleButton.setEnabled(nmaController.areShownAligned());
 
             boolean isAnyFluctuationComputed = muldipleStructureSet.stream()
                     .anyMatch(s -> nmaController.getFluctMapRawByMode(s) != null
@@ -2036,8 +2037,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         // Set button states without triggering events - ONLY if component is opened
         if (isOpened()) {
             comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
-            // the view as the user set it, never rewritten from the aligned state (T53)
-            structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
+            // the toggle shows what the chart draws; the saved preference stays as set (T53, T56 C)
+            structuralAlignmentToggleButton.setSelected(nmaController.drawsAlignedView());
 
             SwingUtilities.invokeLater(() -> this.refresh());
         }
@@ -2077,8 +2078,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         // Set button states without triggering events
         comparativeToggleButton.setSelected(nmaController.isComparativeModeFlucts());
-        // the view as the user set it, never rewritten from the aligned state (T53)
-        structuralAlignmentToggleButton.setSelected(nmaController.isStructuralAlignmentToggle());
+        // the toggle shows what the chart draws; the saved preference stays as set (T53, T56 C)
+        structuralAlignmentToggleButton.setSelected(nmaController.drawsAlignedView());
 
         SwingUtilities.invokeLater(() -> this.refresh());
     }
