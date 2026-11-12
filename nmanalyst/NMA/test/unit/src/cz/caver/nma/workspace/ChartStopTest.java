@@ -4232,6 +4232,49 @@ public class ChartStopTest {
         finish("t2 what the old modes gave is dropped", null);
     }
 
+    /**
+     * t5 (apply 123, step 6): the tunnel's fix after a drop (d2e61065e) applies only while its drop is the structure's
+     * latest request. Held before it runs, a trajectory then requested and shown with its own tunnel frames, the drop's
+     * fix let go: it does not run (a fix of the dropped trajectory over a later one's frames, which could overlap that
+     * one's own fix), and the tunnel keeps the later trajectory's frames.
+     */
+    @Test
+    public void t5TheDropsTunnelFixYieldsToALaterTrajectory() throws Exception {
+        Prepared p = prepare("rc_t5");
+        trajectory(p);
+        // the recompute then gives other modes than these (as t2's): a drop
+        negate(NetworkFixture.mode(p.result, 8));
+        conformer(p);
+        flushScreen();
+        check("before: the trajectory's frames on screen (" + p.structure.getSnapshotCount() + ")", p.structure.getSnapshotCount() > 1);
+        SafePoints.Hold drop = heldAt("trajectory.drop-tunnel-fix", p.structure.getName());
+        recompute(p);
+        check("the drop's tunnel fix reached its hold", drop.awaitReached(60));
+        // a later trajectory, requested and shown with its own tunnel frames (not waitForCharts: the held fix is a task
+        // of the shared pool, which it would wait out)
+        trajectory(p);
+        int ends = lines("Chart-based computation runnable finished", null);
+        assertTrue("the later conformer request started", NetworkFixture.nma.computeCombineTrajFromChart() != null);
+        waitUntil(() -> lines("Chart-based computation runnable finished", null) > ends, 300);
+        waitUntil(() -> p.structure.getSnapshotCount() > 1 && p.tunnel.getTunnelSnapshots().size() == p.structure.getSnapshotCount(), 120);
+        flushScreen();
+        int framesShown = p.structure.getSnapshotCount();
+        String afterTrajectory = tunnelFrames(p.tunnel);
+        check("the later trajectory shown, its tunnel's frames with it (" + framesShown + ", " + afterTrajectory + ")",
+                framesShown > 1 && p.tunnel.getTunnelSnapshots().size() == framesShown);
+        int fixes = lines("fixTunnelSnapshotOnTrajectory started for " + p.structure.getName(), null);
+        drop.release();
+        waitForCharts();
+        flushScreen();
+        int late = lines("fixTunnelSnapshotOnTrajectory started for " + p.structure.getName(), null) - fixes;
+        check("the drop's fix did not run after the later trajectory (" + late + " started)", late == 0);
+        check("the tunnel keeps the later trajectory's frames (" + afterTrajectory + " | " + tunnelFrames(p.tunnel) + ")",
+                afterTrajectory.equals(tunnelFrames(p.tunnel)));
+        check("the structure keeps its frames (" + p.structure.getSnapshotCount() + ")", p.structure.getSnapshotCount() == framesShown);
+        quiet();
+        finish("t5 the drop's tunnel fix yields to a later trajectory", null);
+    }
+
     /** t3 (T51 f): modes computed again equal bit for bit keep everything, and no drop is said. Guards the choice. */
     @Test
     public void t3ModesEqualBitForBitKeepEverything() throws Exception {

@@ -44468,9 +44468,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ModeTrajectory trajectory = getTopCompModeTrajectory(structure);
         if (trajectory != null) {
             trajectory.clearShownSweep();
+            // the drop is the structure's latest trajectory request: its tunnel fix applies only while it still is, so
+            // the frames a later trajectory request or a later drop sets are never fixed by it (apply 123)
+            final long request = trajectoryRequests.incrementAndGet();
+            latestTrajectoryRequestByStruct.put(structure, request);
             // the tunnel's frames follow, off the screen thread as a trajectory's do
             CompletableFuture.runAsync(() -> {
-                if (!isStructureRemoved(structure)) {
+                // a test may hold the fix here, before it runs (apply 123)
+                SafePoints.pass("trajectory.drop-tunnel-fix", structure.getName());
+                if (!isStructureRemoved(structure) && Long.valueOf(request).equals(latestTrajectoryRequestByStruct.get(structure))) {
                     fixTunnelSnapshotOnTrajectory(trajectory, structure, false);
                 }
             });
