@@ -246,6 +246,19 @@ public class StructureRenderingState {
         this.cancelHook = hook;
     }
 
+    /** A stopped rendering ends CANCELLED, with no failure line (T58 b, apply 123). */
+    public void endStopped() {
+        stateLock.lock();
+        try {
+            this.status.set(RenderingStatus.CANCELLED);
+            this.renderingTask = null;
+            this.lastUpdateTimestamp = System.currentTimeMillis();
+            LOG.info("State for " + structure.getName() + " transitioned to CANCELLED (stopped).");
+        } finally {
+            stateLock.unlock();
+        }
+    }
+
     public boolean cancelRendering() {
         Runnable hook = cancelHook;
         if (hook != null) {

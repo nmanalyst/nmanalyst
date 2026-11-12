@@ -1563,6 +1563,9 @@ public class ChartStopTest {
     public void q2CorrelationRenderingStops() throws Exception {
         for (String trigger : new String[]{"removal", "quit", "load", "Cancel"}) {
             Structure s = NetworkFixture.open(NetworkFixture.outp(), "corr_q2_" + trigger.toLowerCase());
+            // T58 b (apply 123): a stop is not a failure: no "Rendering failed" and no ERROR state written for it
+            Records failedLines = new Records("Rendering failed for structure: " + s.getName(),
+                    "State for " + s.getName() + " transitioned to ERROR.");
             opened.add(s);
             RoundTrip.structures.setActiveStructure(s);
             NMAResult r = NetworkFixture.modes(s);
@@ -1619,6 +1622,9 @@ public class ChartStopTest {
                 check(t + "no buffer kept for the removed structure", g.state.getBuffer() == null);
             }
             check(t + "no rendering handle left", handle(s, "Rendering") == null);
+            failedLines.close();
+            check(t + "no \"Rendering failed\" line (" + failedLines.count("Rendering failed") + ")", failedLines.count("Rendering failed") == 0);
+            check(t + "no ERROR state line (" + failedLines.count("transitioned to ERROR") + ")", failedLines.count("transitioned to ERROR") == 0);
             NetworkFixture.nma.removeListener(g.plot);
             quiet();
             if (trigger.equals("load")) {
@@ -1636,6 +1642,36 @@ public class ChartStopTest {
             }
         }
         finish("q2 correlation rendering, stopped", null);
+    }
+
+    /**
+     * q4 (T58 b, apply 123): a correlation drawing that really fails (its plot cannot be had) still says so: one
+     * "Rendering failed" line and one ERROR state line, its state ERROR. Guards the stop's change from hiding failures.
+     */
+    @Test
+    public void q4ACorrelationDrawingThatFailsSaysSo() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "corr_q4_fails");
+        opened.add(s);
+        RoundTrip.structures.setActiveStructure(s);
+        Rendering g = new Rendering(s, NetworkFixture.modes(s));
+        Field source = cz.caver.nma.NMAController.class.getDeclaredField("correlationPlotSource");
+        source.setAccessible(true);
+        source.set(NetworkFixture.nma, (java.util.function.Supplier<cz.caver.nma.gui.correlation.CorrelationPlot>) () -> {
+            throw new IllegalStateException("a drawing that fails (q4)");
+        });
+        try (Records r = new Records("Rendering failed for structure: " + s.getName(), "State for " + s.getName() + " transitioned to ERROR.")) {
+            g.request();
+            waitUntil(() -> r.seen.size() >= 2, 60);
+            waitForCharts();
+            check("q4: one \"Rendering failed\" line (" + r.count("Rendering failed") + ")", r.count("Rendering failed") == 1);
+            check("q4: one ERROR state line (" + r.count("transitioned to ERROR") + ")", r.count("transitioned to ERROR") == 1);
+            check("q4: its state ERROR (" + g.state.getStatus() + ")",
+                    g.state.getStatus() == cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.ERROR);
+        } finally {
+            source.set(NetworkFixture.nma, (java.util.function.Supplier<cz.caver.nma.gui.correlation.CorrelationPlot>) () -> g.plot);
+            NetworkFixture.nma.removeListener(g.plot);
+        }
+        finish("q4 a correlation drawing that fails says so", null);
     }
 
     /**

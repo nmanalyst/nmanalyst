@@ -4499,13 +4499,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Attach completion logic to the promise. This will execute on a background thread.
         renderTask.whenComplete((result, error) -> {
             boolean success = (error == null) && !token.isCancelled() && !isStructureRemoved(structure);
+            // a stop is not a failure: its drawing ends without the failure's lines; its stop line is logged (T58 b)
+            boolean stopped = token.isCancelled() || isStructureRemoved(structure) || error instanceof CancellationException
+                    || (error != null && error.getCause() instanceof CancellationException);
             if (success && state.getCompletionPercentage() >= 95) {
                 // the matrix drawn to its end: the window's labels name its chains (T39)
                 shownCorrelationChainsByStruct.put(structure, new ArrayList<>(chains));
             }
             // The final state transition and UI update must happen on the Event Dispatch Thread.
             SwingUtilities.invokeLater(() -> {
-                renderingManager.completeRendering(structure, context, success);
+                if (stopped) {
+                    renderingManager.endStoppedRendering(structure);
+                } else {
+                    renderingManager.completeRendering(structure, context, success);
+                }
             });
         });
 

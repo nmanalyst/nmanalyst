@@ -646,6 +646,23 @@ public class CorrelationRenderingManager {
     }
 
     /**
+     * Ends a rendering that was stopped (its bar's Cancel, its structure's removal, quitting, a workspace load): its
+     * state CANCELLED, its progress ended, without the lines of a failure; the stop itself is logged where it ends
+     * (T58 b, apply 123).
+     */
+    public void endStoppedRendering(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+        StructureRenderingState state = renderingStates.get(structure);
+        if (state == null) {
+            return;
+        }
+        state.endStopped();
+        progressManager.completeProgress(structure);
+    }
+
+    /**
      * Manages buffer cache size to limit memory usage
      */
     private void manageBufferCache() {
