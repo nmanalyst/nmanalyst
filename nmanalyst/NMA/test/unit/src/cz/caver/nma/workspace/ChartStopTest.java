@@ -2961,6 +2961,49 @@ public class ChartStopTest {
         finish("r18 the load re-applies only a one-to-one match", null);
     }
 
+    /** The JDK log's records whose message holds one of the fragments, kept while installed on the root logger (apply 123). */
+    private static final class Records extends Handler implements AutoCloseable {
+
+        final List<String> seen = new CopyOnWriteArrayList<>();
+        private final String[] fragments;
+
+        Records(String... fragments) {
+            this.fragments = fragments;
+            Logger.getLogger("").addHandler(this);
+        }
+
+        @Override
+        public void publish(LogRecord r) {
+            String m = r.getMessage();
+            if (m == null) {
+                return;
+            }
+            for (String f : fragments) {
+                if (m.contains(f)) {
+                    seen.add(m);
+                    return;
+                }
+            }
+        }
+
+        int count(String fragment) {
+            int n = 0;
+            for (String m : seen) {
+                n += m.contains(fragment) ? 1 : 0;
+            }
+            return n;
+        }
+
+        @Override
+        public void flush() {
+        }
+
+        @Override
+        public void close() {
+            Logger.getLogger("").removeHandler(this);
+        }
+    }
+
     /** r8 (h): one real alignment of the pair, to its end: the applied transforms, digested (compared across runs). */
     @Test
     public void r8AlignmentRegression() throws Exception {
@@ -4273,6 +4316,30 @@ public class ChartStopTest {
         check("the structure keeps its frames (" + p.structure.getSnapshotCount() + ")", p.structure.getSnapshotCount() == framesShown);
         quiet();
         finish("t5 the drop's tunnel fix yields to a later trajectory", null);
+    }
+
+    /**
+     * u1 (T58 a, apply 123): a trajectory's sweep reports its progress within its bar's work units: the platform's
+     * progress handle writes no "Cannot process more work than scheduled" record (with its IllegalArgumentException)
+     * for the conformer trajectory (computeCombineTrajFromChart) or the mode panel's (computeTraj).
+     */
+    @Test
+    public void u1TrajectoryProgressWithinItsUnits() throws Exception {
+        try (Records r = new Records("Cannot process more work than scheduled")) {
+            Prepared p = prepare("u1_progress");
+            trajectory(p);
+            conformer(p);
+            int conformerRecords = r.seen.size();
+            NetworkFixture.nma.setActiveModeByStruct(p.structure, NetworkFixture.mode(p.result, 7), false);
+            settle(NetworkFixture.nma.computeTraj(p.structure));
+            waitForCharts();
+            flushScreen();
+            check("the trajectories ran (" + p.structure.getSnapshotCount() + " frames)", p.structure.getSnapshotCount() > 1);
+            check("no record beyond a bar's units: conformer " + conformerRecords + ", mode trajectory " + (r.seen.size() - conformerRecords)
+                    + (r.seen.isEmpty() ? "" : ": " + r.seen.get(0)), r.seen.isEmpty());
+        }
+        quiet();
+        finish("u1 trajectory progress within its units", null);
     }
 
     /** t3 (T51 f): modes computed again equal bit for bit keep everything, and no drop is said. Guards the choice. */

@@ -2082,7 +2082,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @throws Exception If an error occurs during computation
      */
     public Promise<Void> computeCombineTrajFromChart() throws IllegalArgumentException, Exception {
-        int workunits = 1; // Just 1 mode selected at first
 
         Structure structure = getSelectedStructure();
         if (structure == null) {
@@ -2126,7 +2125,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final NMACombination requestComb = getActiveCombinationByStruct(structure);
         final boolean chartOverride = phasesOverride(requestComb, getActiveCnmvPhaseSelection(structure));
         final ModeTrajectory.RequestInputs inputs = requestInputs(structure, requestComb, chartOverride);
-        ListenableRunnable runnable = new ListenableRunnable(workunits) {
+        // its bar counts the sweep's percentage (T58 a, apply 123)
+        ListenableRunnable runnable = new ListenableRunnable(SWEEP_PERCENT_UNITS) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
                 if (!started.compareAndSet(false, true)) {
@@ -2151,7 +2151,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         try {
                             // Compute trajectory modifications (off EDT)
-                            result = computeCombineFromChart(modeTraj, this::progress, token, context, requestComb, inputs);
+                            result = computeCombineFromChart(modeTraj, percentAsUnits(this::progress), token, context, requestComb, inputs);
                             stopTrajectoryIfCancelled(token, "chart.after-sweep", structure);
 
                             // Check for interruption before applying changes
@@ -2529,7 +2529,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ModeTrajectory modeTraj = getTopCompModeTrajectory(struct);
         LOG_NMA.info("ModeTrajectory created: " + modeTraj);
 
-        ListenableRunnable runnable = new ListenableRunnable(1) {
+        // its bar counts the sweep's percentage (T58 a, apply 123)
+        ListenableRunnable runnable = new ListenableRunnable(SWEEP_PERCENT_UNITS) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
                 if (!started.compareAndSet(false, true)) {
@@ -2573,13 +2574,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (activeNma != null) {
                             LOG_NMA.info("Computing trajectory for single mode: " + activeNma.getName());
                             result = modeTraj.compTrajectoryUnified(
-                                    new LinkedHashSet<>(Arrays.asList(activeNma)), this::progress, token, inputs);   // was new HashSet<>
+                                    new LinkedHashSet<>(Arrays.asList(activeNma)), percentAsUnits(this::progress), token, inputs);   // was new HashSet<>
                             LOG_NMA.info("Single mode trajectory computation completed");
                             context = Arrays.asList(activeNma.getNumber() + 1);
                         } else if (activeCombination != null && activeCombination.getNmaSet().size() > 1) {
                             LOG_NMA.info("Computing trajectory for combined modes");
                             result = modeTraj.compTrajectoryUnified(
-                                    new LinkedHashSet<>(activeCombination.getNmaSet()), this::progress, token, inputs);   // was new HashSet<>
+                                    new LinkedHashSet<>(activeCombination.getNmaSet()), percentAsUnits(this::progress), token, inputs);   // was new HashSet<>
                             context = signedModeNumbers(activeCombination.getNmaSet(), inputs.phases);
                         }
                         stopTrajectoryIfCancelled(token, "trajectory.after-sweep", struct);
@@ -3419,7 +3420,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + record.signedModes() + ", amplitude " + record.amplitude + ", chains " + record.chains
                 + ", side-chain span " + record.sideChainSpan + ", base frame " + inputs.initialSnapshotId);
 
-        ListenableRunnable runnable = new ListenableRunnable(1) {
+        // its bar counts the sweep's percentage (T58 a, apply 123)
+        ListenableRunnable runnable = new ListenableRunnable(SWEEP_PERCENT_UNITS) {
             @Override
             public void run() throws Exception {
                 if (!started.compareAndSet(false, true)) {
@@ -3435,7 +3437,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     SafePoints.pass("rebuild.start", struct.getName());
                     stopTrajectoryIfCancelled(token, "rebuild.start", struct);
                     EDTStructureModifier.TrajectoryModificationResult result
-                            = sweep.compTrajectoryUnified(modes, this::progress, token, inputs);
+                            = sweep.compTrajectoryUnified(modes, percentAsUnits(this::progress), token, inputs);
                     stopTrajectoryIfCancelled(token, "rebuild.after-sweep", struct);
                     // checked against the record before it is shown
                     ShownTrajectory.Difference difference = record.compare(result.getSnapshots(), "the rebuilt frames");
@@ -11320,7 +11322,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         precomputedTunnelLiningResidues.put(tunnel, remain);
                     } else {
                         // dataset is already computed
-                        progress(struct.getKeyframeCount());
+                        // its one work unit, done (T58 a: it reported the keyframe count past it)
+                        progress(1);
                     }
                 } catch (Exception e) {
                     LOG_NMA.error("Error in selectActiveTunnelLiningResidues", e);
@@ -11859,7 +11862,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } else {
                         // dataset is already computed and valid
                         sphereDataset = existingDataset.get();
-                        progress(nmaRes.getStructure().getKeyframeCount());
+                        // its one work unit, done (T58 a: it reported the keyframe count past it)
+                        progress(1);
                     }
 
                     // ============ Final validation before display ============
@@ -25294,6 +25298,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
         return promise.thenApply(r -> null);
 
+    }
+
+    /** The work units of a task whose bar counts a sweep's percentage (ModeTrajectory.sweepUnified reports 0 to 100). */
+    private static final int SWEEP_PERCENT_UNITS = 100;
+
+    /**
+     * A sweep's progress, a percentage of its steps (ModeTrajectory.sweepUnified), as the work units a task of
+     * SWEEP_PERCENT_UNITS adds up (ListenableCallable.progress adds what it is given): only what is new, never past
+     * 100, so the platform's bar is never asked past its total (T58 a, apply 123).
+     */
+    static java.util.function.Consumer<Integer> percentAsUnits(java.util.function.IntConsumer units) {
+        int[] reported = {0};
+        return percent -> {
+            synchronized (reported) {
+                int p = Math.min(SWEEP_PERCENT_UNITS, Math.max(0, percent));
+                if (p > reported[0]) {
+                    units.accept(p - reported[0]);
+                    reported[0] = p;
+                }
+            }
+        };
     }
 
     /** ModeTrajectory's suffix to the input file's path for a coefficient: the coefficient, after "_2_" if mirrored. */
