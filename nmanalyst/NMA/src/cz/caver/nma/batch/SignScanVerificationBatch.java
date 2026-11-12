@@ -241,10 +241,6 @@ public final class SignScanVerificationBatch {
         });
     }
 
-    static void runTriple(File parent) throws Exception {
-        runTriple(parent, new SignScanBatch.BatchRun());
-    }
-
     static void runTriple(File parent, SignScanBatch.BatchRun run) throws Exception {
         runSequence(parent, RUNS, "WP6VERIFY", "wp6_manifest.json",
                 "1 control at the fixed amplitude, 2 targeted",
@@ -270,15 +266,8 @@ public final class SignScanVerificationBatch {
      * @param about the manifest's {@code _about} text
      * @param extraManifestFields raw JSON key/value lines to splice into the
      * manifest before {@code runs}, or null; each must end with a comma
-     */
-    static void runSequence(File parent, Run[] runs, String tag, String manifestName,
-            String blurb, String about, String extraManifestFields) throws Exception {
-        runSequence(parent, runs, tag, manifestName, blurb, about, extraManifestFields, new SignScanBatch.BatchRun());
-    }
-
-    /**
-     * The sequence under one run's stop (B2g): a stop ends the run in progress, starts no other, and the manifest says
-     * stopped; nothing of a stopped sequence reads as complete.
+     * @param run the sequence's one run (B2g): a stop ends the run in progress, starts no other, and the manifest says
+     * stopped; nothing of a stopped sequence reads as complete
      */
     static void runSequence(File parent, Run[] runs, String tag, String manifestName,
             String blurb, String about, String extraManifestFields, SignScanBatch.BatchRun run) throws Exception {

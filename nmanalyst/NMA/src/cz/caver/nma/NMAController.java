@@ -1037,23 +1037,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** Each structure's correlation drawing whose worker has not ended (B2d, B2a's B2f): a new drawing waits for it. */
     private final Map<Structure, RunningWork> renderWorkByStruct = new ConcurrentHashMap<>();
 
-    /** A correlation request (B2d, S4): numbered, with its chains. */
+    /** A correlation request (B2d, S4): its chains' key. */
     private static final class CorrelationRequest {
 
-        final long number;
-        final List<String> chains;
         final String chainKey;
 
-        CorrelationRequest(long number, List<String> chains) {
-            this.number = number;
-            this.chains = new ArrayList<>(chains);
+        CorrelationRequest(List<String> chains) {
             this.chainKey = ChainKeyHelper.getSortedChainKey(chains);
         }
     }
 
     /** Each structure's latest correlation request (S4): a request for other chains replaces the running one. */
     private final Map<Structure, CorrelationRequest> latestCorrelationRequestByStruct = new ConcurrentHashMap<>();
-    private final AtomicLong correlationRequests = new AtomicLong();
     /** The chains of each structure's correlation matrix last drawn to its end: what the window's labels name (T39). */
     private final Map<Structure, List<String>> shownCorrelationChainsByStruct = new ConcurrentHashMap<>();
 
@@ -17732,7 +17727,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             requestedStructures.add(structure);
             if (correlationManager.tryStartComputation(structure)) {
                 allowedStructures.add(structure);
-                CorrelationRequest request = new CorrelationRequest(correlationRequests.incrementAndGet(), chains);
+                CorrelationRequest request = new CorrelationRequest(chains);
                 latestCorrelationRequestByStruct.put(structure, request);
                 batchRequests.put(structure, request);
                 LOG_NMA.info("Structure " + structure.getName()
