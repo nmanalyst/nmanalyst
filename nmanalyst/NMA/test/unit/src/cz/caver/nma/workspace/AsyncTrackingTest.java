@@ -411,9 +411,68 @@ public class AsyncTrackingTest {
 
     // ---------------------------------------------------------------- f: a workspace loaded during a computation
 
+    /**
+     * The workspace controller's state: its loading flag, its last refusal, the start-up registration's latch (0 when it
+     * ended) and its failure, each read from its own field.
+     */
+    static String workspaceState() {
+        StringBuilder b = new StringBuilder();
+        for (String name : new String[]{"loading", "lastLoadRefused", "registration", "registrationFailure"}) {
+            try {
+                Field f = RoundTrip.workspace.getClass().getDeclaredField(name);
+                f.setAccessible(true);
+                Object v = f.get(RoundTrip.workspace);
+                if (v instanceof CountDownLatch) {
+                    v = "latch " + ((CountDownLatch) v).getCount();
+                }
+                b.append(name).append('=').append(v).append("; ");
+            } catch (Exception e) {
+                b.append(name).append(" unread (").append(e).append("); ");
+            }
+        }
+        return b.toString().trim();
+    }
+
+    /**
+     * Every thread now inside a workspace load or the start-up registration (WorkspaceControllerImpl's load, loadNow,
+     * registerWorkspace, or a test's held registration): its name, its state, its stack, and the test class and method
+     * on that stack when there is one (a load run on another thread shows none).
+     */
+    static String threadsInLoad() {
+        StringBuilder b = new StringBuilder();
+        int n = 0;
+        for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+            StackTraceElement[] stack = e.getValue();
+            boolean inLoad = false;
+            String test = null;
+            for (StackTraceElement f : stack) {
+                String c = f.getClassName();
+                String m = f.getMethodName();
+                if (c.endsWith("WorkspaceControllerImpl") && (m.equals("load") || m.equals("loadNow") || m.startsWith("register")
+                        || m.startsWith("awaitRegistration"))
+                        || c.endsWith("TestWorkspace") && m.contains("egistration")) {
+                    inLoad = true;
+                }
+                if (test == null && c.startsWith("cz.caver.") && c.endsWith("Test") && !c.endsWith("AsyncTrackingTest")) {
+                    test = c.substring(c.lastIndexOf('.') + 1) + "." + m;
+                }
+            }
+            if (!inLoad) {
+                continue;
+            }
+            n++;
+            b.append("\n  thread '").append(e.getKey().getName()).append("' ").append(e.getKey().getState())
+                    .append(", started from the test ").append(test == null ? "(none on its stack)" : test).append(':');
+            for (int i = 0; i < stack.length && i < 40; i++) {
+                b.append("\n    at ").append(stack[i]);
+            }
+        }
+        return n + " thread(s) inside a workspace load or the registration" + b;
+    }
+
     /** Why a load returned false: the controller's own flags, its refusal messages, its logged error, the dialogs shut. */
     private static String whyNotLoaded(int logBefore, int dialogsBefore) {
-        StringBuilder b = new StringBuilder(" (it returned false:");
+        StringBuilder b = new StringBuilder(" (it returned false: " + workspaceState() + "; " + threadsInLoad() + ";");
         for (String name : new String[]{"lastLoadRefused", "loading", "registrationFailure"}) {
             try {
                 Field f = RoundTrip.workspace.getClass().getDeclaredField(name);
@@ -442,6 +501,8 @@ public class AsyncTrackingTest {
      */
     @Test
     public void fWorkspaceLoadedWhileComputing() throws Exception {
+        // the state f starts from, printed each run: a refusal's source, if one is already there, shows here
+        System.out.println("FSTART|" + workspaceState() + "|" + threadsInLoad().replace("\n", " | "));
         Structure small = open(NetworkFixture.t3r(), "async_f_saved", "A");
         NetworkFixture.modes(small);
         File cws = new File(RoundTrip.folder("async_f"), "saved.cws");
@@ -465,6 +526,7 @@ public class AsyncTrackingTest {
         try {
             int logBefore = RoundTrip.log.lines.size();
             int dialogsBefore = DIALOGS.size();
+            System.out.println("FLOAD|" + workspaceState());
             java.util.concurrent.Future<Boolean> load = java.util.concurrent.Executors.newSingleThreadExecutor()
                     .submit(() -> RoundTrip.workspace.load(cws));
             boolean loaded = load.get(300, TimeUnit.SECONDS);
