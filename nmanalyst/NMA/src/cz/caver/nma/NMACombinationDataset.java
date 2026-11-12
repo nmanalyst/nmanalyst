@@ -640,11 +640,13 @@ public class NMACombinationDataset extends NMADataset {
             foldedByKey.put(k, GateScanTable.isFolded(combo));
         }
 
-        // Rank by gateRadius descending — the same key the batch ranked by when
+        // Rank by gateRadius descending, the same key the batch ranked by when
         // it stamped the table, so the chart order equals the table's own order.
         // Columns with no clean in-window row sort last, as unresolved columns
-        // already do under the binary-phase order. binaryPhaseValue breaks ties,
-        // so equal scores keep today's stable order.
+        // already do under the binary-phase order. Ties (T63): of two sign twins
+        // (one row: one key, one opening) the twin whose lowest mode number is
+        // positive first, as the paper names combinations; any other tie by
+        // ascending signed mode list, the same at every start.
         keys.sort((a, b) -> {
             int byScore = Double.compare(scoreOf(rowByKey.get(b)), scoreOf(rowByKey.get(a)));
             if (byScore != 0) {
@@ -652,9 +654,22 @@ public class NMACombinationDataset extends NMADataset {
             }
             IDataItem_OLD ia = getColumnKeyDataItem(a);
             IDataItem_OLD ib = getColumnKeyDataItem(b);
-            int va = ia instanceof NMACombination ? binaryPhaseValue((NMACombination) ia) : Integer.MAX_VALUE;
-            int vb = ib instanceof NMACombination ? binaryPhaseValue((NMACombination) ib) : Integer.MAX_VALUE;
-            return Integer.compare(va, vb);
+            if (!(ia instanceof NMACombination) || !(ib instanceof NMACombination)) {
+                return Boolean.compare(!(ia instanceof NMACombination), !(ib instanceof NMACombination));
+            }
+            List<Integer> sa = signedModes((NMACombination) ia);
+            List<Integer> sb = signedModes((NMACombination) ib);
+            StorableGateScanRow ra = rowByKey.get(a);
+            if (ra != null && ra == rowByKey.get(b) && !sa.isEmpty() && !sb.isEmpty() && (sa.get(0) > 0) != (sb.get(0) > 0)) {
+                return sa.get(0) > 0 ? -1 : 1;
+            }
+            for (int i = 0; i < Math.min(sa.size(), sb.size()); i++) {
+                int bySign = Integer.compare(sa.get(i), sb.get(i));
+                if (bySign != 0) {
+                    return bySign;
+                }
+            }
+            return Integer.compare(sa.size(), sb.size());
         });
 
         List<GateColumn> columns = new ArrayList<>(keys.size());
@@ -672,6 +687,27 @@ public class NMACombinationDataset extends NMADataset {
         int gateSphereIndex = table.getProvenance().gateSphereIndex == null
                 ? -1 : table.getProvenance().gateSphereIndex;
         gateOrdering = new GateOrdering(gateSphereIndex, columns, minOpening, maxOpening);
+    }
+
+    /**
+     * A column's modes in ascending mode number, each signed by its phase (its phase paired with its mode by position in
+     * the combination, as binaryPhaseValue pairs them): the order T63 breaks the gate ranking's ties by.
+     */
+    static List<Integer> signedModes(NMACombination combination) {
+        List<NMA> modes = new ArrayList<>(combination.getNmaSet());
+        List<Float> phases = combination.getPhases();
+        List<int[]> pairs = new ArrayList<>(modes.size());
+        for (int i = 0; i < modes.size(); i++) {
+            Float phase = phases != null && i < phases.size() ? phases.get(i) : null;
+            boolean positive = phase != null && !Float.isNaN(phase) && phase >= 0f;
+            pairs.add(new int[]{modes.get(i).getNumber(), positive ? 1 : -1});
+        }
+        pairs.sort(Comparator.comparingInt(x -> x[0]));
+        List<Integer> signed = new ArrayList<>(pairs.size());
+        for (int[] x : pairs) {
+            signed.add(x[0] * x[1]);
+        }
+        return signed;
     }
 
     /** Ranking key: the row's gate radius, or -1 for "no clean in-window peak". */

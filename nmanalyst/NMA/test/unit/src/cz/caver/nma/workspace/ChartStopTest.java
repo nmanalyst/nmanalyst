@@ -902,6 +902,106 @@ public class ChartStopTest {
     }
 
     /**
+     * t63 (apply 126, T63): the gate ranking's sign twins. A fresh ranking of a prepared outp with its CNMV chart on
+     * screen and the gate order on: of two columns with one gate-scan row (sign twins: one key, one opening) the one
+     * whose lowest mode number has the positive sign stands first, as the paper names combinations; every other tie
+     * stands by ascending signed mode list. Two runs give one order. A digest over every column's signed modes, gate
+     * radius, opening and its row's rank is printed, the same whatever order the twins stand in.
+     */
+    @Test
+    public void t63SignTwinsPositiveLowestModeFirst() throws Exception {
+        List<String> orders = new ArrayList<>();
+        for (int run = 0; run < 2; run++) {
+            Prepared p = prepare("rank_t63_" + run);
+            trajectory(p);
+            settle(cnmv(p, p.tunnel));
+            waitForCharts();
+            Ranking k = new Ranking(0).start(p);
+            check("t63 run " + run + ": the ranking ended", k.end());
+            waitForCharts();
+            check("t63 run " + run + ": the ranking stamped its table", k.run.isStamped());
+            NetworkFixture.nma.setCnmvOrderByGateOpening(true);
+            GateScanTable table = NetworkFixture.nma.getGateScanTableByStruct(p.structure);
+            IDataset<?> d = NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+            check("t63 run " + run + ": the CNMV chart is a combination dataset", d instanceof cz.caver.nma.NMACombinationDataset);
+            cz.caver.nma.NMACombinationDataset cd = (cz.caver.nma.NMACombinationDataset) d;
+            List<String> rowOrder = new ArrayList<>();
+            List<String> columns = new ArrayList<>();
+            List<String> keys = new ArrayList<>();
+            List<Boolean> rowed = new ArrayList<>();
+            List<String> digestLines = new ArrayList<>();
+            for (Object key : cd.getColumnKeys()) {
+                Object item = cd.getColumnKeyDataItem((cz.caver.visualization.properties.PropertyValue_OLD) key);
+                if (!(item instanceof NMACombination)) {
+                    continue;
+                }
+                NMACombination c = (NMACombination) item;
+                List<Integer> signed = t63Signed(c);
+                String folded = GateScanTable.foldedKey(c);
+                cz.caver.nma.StorableGateScanRow row = table == null ? null : table.getRow(folded);
+                if (row != null && !rowOrder.contains(folded)) {
+                    rowOrder.add(folded);
+                }
+                columns.add(signed.toString());
+                keys.add(folded);
+                rowed.add(row != null);
+                digestLines.add(signed + "|" + (row == null ? "-" : row.gateRadius + "|" + row.openingPct) + "|"
+                        + (row == null ? "-" : String.valueOf(rowOrder.indexOf(folded))));
+            }
+            check("t63 run " + run + ": 64 columns (" + columns.size() + ")", columns.size() == 64);
+            List<String> wrong = new ArrayList<>();
+            for (int i = 0; i + 1 < columns.size(); i++) {
+                if (keys.get(i).equals(keys.get(i + 1)) && rowed.get(i) && rowed.get(i + 1)) {
+                    boolean firstPositive = columns.get(i).startsWith("[") && !columns.get(i).startsWith("[-");
+                    if (!firstPositive) {
+                        wrong.add(columns.get(i) + " before " + columns.get(i + 1));
+                    }
+                }
+            }
+            check("t63 run " + run + ": twins stand with the positive lowest mode first (" + wrong.size() + " not: "
+                    + wrong + ")", wrong.isEmpty());
+            Collections.sort(digestLines);
+            out.println("T63|run " + run + "|order " + columns);
+            System.out.println("T63|run " + run + "|first four " + columns.subList(0, Math.min(4, columns.size())));
+            System.out.println("T63|run " + run + "|digest " + sha256(String.join("\n", digestLines)).substring(0, 16)
+                    + " over " + digestLines.size() + " columns");
+            orders.add(String.join(";", columns));
+            NetworkFixture.nma.setCnmvOrderByGateOpening(false);
+            NetworkFixture.close(p.structure);
+            waitForCharts();
+        }
+        check("t63: two runs give one order", orders.get(0).equals(orders.get(1)));
+        quiet();
+        finish("t63 sign twins positive lowest mode first", null);
+    }
+
+    /** A column's modes in ascending mode number, each with its sign (its phase paired with its mode by position). */
+    private static List<Integer> t63Signed(NMACombination c) {
+        List<NMA> modes = new ArrayList<>(c.getNmaSet());
+        List<Float> phases = c.getPhases();
+        List<int[]> pairs = new ArrayList<>();
+        for (int i = 0; i < modes.size(); i++) {
+            Float ph = phases != null && i < phases.size() ? phases.get(i) : null;
+            pairs.add(new int[]{modes.get(i).getNumber(), ph != null && !Float.isNaN(ph) && ph >= 0f ? 1 : -1});
+        }
+        pairs.sort(java.util.Comparator.comparingInt(x -> x[0]));
+        List<Integer> signed = new ArrayList<>();
+        for (int[] x : pairs) {
+            signed.add(x[0] * x[1]);
+        }
+        return signed;
+    }
+
+    private static String sha256(String text) throws Exception {
+        byte[] h = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        StringBuilder b = new StringBuilder();
+        for (byte x : h) {
+            b.append(String.format("%02x", x));
+        }
+        return b.toString();
+    }
+
+    /**
      * n1 (B2e-2, B2e's finding A): the conformer button pressed while a gate ranking of the same structure sweeps its
      * trajectory. A trajectory keeps its running sweep's inputs, token and frames in its own fields, so two sweeps at
      * once overwrote each other's. The ranking's table equals its run alone, bit for bit, and the conformer is refused
