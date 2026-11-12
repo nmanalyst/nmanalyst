@@ -495,9 +495,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return;
         }
 
-        // Get the filtered keys and residues
-        List<PropertyValue_OLD> rowKeys = dataset.getRowKeys();
-        List<PropertyValue_OLD> columnKeys = dataset.getColumnKeys();
+        // Get the filtered keys and residues, ascending from the bottom left as the axis labels are written (the
+        // dataset keeps its keys descending, the order the full view's batches use)
+        List<PropertyValue_OLD> rowKeys = new ArrayList<>(dataset.getRowKeys());
+        Collections.reverse(rowKeys);
+        List<PropertyValue_OLD> columnKeys = new ArrayList<>(dataset.getColumnKeys());
+        Collections.reverse(columnKeys);
 
         if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
             drawNoDataMessage(g2d, "No residues in the current selection match the correlation data.");
