@@ -1903,8 +1903,9 @@ public class ChartStopTest {
     /**
      * q6 (T60 3, apply 125): a correlation cell resolves to the residue whose pair it shows. On 1BL8, its four chains
      * computed together: each chain's first, middle and last residue, its index as the plot gives it
-     * (resolveResidueSequence), resolved back (resolveUniqueResidue) to itself. On outp (one chain): every index's
-     * residue, digested (compared across runs: the change leaves it as it was), and each residue back to itself.
+     * (resolveResidueSequence), resolved back (resolveUniqueResidue) to itself. On outp (one chain): every residue back
+     * to itself, the chain's last one (A:406, index 407) included; and every other index's residue as it was before:
+     * the list with index 407 written as it resolved then (A:1) has that list's digest, fd6678d9efe32451.
      */
     @Test
     public void q6ACorrelationCellResolvesToItsResidue() throws Exception {
@@ -1960,8 +1961,12 @@ public class ChartStopTest {
             n++;
         }
         String digest = digestText(all.toString());
-        // one chain: the path the change leaves as it was; measured, not asserted (one residue of outp does not come
-        // back at a281c7707, reported apart)
+        // the list as it was when index 407 resolved to A:1: every other index unchanged
+        String before = digestText(all.toString().replace(";407=A:406;", ";407=A:1;"));
+        check("q6 outp: every residue resolves back to itself, its last included (" + itself + " of " + residues
+                + "; not back: " + notBack + ")", itself == residues && notBack.isEmpty());
+        check("q6 outp: every other index resolves as before (digest " + before + " of the list with index 407 as"
+                + " before, fd6678d9efe32451 expected)", "fd6678d9efe32451".equals(before));
         out.println("CELLRESOLVE|outp " + digest + " over " + n + " indices, " + itself + " of " + residues + " residues back to themselves"
                 + (notBack.isEmpty() ? "" : "; not back: " + notBack));
         System.out.println("CELLRESOLVE|outp " + digest + " over " + n + " indices, " + itself + " of " + residues + " residues back to themselves"
