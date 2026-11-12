@@ -134,18 +134,11 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                 String resSeqNb = aaletters.replaceAll("\\D+", "");
                 String resLetters = parts[1].replaceAll("\\d", "").trim();
 
-                // Get the correct structure for this mode file
-                List<Structure> structList = nmaController.getActiveModeFileStructMap().entrySet().stream()
-                        .filter(x -> x.getKey().getValue().equals(this.getNmas().getModesFile()))
-                        .map(x -> x.getValue())
-                        .collect(Collectors.toList());
-
+                // The residue of this mode's own structure, the one its load reads the file for. The shared map of mode
+                // files is not walked: another load putting into it during the walk threw, and the residue was skipped
                 Residue res = null;
-
-                // Try to find matching residue
-                if (!structList.isEmpty() && structList.get(0) != null) {
-                    Structure targetStruct = structList.get(0);
-
+                Structure targetStruct = this.getStructure();
+                if (targetStruct != null) {
                     // Check if chain exists first
                     Chain chain = targetStruct.getChain(chainStr);
                     if (chain != null) {
@@ -158,15 +151,6 @@ public class NMA extends DefaultDataItem_OLD implements Iterable<NMA>, Comparabl
                     } else {
                         log.debug("Chain not found: " + chainStr
                                 + " in structure " + targetStruct.getName());
-                    }
-                } else {
-                    // Fallback to this structure if no match in activeModeFileStructMap
-                    Structure selfStruct = this.getStructure();
-                    if (selfStruct != null) {
-                        Chain chain = selfStruct.getChain(chainStr);
-                        if (chain != null) {
-                            res = chain.getResidue(resSeqNb);
-                        }
                     }
                 }
 
