@@ -1061,7 +1061,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                                 Chain chain = seriesKeyToChain.get(seriesEntry.getKey());
 
                                 // Get chain-specific color
-                                Color structureColor = getColorForStructure(structure, chain);
+                                Color structureColor = getColorForStructure(struct, chain);
 
                                 renderer.setSeriesStroke(seriesIndex, new BasicStroke(3.0f));
                                 // Brighten the color
