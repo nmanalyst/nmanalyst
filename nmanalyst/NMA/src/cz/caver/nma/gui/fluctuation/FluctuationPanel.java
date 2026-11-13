@@ -846,8 +846,9 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             return;
         }
 
-        // Reset the key generator
-        seriesKeyGenerator.getAndSet(-1l);
+        // The key generator is not reset here: a structure whose series is reused keeps its key, and a key given again
+        // to another structure's new series put one curve out of the chart and styled it as the other (apply 128).
+        // It restarts only where every series is dropped with it (the full clear above).
 
         // Check if fluctuations are ready. Comparative-mode-only safety net keyed on the ACTIVE
         // structure's completion flag. (The former structAllList.allMatch(...) sub-clause referenced

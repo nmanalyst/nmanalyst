@@ -30,6 +30,9 @@ import org.junit.Test;
  * Before, with two or more active, every active series took the colour of one structure (the controller's previous
  * structure), so they could not be told apart. The real window (its own constructor), the real controller, structures
  * read from a file with modes and fluctuations computed; the paints and widths read from the chart's renderer.
+ * The path it covers: no structure colouring controller holds these structures, so every colour comes from the
+ * chart's index palette, and each state is drawn by the chart's own full rebuild. The real colouring controller and
+ * the states reached by the structure controller's events are FluctuationSeriesStatesTest's.
  */
 public class FluctuationSeriesColoursTest {
 
