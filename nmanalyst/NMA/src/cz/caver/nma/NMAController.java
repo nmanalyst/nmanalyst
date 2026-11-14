@@ -6325,16 +6325,36 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj, Boolean isTunnelLoaded) {
         Structure structure = modeTraj.getStructure();
 
-        if ((isTrajToAllTunnels() && !tunnelController.getTunnelResults(structure).isEmpty())) {
-            // Apply trajectory to ALL tunnels
-            for (Tunnel currentTunnel : getLatestActiveTunnelResultByStruct(modeTraj.getStructure()).getTunnels()) {
+        TunnelResult allTunnelsSet = trajToAllTunnelsSetOf(structure);
+        if (isTrajToAllTunnels() && !tunnelController.getTunnelResults(structure).isEmpty() && allTunnelsSet != null) {
+            // every tunnel of the active tunnel's set follows, each from its own undeformed snapshot; one that has none
+            // known without a guess stays as it is, and one line says which
+            int followed = 0;
+            List<String> stayStatic = new ArrayList<>();
+            for (Tunnel currentTunnel : allTunnelsSet.getTunnels()) {
+                if (!getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
+                    OptionalInt own = ownUndeformedSnapshotId(currentTunnel, modeTraj);
+                    if (own.isPresent()) {
+                        putActiveInitialTunnelSnapshotId(currentTunnel, own.getAsInt(), "recenterTunnelTrajectory/ownUndeformed");
+                    }
+                }
+                if (!getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
+                    stayStatic.add(currentTunnel.getName());
+                    continue;
+                }
                 saveCurrentMidTunnelSnapshot(structure);
                 addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel, isTunnelLoaded);
 
                 if (currentTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
                     duplicatingLastTunnelSnapshotForTrajectory(currentTunnel);
                 }
+                followed++;
             }
+            String applied = "Trajectory applied to " + followed + " of " + allTunnelsSet.getTunnels().size() + " tunnels of "
+                    + allTunnelsSet.getName() + " of " + structure.getName()
+                    + (stayStatic.isEmpty() ? "." : "; " + stayStatic.size() + " stay static: " + String.join(", ", stayStatic) + ".");
+            LOG_NMA.info(applied);
+            StatusDisplayer.getDefault().setStatusText(applied);
         } else if (getActiveTunnelByStruct(structure) != null
                 && getActiveTunnelByStruct(structure).getStructure().equals(modeTraj.getStructure())) {
 
@@ -6393,6 +6413,53 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         setActiveInitialStructureSnapshotIdFromModeTraj(modeTraj.getStructure());
+    }
+
+    /**
+     * The tunnel set "Apply to all tunnels of the active tunnel's set" covers: the one holding the structure's active
+     * tunnel; without an active tunnel, the structure's last active set, as before.
+     */
+    private TunnelResult trajToAllTunnelsSetOf(Structure structure) {
+        Tunnel active = getActiveTunnelByStruct(structure);
+        if (active != null && active.getTunnelResult() != null && structure.equals(active.getStructure())) {
+            return active.getTunnelResult();
+        }
+        return getLatestActiveTunnelResultByStruct(structure);
+    }
+
+    /**
+     * A tunnel's own undeformed snapshot when it is known without a guess: its only snapshot; the snapshot at the
+     * zero-coefficient frame when its snapshots are the trajectory's frames; one named as the undeformed structure (as
+     * setActiveInitialTunnelSnapshotId's cases 1 and 2 find it). Empty otherwise.
+     */
+    private OptionalInt ownUndeformedSnapshotId(Tunnel tunnel, ModeTrajectory modeTraj) {
+        int tunnelSnapCount = tunnel.getTunnelSnapshotCount();
+        if (tunnelSnapCount == 1) {
+            return OptionalInt.of(tunnel.getTunnelSnapshots().get(0).getSnapshotId());
+        }
+        if (tunnelSnapCount == 0) {
+            return OptionalInt.empty();
+        }
+        int structSnapCount = modeTraj.getStructure().getSnapshotCount();
+        int trajRange = modeTraj.getTrajRange();
+        if (structSnapCount == trajRange + 1 && structSnapCount == tunnelSnapCount) {
+            int midId = (int) Math.ceil((double) trajRange / 4);
+            if (tunnel.getTunnelSnapshotById(midId) != null) {
+                return OptionalInt.of(midId);
+            }
+        }
+        for (TunnelSnapshot ts : tunnel.getTunnelSnapshots()) {
+            if (ts.getName() == null) {
+                continue;
+            }
+            String[] parts = ts.getName().split("\\.pdb");
+            if (parts.length > 1 && (parts[1].equals("0.0") || parts[1].equals("0"))) {
+                return OptionalInt.of(tunnelSnapCount < structSnapCount ? ts.getSnapshotId() - 1 : ts.getSnapshotId());
+            } else if (parts.length == 1 && parts[0].equals(modeTraj.getStructure().getName())) {
+                return OptionalInt.of(ts.getSnapshotId());
+            }
+        }
+        return OptionalInt.empty();
     }
 
     /**
@@ -22029,7 +22096,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         removeAllNonMidSnapshotsFromActiveTunnel(structure, mainindex, false);
 
         if (isTrajToAllTunnels()) {
-            for (Tunnel tunnel : getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
+            for (Tunnel tunnel : trajToAllTunnelsSetOf(structure).getTunnels()) {
                 setActiveInitialTunnelSnapshotId(tunnel);
             }
         } else {
@@ -22470,7 +22537,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 activeModeTraj.resolveCaver3ComputedTunnelsBeforeTrajectory(mainindex);
 
                                 if (isTrajToAllTunnels()) {
-                                    for (Tunnel tunnel : getLatestActiveTunnelResultByStruct(structure).getTunnels()) {
+                                    for (Tunnel tunnel : trajToAllTunnelsSetOf(structure).getTunnels()) {
                                         setActiveInitialTunnelSnapshotId(tunnel);
                                     }
                                 } else {
