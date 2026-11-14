@@ -25331,7 +25331,42 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         );
     }
 
+    /**
+     * Mustang aligns structures of one chain and refuses a file of more only once it runs: the structures to align with
+     * more than one protein chain, in the user's words, or null when each has one. NMAnalyst sends Mustang the whole file.
+     */
+    static String severalChainsMessage(List<Structure> structures) {
+        List<String> named = new ArrayList<>();
+        for (Structure s : structures) {
+            List<String> ids = new ArrayList<>();
+            for (Chain c : s.getChains()) {
+                boolean protein = c.getResidues().stream().anyMatch(r -> r.getAlphaCarbon() != null);
+                if (protein && !ids.contains(c.getIdentifier())) {
+                    ids.add(c.getIdentifier());
+                }
+            }
+            if (ids.size() > 1) {
+                named.add(s.getName() + " has chains " + String.join(", ", ids.subList(0, ids.size() - 1)) + " and "
+                        + ids.get(ids.size() - 1));
+            }
+        }
+        if (named.isEmpty()) {
+            return null;
+        }
+        return "Mustang aligns structures that have one chain. " + String.join("; ", named)
+                + (named.size() == 1 ? " and cannot be aligned in this version." : "; they cannot be aligned in this version.");
+    }
+
     public Promise<List<List<String>>> applyMustangMultipleStructureAlignment(List<Structure> structList) throws IOException {
+
+        // a structure of several chains: no run starts, and the user reads why
+        String severalChains = severalChainsMessage(structList);
+        if (severalChains != null) {
+            LOG_NMA.warn("Alignment not started: " + severalChains);
+            StatusDisplayer.getDefault().setStatusText("Structural alignment not started: a structure has more than one chain.");
+            Dialogs.showMessageDialog(severalChains, "NMA Mustang Computation", NotifyDescriptor.ERROR_MESSAGE);
+            return Promises.success(null);
+        }
 
         // the request, numbered, with its structures and their files kept; the alignment still working is superseded,
         // and this one waits for its end (B2m)
@@ -25491,6 +25526,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         if (run != null) {
             run.stopIfStopped();
+        }
+        if (runAlignment == null) {
+            // the run failed and the wrapper has said so: it wrote no result to read
+            LOG_NMA.warn("Mustang gave no alignment for " + inputStructList.stream().map(Structure::getName)
+                    .collect(Collectors.toList()) + "; no result is read and no structure was moved.");
+            StatusDisplayer.getDefault().setStatusText("Structural alignment stopped: Mustang gave no alignment.");
+            return returnAlignment;
         }
 
         // parse mustang output files
