@@ -8111,7 +8111,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Get displaced Cα positions
         Map<Atom, Vector3f> caDisplacedMap = modeTraj.computeSnapshot(
-                tunnelCalphaList, singleModeList, floatList);
+                chainCalphas, singleModeList, floatList);
 
         // Get configurable neighbor span (consistent with ModeTrajectory)
         final int neighborSpan = ModeTrajectory.getKabschNeighborSpan();
