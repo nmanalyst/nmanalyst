@@ -6460,7 +6460,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // (unreliable) and looked for snapshot IDs that didn't exist in
             // non-selected tunnels.
             // =====================================================================
-            TunnelResult latestResult = getLatestActiveTunnelResultByStruct(modeTraj.getStructure());
+            TunnelResult latestResult = trajToAllTunnelsSetOf(modeTraj.getStructure());
             if (latestResult != null) {
                 for (Tunnel otherTunnel : latestResult.getTunnels()) {
                     if (otherTunnel.equals(activeTunnel)) {

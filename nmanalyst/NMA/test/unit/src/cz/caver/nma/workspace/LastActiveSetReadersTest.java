@@ -197,6 +197,41 @@ public class LastActiveSetReadersTest {
     }
 
     /**
+     * With the option off, the active tunnel follows the trajectory and the other tunnels of ITS set are placed at the
+     * undeformed frames (shown, and saved, where the protein is undeformed); the tunnels of another set, the last one
+     * included, keep the snapshot they had. The active tunnel is in the first set, so the last active set is the other.
+     */
+    @Test
+    public void d_theOptionOffPlacesTheActiveTunnelsOwnSet() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = study(s);
+        Tunnel a1 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a2 = AllStructureTunnelsTrajectoryTest.tunnelOf(2, "tun_cl_002_1", part(study, 10, 35));
+        Tunnel b1 = AllStructureTunnelsTrajectoryTest.tunnelOf(1, "tun_cl_001_1", part(study, 0, 20));
+        Tunnel b2 = AllStructureTunnelsTrajectoryTest.tunnelOf(3, "tun_cl_003_1", part(study, 5, 30));
+        TunnelResult set1 = AllStructureTunnelsTrajectoryTest.setOf(s, 1, a1, a2);
+        TunnelResult set2 = AllStructureTunnelsTrajectoryTest.setOf(s, 2, b1, b2);
+        sets(s, set1, set2);
+        nma.setActiveTunnel(a1, true);
+        tunnels.addActiveTunnel(a1);
+        nma.setTrajToAllTunnels(false);
+        int ends = AllStructureTunnelsTrajectoryTest.lines(RUN_END);
+        nma.setActiveModeByStruct(s, NetworkFixture.mode(r[0], 7), false);
+        nma.computeTraj(s);
+        waitForRun(ends);
+        int mid = nma.getActiveInitialStructureSnapshotIdByStruct(s);
+        for (Tunnel t : Arrays.asList(a1, a2, b1, b2)) {
+            record("d|" + t.getTunnelResult().getName() + " " + t.getName() + " snapshots " + t.getTunnelSnapshotCount() + " ids "
+                    + ids(t) + "; last active set " + nma.getLatestActiveTunnelResultByStruct(s).getName() + "; zero frame " + mid);
+        }
+        assertEquals(a2.getName() + ", of the active tunnel's set, placed at the undeformed frames", true,
+                a2.getTunnelSnapshotCount() > 1 && ids(a2).contains(String.valueOf(mid)));
+        assertEquals(b1.getName() + ", of the other set, keeps its snapshot", "[0]", ids(b1));
+        assertEquals(b2.getName() + ", of the other set, keeps its snapshot", "[0]", ids(b2));
+    }
+
+    /**
      * removeAllNonMidSnapshotsFromActiveTunnel reads the last active set; it is called only from tunnelResultAdded
      * outside a workspace load (its two paths), after a new set with no active tunnel has been made the structure's
      * only active set and its first tunnel the active one. With an earlier set holding the active tunnel, a set added
