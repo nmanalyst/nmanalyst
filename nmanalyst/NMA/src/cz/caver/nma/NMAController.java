@@ -3037,10 +3037,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public ComputationHandle startSignScanWork(Structure structure) {
         ComputationHandle handle = computationRegistry.startComputation("SignScan", structure).stopOnEveryTrigger();
         signScanWorkByStruct.put(structure, new RunningWork(handle));
-        // what the structure shows now, put back at the batch's end; its trajectory controls wait for that end (T47)
+        // what the structure shows now, put back at the batch's end; its trajectory controls wait for that end (T47); a
+        // record an earlier batch keeps for a trajectory still working is kept: it holds what that batch found on screen
         ShownBeforeBatch shown = onScreen(() -> new ShownBeforeBatch(structure));
         if (shown != null) {
-            shownBeforeBatchByStruct.put(structure, shown);
+            shownBeforeBatchByStruct.putIfAbsent(structure, shown);
         }
         notifySignScanChanged();
         return handle;

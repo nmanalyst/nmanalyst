@@ -327,6 +327,43 @@ public class BatchEndKeepsTrajectoryTest {
     }
 
     /**
+     * A first batch ends while mode 9 is held; a second batch starts and ends before mode 9 is stopped: what was shown
+     * before the first batch comes back, not the first batch's last combination.
+     */
+    @Test
+    public void aSecondBatchKeepsWhatTheFirstFoundOnScreen() throws Exception {
+        alone();
+        Prepared p = prepared();
+        assertTrue(trajectory(p, 7, 300_000));
+        waitQuiet(60_000);
+        String before = p.state();
+        String labelBefore = label(p.s);
+        SafePoints.Hold hold = SafePoints.hold("trajectory.before-apply", p.s.getName());
+        int ends = lines(RUN_END);
+        nma.setActiveModeByStruct(p.s, NetworkFixture.mode(p.result, 9), false);
+        nma.computeTraj(p.s);
+        assertTrue("mode 9's trajectory reached its hold", hold.awaitReached(120));
+        for (int b = 0; b < 2; b++) {
+            ComputationHandle batch = nma.startSignScanWork(p.s);
+            batchCombination(p);
+            Thread.sleep(500);
+            SwingUtilities.invokeAndWait(() -> {
+            });
+            nma.endSignScanWork(p.s, batch);
+        }
+        stopTrajectory(p.s);
+        hold.release();
+        assertTrue("mode 9's trajectory ended", waitForRun(ends, 120_000));
+        waitQuiet(60_000);
+        String after = p.state();
+        String labelAfter = label(p.s);
+        record("two batches: before the first " + before + " label " + labelBefore + "; after mode 9's stop " + after + " label "
+                + labelAfter + "; before the first batch " + after.equals(before));
+        assertEquals("after the stop, structure and tunnel show what they showed before the first batch", before, after);
+        assertEquals("the label still names what is shown", labelBefore, labelAfter);
+    }
+
+    /**
      * One of the batch's combinations as its steps 8 and 9 make it (SignScanBatch): its frames reach the structure, then
      * the tunnel follows them on the shown trajectory. Here frames 0.5 A from the shown ones.
      */
