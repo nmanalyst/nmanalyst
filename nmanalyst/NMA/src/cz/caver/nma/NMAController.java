@@ -35675,6 +35675,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 GateScanTable gateScanTable = getGateScanTableByStruct(structure);
                 if (gateScanTable != null && gateScanTable.getTunnel() != null && gateScanTable.getTunnel() != activeTunnel) {
                     LOG_NMA.info("Gate-scan table of " + structure.getName() + " not saved: ranked for another tunnel than the chart's");
+                    StatusDisplayer.getDefault().setStatusText("Gate-scan table of " + structure.getName() + " not saved: ranked for another tunnel than the chart's");
                     gateScanTable = null;
                 }
                 if (gateScanTable != null) {

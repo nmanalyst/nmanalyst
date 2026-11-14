@@ -362,7 +362,21 @@ public class TunnelSetsSharingCaverIdTest {
 
         File cws = new File(RoundTrip.folder("sets/" + tag), tag + ".cws");
         int logAtSave = RoundTrip.log.lines.size();
-        boolean saved = withMembers(() -> RoundTrip.workspace.save(cws, true, true));
+        // every status line set during the save (the save's own last line replaces an earlier one on screen)
+        List<String> statusAtSave = new java.util.concurrent.CopyOnWriteArrayList<>();
+        javax.swing.event.ChangeListener statusListener = e -> statusAtSave.add(org.openide.awt.StatusDisplayer.getDefault().getStatusText());
+        org.openide.awt.StatusDisplayer.getDefault().addChangeListener(statusListener);
+        boolean saved;
+        try {
+            saved = withMembers(() -> RoundTrip.workspace.save(cws, true, true));
+        } finally {
+            org.openide.awt.StatusDisplayer.getDefault().removeChangeListener(statusListener);
+        }
+        if (tableForOther) {
+            boolean said = statusAtSave.stream().anyMatch(x -> x != null && x.contains("Gate-scan table") && x.contains("not saved"));
+            record(tag + "|status lines at the save " + statusAtSave + "|the table's loss said " + said);
+            assertTrue(tag + ": a status line says the gate table ranked for the other tunnel is not saved", said);
+        }
         record(tag + "|saved " + saved + "|save lines " + linesSince(logAtSave, "Saving SingleNMAChart", "Saving CombineNMAChart",
                 "Skipping already processed"));
 
