@@ -1024,6 +1024,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** Each structure's latest trajectory request: only it may show its frames and their context. */
     private final Map<Structure, Long> latestTrajectoryRequestByStruct = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong trajectoryRequests = new java.util.concurrent.atomic.AtomicLong();
+    /** Each structure's last trajectory request whose frames were shown (a batch's end compares it with its start's). */
+    private final Map<Structure, Long> lastShownTrajectoryRequestByStruct = new ConcurrentHashMap<>();
     /** The SNMV chart of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> snmvWorkByStruct = new ConcurrentHashMap<>();
     /** The CNMV chart of each structure whose worker has not ended, a stopped one included. */
@@ -2847,6 +2849,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     setActiveTrajectoryModes(struct, context);
                 }
                 recordShownTrajectory(struct, modeTraj, context, button);
+                lastShownTrajectoryRequestByStruct.put(struct, request);
                 // the shared initial snapshot id is the shown frames' zero-coefficient frame, the positions the modes
                 // were computed on; the id taken at request time is 0 before a first trajectory, its -A frame after it
                 ModeTrajectory.SweepRecord sweep = modeTraj.getShownSweepRecord();
@@ -3067,9 +3070,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final Integer baseFrame;
         final String label;
         final ShownTrajectory record;
+        /** The structure's latest trajectory request and its last shown one at the batch's start. */
+        final Long request;
+        final Long shownRequest;
 
         /** On the screen thread. */
         ShownBeforeBatch(Structure structure) {
+            request = latestTrajectoryRequestByStruct.get(structure);
+            shownRequest = lastShownTrajectoryRequestByStruct.get(structure);
             AtomPositions positions = structure.getAtomPositions();
             for (int i = 0; positions != null && i < positions.getSnapshotCount(); i++) {
                 List<Vector3f> copy = new ArrayList<>();
@@ -3147,10 +3155,64 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
+    /**
+     * A tunnel fix that is no trajectory's own (after a drop of modes, at a batch's end), run as the structure's
+     * trajectory work on the caller's thread: it waits for a stopped trajectory's end, a newer trajectory request
+     * supersedes it and waits for its end, and it runs only while its request is the structure's latest. With supersede
+     * false it gives way to a trajectory still working (nothing is cancelled) and returns false.
+     */
+    private boolean tunnelFixAsTrajectoryWork(Structure structure, Long request, boolean supersede, Runnable fix) {
+        ComputationHandle handle = computationRegistry.startComputation("Trajectory", structure).stopOnEveryTrigger();
+        RunningWork work = new RunningWork(handle);
+        RunningWork[] previous = new RunningWork[1];
+        boolean[] gaveWay = {false};
+        trajectoryWorkByStruct.compute(structure, (s, current) -> {
+            if (!supersede && current != null && !current.ended.isDone()) {
+                gaveWay[0] = true;
+                return current;
+            }
+            previous[0] = current;
+            return work;
+        });
+        if (gaveWay[0]) {
+            computationRegistry.unregister(handle);
+            LOG_NMA.info("Tunnel fix of " + structure.getName() + " not run: a trajectory of it is working");
+            return false;
+        }
+        try {
+            if (previous[0] != null) {
+                previous[0].handle.cancel("superseded by a tunnel fix");
+                waitForStoppedWork(previous[0], handle.getToken(), structure, "trajectory");
+            }
+            if (!handle.getToken().isCancelled() && !isStructureRemoved(structure)
+                    && Objects.equals(request, latestTrajectoryRequestByStruct.get(structure))) {
+                fix.run();
+            }
+        } catch (CancellationException | InterruptedException | ExecutionException stopped) {
+            LOG_NMA.info("Tunnel fix of " + structure.getName() + " stopped: " + stopped.getMessage());
+            if (stopped instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+        } finally {
+            endWork(trajectoryWorkByStruct, structure, work);
+        }
+        return true;
+    }
+
     /** The structure shows again what it showed when its batch started, frames and tunnel included (T47, B2-2). */
     private void showAgainAfterBatch(Structure structure) {
         ShownBeforeBatch shown = shownBeforeBatchByStruct.remove(structure);
         if (shown == null || isStructureRemoved(structure)) {
+            return;
+        }
+        // a trajectory requested since the batch started, one shown during it, or one still working owns the display:
+        // nothing is put back and no tunnel fix runs, so that a batch's end cancels nothing
+        RunningWork working = trajectoryWorkByStruct.get(structure);
+        if (!Objects.equals(shown.request, latestTrajectoryRequestByStruct.get(structure))
+                || !Objects.equals(shown.shownRequest, lastShownTrajectoryRequestByStruct.get(structure))
+                || (working != null && !working.ended.isDone())) {
+            LOG_NMA.info("After its sign-scan batch, " + structure.getName() + " keeps the trajectory requested since the"
+                    + " batch's start: nothing put back");
             return;
         }
         Boolean done = onScreen(() -> {
@@ -3164,8 +3226,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
         if (shown.trajectory != null) {
-            // the tunnel's frames follow the structure's, off the screen thread as the batch made them
-            fixTunnelSnapshotOnTrajectory(shown.trajectory, structure, false);
+            // the tunnel's frames follow the structure's, off the screen thread as the batch made them, as the
+            // structure's trajectory work: a trajectory requested meanwhile is not cancelled, the fix gives way to it
+            Long latest = latestTrajectoryRequestByStruct.get(structure);
+            tunnelFixAsTrajectoryWork(structure, latest, false,
+                    () -> fixTunnelSnapshotOnTrajectory(shown.trajectory, structure, false));
         }
         LOG_NMA.info("After its sign-scan batch, " + structure.getName() + " shows again what it showed before it: "
                 + (shown.label != null ? "the trajectory of modes " + shown.label : "no trajectory") + ", "
@@ -44758,9 +44823,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             CompletableFuture.runAsync(() -> {
                 // a test may hold the fix here, before it runs (apply 123)
                 SafePoints.pass("trajectory.drop-tunnel-fix", structure.getName());
-                if (!isStructureRemoved(structure) && Long.valueOf(request).equals(latestTrajectoryRequestByStruct.get(structure))) {
-                    fixTunnelSnapshotOnTrajectory(trajectory, structure, false);
-                }
+                // as the structure's trajectory work: ordered with a trajectory working or requested after the drop
+                tunnelFixAsTrajectoryWork(structure, request, true,
+                        () -> fixTunnelSnapshotOnTrajectory(trajectory, structure, false));
             });
         }
         return true;
