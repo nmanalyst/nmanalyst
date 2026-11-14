@@ -2856,7 +2856,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (sweep != null && sweep.zeroCoefficientFrame < struct.getSnapshotCount()) {
                     activeInitialStructureSnapshotIdMapByStruct.put(struct, sweep.zeroCoefficientFrame);
                 }
-                // during a sign-scan batch, this trajectory is what the batch's end shows again
+                // during a sign-scan batch, this trajectory is what the batch's end shows again; after it, nothing is
+                if (!isSignScanRunning(struct)) {
+                    shownBeforeBatchByStruct.remove(struct);
+                }
                 shownBeforeBatchByStruct.computeIfPresent(struct, (s, before) -> new ShownBeforeBatch(s));
                 shown.set(true);
             } catch (Exception e) {
@@ -3213,6 +3216,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (!Objects.equals(shown.request, latestTrajectoryRequestByStruct.get(structure))
                 || !Objects.equals(shown.shownRequest, lastShownTrajectoryRequestByStruct.get(structure))
                 || (working != null && !working.ended.isDone())) {
+            if (working != null && !working.ended.isDone()) {
+                // if that trajectory stops without showing itself, what the batch's start showed comes back then
+                shownBeforeBatchByStruct.put(structure, shown);
+                working.ended.thenRun(() -> {
+                    if (!isSignScanRunning(structure)) {
+                        showAgainAfterBatch(structure);
+                    }
+                });
+            }
             LOG_NMA.info("After its sign-scan batch, " + structure.getName() + " keeps the trajectory requested since the"
                     + " batch's start: nothing put back");
             return;

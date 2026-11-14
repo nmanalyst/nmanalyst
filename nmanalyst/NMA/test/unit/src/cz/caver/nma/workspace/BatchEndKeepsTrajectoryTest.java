@@ -232,6 +232,63 @@ public class BatchEndKeepsTrajectoryTest {
         assertEquals("the batch's end cancelled nothing", 0, superseded);
     }
 
+    /** The structure's trajectory label (the modes it names), as the controller keeps it. */
+    static String label(Structure s) throws Exception {
+        Field f = NMAController.class.getDeclaredField("activeTrajectoryModes");
+        f.setAccessible(true);
+        return String.valueOf(((Map<?, ?>) f.get(nma)).get(s));
+    }
+
+    /** The structure's trajectory still working, stopped as its bar's Cancel stops it (its handle cancelled). */
+    static void stopTrajectory(Structure s) throws Exception {
+        Field f = NMAController.class.getDeclaredField("trajectoryWorkByStruct");
+        f.setAccessible(true);
+        Object work = ((Map<?, ?>) f.get(nma)).get(s);
+        Field h = work.getClass().getDeclaredField("handle");
+        h.setAccessible(true);
+        ((ComputationHandle) h.get(work)).cancel();
+    }
+
+    /**
+     * A trajectory still working when the batch ends (held before it applies), then stopped: the structure and its
+     * tunnel show what they showed before the batch (mode 7's trajectory, as its label says), not the batch's last
+     * combination under that label.
+     */
+    @Test
+    public void aTrajectoryStoppedAfterTheBatchEndedLeavesWhatWasShownBeforeTheBatch() throws Exception {
+        String[] r = alone();
+        Prepared p = prepared();
+        assertTrue(trajectory(p, 7, 300_000));
+        waitQuiet(60_000);
+        String before = p.state();
+        String labelBefore = label(p.s);
+        SafePoints.Hold hold = SafePoints.hold("trajectory.before-apply", p.s.getName());
+        int ends = lines(RUN_END);
+        nma.setActiveModeByStruct(p.s, NetworkFixture.mode(p.result, 9), false);
+        nma.computeTraj(p.s);
+        assertTrue("mode 9's trajectory reached its hold", hold.awaitReached(120));
+        ComputationHandle batch = nma.startSignScanWork(p.s);
+        batchCombination(p);
+        Thread.sleep(500);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        String combination = p.state();
+        nma.endSignScanWork(p.s, batch);
+        String atEnd = p.state();
+        stopTrajectory(p.s);
+        hold.release();
+        assertTrue("mode 9's trajectory ended", waitForRun(ends, 120_000));
+        waitQuiet(60_000);
+        String after = p.state();
+        String labelAfter = label(p.s);
+        record("held: before the batch " + before + " label " + labelBefore + " (mode 7 alone " + before.equals(r[0]) + ")");
+        record("held: the batch's combination " + combination + "; at the batch's end " + atEnd);
+        record("held: after the stop " + after + " label " + labelAfter + "; before the batch " + after.equals(before)
+                + ", the combination " + after.equals(combination) + ", mode 9 alone " + after.equals(r[1]));
+        assertEquals("after the stop, structure and tunnel show what they showed before the batch", before, after);
+        assertEquals("the label still names what is shown", labelBefore, labelAfter);
+    }
+
     /**
      * One of the batch's combinations as its steps 8 and 9 make it (SignScanBatch): its frames reach the structure, then
      * the tunnel follows them on the shown trajectory. Here frames 0.5 A from the shown ones.
