@@ -2114,12 +2114,16 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             Map<Residue, Double> massDataMap) {
 
         final int cAlphaCount = cAlphaAtomsByChainList.size();
-        final int neighborCount = 1 + 2 * span;
         if (cAlphaCount < 3) {
             return null;  // KabschAlignment requires >= 3 points
         }
 
-        int[] neighborIndices = getNeighborIndices(id, cAlphaCount, span);
+        // the one rule of every path: five C-alpha atoms of the residue's own chain, shifted inward at its ends
+        int[] neighborIndices = windowInChain(cAlphaAtomsByChainList, id, span);
+        final int neighborCount = neighborIndices.length;
+        if (neighborCount < 3) {
+            return null;  // a chain of one or two C-alpha atoms: the residue moves with its own C-alpha
+        }
 
         double[][] originalPoints = new double[neighborCount][3];
         double[][] displacedPoints = new double[neighborCount][3];
@@ -2294,7 +2298,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 // the local rigid frame is never contaminated by a different chain's Cα
                 // (which may be unmoved, if the NMA did not cover it, or moving as a
                 // different rigid body). Near a chain terminus the window is shorter.
-                int[] neighborIndices = getNeighborIndicesChainAware(id, cAlphaAtomList, neighborSpan);
+                int[] neighborIndices = windowInChain(cAlphaAtomList, id, neighborSpan);
                 int win = neighborIndices.length;
 
                 // Kabsch needs >= 3 non-collinear points to determine a rotation.
@@ -2513,6 +2517,62 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         String ib = cb.getIdentifier();
         if (ia == null || ib == null) {
             return ca == cb; // fall back to reference identity if identifiers missing
+        }
+        return ia.equals(ib);
+    }
+
+    /**
+     * The window of C-alpha atoms whose fit places a residue's other atoms, one rule for every path (the trajectory and
+     * the export, the SNMV and the CNMV, Suggest): 2 * span + 1 consecutive C-alpha atoms of the residue's own chain in
+     * the list, centred on it, shifted inward at the chain's two ends so that it keeps its size, never an atom of another
+     * chain. A chain with fewer C-alpha atoms in the list gives all of them (three or four; under three the residue moves
+     * with its own C-alpha). A break inside a chain is not looked for: the list's neighbours are taken across it.
+     *
+     * @param cAlphaList the C-alpha atoms, chain-grouped and residue-ordered
+     * @param centerIndex the residue's C-alpha in the list
+     * @param span neighbours on each side
+     * @return ascending indices into the list, the window
+     */
+    public static int[] windowInChain(List<Atom> cAlphaList, int centerIndex, int span) {
+        if (cAlphaList == null || centerIndex < 0 || centerIndex >= cAlphaList.size()) {
+            return new int[0];
+        }
+        final int size = 2 * span + 1;
+        Atom center = cAlphaList.get(centerIndex);
+        // the chain's bounds, looked for no further than one window from the centre
+        int lo = centerIndex;
+        while (lo > 0 && centerIndex - lo < size - 1 && sameChainOf(center, cAlphaList.get(lo - 1))) {
+            lo--;
+        }
+        int hi = centerIndex;
+        while (hi < cAlphaList.size() - 1 && hi - centerIndex < size - 1 && sameChainOf(center, cAlphaList.get(hi + 1))) {
+            hi++;
+        }
+        int start;
+        int count;
+        if (hi - lo + 1 <= size) {
+            start = lo;
+            count = hi - lo + 1;
+        } else {
+            start = Math.max(lo, Math.min(centerIndex - span, hi - size + 1));
+            count = size;
+        }
+        int[] indices = new int[count];
+        for (int i = 0; i < count; i++) {
+            indices[i] = start + i;
+        }
+        return indices;
+    }
+
+    /** Two atoms of one chain: by the chain's identifier, or the chain itself when one has none. */
+    private static boolean sameChainOf(Atom a, Atom b) {
+        if (a == null || b == null || a.getChain() == null || b.getChain() == null) {
+            return false;
+        }
+        String ia = a.getChain().getIdentifier();
+        String ib = b.getChain().getIdentifier();
+        if (ia == null || ib == null) {
+            return a.getChain() == b.getChain();
         }
         return ia.equals(ib);
     }

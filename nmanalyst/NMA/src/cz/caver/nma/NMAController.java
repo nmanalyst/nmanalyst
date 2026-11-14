@@ -8140,8 +8140,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // Get reference Cα atoms with configurable span
-            Atom[] refs = getReferenceCalphas(calphaIdx, allCalphaList, neighborSpan);
+            // Get reference Cα atoms: the one rule's window (ModeTrajectory.windowInChain)
+            int[] window = ModeTrajectory.windowInChain(allCalphaList, calphaIdx, neighborSpan);
+            Atom[] refs = new Atom[window.length];
+            for (int w = 0; w < window.length; w++) {
+                refs[w] = allCalphaList.get(window[w]);
+            }
 
             // Handle case where we got fewer atoms than expected (very short chains)
             int actualNeighborCount = refs.length;
@@ -8170,8 +8174,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
 
-            // Resize arrays if needed (for short chains)
-            if (actualNeighborCount != neighborCount) {
+            // Resize arrays to this window (a short chain's window, then a full one, needs them back at full size)
+            if (originalPositions.length != actualNeighborCount) {
                 originalPositions = new Vector3f[actualNeighborCount];
                 displacedPositions = new Vector3f[actualNeighborCount];
                 masses = new double[actualNeighborCount];
