@@ -132,6 +132,31 @@ public class SuggestWindowPlacesTest {
         liningOnly(12.5f);
     }
 
+    /**
+     * Around a residue merged from two insertion codes, the three paths take the same window: the merged residue's second
+     * CA is no node and enters no window (the trajectory's node list never held it); every atom of every residue alike.
+     */
+    @Test
+    public void thePathsAgreeAroundAMergedResidue() throws Exception {
+        List<Atom> nodes = SideChainWindowRuleTest.ca(ins);
+        List<String> f = new ArrayList<>();
+        for (float amplitude : new float[]{(float) (5 / Math.sqrt(6)), 12.5f}) {
+            List<NMA> seven = SideChainWindowRuleTest.modes(insModes, 7);
+            Map<Atom, Vector3f> a1 = SideChainWindowRuleTest.r1(ins, seven, Arrays.asList(amplitude));
+            Map<Atom, Vector3f> a2 = SideChainWindowRuleTest.trajectory(ins).localCompSnapshotRebuildSC(nodes, seven, Arrays.asList(amplitude));
+            Map<Atom, Vector3f> a3 = r3(ins, seven.get(0), Arrays.asList(amplitude), nodes);
+            Map<String, Double> d12 = SideChainWindowRuleTest.differ(a1, a2);
+            Map<String, Double> d32 = SideChainWindowRuleTest.differ(a3, a2);
+            String line = String.format(Locale.ROOT, "outp with 99A merged into ARG 99, mode 7 at %.4f: trajectory against SNMV/CNMV %s;"
+                    + " Suggest tier 2 against SNMV/CNMV %s", amplitude, SideChainWindowRuleTest.show(d12), SideChainWindowRuleTest.show(d32));
+            System.out.println("SUGGESTWIN|" + line);
+            if (!d12.isEmpty() || !d32.isEmpty()) {
+                f.add(line);
+            }
+        }
+        assertEquals(new ArrayList<String>(), f);
+    }
+
     @Test
     public void aMergedResiduesSecondCaIsPlaced() throws Exception {
         List<Atom> nodes = SideChainWindowRuleTest.ca(ins);
