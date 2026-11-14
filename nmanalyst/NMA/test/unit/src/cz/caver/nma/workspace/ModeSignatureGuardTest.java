@@ -205,9 +205,9 @@ public class ModeSignatureGuardTest {
         StorableCombineNMAChart chart = new StorableCombineNMAChart();
         chart.gateScanProvenance = provenance();
         chart.gateScanRows = new ArrayList<>(Arrays.asList(new StorableGateScanRow()));
-        Method restore = NMAController.class.getDeclaredMethod("restoreGateScanTable", StorableCombineNMAChart.class, Structure.class);
+        Method restore = NMAController.class.getDeclaredMethod("restoreGateScanTable", StorableCombineNMAChart.class, Structure.class, Tunnel.class);
         restore.setAccessible(true);
-        restore.invoke(NetworkFixture.nma, chart, structure);
+        restore.invoke(NetworkFixture.nma, chart, structure, tunnel);
         GateScanTable restored = NetworkFixture.nma.getGateScanTableByStruct(structure);
         assertNotNull("the table was not restored", restored);
         Field f = signatureField();
@@ -298,9 +298,9 @@ public class ModeSignatureGuardTest {
         StorableCombineNMAChart chart = new StorableCombineNMAChart();
         chart.gateScanProvenance = provenance();
         chart.gateScanRows = new ArrayList<>(Arrays.asList(new StorableGateScanRow()));
-        Method restore = NMAController.class.getDeclaredMethod("restoreGateScanTable", StorableCombineNMAChart.class, Structure.class);
+        Method restore = NMAController.class.getDeclaredMethod("restoreGateScanTable", StorableCombineNMAChart.class, Structure.class, Tunnel.class);
         restore.setAccessible(true);
-        restore.invoke(NetworkFixture.nma, chart, structure);
+        restore.invoke(NetworkFixture.nma, chart, structure, tunnel);
         GateScanTable restored = NetworkFixture.nma.getGateScanTableByStruct(structure);
         assertNotNull("the table was not restored", restored);
         Method m = NMACombinationDataset.class.getDeclaredMethod("provenanceMatches", GateScanTable.class, Structure.class, Tunnel.class, NMACombination.class);

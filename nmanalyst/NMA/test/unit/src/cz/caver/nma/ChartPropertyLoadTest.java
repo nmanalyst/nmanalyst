@@ -257,8 +257,8 @@ public class ChartPropertyLoadTest {
     private void cnmvSettingsStep(String stored) throws Exception {
         StorableCombineNMAChart chart = new StorableCombineNMAChart();
         chart.chartComboBoxString = stored;
-        call("updateCombineChartSettings", new Class<?>[]{StorableCombineNMAChart.class, Structure.class},
-                chart, f.structure);
+        call("updateCombineChartSettings", new Class<?>[]{StorableCombineNMAChart.class, Structure.class,
+                com.caversoft.tunnel.model.Tunnel.class}, chart, f.structure, f.tunnel);
         CnmvWindowFixture.flush();
     }
 
