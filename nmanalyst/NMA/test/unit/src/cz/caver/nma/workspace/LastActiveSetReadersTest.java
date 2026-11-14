@@ -197,12 +197,12 @@ public class LastActiveSetReadersTest {
     }
 
     /**
-     * With the option off, the active tunnel follows the trajectory and the other tunnels of ITS set are placed at the
-     * undeformed frames (shown, and saved, where the protein is undeformed); the tunnels of another set, the last one
-     * included, keep the snapshot they had. The active tunnel is in the first set, so the last active set is the other.
+     * With the option off, the active tunnel follows the trajectory and every other tunnel of the structure's active sets,
+     * its own set's and the others', is placed at the undeformed frames (shown, and saved, where the protein is
+     * undeformed). The active tunnel is in the first set, so the last active set is the other.
      */
     @Test
-    public void d_theOptionOffPlacesTheActiveTunnelsOwnSet() throws Exception {
+    public void d_theOptionOffPlacesEveryActiveSet() throws Exception {
         NMAResult[] r = new NMAResult[1];
         Structure s = prepared(r);
         List<Vector4f> study = study(s);
@@ -227,8 +227,12 @@ public class LastActiveSetReadersTest {
         }
         assertEquals(a2.getName() + ", of the active tunnel's set, placed at the undeformed frames", true,
                 a2.getTunnelSnapshotCount() > 1 && ids(a2).contains(String.valueOf(mid)));
-        assertEquals(b1.getName() + ", of the other set, keeps its snapshot", "[0]", ids(b1));
-        assertEquals(b2.getName() + ", of the other set, keeps its snapshot", "[0]", ids(b2));
+        for (Tunnel t : Arrays.asList(b1, b2)) {
+            // after a trajectory, frame 0 is its -A end: a static tunnel of another active set is shown, and later read,
+            // at the undeformed frames too, not at snapshot 0
+            assertEquals(t.getName() + ", of the other active set, placed at the undeformed frames", true,
+                    t.getTunnelSnapshotCount() > 1 && ids(t).contains(String.valueOf(mid)));
+        }
     }
 
     /**
