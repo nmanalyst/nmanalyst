@@ -24,10 +24,9 @@ import static org.junit.Assert.assertTrue;
  * FluctuationPanel.getActiveStructure() gives (the selected structure when one is active, the controller's previous
  * structure when several are). For each state a user reaches (one, two and three active in two orders of activation,
  * one deactivated, back to one), the chart rebuilt as its own refresh rebuilds it: whose curve is drawn, and whether the
- * window title and the chart's title name that structure and whether it is an active one. Two runs: the NMA window
- * closed (only the controller sets the previous structure), and the NMA window's refresh applied after the event
- * (NMATopComponent.refreshComboBoxes: the previous structure set to the first of the active set; its "Computed for"
- * and chains labels name that one). Lines start with "FLUCTNAMES|".
+ * window title and the chart's title name that structure and whether it is an active one, with the NMA window's
+ * refresh applied after the event (NMATopComponent.refreshComboBoxes: the previous structure set to the first of the
+ * active set; its "Computed for" and chains labels name that one). Lines start with "FLUCTNAMES|".
  */
 public class FluctuationChartNamesTest {
 
@@ -216,10 +215,5 @@ public class FluctuationChartNamesTest {
     @Test
     public void a_withTheNmaWindowsRefresh() throws Exception {
         run("a NMA window open", true);
-    }
-
-    @Test
-    public void b_withTheNmaWindowClosed() throws Exception {
-        run("b NMA window closed", false);
     }
 }

@@ -68,5 +68,3 @@ cz.caver.nma.workspace.ReferenceNetTest	slow
 cz.caver.nma.workspace.RendererPlacementReopenTest	slow
 # slow: TunnelSetsSharingCaverIdTest saves and reopens outp with its charts five times, 114.8 s alone on Zulu 8.
 cz.caver.nma.workspace.TunnelSetsSharingCaverIdTest	slow
-# slow: FluctuationChartNamesTest computes the fluctuations of three structures twice, 35.5 s alone on Zulu 8.
-cz.caver.nma.workspace.FluctuationChartNamesTest	slow
