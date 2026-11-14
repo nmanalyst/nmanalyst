@@ -1928,7 +1928,10 @@ public final class SignScanBatch {
         // the signs of the modes it swept (apply 97 B2-1): modes with the other sign do not read the table
         prov.modeSignature = StorableGateScanProvenance.signatureOf(sweptModes);
 
-        controller.setGateScanTableByStruct(structure, new GateScanTable(prov, rows));
+        // made for this tunnel: a tunnel of another tunnel set with the same name and CAVER id does not read it
+        GateScanTable table = new GateScanTable(prov, rows);
+        table.setTunnel(tunnel);
+        controller.setGateScanTableByStruct(structure, table);
 
         LOG.info("GATESCAN_COMPUTED rows=" + rows.size()
                 + " cleanInWindow=" + clean
