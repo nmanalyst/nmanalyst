@@ -2225,7 +2225,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             return new HashMap<>();
         }
 
-        List<Atom> cAlphaAtomList = this.structure.getCAlphaAtoms();
+        List<Atom> cAlphaAtomList = this.structure.getCAlphaAtoms().stream().filter(NetworkNodes::isChainCa).collect(Collectors.toList());
         if (cAlphaAtomList == null || cAlphaAtomList.isEmpty()) {
             log.warn("localCompSnapshotRebuildSC: No C-alpha atoms in structure");
             return new HashMap<>();

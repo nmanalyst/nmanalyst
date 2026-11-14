@@ -8095,6 +8095,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Map<Atom, Vector3f> resultMap = new HashMap<>();
         List<NMA> singleModeList = Collections.singletonList(mode);
+        List<Atom> chainCalphas = allCalphaList.stream().filter(NetworkNodes::isChainCa).collect(Collectors.toList());
 
         // Get displaced Cα positions
         Map<Atom, Vector3f> caDisplacedMap = modeTraj.computeSnapshot(
@@ -8144,10 +8145,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Get reference Cα atoms: the one rule's window (ModeTrajectory.windowInChain)
-            int[] window = ModeTrajectory.windowInChain(allCalphaList, calphaIdx, neighborSpan);
+            int[] window = ModeTrajectory.windowInChain(chainCalphas, chainCalphas.indexOf(cAlpha), neighborSpan);
             Atom[] refs = new Atom[window.length];
             for (int w = 0; w < window.length; w++) {
-                refs[w] = allCalphaList.get(window[w]);
+                refs[w] = chainCalphas.get(window[w]);
             }
 
             // Handle case where we got fewer atoms than expected (very short chains)

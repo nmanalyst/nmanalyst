@@ -157,15 +157,10 @@ public class AlternateLocationsRuleTest {
         check("Suggest tier 2, mode 7 at " + at, a3, residues, faults);
         check("trajectory, modes 7 to 12 at " + at, b1, residues, faults);
         check("SNMV/CNMV, modes 7 to 12 at " + at, b2, residues, faults);
-        // the paths compared on the residues with alternate locations (raw 4TPO's LEU405 and ARG406 differ for another
-        // cause: the free tryptophan HETATM TRP505 of chain A has a CA in the structure's C-alpha list, which the
-        // SNMV/CNMV path and Suggest's second tier take and the trajectory's node list does not)
-        Map<String, Double> d12 = SideChainWindowRuleTest.differ(only(a1, residues), only(a2, residues));
-        Map<String, Double> d32 = SideChainWindowRuleTest.differ(only(a3, residues), only(a2, residues));
-        Map<String, Double> e12 = SideChainWindowRuleTest.differ(only(b1, residues), only(b2, residues));
-        Map<String, Double> rest = SideChainWindowRuleTest.differ(a1, a2);
-        System.out.println("ALTLOC|at " + at + ": mode 7, trajectory against SNMV/CNMV over every residue (recorded) "
-                + SideChainWindowRuleTest.show(rest));
+        // the paths compared on every residue, every atom (the residues with alternates and all the others)
+        Map<String, Double> d12 = SideChainWindowRuleTest.differ(a1, a2);
+        Map<String, Double> d32 = SideChainWindowRuleTest.differ(a3, a2);
+        Map<String, Double> e12 = SideChainWindowRuleTest.differ(b1, b2);
         System.out.println("ALTLOC|at " + at + ": mode 7, trajectory against SNMV/CNMV " + SideChainWindowRuleTest.show(d12)
                 + ", Suggest tier 2 against SNMV/CNMV " + SideChainWindowRuleTest.show(d32) + "; modes 7 to 12, trajectory "
                 + "against SNMV/CNMV " + SideChainWindowRuleTest.show(e12) + "; atoms placed " + a1.size() + ", " + a2.size()
