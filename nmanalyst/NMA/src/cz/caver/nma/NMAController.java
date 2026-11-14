@@ -2856,6 +2856,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (sweep != null && sweep.zeroCoefficientFrame < struct.getSnapshotCount()) {
                     activeInitialStructureSnapshotIdMapByStruct.put(struct, sweep.zeroCoefficientFrame);
                 }
+                // during a sign-scan batch, this trajectory is what the batch's end shows again
+                shownBeforeBatchByStruct.computeIfPresent(struct, (s, before) -> new ShownBeforeBatch(s));
                 shown.set(true);
             } catch (Exception e) {
                 failed.set(e);

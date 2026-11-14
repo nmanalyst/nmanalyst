@@ -231,4 +231,55 @@ public class BatchEndKeepsTrajectoryTest {
         assertEquals("mode 9's trajectory went on to its end and is shown", r[1], after);
         assertEquals("the batch's end cancelled nothing", 0, superseded);
     }
+
+    /**
+     * One of the batch's combinations as its steps 8 and 9 make it (SignScanBatch): its frames reach the structure, then
+     * the tunnel follows them on the shown trajectory. Here frames 0.5 A from the shown ones.
+     */
+    static void batchCombination(Prepared p) throws Exception {
+        List<List<Vector3f>> frames = new ArrayList<>();
+        com.caversoft.structure.tertiary.AtomPositions positions = p.s.getAtomPositions();
+        for (int i = 0; i < positions.getSnapshotCount(); i++) {
+            List<Vector3f> copy = new ArrayList<>();
+            for (Vector3f v : positions.getSnapshot(i)) {
+                copy.add(new Vector3f(v.x + 0.5f, v.y, v.z));
+            }
+            frames.add(copy);
+        }
+        // as the batch's step 8: off the screen thread, without the structure's write lock (taken only around its sweep)
+        cz.caver.nma.util.EDTStructureModifier.applyTrajectoryModifications(p.s,
+                new cz.caver.nma.util.EDTStructureModifier.TrajectoryModificationResult(frames, null, 0, true, 0,
+                        frames.size(), new ArrayList<String>())).get();
+        nma.fixTunnelSnapshotOnTrajectory(nma.getTopCompModeTrajectory(p.s), p.s, false);
+    }
+
+    /**
+     * A trajectory that ended during a batch, then one more of the batch's combinations: the batch's end shows that
+     * trajectory again (its frames and tunnel), not the combination's frames under its name.
+     */
+    @Test
+    public void aCombinationAfterATrajectoryEndedLeavesThatTrajectoryAfterTheEnd() throws Exception {
+        String[] r = alone();
+        Prepared p = prepared();
+        assertTrue(trajectory(p, 7, 300_000));
+        waitQuiet(60_000);
+        SafePoints.Hold hold = SafePoints.hold("trajectory.before-apply", p.s.getName());
+        int ends = lines(RUN_END);
+        nma.setActiveModeByStruct(p.s, NetworkFixture.mode(p.result, 9), false);
+        nma.computeTraj(p.s);
+        assertTrue("mode 9's trajectory reached its hold", hold.awaitReached(120));
+        ComputationHandle batch = nma.startSignScanWork(p.s);
+        hold.release();
+        assertTrue("mode 9's trajectory ended", waitForRun(ends, 120_000));
+        waitQuiet(60_000);
+        batchCombination(p);
+        waitQuiet(60_000);
+        String during = p.state();
+        nma.endSignScanWork(p.s, batch);
+        waitQuiet(60_000);
+        String after = p.state();
+        record("a combination after mode 9 ended: " + during + " (mode 9 alone: equal " + during.equals(r[1]) + ")");
+        record("after the batch's end: " + after + "; mode 7 alone " + after.equals(r[0]) + ", mode 9 alone " + after.equals(r[1]));
+        assertEquals("after the batch's end, mode 9's trajectory is shown, structure and tunnel", r[1], after);
+    }
 }
