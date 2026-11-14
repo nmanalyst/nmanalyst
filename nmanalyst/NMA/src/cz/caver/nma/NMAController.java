@@ -3210,11 +3210,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (shown == null || isStructureRemoved(structure)) {
             return;
         }
-        // a trajectory requested since the batch started, one shown during it, or one still working owns the display:
-        // nothing is put back and no tunnel fix runs, so that a batch's end cancels nothing
+        // a trajectory shown since the batch started, or one still working, owns the display: nothing is put back and no
+        // tunnel fix runs, so that a batch's end cancels nothing; one requested and stopped before it showed does not
         RunningWork working = trajectoryWorkByStruct.get(structure);
-        if (!Objects.equals(shown.request, latestTrajectoryRequestByStruct.get(structure))
-                || !Objects.equals(shown.shownRequest, lastShownTrajectoryRequestByStruct.get(structure))
+        if (!Objects.equals(shown.shownRequest, lastShownTrajectoryRequestByStruct.get(structure))
                 || (working != null && !working.ended.isDone())) {
             if (working != null && !working.ended.isDone()) {
                 // if that trajectory stops without showing itself, what the batch's start showed comes back then

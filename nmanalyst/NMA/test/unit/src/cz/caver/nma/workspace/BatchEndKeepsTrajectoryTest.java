@@ -290,6 +290,43 @@ public class BatchEndKeepsTrajectoryTest {
     }
 
     /**
+     * As above, then a newer trajectory (mode 10) is requested, which stops mode 9, and is itself stopped before it
+     * applies: nothing showed since the batch, so what was shown before it comes back, under its label.
+     */
+    @Test
+    public void aNewerTrajectoryStoppedAfterTheBatchLeavesWhatWasShownBeforeIt() throws Exception {
+        alone();
+        Prepared p = prepared();
+        assertTrue(trajectory(p, 7, 300_000));
+        waitQuiet(60_000);
+        String before = p.state();
+        String labelBefore = label(p.s);
+        SafePoints.Hold hold = SafePoints.hold("trajectory.before-apply", p.s.getName());
+        int ends = lines(RUN_END);
+        nma.setActiveModeByStruct(p.s, NetworkFixture.mode(p.result, 9), false);
+        nma.computeTraj(p.s);
+        assertTrue("mode 9's trajectory reached its hold", hold.awaitReached(120));
+        ComputationHandle batch = nma.startSignScanWork(p.s);
+        batchCombination(p);
+        Thread.sleep(500);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        nma.endSignScanWork(p.s, batch);
+        nma.setActiveModeByStruct(p.s, NetworkFixture.mode(p.result, 10), false);
+        nma.computeTraj(p.s);
+        stopTrajectory(p.s);
+        hold.release();
+        assertTrue("mode 9's run ended", waitForRun(ends, 120_000));
+        waitQuiet(60_000);
+        String after = p.state();
+        String labelAfter = label(p.s);
+        record("newer: before the batch " + before + " label " + labelBefore + "; after mode 10's stop " + after + " label "
+                + labelAfter + "; before the batch " + after.equals(before));
+        assertEquals("after the stops, structure and tunnel show what they showed before the batch", before, after);
+        assertEquals("the label still names what is shown", labelBefore, labelAfter);
+    }
+
+    /**
      * One of the batch's combinations as its steps 8 and 9 make it (SignScanBatch): its frames reach the structure, then
      * the tunnel follows them on the shown trajectory. Here frames 0.5 A from the shown ones.
      */
