@@ -35670,6 +35670,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // chart is worth persisting is decided by its tunnel and datasets,
                 // exactly as before, and an absent table must not suppress it.
                 GateScanTable gateScanTable = getGateScanTableByStruct(structure);
+                if (gateScanTable != null && gateScanTable.getTunnel() != null && gateScanTable.getTunnel() != activeTunnel) {
+                    LOG_NMA.info("Gate-scan table of " + structure.getName() + " not saved: ranked for another tunnel than the chart's");
+                    gateScanTable = null;
+                }
                 if (gateScanTable != null) {
                     storableCombineNMAChart.gateScanProvenance = gateScanTable.getProvenance();
                     storableCombineNMAChart.gateScanRows
@@ -44643,6 +44647,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (chartTunnel != null && chartTunnel.getName() != null && chartTunnel.getName().equals(prov.tunnelName)
                 && prov.tunnelCaverId != null && prov.tunnelCaverId == chartTunnel.getId()) {
             restored.setTunnel(chartTunnel);
+        } else {
+            String why = "Gate-scan table of " + structure.getName() + " not shown: saved beside another tunnel's chart, its tunnel cannot be told";
+            LOG_NMA.warn(why);
+            StatusDisplayer.getDefault().setStatusText(why);
+            return;
         }
         setGateScanTableByStruct(structure, restored);
         LOG_NMA.info("Restored gate-scan table for " + structure.getName()

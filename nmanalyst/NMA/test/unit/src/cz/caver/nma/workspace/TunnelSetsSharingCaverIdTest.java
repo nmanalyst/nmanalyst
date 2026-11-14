@@ -347,7 +347,12 @@ public class TunnelSetsSharingCaverIdTest {
         }
         compute(s, result, charted);
         tunnels.addActiveTunnel(charted);
-        nma.setGateScanTableByStruct(s, table(s, charted));
+        GateScanTable made = tableForOther ? table(s, other) : table(s, charted);
+        if (tableForOther) {
+            // ranked for the other set's tunnel, as a ranking ties its table; the charted tunnel's chart is current
+            made.setTunnel(other);
+        }
+        nma.setGateScanTableByStruct(s, made);
         record(tag + "|before save|charted " + describe(charted) + "|other " + describe(other) + "|NMA active "
                 + describe(nma.getActiveTunnelByStruct(s)));
         List<String> snmvBefore = charts(s, false);
@@ -501,11 +506,18 @@ public class TunnelSetsSharingCaverIdTest {
                 }
             }
         }
-        if (tableBack != null && otherBack != null && tableMatches(tableBack, r, otherBack)) {
-            FAULTS.add("the gate table made for the charted set's tunnel matches the other set's tunnel");
-        }
-        if (tableBack == null) {
-            FAULTS.add("the gate table did not come back");
+        if (tableForOther) {
+            // the table ranked for the other set's tunnel is neither shown nor used for the charted one
+            if (tableBack != null && chartedBack != null && tableMatches(tableBack, r, chartedBack)) {
+                FAULTS.add("the gate table ranked for the other set's tunnel matches the charted set's tunnel");
+            }
+        } else {
+            if (tableBack != null && otherBack != null && tableMatches(tableBack, r, otherBack)) {
+                FAULTS.add("the gate table made for the charted set's tunnel matches the other set's tunnel");
+            }
+            if (tableBack == null) {
+                FAULTS.add("the gate table did not come back");
+            }
         }
         record(tag + "|faults " + FAULTS.size() + " " + FAULTS);
         for (Structure x : new ArrayList<>(RoundTrip.structures.getStructures())) {
@@ -545,6 +557,29 @@ public class TunnelSetsSharingCaverIdTest {
     @Test
     public void f_formerChartFileNamesOpenAsBefore() throws Exception {
         reopen("f", true, false, false, true);
+    }
+
+    /** Set by the cases g and h: the gate table is ranked for the other set's tunnel, not the charted one. */
+    static boolean tableForOther;
+
+    @Test
+    public void g_tableOfAnotherTunnelOfTheSameNameAndId() throws Exception {
+        tableForOther = true;
+        try {
+            reopen("g", true, true, true, false);
+        } finally {
+            tableForOther = false;
+        }
+    }
+
+    @Test
+    public void h_tableOfAnotherTunnelOfAnotherName() throws Exception {
+        tableForOther = true;
+        try {
+            reopen("h", true, true, false, false);
+        } finally {
+            tableForOther = false;
+        }
     }
 
     /** A copy of a zip file (and of every zip inside it) with its members renamed; the count of names changed. */

@@ -83,4 +83,35 @@ public class GateTableOwnTunnelTest {
         assertEquals("read for the tunnel it was ranked for", true, own);
         assertEquals("read for another set's tunnel of the same name and CAVER id", false, another);
     }
+
+    /**
+     * A workspace saved before a table was kept to its own tunnel can hold the table of one tunnel beside the CNMV chart
+     * of another: at the reopen its tunnel cannot be told, so it is not shown, and that is said once.
+     */
+    @Test
+    public void aTableSavedBesideAnotherTunnelsChartIsNotShown() throws Exception {
+        Tunnel chartTunnel = NetworkFixture.tunnel(structure, "tun_cl_002_1", new ArrayList<>(Arrays.asList(new Vector4f(7f, 8f, 9f, 1f))));
+        cz.caver.nma.StorableGateScanProvenance prov = new cz.caver.nma.StorableGateScanProvenance();
+        prov.structure = structure.getName();
+        prov.tunnelName = "tun_cl_001_1";
+        prov.tunnelCaverId = chartTunnel.getId();
+        prov.modes = new ArrayList<>(Arrays.asList(7, 8, 9, 10, 11, 12));
+        prov.gateSphereIndex = 0;
+        cz.caver.nma.StorableCombineNMAChart chart = new cz.caver.nma.StorableCombineNMAChart();
+        chart.gateScanProvenance = prov;
+        chart.gateScanRows = new ArrayList<>(Arrays.asList(new cz.caver.nma.StorableGateScanRow()));
+        NetworkFixture.nma.setGateScanTableByStruct(structure, null);
+        String said = "not shown: saved beside another tunnel's chart";
+        int before = RoundTrip.linesWith(said).isEmpty() ? 0 : RoundTrip.linesWith(said).split("\n").length;
+        Method restore = NMAController.class.getDeclaredMethod("restoreGateScanTable",
+                cz.caver.nma.StorableCombineNMAChart.class, Structure.class, Tunnel.class);
+        restore.setAccessible(true);
+        restore.invoke(NetworkFixture.nma, chart, structure, chartTunnel);
+        GateScanTable back = NetworkFixture.nma.getGateScanTableByStruct(structure);
+        int after = RoundTrip.linesWith(said).isEmpty() ? 0 : RoundTrip.linesWith(said).split("\n").length;
+        System.out.println("GATETUN|a table naming tun_cl_001_1 restored beside tun_cl_002_1's chart: shown " + (back != null)
+                + (back != null ? ", read for the chart's tunnel " + matches(back, chartTunnel) : "") + "; lines saying so " + (after - before));
+        assertEquals("a table of another tunnel is not shown beside this chart", null, back);
+        assertEquals("one line says so", 1, after - before);
+    }
 }
