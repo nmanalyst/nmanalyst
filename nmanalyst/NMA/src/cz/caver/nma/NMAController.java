@@ -8256,14 +8256,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             List<Atom> residueAtoms = getResidueAtoms(res, structure);
 
             for (Atom atom : residueAtoms) {
-                if (atom.isAlphaCarbon() && getAtomIsAlternateLocationMatching(atom)) {
+                if (atom == cAlpha) {
                     // Cα: use directly from displacement map
                     Vector3f caDisplaced = caDisplacedMap.get(atom);
                     if (caDisplaced != null) {
                         resultMap.put(atom, new Vector3f(caDisplaced));
                     }
-                } else if (!atom.isAlphaCarbon() || !getAtomIsAlternateLocationMatching(atom)) {
-                    // Side-chain, or a non-preferred alternate location's Cα: apply Kabsch transformation
+                } else {
+                    // Side-chain, a non-preferred alternate location's Cα or a merged residue's second: apply Kabsch
                     Vector3f originalPos = atom.getPosition(snapshotId);
                     if (originalPos != null) {
                         Vector3f transformed = alignment.transform(originalPos);

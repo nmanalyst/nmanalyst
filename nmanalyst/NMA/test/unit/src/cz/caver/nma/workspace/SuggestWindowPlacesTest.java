@@ -25,24 +25,30 @@ import static org.junit.Assert.assertEquals;
 /**
  * Suggest's second tier (computeKabschSCRebuild) as Suggest calls it: with the C-alpha atoms of the tunnel's lining
  * residues only. Every window C-alpha is moved by the mode, lining or not, so the lining residues are placed as the
- * SNMV/CNMV path (localCompSnapshotRebuildSC) places them. At the paper's working amplitude (2.0412) and at 12.5. Lines
- * start with "SUGGESTWIN|".
+ * SNMV/CNMV path (localCompSnapshotRebuildSC) places them; and a residue the reader merged from two insertion codes has
+ * its second CA placed, as the other paths place it. At the paper's working amplitude (2.0412) and at 12.5. Lines start
+ * with "SUGGESTWIN|".
  */
 public class SuggestWindowPlacesTest {
 
     private static Structure outp;
     private static NMAResult outpModes;
+    private static Structure ins;
+    private static NMAResult insModes;
 
     @BeforeClass
     public static void install() throws Exception {
         NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
         outp = NetworkFixture.open(NetworkFixture.outp(), "outp_suggest");
         outpModes = NetworkFixture.modes(outp);
+        ins = NetworkFixture.open(NetworkFixture.outpWithInsertionCode(), "outp_ins_suggest");
+        insModes = NetworkFixture.modes(ins);
     }
 
     @AfterClass
     public static void uninstall() throws Exception {
         NetworkFixture.close(outp);
+        NetworkFixture.close(ins);
         NetworkFixture.uninstall();
     }
 
@@ -124,5 +130,27 @@ public class SuggestWindowPlacesTest {
     @Test
     public void theLiningIsPlacedAsTheSnmvPathPlacesItAtTwelveAndAHalf() throws Exception {
         liningOnly(12.5f);
+    }
+
+    @Test
+    public void aMergedResiduesSecondCaIsPlaced() throws Exception {
+        List<Atom> nodes = SideChainWindowRuleTest.ca(ins);
+        Residue merged = null;
+        for (Atom a : nodes) {
+            if (a.getResidue().getAllAtoms().stream().filter(x -> "CA".equals(x.getName())).count() > 1) {
+                merged = a.getResidue();
+            }
+        }
+        System.out.println("SUGGESTWIN|merged residue " + (merged == null ? "none" : AlternateLocationsRuleTest.name(merged)));
+        List<String> f = new ArrayList<>();
+        for (float amplitude : new float[]{(float) (5 / Math.sqrt(6)), 12.5f}) {
+            NMA mode = NetworkFixture.mode(insModes, 7);
+            Map<Atom, Vector3f> snmv = SideChainWindowRuleTest.trajectory(ins).localCompSnapshotRebuildSC(nodes, Arrays.asList(mode),
+                    Arrays.asList(amplitude));
+            Map<Atom, Vector3f> suggest = r3(ins, mode, Arrays.asList(amplitude), nodes);
+            f.addAll(faults(String.format(Locale.ROOT, "outp with 99A merged into ARG 99, mode 7 at %.4f", amplitude), snmv, suggest,
+                    Arrays.asList(merged)));
+        }
+        assertEquals(new ArrayList<String>(), f);
     }
 }
