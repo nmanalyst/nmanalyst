@@ -44532,6 +44532,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         dropped.add("the cached charts");
         if (gateScanTableByStruct.remove(structure) != null) {
             dropped.add("the gate-scan table");
+            // the CNMV's order box names no ranking that is gone: back to its default for the chart it showed
+            if (cnmvShown && isCnmvOrderByGateOpening()) {
+                showCnmvModeNumberOrder();
+            }
         }
         boolean suggest = getSuggestionResult(structure) != null || nmaCombinationMapByStruct.containsKey(structure);
         nmaCombinationMapByStruct.remove(structure);
