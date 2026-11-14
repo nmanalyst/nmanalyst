@@ -6397,15 +6397,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             int followed = 0;
             List<String> stayStatic = new ArrayList<>();
             for (Tunnel currentTunnel : allTunnelsSet.getTunnels()) {
-                if (!getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
+                // the active tunnel follows from the reference its fix found; every other tunnel from its own
+                // undeformed snapshot, whatever reference an earlier path (a click, a load) left it
+                if (currentTunnel != getActiveTunnelByStruct(structure)
+                        || !getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
                     OptionalInt own = ownUndeformedSnapshotId(currentTunnel, modeTraj);
-                    if (own.isPresent()) {
-                        putActiveInitialTunnelSnapshotId(currentTunnel, own.getAsInt(), "recenterTunnelTrajectory/ownUndeformed");
+                    if (!own.isPresent()) {
+                        stayStatic.add(currentTunnel.getName());
+                        continue;
                     }
-                }
-                if (!getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
-                    stayStatic.add(currentTunnel.getName());
-                    continue;
+                    putActiveInitialTunnelSnapshotId(currentTunnel, own.getAsInt(), "recenterTunnelTrajectory/ownUndeformed");
                 }
                 saveCurrentMidTunnelSnapshot(structure);
                 addTunnelSnapshsotFromTrajectory(modeTraj, currentTunnel, isTunnelLoaded);

@@ -133,6 +133,12 @@ public class AllStructureTunnelsTrajectoryTest {
     /** As above; cannotFollow names the tunnels of the active tunnel's set that must stay as they were. */
     void run(String tag, List<TunnelResult> sets, Tunnel active, Structure s, NMAResult result, List<String> cannotFollow)
             throws Exception {
+        run(tag, sets, active, s, result, cannotFollow, null);
+    }
+
+    /** As above; before is run once the sets and the active tunnel are in place, before the trajectory. */
+    void run(String tag, List<TunnelResult> sets, Tunnel active, Structure s, NMAResult result, List<String> cannotFollow,
+            Runnable before) throws Exception {
         for (TunnelResult r : sets) {
             tunnels.addTunnelResult(s, r);
             tunnels.addActiveTunnelResult(r);
@@ -151,6 +157,9 @@ public class AllStructureTunnelsTrajectoryTest {
                 own.put(t, spheres(t.getTunnelSnapshots().get(0)));
                 asBefore.put(t, snapshots(t));
             }
+        }
+        if (before != null) {
+            before.run();
         }
         int messages = AsyncTrackingTest.RecordingDialogs.MESSAGES.size();
         int logFrom = RoundTrip.log.lines.size();
@@ -313,5 +322,33 @@ public class AllStructureTunnelsTrajectoryTest {
             b3.addTunnelSnapshot(extra);
         }
         run("d", Arrays.asList(setOf(s, 1, b1, b2, b3)), b1, s, r[0], Arrays.asList("tun_cl_009_1"));
+    }
+
+    /**
+     * As d, with the tunnel that cannot follow given a reference by an earlier path (a click on it makes it active and
+     * sets its reference by setActiveInitialTunnelSnapshotId's cases, here its first snapshot): it still has no
+     * undeformed snapshot known without a guess, so it stays as it was and is named.
+     */
+    @Test
+    public void e_aTunnelWithAGuessedReferenceStillCannotFollow() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = ReferenceNetData.caseStudyTunnel(s).getTunnelSnapshotById(0).getSpheres();
+        Tunnel b1 = tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel b2 = tunnelOf(3, "tun_cl_003_1", part(study, 5, 30));
+        Tunnel b3 = tunnelOf(9, "tun_cl_009_1", part(study, 0, 12));
+        for (int k = 1; k <= 2; k++) {
+            TunnelSnapshot extra = new TunnelSnapshot(k + 1, k);
+            for (Vector4f v : part(study, 0, 12)) {
+                extra.addSphere(new Vector4f(v.x + k, v.y, v.z, v.w));
+            }
+            b3.addTunnelSnapshot(extra);
+        }
+        run("e", Arrays.asList(setOf(s, 1, b1, b2, b3)), b1, s, r[0], Arrays.asList("tun_cl_009_1"), () -> {
+            nma.setActiveInitialTunnelSnapshotId(b3);
+            OptionalInt guessed = nma.getActiveInitialTunnelSnapshotIdByTunnelOptional(b3);
+            record("e|before the trajectory, " + b3.getName() + "'s reference by an earlier path: "
+                    + (guessed.isPresent() ? guessed.getAsInt() : "none"));
+        });
     }
 }
