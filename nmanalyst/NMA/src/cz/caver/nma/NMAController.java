@@ -29238,7 +29238,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     setActiveTunnel(tunnel, false);
                 }
 
-                if (getSelectedStructure().equals(structure)) {
+                if (structure.equals(getSelectedStructure())) {
                     handedOffToDraw = true;
                     expectChartDisplayDraw(NMADataType.NMA, singleModeDataset);
                     setDataset(NMADataType.NMA, singleModeDataset);
@@ -29371,7 +29371,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 combinedModeDataset.validateRanges();
             }
 
-            if (getSelectedStructure().equals(structure)) {
+            if (structure.equals(getSelectedStructure())) {
                 setDataset(NMADataType.COMBINE, combinedModeDataset);
             }
 
@@ -44129,7 +44129,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Cached CNMV dataset for tunnel: " + tunnel.getName()
                         + " under key with activeModes=" + tunnelChartResult.getActiveModeIndices());
 
-                if (isDisplayTunnel && getSelectedStructure().equals(structure)) {
+                if (isDisplayTunnel && structure.equals(getSelectedStructure())) {
                     LOG_NMA.info("Setting CNMV dataset as displayed for display tunnel: " + tunnel.getName());
                     recordDisplayedChartKey(tunnelChartResult, DisplayProvenance.PRECISE_KEY);
                     setDataset(NMADataType.COMBINE, nmaDatasetLoaded);
@@ -45439,7 +45439,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.info("Setting dataset from cache for tunnel: " + tunnel.getName());
                     // Ensure lookup tables are rebuilt before setting
                     datasetToSet.rebuildLookupTables();
-                    if (getSelectedStructure().equals(structure)) {
+                    if (structure.equals(getSelectedStructure())) {
                         setDataset(NMADataType.NMA, datasetToSet);
                     }
                     datasetToSet.repaintJFreeChart();
@@ -45963,7 +45963,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 return;
                             }
 
-                            if (getSelectedStructure().equals(structure)) {
+                            if (structure.equals(getSelectedStructure())) {
                                 LOG_NMA.info("Setting dataset from workspace load for " + structure.getName());
                                 recordDisplayedChartKey(tunnelChartResultFromModeExpl, DisplayProvenance.PRECISE_KEY);
                                 setDataset(NMADataType.NMA, loadedDataset);
