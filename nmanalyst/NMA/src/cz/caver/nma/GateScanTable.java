@@ -1,5 +1,6 @@
 package cz.caver.nma;
 
+import com.caversoft.tunnel.model.Tunnel;
 import cz.caver.nma.model.NMACombination;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -56,6 +57,20 @@ public final class GateScanTable {
 
     public StorableGateScanProvenance getProvenance() {
         return provenance;
+    }
+
+    /**
+     * The tunnel a restored table was made for, at run time only (nothing stored): a tunnel of another tunnel set
+     * with the same name and CAVER id is not this table's. Null for a table not tied to one (read by name and id).
+     */
+    private volatile Tunnel tunnel;
+
+    public Tunnel getTunnel() {
+        return tunnel;
+    }
+
+    public void setTunnel(Tunnel tunnel) {
+        this.tunnel = tunnel;
     }
 
     /** The rows in the order they were imported, which is the offline ranked order. */

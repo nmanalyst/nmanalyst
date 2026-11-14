@@ -34057,7 +34057,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     continue;
                 }
 
-                String tunnelSuffix = "_tunnel_" + tunnel.getId();
+                String tunnelSuffix = tunnelFileSuffix(structure, tunnel);
 
                 // Create unique filename per tunnel
                 String fileTypeKey = cleanStructureName + "_single-nma" + tunnelSuffix;
@@ -34190,7 +34190,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     continue;
                 }
 
-                String tunnelSuffix = "_tunnel_" + tunnel.getId();
+                String tunnelSuffix = tunnelFileSuffix(structure, tunnel);
 
                 String fileTypeKey = cleanStructureName + "_combine-nma" + tunnelSuffix;
                 if (processedFiles.contains(fileTypeKey)) {
@@ -43379,7 +43379,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ── Resolve stored active tunnel (the one to display after load) ────
             Tunnel storedActiveTunnel = findStoredActiveTunnel(
-                    storableNMAChart, tunnelController.getTunnelResults());
+                    storableNMAChart, tunnelController.getTunnelResults(), loadContext);
             if (storedActiveTunnel == null) {
                 LOG_NMA.warn("No stored active tunnel found for structure: " + structure.getName()
                         + " - skipping NMA chart processing");
@@ -43617,6 +43617,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * A chart file's tunnel part: "_tunnel_<CAVER id>" for a tunnel of the structure's first tunnel set, as always;
+     * "_set<k>_tunnel_<CAVER id>" for one of its k-th set (k from 2), so that two sets' tunnels of one CAVER id keep a
+     * file each. The sets' order is the one a save stores and a load restores.
+     */
+    private String tunnelFileSuffix(Structure structure, Tunnel tunnel) {
+        int position = 0;
+        List<TunnelResult> sets = tunnelController.getTunnelResults(structure);
+        if (sets != null && tunnel != null) {
+            for (int i = 0; i < sets.size(); i++) {
+                if (sets.get(i) == tunnel.getTunnelResult()) {
+                    position = i;
+                    break;
+                }
+            }
+        }
+        return (position > 0 ? "_set" + (position + 1) : "") + "_tunnel_" + tunnel.getId();
+    }
+
+    /**
      * Locates the on-disk SNMV binary file for a given tunnel within the
      * structure's computation directory.
      *
@@ -43635,6 +43654,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private File locateSnmvFileForTunnel(Structure structure, Tunnel tunnel, File computationDirectory) {
         if (tunnel == null || computationDirectory == null || !computationDirectory.isDirectory()) {
             return null;
+        }
+        // the file of the tunnel's own set first; a workspace saved before sets were named has today's name only
+        File ofItsSet = new File(computationDirectory, structure.getName() + "_single-nma" + tunnelFileSuffix(structure, tunnel) + ".dat");
+        if (ofItsSet.isFile()) {
+            return ofItsSet;
         }
         String prefix = structure.getName() + "_single-nma_tunnel_";
         String suffix = ".dat";
@@ -43857,7 +43881,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ── Resolve stored active tunnel (the one to display after load) ────
             Tunnel storedActiveTunnel = findStoredActiveTunnel(
-                    storableCombineNMAChart, tunnelController.getTunnelResults());
+                    storableCombineNMAChart, tunnelController.getTunnelResults(), loadContext);
             if (storedActiveTunnel == null) {
                 LOG_NMA.warn("No stored active tunnel found for CNMV in structure: "
                         + structure.getName() + " - skipping");
@@ -43873,7 +43897,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 activeTunnelByStruct.put(structure, storedActiveTunnel);
             }
 
-            updateCombineChartSettings(storableCombineNMAChart, structure);
+            updateCombineChartSettings(storableCombineNMAChart, structure, storedActiveTunnel);
 
             File computationDirectory = nmaResultReturned.get().getComputationDirectory();
             LOG_NMA.info("CNMV computation directory: "
@@ -44102,6 +44126,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (tunnel == null || computationDirectory == null || !computationDirectory.isDirectory()) {
             return null;
         }
+        // the file of the tunnel's own set first; a workspace saved before sets were named has today's name only
+        File ofItsSet = new File(computationDirectory, structure.getName() + "_combine-nma" + tunnelFileSuffix(structure, tunnel) + ".dat");
+        if (ofItsSet.isFile()) {
+            return ofItsSet;
+        }
         String prefix = structure.getName() + "_combine-nma_tunnel_";
         String suffix = ".dat";
 
@@ -44322,14 +44351,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         setSelGenericPropByStruct(structure, (GenericProperty) PropertyController_OLD.getDefault().findProperty(storableNMAChart.chartComboBoxString));
     }
 
-    private void updateCombineChartSettings(StorableCombineNMAChart storableCombineNMAChart, Structure structure) {
+    /** The CNMV chart's settings; a restored gate-scan table is tied to the chart's tunnel when it names that tunnel. */
+    private void updateCombineChartSettings(StorableCombineNMAChart storableCombineNMAChart, Structure structure,
+            Tunnel chartTunnel) {
         // The CNMV's own property. Its window shows it at the end of the load (showSavedChartProperties).
         GenericProperty savedProperty = savedChartProperty(storableCombineNMAChart.chartComboBoxString);
         if (savedProperty != null) {
             setSelGenericPropCombinedByStruct(structure, savedProperty);
         }
 
-        restoreGateScanTable(storableCombineNMAChart, structure);
+        restoreGateScanTable(storableCombineNMAChart, structure, chartTunnel);
 
         // Restore both CNMV amplitudes: the TRAJECTORY one into the controller (the
         // readout is derived from the table, so it has no widget to write), and the
@@ -44399,7 +44430,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * is logged, but nothing here blocks a load. A workspace must open.</p>
      */
     private void restoreGateScanTable(StorableCombineNMAChart storableCombineNMAChart,
-            Structure structure) {
+            Structure structure, Tunnel chartTunnel) {
         if (storableCombineNMAChart == null || structure == null) {
             return;
         }
@@ -44455,7 +44486,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (prov.modeSignature == null && prov.modes != null) {
             prov.modeSignature = signatureOfLoadedModes(structure, prov.modes);
         }
-        setGateScanTableByStruct(structure, new GateScanTable(prov, rows));
+        GateScanTable restored = new GateScanTable(prov, rows);
+        // tied to the chart's tunnel, of its own set, when the table names it (no stored field: its set is the chart's)
+        if (chartTunnel != null && chartTunnel.getName() != null && chartTunnel.getName().equals(prov.tunnelName)
+                && prov.tunnelCaverId != null && prov.tunnelCaverId == chartTunnel.getId()) {
+            restored.setTunnel(chartTunnel);
+        }
+        setGateScanTableByStruct(structure, restored);
         LOG_NMA.info("Restored gate-scan table for " + structure.getName()
                 + " from the workspace: " + rows.size() + " rows, gate sphere "
                 + prov.gateSphereIndex + ", modes " + prov.modes
@@ -45802,16 +45839,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return null;
     }
 
-    private Tunnel findStoredActiveTunnel(StorableNMAChart storableNMAChart, Set<TunnelResult> tunnelResults) {
-        return findStoredActiveTunnelImpl(storableNMAChart.activeTunnel, tunnelResults);
+    private Tunnel findStoredActiveTunnel(StorableNMAChart storableNMAChart, Set<TunnelResult> tunnelResults,
+            LoadContext loadContext) {
+        return findStoredActiveTunnelImpl(storableNMAChart.activeTunnel, tunnelResults, loadContext);
     }
 
-    private Tunnel findStoredActiveTunnel(StorableCombineNMAChart storableCombineNMAChart, Set<TunnelResult> tunnelResults) {
-        return findStoredActiveTunnelImpl(storableCombineNMAChart.activeTunnel, tunnelResults);
+    private Tunnel findStoredActiveTunnel(StorableCombineNMAChart storableCombineNMAChart, Set<TunnelResult> tunnelResults,
+            LoadContext loadContext) {
+        return findStoredActiveTunnelImpl(storableCombineNMAChart.activeTunnel, tunnelResults, loadContext);
     }
 
-    private Tunnel findStoredActiveTunnelImpl(Optional<StorableTunnel> activeTunnel, Set<TunnelResult> tunnelResults) {
+    private Tunnel findStoredActiveTunnelImpl(Optional<StorableTunnel> activeTunnel, Set<TunnelResult> tunnelResults,
+            LoadContext loadContext) {
         if (activeTunnel.isPresent()) {
+            // the tunnel the saved graph binds it to, of its own set: a CAVER id repeats across a structure's sets
+            Tunnel bound = loadContext != null ? loadContext.getObject(activeTunnel.get(), Tunnel.class) : null;
+            if (bound != null) {
+                return bound;
+            }
             for (TunnelResult tunnelResult : tunnelResults) {
                 for (Tunnel tunnel : tunnelResult.getTunnels()) {
                     if (tunnel.getId() == activeTunnel.get().id) {

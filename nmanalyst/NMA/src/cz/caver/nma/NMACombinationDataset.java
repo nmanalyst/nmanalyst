@@ -740,6 +740,10 @@ public class NMACombinationDataset extends NMADataset {
                 || prov.tunnelCaverId != tunnel.getId()) {
             return false;
         }
+        // a table restored with its tunnel: that tunnel only, not one of another set of the same name and id
+        if (table.getTunnel() != null && table.getTunnel() != tunnel) {
+            return false;
+        }
         if (prov.modes == null || prov.modes.size() != sample.getNmaSet().size()) {
             return false;
         }

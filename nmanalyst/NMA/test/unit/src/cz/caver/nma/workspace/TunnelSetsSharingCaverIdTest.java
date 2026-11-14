@@ -313,7 +313,7 @@ public class TunnelSetsSharingCaverIdTest {
      * One case. chartedSecond: the charted set is added after the other one. bothCharted: the other set's tunnel gets
      * its own charts first. sameName: both tunnels are named tun_cl_025_1.
      */
-    void reopen(String tag, boolean chartedSecond, boolean bothCharted, boolean sameName) throws Exception {
+    void reopen(String tag, boolean chartedSecond, boolean bothCharted, boolean sameName, boolean formerNames) throws Exception {
         FAULTS.clear();
         Structure s = NetworkFixture.open(NetworkFixture.outp(), "outp");
         Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
@@ -361,6 +361,40 @@ public class TunnelSetsSharingCaverIdTest {
         record(tag + "|saved " + saved + "|save lines " + linesSince(logAtSave, "Saving SingleNMAChart", "Saving CombineNMAChart",
                 "Skipping already processed"));
 
+        File toOpen = cws;
+        if (formerNames) {
+            // the chart files under the names release3's tip gives them (one per CAVER id, no set): as a former save
+            toOpen = new File(cws.getParentFile(), tag + "-former-names.cws");
+            int renamed = renameInZips(cws, toOpen, n -> n.replace("_set2_tunnel_", "_tunnel_"));
+            record(tag + "|chart files given their former names: " + renamed);
+        }
+        String keep = System.getenv("NMA_SETS_KEEP_DIR");
+        if (keep != null) {
+            // the saved workspace kept for a later build to open (a round's check), with what it held
+            File dir = new File(keep);
+            dir.mkdirs();
+            java.nio.file.Files.copy(cws.toPath(), new File(dir, tag + ".cws").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            List<String> held = new ArrayList<>();
+            held.add("charted=" + spheres(charted));
+            held.add("other=" + spheres(other));
+            for (String x : snmvBefore) {
+                held.add("snmv=" + x);
+            }
+            for (String x : cnmvBefore) {
+                held.add("cnmv=" + x);
+            }
+            java.nio.file.Files.write(new File(dir, tag + ".before.txt").toPath(), held, StandardCharsets.UTF_8);
+        }
+        reopenAndCheck(tag, toOpen, saved, spheres(charted), spheres(other), snmvBefore, cnmvBefore);
+    }
+
+    /**
+     * The session emptied, the workspace opened with the application's members, and each chart and the gate table
+     * checked against what was saved (its tunnel found by its spheres' digest): FAULTS holds what is not as saved.
+     */
+    static void reopenAndCheck(String tag, File cws, boolean saved, String chartedDigest, String otherDigest,
+            List<String> snmvBefore, List<String> cnmvBefore) throws Exception {
+        FAULTS.clear();
         for (Structure x : new ArrayList<>(RoundTrip.structures.getStructures())) {
             NetworkFixture.close(x);
         }
@@ -397,9 +431,9 @@ public class TunnelSetsSharingCaverIdTest {
         for (TunnelResult tr : back == null ? Collections.<TunnelResult>emptyList() : back) {
             for (Tunnel t : tr.getTunnels()) {
                 sets.add(tr.getName() + " (result id " + tr.getId() + "): " + describe(t));
-                if (spheres(t).equals(spheres(charted))) {
+                if (spheres(t).equals(chartedDigest)) {
                     chartedBack = t;
-                } else if (spheres(t).equals(spheres(other))) {
+                } else if (spheres(t).equals(otherDigest)) {
                     otherBack = t;
                 }
             }
@@ -482,28 +516,67 @@ public class TunnelSetsSharingCaverIdTest {
         assertTrue(tag + ": " + FAULTS, FAULTS.isEmpty());
     }
 
+
     @Test
     public void a_chartedSetSecond() throws Exception {
-        reopen("a", true, false, false);
+        reopen("a", true, false, false, false);
     }
 
     @Test
     public void b_chartedSetFirst() throws Exception {
-        reopen("b", false, false, false);
+        reopen("b", false, false, false, false);
     }
 
     @Test
     public void c_bothChartedSecond() throws Exception {
-        reopen("c", true, true, false);
+        reopen("c", true, true, false, false);
     }
 
     @Test
     public void d_bothChartedFirst() throws Exception {
-        reopen("d", false, true, false);
+        reopen("d", false, true, false, false);
     }
 
     @Test
     public void e_sameNameSecond() throws Exception {
-        reopen("e", true, false, true);
+        reopen("e", true, false, true, false);
+    }
+
+    @Test
+    public void f_formerChartFileNamesOpenAsBefore() throws Exception {
+        reopen("f", true, false, false, true);
+    }
+
+    /** A copy of a zip file (and of every zip inside it) with its members renamed; the count of names changed. */
+    static int renameInZips(File in, File out, java.util.function.UnaryOperator<String> rename) throws Exception {
+        int[] count = {0};
+        java.nio.file.Files.write(out.toPath(), renameZip(java.nio.file.Files.readAllBytes(in.toPath()), rename, count));
+        return count[0];
+    }
+
+    private static byte[] renameZip(byte[] zip, java.util.function.UnaryOperator<String> rename, int[] count) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip));
+                java.util.zip.ZipOutputStream zo = new java.util.zip.ZipOutputStream(out)) {
+            for (java.util.zip.ZipEntry e; (e = zin.getNextEntry()) != null;) {
+                java.io.ByteArrayOutputStream member = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                for (int n; (n = zin.read(buffer)) > 0;) {
+                    member.write(buffer, 0, n);
+                }
+                byte[] b = member.toByteArray();
+                if (b.length > 4 && b[0] == 0x50 && b[1] == 0x4b && b[2] == 3 && b[3] == 4) {
+                    b = renameZip(b, rename, count);
+                }
+                String name = rename.apply(e.getName());
+                if (!name.equals(e.getName())) {
+                    count[0]++;
+                }
+                zo.putNextEntry(new java.util.zip.ZipEntry(name));
+                zo.write(b);
+                zo.closeEntry();
+            }
+        }
+        return out.toByteArray();
     }
 }
