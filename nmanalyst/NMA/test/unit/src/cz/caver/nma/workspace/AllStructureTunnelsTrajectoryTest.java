@@ -30,11 +30,13 @@ import org.openide.util.Lookup;
 import static org.junit.Assert.assertTrue;
 
 /**
- * "Apply to all structure tunnels (slower)", whose tooltip says "Apply trajectory deformation to all tunnels in the
- * structure": with the box ticked and a trajectory computed on outp, every tunnel of the structure, over all its tunnel
- * sets, follows the trajectory: one snapshot per frame, its reference (the zero-coefficient frame) its own undeformed
- * spheres, and no tunnel left out without a word to the user. Cases: two sets with the active tunnel in the last one or
- * in the first one, and one set. Lines start with "ALLTUN|".
+ * "Apply to all tunnels of the active tunnel's set (slower)": with the box ticked and a trajectory computed on outp,
+ * every tunnel of the set that holds the active tunnel follows the trajectory (one snapshot per frame, its own
+ * undeformed spheres at the zero-coefficient frame), wherever that set stands among the structure's sets; tunnels of
+ * the other sets are untouched; a tunnel of the set that cannot follow (no undeformed snapshot known without a guess)
+ * stays as it was, and one status line and one log line name it, with no ERROR line per tunnel. Cases: two sets with
+ * the active tunnel in the last one or in the first one, one set, and one set with a tunnel that cannot follow. Lines
+ * start with "ALLTUN|".
  */
 public class AllStructureTunnelsTrajectoryTest {
 
@@ -101,6 +103,17 @@ public class AllStructureTunnelsTrajectoryTest {
         return r;
     }
 
+    /** A tunnel's snapshots: their ids and spheres, digested. */
+    static String snapshots(Tunnel t) {
+        StringBuilder sb = new StringBuilder();
+        List<TunnelSnapshot> snaps = new ArrayList<>(t.getTunnelSnapshots());
+        snaps.sort(java.util.Comparator.comparingInt(TunnelSnapshot::getSnapshotId));
+        for (TunnelSnapshot ts : snaps) {
+            sb.append(ts.getSnapshotId()).append(':').append(spheres(ts)).append('\n');
+        }
+        return snaps.size() + " " + TunnelSetsSharingCaverIdTest.sha(sb.toString());
+    }
+
     static String spheres(TunnelSnapshot ts) {
         if (ts == null) {
             return "none";
@@ -114,6 +127,12 @@ public class AllStructureTunnelsTrajectoryTest {
 
     /** One case: the sets in order of activation; the active tunnel; the box ticked; mode 7's trajectory computed. */
     void run(String tag, List<TunnelResult> sets, Tunnel active, Structure s, NMAResult result) throws Exception {
+        run(tag, sets, active, s, result, new ArrayList<String>());
+    }
+
+    /** As above; cannotFollow names the tunnels of the active tunnel's set that must stay as they were. */
+    void run(String tag, List<TunnelResult> sets, Tunnel active, Structure s, NMAResult result, List<String> cannotFollow)
+            throws Exception {
         for (TunnelResult r : sets) {
             tunnels.addTunnelResult(s, r);
             tunnels.addActiveTunnelResult(r);
@@ -126,9 +145,11 @@ public class AllStructureTunnelsTrajectoryTest {
         tunnels.addActiveTunnel(active);
         nma.setTrajToAllTunnels(true);
         java.util.Map<Tunnel, String> own = new java.util.LinkedHashMap<>();
+        java.util.Map<Tunnel, String> asBefore = new java.util.LinkedHashMap<>();
         for (TunnelResult r : sets) {
             for (Tunnel t : r.getTunnels()) {
                 own.put(t, spheres(t.getTunnelSnapshots().get(0)));
+                asBefore.put(t, snapshots(t));
             }
         }
         int messages = AsyncTrackingTest.RecordingDialogs.MESSAGES.size();
@@ -172,23 +193,42 @@ public class AllStructureTunnelsTrajectoryTest {
                     + t.getTunnelSnapshotCount() + " ids " + ids + "|reference id " + (ref.isPresent() ? ref.getAsInt() : "none")
                     + "|own spheres at frame " + mid + " " + ownAtMid + "|ERROR skipped " + skipped + "|reference set by "
                     + sources);
-            if (t.getTunnelSnapshotCount() != frames) {
-                faults.add(t.getTunnelResult().getName() + " " + t.getName() + ": " + t.getTunnelSnapshotCount() + " snapshots for "
-                        + frames + " frames");
-            }
-            if (!ownAtMid) {
-                faults.add(t.getTunnelResult().getName() + " " + t.getName() + ": not its own spheres at the zero-coefficient frame");
-            }
+            String who = t.getTunnelResult().getName() + " " + t.getName();
+            boolean ofTheActiveSet = t.getTunnelResult() == active.getTunnelResult();
             if (skipped > 0) {
-                faults.add(t.getTunnelResult().getName() + " " + t.getName() + ": skipped (" + skipped + " ERROR lines)");
+                faults.add(who + ": an ERROR line (" + skipped + ")");
+            }
+            if (ofTheActiveSet && !cannotFollow.contains(t.getName())) {
+                if (t.getTunnelSnapshotCount() != frames) {
+                    faults.add(who + ": " + t.getTunnelSnapshotCount() + " snapshots for " + frames + " frames");
+                }
+                if (!ownAtMid) {
+                    faults.add(who + ": not its own spheres at the zero-coefficient frame");
+                }
+            } else if (ofTheActiveSet) {
+                if (!snapshots(t).equals(asBefore.get(t))) {
+                    faults.add(who + ": cannot follow, and was changed");
+                }
+            } else if (!snapshots(t).equals(asBefore.get(t))) {
+                faults.add(who + ": of another set, and was changed");
             }
         }
         List<String> told = new ArrayList<>(AsyncTrackingTest.RecordingDialogs.MESSAGES.subList(messages,
                 AsyncTrackingTest.RecordingDialogs.MESSAGES.size()));
-        record(tag + "|messages to the user " + told);
-        boolean anySkipped = faults.stream().anyMatch(f -> f.contains("skipped") || f.contains("snapshots for"));
-        if (anySkipped && told.isEmpty()) {
-            faults.add("a tunnel left out, and nothing told to the user");
+        List<String> applied = new ArrayList<>();
+        for (String l : all) {
+            if (l.contains("Trajectory applied to ")) {
+                applied.add(l.substring(l.indexOf("Trajectory applied to ")));
+            }
+        }
+        String status = org.openide.awt.StatusDisplayer.getDefault().getStatusText();
+        record(tag + "|messages to the user " + told + "|status line '" + status + "'|log " + applied);
+        int ofTheSet = active.getTunnelResult().getTunnels().size();
+        String expected = "Trajectory applied to " + (ofTheSet - cannotFollow.size()) + " of " + ofTheSet + " tunnels of "
+                + active.getTunnelResult().getName() + " of " + s.getName()
+                + (cannotFollow.isEmpty() ? "." : "; " + cannotFollow.size() + " stay static: " + String.join(", ", cannotFollow) + ".");
+        if (applied.size() != 1 || !applied.get(0).equals(expected)) {
+            faults.add("one log line '" + expected + "' wanted, read " + applied);
         }
         record(tag + "|faults " + faults.size() + " " + faults);
         nma.setTrajToAllTunnels(false);
@@ -254,5 +294,24 @@ public class AllStructureTunnelsTrajectoryTest {
         Tunnel b1 = tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
         Tunnel b2 = tunnelOf(3, "tun_cl_003_1", part(study, 5, 30));
         run("c", Arrays.asList(setOf(s, 1, b1, b2)), b1, s, r[0]);
+    }
+
+    @Test
+    public void d_oneSetWithATunnelThatCannotFollow() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = ReferenceNetData.caseStudyTunnel(s).getTunnelSnapshotById(0).getSpheres();
+        Tunnel b1 = tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel b2 = tunnelOf(3, "tun_cl_003_1", part(study, 5, 30));
+        // three snapshots of no known undeformed one: not the structure's frames, and none named as its rest state
+        Tunnel b3 = tunnelOf(9, "tun_cl_009_1", part(study, 0, 12));
+        for (int k = 1; k <= 2; k++) {
+            TunnelSnapshot extra = new TunnelSnapshot(k + 1, k);
+            for (Vector4f v : part(study, 0, 12)) {
+                extra.addSphere(new Vector4f(v.x + k, v.y, v.z, v.w));
+            }
+            b3.addTunnelSnapshot(extra);
+        }
+        run("d", Arrays.asList(setOf(s, 1, b1, b2, b3)), b1, s, r[0], Arrays.asList("tun_cl_009_1"));
     }
 }
