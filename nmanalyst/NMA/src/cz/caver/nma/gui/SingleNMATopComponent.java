@@ -127,6 +127,31 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     private static final Log LOG_NMA = new Log(SingleNMATopComponent.class);
 
+    /** Suggest's bars count the percentages the computation reports: 100 units, never back, never past the end. */
+    static final int SUGGEST_BAR_UNITS = 100;
+
+    /** Starts a Suggest bar with its units, determinate. */
+    static void startSuggestBar(ProgressHandle handle) {
+        handle.start(SUGGEST_BAR_UNITS);
+    }
+
+    /**
+     * The listener that moves a Suggest bar: the structure's reports of that kind, each as its running maximum within
+     * the units (the computation's percentages are not monotonic), given to the bar through {@code onScreen}.
+     */
+    static SuggestionComputationManager.ProgressListener suggestBarListener(ProgressHandle handle, Structure structure,
+            SuggestionComputationManager.ComputationType kind, java.util.function.Consumer<Runnable> onScreen) {
+        final int[] shown = {0};
+        return (struct, type, percentage, message) -> {
+            if (struct.equals(structure) && type == kind) {
+                onScreen.accept(() -> {
+                    shown[0] = Math.max(shown[0], Math.min(SUGGEST_BAR_UNITS, Math.max(0, percentage)));
+                    handle.progress(message, shown[0]);
+                });
+            }
+        };
+    }
+
     // Add state tracking for button and UI feedback
     private boolean computationPending = false;
 
@@ -958,19 +983,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 return true;
             }
         });
-        progressHandle.start();
-        progressHandle.switchToIndeterminate();
+        startSuggestBar(progressHandle);
 
         // Create progress listener
-        SuggestionComputationManager.ProgressListener progressListener
-                = (struct, type, percentage, message) -> {
-                    if (struct.equals(selectedStructure)
-                    && type == SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION) {
-                        WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            progressHandle.progress(message, percentage);
-                        });
-                    }
-                };
+        SuggestionComputationManager.ProgressListener progressListener = suggestBarListener(progressHandle,
+                selectedStructure, SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
+                r -> WindowManager.getDefault().invokeWhenUIReady(r));
 
         nmaController.getSuggestionManager().addProgressListener(progressListener);
 
@@ -1099,19 +1117,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         }
         );
-        progressHandle.start();
-        progressHandle.switchToIndeterminate();
+        startSuggestBar(progressHandle);
 
         // Create progress listener
-        SuggestionComputationManager.ProgressListener progressListener
-                = (struct, type, percentage, message) -> {
-                    if (struct.equals(selectedStructure)
-                    && type == SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION) {
-                        WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            progressHandle.progress(message, percentage);
-                        });
-                    }
-                };
+        SuggestionComputationManager.ProgressListener progressListener = suggestBarListener(progressHandle,
+                selectedStructure, SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
+                r -> WindowManager.getDefault().invokeWhenUIReady(r));
 
         nmaController.getSuggestionManager().addProgressListener(progressListener);
 
