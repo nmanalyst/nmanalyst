@@ -2089,7 +2089,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 for (Atom atRes : getAllResidueAtoms(residue)) {
                     Vector3f origPos = atRes.getPosition(initialSnapId);
                     if (origPos != null) {
-                        if (atRes.isAlphaCarbon() && caDisp != null && !otherAlphaCarbons.contains(atRes)) {
+                        if (atRes == preferredAlphaCarbon && caDisp != null) {
                             returnVecMap.put(atRes, new Vector3f(caDisp));
                         } else {
                             returnVecMap.put(atRes, new Vector3f(origPos.x + delta.x, origPos.y + delta.y, origPos.z + delta.z));
@@ -2452,9 +2452,9 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                                 firstSCAtom = false;
                             }
                         }
-                    } else if (atRes != atom && nmaController.getAtomIsAlternateLocationMatching(atRes)) {
-                        // a Cα of the residue that is not its node (a merged residue's second Cα): it moves with its
-                        // residue, as the trajectory's rebuild moves it (B2-2, stage C item 11)
+                    } else if (atRes != atom) {
+                        // a Cα of the residue that is not its node (a merged residue's second Cα, or a non-preferred
+                        // alternate location's): it moves with its residue, as the trajectory's rebuild moves it
                         Vector3f origPos = atRes.getPosition(initialSnapId);
                         if (origPos != null) {
                             resultVecMap.put(atRes, alignment.transform(origPos.x, origPos.y, origPos.z));
@@ -3173,20 +3173,12 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             Vector3f originalPos = atom.getPosition(initialSnapId);
             Vector3f transformedPos;
 
-            if (atom.isAlphaCarbon()) {
-                // Cα follows the displaced backbone position directly.
+            if (atom == referenceAlphaCarbon) {
+                // The preferred Cα follows the displaced backbone position directly.
                 transformedPos = new Vector3f(preferredAlphaCarbonPos);
             } else {
-                // Non-preferred alternate-location atoms inherit the preferred conformer's origin,
-                // then get the same rigid transform.
-                if (atom.getAlternateLocation() != '\0' && atom.getAlternateLocation() != preferredAltLoc) {
-                    Atom preferredAtom = allResidueAtoms.stream()
-                            .filter(a -> a.getName().equals(atom.getName())
-                            && (a.getAlternateLocation() == preferredAltLoc || a.getAlternateLocation() == '\0'))
-                            .findFirst()
-                            .orElse(atom);
-                    originalPos = preferredAtom.getPosition(initialSnapId);
-                }
+                // Every other atom, of whichever alternate location (a non-preferred Cα included), moves with the
+                // residue's one fit from its own place, as in localCompSnapshotRebuildSC and computeKabschSCRebuild.
                 transformedPos = alignment.transform(originalPos);
             }
 

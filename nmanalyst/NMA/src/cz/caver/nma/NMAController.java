@@ -8246,8 +8246,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (caDisplaced != null) {
                         resultMap.put(atom, new Vector3f(caDisplaced));
                     }
-                } else if (!atom.isAlphaCarbon()) {
-                    // Side-chain: apply Kabsch transformation
+                } else if (!atom.isAlphaCarbon() || !getAtomIsAlternateLocationMatching(atom)) {
+                    // Side-chain, or a non-preferred alternate location's Cα: apply Kabsch transformation
                     Vector3f originalPos = atom.getPosition(snapshotId);
                     if (originalPos != null) {
                         Vector3f transformed = alignment.transform(originalPos);
