@@ -169,6 +169,22 @@ public final class NetworkNodes {
                 + " HETATM flags would be, in " + structure.getName() + ": " + String.join(", ", free);
     }
 
+    /**
+     * The residues of the chains written as HETATM with atoms named N, CA and C that are no node (a modified residue inside
+     * a chain, a free amino acid): no mode moves them. Ten are named at most.
+     *
+     * @param structure the structure
+     * @param chains the identifiers of the chosen chains
+     * @return the line to log and show, or null when there is none
+     */
+    public static String hetatmCaResiduesLine(Structure structure, Collection<String> chains) {
+        List<String> n = new ArrayList<>();
+        structure.getResidues().stream().filter(r -> r.getChain() != null && chains.contains(r.getChain().getIdentifier()) && !isNode(r, chains)
+                && r.getAtoms().stream().allMatch(Atom::isHetero) && named(r, "N") != null && named(r, "CA") != null && named(r, "C") != null).forEach(r -> n.add(name(r)));
+        return n.isEmpty() ? null : structure.getName() + ": " + n.size() + " HETATM residues with a C-alpha are not part of the elastic network and stay fixed: "
+                + String.join(", ", n.subList(0, Math.min(10, n.size()))) + (n.size() > 10 ? " and " + (n.size() - 10) + " more" : "") + ".";
+    }
+
     /** Chain:NAMEnumber, as the log lines name a residue. */
     private static String name(Residue residue) {
         return residue.getChain().getIdentifier() + ":" + residue.getIdentifier() + residue.getSequenceNumber();

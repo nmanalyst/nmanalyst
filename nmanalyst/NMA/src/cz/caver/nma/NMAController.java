@@ -21059,6 +21059,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (free != null) {
                 LOG_NMA.info(free);
             }
+            String fixed = NetworkNodes.hetatmCaResiduesLine(selectedStructure, activeChains);
+            Optional.ofNullable(fixed).ifPresent(LOG_NMA::info);
+            Optional.ofNullable(fixed).ifPresent(StatusDisplayer.getDefault()::setStatusText);
             // the masses follow the nodes of this computation's chains
             myMassValuesMapByStruct.remove(selectedStructure);
 
