@@ -76,3 +76,5 @@ cz.caver.nma.workspace.AllStructureTunnelsTrajectoryTest	slow
 cz.caver.nma.workspace.WorkspaceLoadsAtOnceTest	slow
 # slow: DropOldModesTrajectoryTest runs mode 7 and mode 9 trajectories and three drops of old modes on outp, 38.2 s on Zulu 8.
 cz.caver.nma.workspace.DropOldModesTrajectoryTest	slow
+# slow: LastActiveSetReadersTest runs trajectories and drops of old modes with several tunnel sets, 70.5 s on Zulu 8.
+cz.caver.nma.workspace.LastActiveSetReadersTest	slow

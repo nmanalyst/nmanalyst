@@ -6482,23 +6482,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     TunnelTrajectoryProvenance prov = getTunnelTrajectoryProvenance(otherTunnel);
 
-                    if (prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ) {
-                        // a structure showing fewer frames than its snapshots (a drop): back to its reference, as the active tunnel
-                        if (otherTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
-                            addTunnelSnapshsotFromTrajectory(modeTraj, otherTunnel, isTunnelLoaded);
-                        }
-                        // Fully computed trajectory — preserve it
-                        LOG_NMA.debug("recenterTunnelTrajectory: Keeping fully computed trajectory for "
-                                + otherTunnel.getName());
-                        continue;
-                    }
-
                     // NONE and PLACED_AT_UNDEFORMED both get (re)placed.
                     // NONE with 1 snapshot: fresh tunnel → place at undeformed frames
                     // NONE with N snapshots: imported tunnel → placeStatic will skip (snapCount != 1)
                     // PLACED_AT_UNDEFORMED: re-place with possibly updated trajectory parameters
-                    if (otherTunnel.getTunnelSnapshotCount() == 1
-                            || prov == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED) {
+                    // with the option off, a tunnel computed by an earlier all-tunnels trajectory follows none either: it is
+                    // placed as a static tunnel, from its reference snapshot (its own undeformed geometry)
+                    if (otherTunnel.getTunnelSnapshotCount() == 1 || prov == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
+                            || prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ) {
                         placeStaticTunnelOnUndeformedFrames(otherTunnel, modeTraj);
                     } else {
                         LOG_NMA.info("recenterTunnelTrajectory: Tunnel " + otherTunnel.getName()
@@ -6578,9 +6569,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         int tunnelSnapCount = tunnel.getTunnelSnapshotCount();
-        // a tunnel placed before is placed again from its first copy (at the frames the structure has now)
-        if (tunnelSnapCount != 1 && !(tunnelSnapCount > 1
-                && getTunnelTrajectoryProvenance(tunnel) == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED)) {
+        // a tunnel placed before is placed again from its first copy, a computed one from its reference snapshot
+        TunnelTrajectoryProvenance placedProv = getTunnelTrajectoryProvenance(tunnel);
+        if (tunnelSnapCount != 1 && !(tunnelSnapCount > 1 && (placedProv == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
+                || placedProv == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ))) {
             LOG_NMA.debug("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
                     + " has " + tunnelSnapCount + " snapshots — skipping (not a static tunnel).");
             return;
@@ -6612,7 +6604,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         boolean addMirror = mirroredMidIndex >= 0 && mirroredMidIndex < totalStructureFrames
                 && mirroredMidIndex != forwardMidIndex;
 
-        TunnelSnapshot originalSnapshot = tunnel.getTunnelSnapshots().get(0);
+        OptionalInt reference = getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
+        TunnelSnapshot originalSnapshot = placedProv == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ && reference.isPresent()
+                && tunnel.getTunnelSnapshotById(reference.getAsInt()) != null
+                ? tunnel.getTunnelSnapshotById(reference.getAsInt()) : tunnel.getTunnelSnapshots().get(0);
         List<Vector4f> originalSpheres = originalSnapshot.getSpheres();
 
         // Create snapshot for forward mid-point

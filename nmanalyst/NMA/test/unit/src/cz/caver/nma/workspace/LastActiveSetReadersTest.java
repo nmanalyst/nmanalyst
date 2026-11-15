@@ -379,6 +379,72 @@ public class LastActiveSetReadersTest {
         assertEquals(a2.getName() + " at the one frame", "[0]", ids(a2));
     }
 
+    /** The own geometry of the second tunnel made by afterAnAllTunnelsTrajectory, read before its trajectory. */
+    static String ownOfA2;
+
+    /** The active set's two tunnels, the case study's (active) and a part of it, after an all-tunnels trajectory of mode 7. */
+    static Tunnel[] afterAnAllTunnelsTrajectory(Structure s, NMAResult[] r) throws Exception {
+        List<Vector4f> study = study(s);
+        Tunnel a1 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a2 = AllStructureTunnelsTrajectoryTest.tunnelOf(2, "tun_cl_002_1", part(study, 10, 35));
+        // the other tunnel's own geometry, before any trajectory
+        ownOfA2 = spheres(a2.getTunnelSnapshots().get(0));
+        sets(s, AllStructureTunnelsTrajectoryTest.setOf(s, 1, a1, a2));
+        nma.setActiveTunnel(a1, true);
+        tunnels.addActiveTunnel(a1);
+        nma.setTrajToAllTunnels(true);
+        trajectoryOf(s, r, 7);
+        return new Tunnel[]{a1, a2};
+    }
+
+    static void trajectoryOf(Structure s, NMAResult[] r, int mode) throws Exception {
+        int ends = AllStructureTunnelsTrajectoryTest.lines(RUN_END);
+        nma.setActiveModeByStruct(s, NetworkFixture.mode(r[0], mode), false);
+        nma.computeTraj(s);
+        waitForRun(ends);
+    }
+
+    /**
+     * h: as f, then with the option still off a trajectory again: the other tunnel, which follows no trajectory with the
+     * option off, is placed at the undeformed frames with its own geometry, not left at frame 0, the -A end.
+     */
+    @Test
+    public void h_aTrajectoryAfterTheDropPlacesTheOtherTunnelAtTheUndeformedFrames() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        Tunnel[] t = afterAnAllTunnelsTrajectory(s, r);
+        String a2Own = ownOfA2;
+        nma.setTrajToAllTunnels(false);
+        drop(s, r);
+        record("h|after the drop: " + t[1].getName() + " ids " + ids(t[1]));
+        trajectoryOf(s, r, 7);
+        TunnelSnapshot at4 = t[1].getTunnelSnapshotById(4);
+        record("h|after a trajectory, option off: structure frames " + s.getSnapshotCount() + "; " + t[1].getName() + " ids "
+                + ids(t[1]) + "; its own spheres at 4 " + (at4 != null && spheres(at4).equals(a2Own)));
+        assertEquals(t[1].getName() + " at the undeformed frames", "[4, 12]", ids(t[1]));
+        assertEquals(t[1].getName() + "'s own geometry there", a2Own, spheres(at4));
+    }
+
+    /**
+     * i: an all-tunnels trajectory of mode 7, then the option off and a trajectory of mode 8: the other tunnel does not keep
+     * mode 7's frames beside mode 8's structure; it is placed at the undeformed frames with its own geometry.
+     */
+    @Test
+    public void i_withTheOptionOffTheOtherTunnelKeepsNoEarlierModesFrames() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        Tunnel[] t = afterAnAllTunnelsTrajectory(s, r);
+        String a2Own = ownOfA2;
+        record("i|after the all-tunnels trajectory of mode 7: " + t[1].getName() + " ids " + ids(t[1]));
+        nma.setTrajToAllTunnels(false);
+        trajectoryOf(s, r, 8);
+        TunnelSnapshot at4 = t[1].getTunnelSnapshotById(4);
+        record("i|after mode 8's trajectory, option off: " + t[1].getName() + " ids " + ids(t[1]) + "; its own spheres at 4 "
+                + (at4 != null && spheres(at4).equals(a2Own)));
+        assertEquals(t[1].getName() + " at the undeformed frames", "[4, 12]", ids(t[1]));
+        assertEquals(t[1].getName() + "'s own geometry there", a2Own, spheres(at4));
+    }
+
     /**
      * removeAllNonMidSnapshotsFromActiveTunnel reads the last active set; it is called only from tunnelResultAdded
      * outside a workspace load (its two paths), after a new set with no active tunnel has been made the structure's
