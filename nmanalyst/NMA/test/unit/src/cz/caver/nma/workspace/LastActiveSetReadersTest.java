@@ -287,6 +287,98 @@ public class LastActiveSetReadersTest {
         }
     }
 
+    /** New normal modes other than the shown ones (mode 8 turned the other way, then Compute), the drop's fix awaited. */
+    static void drop(Structure s, NMAResult[] r) throws Exception {
+        for (javax.vecmath.Vector3f v : NetworkFixture.mode(r[0], 8).getModeArrayList()) {
+            v.negate();
+        }
+        for (javax.vecmath.Vector3f v : NetworkFixture.mode(r[0], 8).getVibrationalArrayList()) {
+            v.negate();
+        }
+        int fixes = AllStructureTunnelsTrajectoryTest.lines("fixTunnelSnapshotOnTrajectory started for " + s.getName());
+        java.util.concurrent.CompletableFuture<Object> published = new java.util.concurrent.CompletableFuture<>();
+        nma.computeNormalModesAsync(s, published::complete).get(300, java.util.concurrent.TimeUnit.SECONDS);
+        published.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        long until = System.currentTimeMillis() + 60_000;
+        while (System.currentTimeMillis() < until
+                && AllStructureTunnelsTrajectoryTest.lines("fixTunnelSnapshotOnTrajectory started for " + s.getName()) == fixes) {
+            Thread.sleep(50);
+        }
+        Thread.sleep(3000);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+    }
+
+    /** The spheres of a tunnel's snapshot, as text. */
+    static String spheres(TunnelSnapshot ts) {
+        StringBuilder b = new StringBuilder();
+        for (Vector4f v : ts.getSpheres()) {
+            b.append(v.x).append(' ').append(v.y).append(' ').append(v.z).append(' ').append(v.w).append(';');
+        }
+        return b.toString();
+    }
+
+    /**
+     * f: a trajectory with "Apply to all tunnels of the active tunnel's set" on (every tunnel of that set follows it),
+     * then the option off and new modes: the structure shows its base frame alone, and the set's other tunnel shows its
+     * own undeformed geometry at that frame (snapshot 0), not the old modes' deformed frames.
+     */
+    @Test
+    public void f_aDropAfterAnAllTunnelsTrajectoryLeavesTheUndeformedTunnels() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = study(s);
+        Tunnel a1 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a2 = AllStructureTunnelsTrajectoryTest.tunnelOf(2, "tun_cl_002_1", part(study, 10, 35));
+        String a2Own = spheres(a2.getTunnelSnapshots().get(0));
+        TunnelResult set1 = AllStructureTunnelsTrajectoryTest.setOf(s, 1, a1, a2);
+        sets(s, set1);
+        nma.setActiveTunnel(a1, true);
+        tunnels.addActiveTunnel(a1);
+        nma.setTrajToAllTunnels(true);
+        int ends = AllStructureTunnelsTrajectoryTest.lines(RUN_END);
+        nma.setActiveModeByStruct(s, NetworkFixture.mode(r[0], 7), false);
+        nma.computeTraj(s);
+        waitForRun(ends);
+        record("f|after the all-tunnels trajectory: " + a2.getName() + " snapshots " + a2.getTunnelSnapshotCount() + " ids " + ids(a2));
+        nma.setTrajToAllTunnels(false);
+        drop(s, r);
+        TunnelSnapshot at0 = a2.getTunnelSnapshotById(0);
+        record("f|after the drop: structure frames " + s.getSnapshotCount() + "; " + a2.getName() + " ids " + ids(a2)
+                + "; its own spheres at 0 " + (at0 != null && spheres(at0).equals(a2Own)));
+        assertEquals("the drop leaves the base frame alone", 1, s.getSnapshotCount());
+        assertEquals(a2.getName() + " at the one frame", "[0]", ids(a2));
+        assertEquals(a2.getName() + "'s own undeformed geometry at that frame", a2Own, spheres(at0));
+    }
+
+    /**
+     * g: a trajectory with the option off (the active set's other tunnel placed at the undeformed frames), then the option
+     * on and new modes: that tunnel is at the one frame left (snapshot 0).
+     */
+    @Test
+    public void g_aDropWithTheOptionOnLeavesAPlacedTunnelAtTheBaseFrame() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = study(s);
+        Tunnel a1 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a2 = AllStructureTunnelsTrajectoryTest.tunnelOf(2, "tun_cl_002_1", part(study, 10, 35));
+        TunnelResult set1 = AllStructureTunnelsTrajectoryTest.setOf(s, 1, a1, a2);
+        sets(s, set1);
+        nma.setActiveTunnel(a1, true);
+        tunnels.addActiveTunnel(a1);
+        nma.setTrajToAllTunnels(false);
+        int ends = AllStructureTunnelsTrajectoryTest.lines(RUN_END);
+        nma.setActiveModeByStruct(s, NetworkFixture.mode(r[0], 7), false);
+        nma.computeTraj(s);
+        waitForRun(ends);
+        record("g|after the trajectory, option off: " + a2.getName() + " ids " + ids(a2));
+        nma.setTrajToAllTunnels(true);
+        drop(s, r);
+        record("g|after the drop, option on: structure frames " + s.getSnapshotCount() + "; " + a2.getName() + " ids " + ids(a2));
+        assertEquals("the drop leaves the base frame alone", 1, s.getSnapshotCount());
+        assertEquals(a2.getName() + " at the one frame", "[0]", ids(a2));
+    }
+
     /**
      * removeAllNonMidSnapshotsFromActiveTunnel reads the last active set; it is called only from tunnelResultAdded
      * outside a workspace load (its two paths), after a new set with no active tunnel has been made the structure's

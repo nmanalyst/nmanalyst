@@ -6419,6 +6419,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // undeformed snapshot, whatever reference an earlier path (a click, a load) left it
                 if (currentTunnel != getActiveTunnelByStruct(structure)
                         || !getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
+                    // a tunnel placed at the undeformed frames stays static, placed again at the frames the structure has
+                    if (getTunnelTrajectoryProvenance(currentTunnel) == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED) {
+                        placeStaticTunnelOnUndeformedFrames(currentTunnel, modeTraj);
+                        stayStatic.add(currentTunnel.getName());
+                        continue;
+                    }
                     OptionalInt own = ownUndeformedSnapshotId(currentTunnel, modeTraj);
                     if (!own.isPresent()) {
                         stayStatic.add(currentTunnel.getName());
@@ -6477,6 +6483,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     TunnelTrajectoryProvenance prov = getTunnelTrajectoryProvenance(otherTunnel);
 
                     if (prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ) {
+                        // a structure showing fewer frames than its snapshots (a drop): back to its reference, as the active tunnel
+                        if (otherTunnel.getTunnelSnapshotCount() > modeTraj.getStructure().getSnapshotCount()) {
+                            addTunnelSnapshsotFromTrajectory(modeTraj, otherTunnel, isTunnelLoaded);
+                        }
                         // Fully computed trajectory — preserve it
                         LOG_NMA.debug("recenterTunnelTrajectory: Keeping fully computed trajectory for "
                                 + otherTunnel.getName());
