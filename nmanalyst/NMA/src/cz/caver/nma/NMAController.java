@@ -35786,9 +35786,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             boolean persistPositions = shouldPersistAtomPositions(structure);
 
             // Get trajectory parameters
-            float amplitude = modeTraj != null ? modeTraj.getAmplitude() : shown.amplitude;
-            int trajRangeNegPos = modeTraj != null ? modeTraj.getTrajRangeNegPos() : shown.trajRangeNegPos;
-            List<String> chainIdentifiers = modeTraj != null
+            // what was shown, when recorded: the window's trajectory is its selected structure's, at its slider of the moment
+            float amplitude = shown != null ? shown.amplitude : modeTraj.getAmplitude();
+            int trajRangeNegPos = shown != null ? shown.trajRangeNegPos : modeTraj.getTrajRangeNegPos();
+            List<String> chainIdentifiers = shown == null
                     ? modeTraj.getChains().stream().map(c -> c.getIdentifier()).collect(Collectors.toList())
                     : new ArrayList<>(shown.chains);
 
