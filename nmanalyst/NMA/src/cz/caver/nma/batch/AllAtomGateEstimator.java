@@ -226,6 +226,9 @@ public final class AllAtomGateEstimator {
             List<FrameValue> perFrameOut) {
 
         Map<Atom, Vector3f> mid = midFrame(framesByIndex, coeffByFrameIndex);
+        // the RMSD counts the node C-alphas of the chains the modes were computed for: a frame holds every atom
+        List<String> chains = controller == null || tunnel == null || tunnel.getStructure() == null ? null : controller
+                .getLatestCompletedNMAResultByStructure(tunnel.getStructure()).map(r -> r.getNMAs().getComputedForChainList()).orElse(null);
 
         List<FrameValue> values = new ArrayList<>();
         for (Map.Entry<Integer, Map<Atom, Vector3f>> e : framesByIndex.entrySet()) {
@@ -236,7 +239,7 @@ public final class AllAtomGateEstimator {
                 continue;
             }
 
-            double rmsd = rmsdCA(mid, frame);
+            double rmsd = rmsdCA(mid, frame, chains);
             boolean inWindow = isInWindow(coeff, rmsd, RMSD_WINDOW);
 
             // THE PARALLEL CALL. recordSphereMaps = false: no shared-state write.
@@ -430,6 +433,11 @@ public final class AllAtomGateEstimator {
      * @return the RMSD, or NaN when there is nothing to compare
      */
     static double rmsdCA(Map<Atom, Vector3f> mid, Map<Atom, Vector3f> frame) {
+        return rmsdCA(mid, frame, null);
+    }
+
+    /** As above, over the node C-alphas of the chains given; of every chain when none is given. */
+    static double rmsdCA(Map<Atom, Vector3f> mid, Map<Atom, Vector3f> frame, List<String> chains) {
         if (mid == null || frame == null) {
             return Double.NaN;
         }
@@ -437,7 +445,7 @@ public final class AllAtomGateEstimator {
         int n = 0;
         for (Map.Entry<Atom, Vector3f> e : frame.entrySet()) {
             Atom atom = e.getKey();
-            if (atom == null || !NetworkNodes.isPolymerCa(atom)) {
+            if (atom == null || !(chains == null || chains.isEmpty() ? NetworkNodes.isPolymerCa(atom) : NetworkNodes.isNodeCa(atom, chains))) {
                 continue;
             }
             Vector3f there = mid.get(atom);

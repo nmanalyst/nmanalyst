@@ -220,6 +220,70 @@ public class CAlphaFlagCallersTest {
         return faults;
     }
 
+    /**
+     * Modes computed for one chain of two (1T3R, chain A): the gate estimator's RMSD (through estimate, as the batch
+     * calls it) counts the computed chain's node C-alphas, not chain B's, which a frame holds where they are.
+     */
+    @Test
+    public void theGateRmsdCountsTheComputedChainsOnly() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.t3r(), "caflag_1t3r_a", "A");
+        try {
+            NMAResult r = NetworkFixture.modes(s);
+            List<String> chains = NetworkFixture.chosenChains(s);
+            List<NMA> seven = SideChainWindowRuleTest.modes(r, 7);
+            Map<Atom, Vector3f> mid = SideChainWindowRuleTest.r1(s, seven, Arrays.asList(0f));
+            Map<Atom, Vector3f> frame = SideChainWindowRuleTest.r1(s, seven, Arrays.asList(12.5f));
+            List<javax.vecmath.Vector4f> spheres = new ArrayList<>();
+            for (Atom a : s.getCAlphaAtoms().subList(0, 5)) {
+                Vector3f p = a.getPosition(0);
+                spheres.add(new javax.vecmath.Vector4f(p.x + 4f, p.y, p.z, 1.5f));
+            }
+            com.caversoft.tunnel.model.Tunnel tunnel = NetworkFixture.tunnel(s, "caflag_t", spheres);
+            Map<Integer, Map<Atom, Vector3f>> frames = new java.util.LinkedHashMap<>();
+            frames.put(1, mid);
+            frames.put(2, frame);
+            Map<Integer, Double> coeffs = new java.util.LinkedHashMap<>();
+            coeffs.put(1, 0.0);
+            coeffs.put(2, 12.5);
+            List<cz.caver.nma.batch.AllAtomGateEstimator.FrameValue> values = new ArrayList<>();
+            cz.caver.nma.batch.AllAtomGateEstimator.estimate(NetworkFixture.nma, tunnel,
+                    cz.caver.nma.batch.AllAtomGateEstimator.buildAllAtomReference(s, 0, NetworkFixture.nma), frames, coeffs, 0, 1.0,
+                    new java.util.HashSet<Residue>(), values);
+            double sum = 0;
+            int n = 0;
+            int inB = 0;
+            for (Map.Entry<Atom, Vector3f> e : frame.entrySet()) {
+                Vector3f there = mid.get(e.getKey());
+                if (there == null) {
+                    continue;
+                }
+                if (NetworkNodes.isPolymerCa(e.getKey()) && !chains.contains(e.getKey().getResidue().getChain().getIdentifier())) {
+                    inB++;
+                }
+                if (NetworkNodes.isNodeCa(e.getKey(), chains)) {
+                    double dx = e.getValue().x - there.x;
+                    double dy = e.getValue().y - there.y;
+                    double dz = e.getValue().z - there.z;
+                    sum += dx * dx + dy * dy + dz * dz;
+                    n++;
+                }
+            }
+            double nodes = Math.sqrt(sum / n);
+            Double app = null;
+            for (cz.caver.nma.batch.AllAtomGateEstimator.FrameValue v : values) {
+                if (v.frameIndex == 2) {
+                    app = v.rmsdCA;
+                }
+            }
+            System.out.println(String.format(Locale.ROOT, "CAFLAG|1T3R, modes of chain %s: the estimator's RMSD at 12.5 %s A; over the"
+                    + " computed chain's %d node C-alphas %.6f A; the frame's C-alphas of the other chain %d", chains, app, n, nodes, inB));
+            assertNotNull("the estimator measured the frame", app);
+            assertEquals("the estimator's RMSD counts the computed chain's node C-alphas", nodes, app, 0.0);
+        } finally {
+            NetworkFixture.close(s);
+        }
+    }
+
     @Test
     public void theGateRmsdCountsTheNodeCalphasOnly() throws Exception {
         List<String> faults = new ArrayList<>();
