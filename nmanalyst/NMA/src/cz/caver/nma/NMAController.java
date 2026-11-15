@@ -6445,6 +6445,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
                 followed++;
             }
+            // a tunnel of another active set follows none: placed at the undeformed frames, as with the option off
+            for (TunnelResult otherSet : activeTunnelResultStructSetMap.getOrDefault(structure, new LinkedHashSet<>())) {
+                for (Tunnel otherTunnel : otherSet == allTunnelsSet ? Collections.<Tunnel>emptyList() : otherSet.getTunnels()) {
+                    placeStaticTunnelOnUndeformedFrames(otherTunnel, modeTraj);
+                }
+            }
             String applied = "Trajectory applied to " + followed + " of " + allTunnelsSet.getTunnels().size() + " tunnels of "
                     + allTunnelsSet.getName() + " of " + structure.getName()
                     + (stayStatic.isEmpty() ? "." : "; " + stayStatic.size() + " stay static: " + String.join(", ", stayStatic) + ".");

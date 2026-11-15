@@ -32,8 +32,9 @@ import static org.junit.Assert.assertTrue;
 /**
  * "Apply to all tunnels of the active tunnel's set (slower)": with the box ticked and a trajectory computed on outp,
  * every tunnel of the set that holds the active tunnel follows the trajectory (one snapshot per frame, its own
- * undeformed spheres at the zero-coefficient frame), wherever that set stands among the structure's sets; tunnels of
- * the other sets are untouched; a tunnel of the set that cannot follow (no undeformed snapshot known without a guess)
+ * undeformed spheres at the zero-coefficient frame), wherever that set stands among the structure's sets; a tunnel of
+ * another set follows none and is on screen at the undeformed frames only, with its own reference spheres; a tunnel of
+ * the set that cannot follow (no undeformed snapshot known without a guess)
  * stays as it was, and one status line and one log line name it, with no ERROR line per tunnel. Cases: two sets with
  * the active tunnel in the last one or in the first one, one set, and one set with a tunnel that cannot follow. Lines
  * start with "ALLTUN|".
@@ -218,8 +219,26 @@ public class AllStructureTunnelsTrajectoryTest {
                 if (!snapshots(t).equals(asBefore.get(t))) {
                     faults.add(who + ": cannot follow, and was changed");
                 }
-            } else if (!snapshots(t).equals(asBefore.get(t))) {
-                faults.add(who + ": of another set, and was changed");
+            } else {
+                // of another set: on screen at the undeformed frames only (the record's zero-coefficient frames), with its own
+                // reference spheres
+                List<String> undeformed = new ArrayList<>();
+                List<Float> coefficients = nma.getShownTrajectory(s).coefficients;
+                for (int i = 0; i < coefficients.size(); i++) {
+                    if (coefficients.get(i) == 0f) {
+                        undeformed.add(String.valueOf(i));
+                    }
+                }
+                List<String> sorted = new ArrayList<>(ids);
+                sorted.sort(java.util.Comparator.comparingInt(Integer::parseInt));
+                boolean ownThere = true;
+                for (String id : undeformed) {
+                    ownThere &= spheres(t.getTunnelSnapshotById(Integer.parseInt(id))).equals(e.getValue());
+                }
+                if (!sorted.equals(undeformed) || !ownThere) {
+                    faults.add(who + ": of another set, not on screen at the undeformed frames " + undeformed
+                            + " only with its own reference spheres (ids " + sorted + ", own spheres there " + ownThere + ")");
+                }
             }
         }
         List<String> told = new ArrayList<>(AsyncTrackingTest.RecordingDialogs.MESSAGES.subList(messages,
