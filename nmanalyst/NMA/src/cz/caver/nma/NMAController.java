@@ -6568,7 +6568,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         int tunnelSnapCount = tunnel.getTunnelSnapshotCount();
-        if (tunnelSnapCount != 1) {
+        // a tunnel placed before is placed again from its first copy (at the frames the structure has now)
+        if (tunnelSnapCount != 1 && !(tunnelSnapCount > 1
+                && getTunnelTrajectoryProvenance(tunnel) == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED)) {
             LOG_NMA.debug("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
                     + " has " + tunnelSnapCount + " snapshots — skipping (not a static tunnel).");
             return;

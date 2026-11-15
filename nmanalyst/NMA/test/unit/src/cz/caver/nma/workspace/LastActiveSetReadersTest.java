@@ -236,6 +236,58 @@ public class LastActiveSetReadersTest {
     }
 
     /**
+     * As d, then new normal modes other than the shown ones (mode 8 turned the other way, then Compute): the structure shows
+     * its base frame alone, and every static tunnel of its active sets is placed again, at that one frame (snapshot 0),
+     * not left at the old trajectory's undeformed frames, where no frame is.
+     */
+    @Test
+    public void e_aDropPlacesTheStaticTunnelsAtTheBaseFrame() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = study(s);
+        Tunnel a1 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a2 = AllStructureTunnelsTrajectoryTest.tunnelOf(2, "tun_cl_002_1", part(study, 10, 35));
+        Tunnel b1 = AllStructureTunnelsTrajectoryTest.tunnelOf(1, "tun_cl_001_1", part(study, 0, 20));
+        Tunnel b2 = AllStructureTunnelsTrajectoryTest.tunnelOf(3, "tun_cl_003_1", part(study, 5, 30));
+        TunnelResult set1 = AllStructureTunnelsTrajectoryTest.setOf(s, 1, a1, a2);
+        TunnelResult set2 = AllStructureTunnelsTrajectoryTest.setOf(s, 2, b1, b2);
+        sets(s, set1, set2);
+        nma.setActiveTunnel(a1, true);
+        tunnels.addActiveTunnel(a1);
+        nma.setTrajToAllTunnels(false);
+        int ends = AllStructureTunnelsTrajectoryTest.lines(RUN_END);
+        nma.setActiveModeByStruct(s, NetworkFixture.mode(r[0], 7), false);
+        nma.computeTraj(s);
+        waitForRun(ends);
+        for (javax.vecmath.Vector3f v : NetworkFixture.mode(r[0], 8).getModeArrayList()) {
+            v.negate();
+        }
+        for (javax.vecmath.Vector3f v : NetworkFixture.mode(r[0], 8).getVibrationalArrayList()) {
+            v.negate();
+        }
+        int fixes = AllStructureTunnelsTrajectoryTest.lines("fixTunnelSnapshotOnTrajectory started for " + s.getName());
+        java.util.concurrent.CompletableFuture<Object> published = new java.util.concurrent.CompletableFuture<>();
+        nma.computeNormalModesAsync(s, published::complete).get(300, java.util.concurrent.TimeUnit.SECONDS);
+        published.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        long until = System.currentTimeMillis() + 60_000;
+        while (System.currentTimeMillis() < until
+                && AllStructureTunnelsTrajectoryTest.lines("fixTunnelSnapshotOnTrajectory started for " + s.getName()) == fixes) {
+            Thread.sleep(50);
+        }
+        Thread.sleep(3000);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        for (Tunnel t : Arrays.asList(a1, a2, b1, b2)) {
+            record("e|" + t.getTunnelResult().getName() + " " + t.getName() + " snapshots " + t.getTunnelSnapshotCount() + " ids "
+                    + ids(t) + "; structure frames " + s.getSnapshotCount());
+        }
+        assertEquals("the drop leaves the base frame alone", 1, s.getSnapshotCount());
+        for (Tunnel t : Arrays.asList(a2, b1, b2)) {
+            assertEquals(t.getName() + ", a static tunnel, placed at the one frame", "[0]", ids(t));
+        }
+    }
+
+    /**
      * removeAllNonMidSnapshotsFromActiveTunnel reads the last active set; it is called only from tunnelResultAdded
      * outside a workspace load (its two paths), after a new set with no active tunnel has been made the structure's
      * only active set and its first tunnel the active one. With an earlier set holding the active tunnel, a set added
