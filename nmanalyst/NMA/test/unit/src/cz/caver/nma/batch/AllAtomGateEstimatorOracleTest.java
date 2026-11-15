@@ -310,6 +310,7 @@ public class AllAtomGateEstimatorOracleTest {
         structure.addChain(chain);
 
         atomsByLabel = new LinkedHashMap<>();
+        RESIDUES_BY_SEQ.clear(); // a second build in one JVM makes its own residues, in its own chain
         referenceAllAtom = new LinkedHashMap<>();
         readPdbInto(REFERENCE_PDB, true, referenceAllAtom);
 

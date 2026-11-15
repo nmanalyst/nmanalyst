@@ -437,7 +437,7 @@ public final class AllAtomGateEstimator {
         int n = 0;
         for (Map.Entry<Atom, Vector3f> e : frame.entrySet()) {
             Atom atom = e.getKey();
-            if (atom == null || !atom.isAlphaCarbon()) {
+            if (atom == null || !NetworkNodes.isPolymerCa(atom)) {
                 continue;
             }
             Vector3f there = mid.get(atom);
