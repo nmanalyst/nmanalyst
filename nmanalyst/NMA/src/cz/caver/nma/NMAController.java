@@ -44855,7 +44855,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             structureController.unlockStructureWrite(structure);
         }
         activeInitialStructureSnapshotIdMapByStruct.put(structure, 0);
-        ModeTrajectory trajectory = getTopCompModeTrajectory(structure);
+        // nothing of the old modes comes back at a batch's end; the trajectory cleared is the structure's own shown one
+        // (with the window open, getTopCompModeTrajectory builds one of the selected structure)
+        shownBeforeBatchByStruct.remove(structure);
+        ModeTrajectory trajectory = Optional.ofNullable(lastShownModeTrajectoryByStruct.get(structure))
+                .orElseGet(() -> getLatestActiveModeTrajectoryByStruct(structure));
         if (trajectory != null) {
             trajectory.clearShownSweep();
             // the drop is the structure's latest trajectory request: its tunnel fix applies only while it still is, so

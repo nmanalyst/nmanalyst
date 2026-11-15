@@ -59,7 +59,33 @@ public class BatchEndWindowTrajectoryTest {
     @AfterClass
     public static void uninstall() throws Exception {
         StubWindowManager.NMA_TOP_COMPONENT = null;
+        retire(window);
         BatchEndKeepsTrajectoryTest.uninstall();
+    }
+
+    /**
+     * A window made by a test class leaves the controllers it registered with (its init), so that no later class of the
+     * JVM drives a window left with an empty model (a structure made active then throws in its list update).
+     */
+    static void retire(NMATopComponent w) {
+        if (w == null) {
+            return;
+        }
+        com.caversoft.structure.controller.StructureController sc = Lookup.getDefault().lookup(com.caversoft.structure.controller.StructureController.class);
+        if (sc != null) {
+            sc.removeStructureActivityListener(w);
+            sc.removeStructureListener(w);
+        }
+        NetworkFixture.nma.removeListener(w);
+        com.caversoft.tunnel.controller.TunnelController tc = Lookup.getDefault().lookup(com.caversoft.tunnel.controller.TunnelController.class);
+        if (tc != null) {
+            tc.removeTunnelEventListener(w);
+        }
+        cz.caver.workspace.WorkspaceController wc = Lookup.getDefault().lookup(cz.caver.workspace.WorkspaceController.class);
+        if (wc != null) {
+            wc.removeWorkspaceStateListener(w);
+            wc.removeWorkspaceStateListener(w);
+        }
     }
 
     @After
