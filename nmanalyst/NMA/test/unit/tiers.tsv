@@ -78,3 +78,7 @@ cz.caver.nma.workspace.WorkspaceLoadsAtOnceTest	slow
 cz.caver.nma.workspace.DropOldModesTrajectoryTest	slow
 # slow: LastActiveSetReadersTest runs trajectories and drops of old modes with several tunnel sets, 70.5 s on Zulu 8.
 cz.caver.nma.workspace.LastActiveSetReadersTest	slow
+# slow: BatchEndWindowTrajectoryTest took 30.7 s in the fast tier on Temurin x86_64 (23.7 s on Zulu 8), over 30 s.
+cz.caver.nma.workspace.BatchEndWindowTrajectoryTest	slow
+# slow: ReopenWithNoStructureSelectedTest took 32.9 s in the fast tier on Temurin x86_64, over 30 s.
+cz.caver.nma.workspace.ReopenWithNoStructureSelectedTest	slow
