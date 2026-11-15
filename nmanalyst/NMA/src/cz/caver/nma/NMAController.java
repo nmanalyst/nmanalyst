@@ -6407,6 +6407,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public void recenterTunnelTrajectory(ModeTrajectory modeTraj, Boolean isTunnelLoaded) {
         Structure structure = modeTraj.getStructure();
+        // a structure showing one frame (after a drop): every tunnel of its active sets at it, with its own reference spheres
+        if (structure.getSnapshotCount() == 1) {
+            Set<TunnelResult> sets = new LinkedHashSet<>(activeTunnelResultStructSetMap.getOrDefault(structure, new LinkedHashSet<>()));
+            sets.add(trajToAllTunnelsSetOf(structure));
+            sets.remove(null);
+            for (TunnelResult set : sets) {
+                set.getTunnels().forEach(t -> placeStaticTunnelOnUndeformedFrames(t, modeTraj));
+            }
+            setActiveInitialStructureSnapshotIdFromModeTraj(structure);
+            return;
+        }
 
         TunnelResult allTunnelsSet = trajToAllTunnelsSetOf(structure);
         if (isTrajToAllTunnels() && !tunnelController.getTunnelResults(structure).isEmpty() && allTunnelsSet != null) {
