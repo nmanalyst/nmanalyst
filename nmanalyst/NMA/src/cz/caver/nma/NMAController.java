@@ -6430,12 +6430,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // undeformed snapshot, whatever reference an earlier path (a click, a load) left it
                 if (currentTunnel != getActiveTunnelByStruct(structure)
                         || !getActiveInitialTunnelSnapshotIdByTunnelOptional(currentTunnel).isPresent()) {
-                    // a tunnel placed at the undeformed frames stays static, placed again at the frames the structure has
-                    if (getTunnelTrajectoryProvenance(currentTunnel) == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED) {
-                        placeStaticTunnelOnUndeformedFrames(currentTunnel, modeTraj);
-                        stayStatic.add(currentTunnel.getName());
-                        continue;
-                    }
                     OptionalInt own = ownUndeformedSnapshotId(currentTunnel, modeTraj);
                     if (!own.isPresent()) {
                         stayStatic.add(currentTunnel.getName());
@@ -6546,6 +6540,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (tunnel.getTunnelSnapshotById(midId) != null) {
                 return OptionalInt.of(midId);
             }
+        }
+        // a placed tunnel's copies (a reopened one's too) are its own geometry: the copy its reference names
+        OptionalInt reference = getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
+        if ((getTunnelTrajectoryProvenance(tunnel) == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED || tunnel.isSnapshotsFromTrajectorySweep())
+                && reference.isPresent() && tunnel.getTunnelSnapshotById(reference.getAsInt()) != null) {
+            return reference;
         }
         for (TunnelSnapshot ts : tunnel.getTunnelSnapshots()) {
             if (ts.getName() == null) {
