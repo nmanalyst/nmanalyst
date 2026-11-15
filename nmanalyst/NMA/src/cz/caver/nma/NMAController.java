@@ -4856,7 +4856,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         midSnapshotRef.set(tunnelSnapshotToUpdate);
 
                         Optional<ModeExploration> latestModeExplOpt = getLatestModeExploration(currentTunnel.getStructure(), false);
-                        if (latestModeExplOpt.isPresent()) {
+                        // the exploration holds the active tunnel's own reference snapshot, whichever tunnel follows here
+                        if (latestModeExplOpt.isPresent() && currentTunnel == getActiveTunnelByStruct(currentTunnel.getStructure())) {
                             latestModeExplOpt.get().setCurrentInitialTunnelSnapshot(tunnelSnapshotToUpdate);
                             LOG_NMA.debug("updateTunnelTrajectory: Updated ModeExploration with mid snapshot " + tunnelSnapshotToUpdate.getSnapshotId());
                         }
