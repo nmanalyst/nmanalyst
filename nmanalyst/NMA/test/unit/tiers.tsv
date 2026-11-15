@@ -70,3 +70,7 @@ cz.caver.nma.workspace.RendererPlacementReopenTest	slow
 cz.caver.nma.workspace.TunnelSetsSharingCaverIdTest	slow
 # slow: BatchEndKeepsTrajectoryTest runs mode 7's and mode 9's trajectories alone and in four cases, 57.2 s on Zulu 8.
 cz.caver.nma.workspace.BatchEndKeepsTrajectoryTest	slow
+# slow: AllStructureTunnelsTrajectoryTest took 31.7 s in the fast tier on Temurin x86_64 (27.8 s on Zulu 8), over 30 s.
+cz.caver.nma.workspace.AllStructureTunnelsTrajectoryTest	slow
+# slow: WorkspaceLoadsAtOnceTest took 31.3 s in the fast tier on Temurin x86_64 (25.5 s on Zulu 8), over 30 s.
+cz.caver.nma.workspace.WorkspaceLoadsAtOnceTest	slow
