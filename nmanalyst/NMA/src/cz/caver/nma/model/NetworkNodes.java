@@ -84,15 +84,15 @@ public final class NetworkNodes {
     }
 
     /**
-     * Whether a side-chain window may take the atom: the node CA of a residue of its chain's polymer (a modified residue
-     * inside the chain counts); a free residue's atoms, a merged residue's second CA and the atoms a loader flags for
-     * "CA" in their name do not.
+     * Whether a side-chain window may take the atom: the node CA of a residue that is a node of the network (a modified
+     * residue inside the chain is none); a free residue's atoms, a merged residue's second CA and the atoms a loader flags
+     * for "CA" in their name do not.
      *
      * @param atom the atom
-     * @return true when the atom is a CA of a polymer residue
+     * @return true when the atom is the CA of a network node
      */
     public static boolean isChainCa(Atom atom) {
-        return isCaName(atom) && atom == nodeCa(atom.getResidue()) && isPolymer(atom.getResidue());
+        return isCaName(atom) && atom == nodeCa(atom.getResidue()) && isPolymerResidueWithCa(atom.getResidue());
     }
 
     /**
