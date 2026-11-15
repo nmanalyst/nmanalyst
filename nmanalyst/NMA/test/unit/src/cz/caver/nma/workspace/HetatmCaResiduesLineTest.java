@@ -17,8 +17,9 @@ import static org.junit.Assert.assertTrue;
 /**
  * A residue written as HETATM with atoms named N, CA and C is no node of the elastic network: a modified residue inside
  * a chain (MSE) or a free amino acid (raw 4TPO's TRP505). Its atoms stay where they are in every frame. When modes are
- * computed, one log line and one status line name such residues of the chosen chains, ten at most. A heme (its CAA to
- * CAD) and a structure without such a residue get no line. Lines start with "HETCA|".
+ * computed through the application's Compute path, one log line and one status line name such residues of the chosen
+ * chains, ten at most, and the status line is the one left when the computation has ended. A heme (its CAA to CAD) and a
+ * structure without such a residue get no line. Lines start with "HETCA|".
  */
 public class HetatmCaResiduesLineTest {
 
@@ -39,29 +40,39 @@ public class HetatmCaResiduesLineTest {
         RoundTrip.log.lines.clear();
     }
 
-    /** The modes computed for the file: the log lines and the status lines that hold the text, in that order. */
+    /**
+     * The modes computed for the file through the Compute path (computeNormalModesAsync), to its callback and a drained
+     * screen queue: the log lines that hold the text, every status line set meanwhile, and the status line left at the end.
+     */
     static List<List<String>> compute(File pdb, String name) throws Exception {
         Structure s = NetworkFixture.open(pdb, name);
         List<String> status = new java.util.concurrent.CopyOnWriteArrayList<>();
         javax.swing.event.ChangeListener l = e -> status.add(org.openide.awt.StatusDisplayer.getDefault().getStatusText());
         org.openide.awt.StatusDisplayer.getDefault().addChangeListener(l);
+        String last;
         try {
-            NetworkFixture.modes(s);
+            java.util.concurrent.CompletableFuture<Object> published = new java.util.concurrent.CompletableFuture<>();
+            NetworkFixture.nma.computeNormalModesAsync(s, published::complete).get(300, java.util.concurrent.TimeUnit.SECONDS);
+            published.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+            });
+            last = org.openide.awt.StatusDisplayer.getDefault().getStatusText();
         } finally {
             org.openide.awt.StatusDisplayer.getDefault().removeChangeListener(l);
             NetworkFixture.close(s);
         }
         List<String> log = new ArrayList<>(RoundTrip.log.lines).stream().filter(x -> x.contains(TEXT)).collect(Collectors.toList());
         List<String> shown = status.stream().filter(x -> x != null && x.contains(TEXT)).collect(Collectors.toList());
-        System.out.println("HETCA|" + name + "|log " + log + "|status " + shown);
-        return Arrays.asList(log, shown);
+        System.out.println("HETCA|" + name + "|log " + log + "|status " + shown + "|left at the end: " + last);
+        return Arrays.asList(log, shown, Arrays.asList(String.valueOf(last)));
     }
 
     static void named(File pdb, String name, String line) throws Exception {
         List<List<String>> found = compute(pdb, name);
         assertEquals(name + ": one log line", 1, found.get(0).size());
         assertTrue(name + ": the log line is " + line + ", not " + found.get(0), found.get(0).get(0).endsWith(line));
-        assertTrue(name + ": a status line is " + line + ", not " + found.get(1), found.get(1).stream().anyMatch(x -> x.equals(line)));
+        assertEquals(name + ": one status line names them", 1, found.get(1).size());
+        assertEquals(name + ": the status line left when the computation has ended", line, found.get(2).get(0));
     }
 
     @Test

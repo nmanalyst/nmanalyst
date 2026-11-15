@@ -20069,6 +20069,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // NOW fire events - correlation computation will see the new result
                     nmaResultSet.forEach(this::updateState);
+                    // after the computation's own status line: the residues the network leaves fixed, if any (K3)
+                    nmaResultSet.forEach(r -> Optional.ofNullable(NetworkNodes.hetatmCaResiduesLine(r.getStructure(),
+                            r.getNMAs().getComputedForChainList())).ifPresent(StatusDisplayer.getDefault()::setStatusText));
 
                     // Ensure callback happens on EDT
                     SwingUtilities.invokeLater(() -> {
@@ -21065,7 +21068,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             String fixed = NetworkNodes.hetatmCaResiduesLine(selectedStructure, activeChains);
             Optional.ofNullable(fixed).ifPresent(LOG_NMA::info);
-            Optional.ofNullable(fixed).ifPresent(StatusDisplayer.getDefault()::setStatusText);
             // the masses follow the nodes of this computation's chains
             myMassValuesMapByStruct.remove(selectedStructure);
 
