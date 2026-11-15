@@ -1026,6 +1026,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final java.util.concurrent.atomic.AtomicLong trajectoryRequests = new java.util.concurrent.atomic.AtomicLong();
     /** Each structure's last trajectory request whose frames were shown (a batch's end compares it with its start's). */
     private final Map<Structure, Long> lastShownTrajectoryRequestByStruct = new ConcurrentHashMap<>();
+    /** Each structure's trajectory whose frames were shown: a batch's end puts its tunnel back on it (with the window open
+     * getTopCompModeTrajectory builds a new one, of the selected structure, without frames). */
+    private final Map<Structure, ModeTrajectory> lastShownModeTrajectoryByStruct = new ConcurrentHashMap<>();
     /** The SNMV chart of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> snmvWorkByStruct = new ConcurrentHashMap<>();
     /** The CNMV chart of each structure whose worker has not ended, a stopped one included. */
@@ -2850,6 +2853,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
                 recordShownTrajectory(struct, modeTraj, context, button);
                 lastShownTrajectoryRequestByStruct.put(struct, request);
+                lastShownModeTrajectoryByStruct.put(struct, modeTraj);
                 // the shared initial snapshot id is the shown frames' zero-coefficient frame, the positions the modes
                 // were computed on; the id taken at request time is 0 before a first trajectory, its -A frame after it
                 ModeTrajectory.SweepRecord sweep = modeTraj.getShownSweepRecord();
@@ -3093,7 +3097,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 frames.add(copy);
             }
             frame = structure.getCurrentFrame();
-            trajectory = getTopCompModeTrajectory(structure);
+            trajectory = Optional.ofNullable(lastShownModeTrajectoryByStruct.get(structure)).orElseGet(() -> getTopCompModeTrajectory(structure));
             sweep = trajectory == null ? null : trajectory.shownSweep();
             baseFrame = activeInitialStructureSnapshotIdMapByStruct.get(structure);
             label = activeTrajectoryModes.get(structure);
@@ -32638,6 +32642,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnelByStruct(struct)));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));
         shownTrajectoryByStruct.keySet().removeIf(k -> k.equals(struct));
+        lastShownModeTrajectoryByStruct.keySet().removeIf(k -> k.equals(struct));
         reopenOutcomeByStruct.keySet().removeIf(k -> k.equals(struct));
 
         precomputedCorrelationDatasetByStruct.keySet().removeIf(k -> {
