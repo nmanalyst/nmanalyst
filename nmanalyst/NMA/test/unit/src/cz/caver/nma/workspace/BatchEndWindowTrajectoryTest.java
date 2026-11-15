@@ -112,7 +112,7 @@ public class BatchEndWindowTrajectoryTest {
                 .collect(java.util.stream.Collectors.toList()));
         nma.addActiveModeTrajectorySet(p.s, new ModeTrajectory.Builder(p.s, null).chains(p.s.getChains().stream()
                 .filter(c -> names.contains(c.getIdentifier())).collect(java.util.stream.Collectors.toList())).amplitude(5f).build());
-        RoundTrip.structures.setActiveStructure(p.s);
+        select(p.s);
         List<Vector4f> study = ReferenceNetData.caseStudyTunnel(p.s).getTunnelSnapshotById(0).getSpheres();
         TunnelSnapshot snapshot = new TunnelSnapshot(1, 0);
         for (Vector4f v : study) {
@@ -129,6 +129,14 @@ public class BatchEndWindowTrajectoryTest {
 
     static void record(String line) {
         System.out.println("BATCHWIN|" + line);
+    }
+
+    /**
+     * The structure made the selected one on the screen thread, as a click makes it: a made window listens to the
+     * selection and updates its Swing lists, which only the screen thread may do (off it, the list's layout raced).
+     */
+    static void select(Structure s) throws Exception {
+        SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(s));
     }
 
     @Test
@@ -180,10 +188,10 @@ public class BatchEndWindowTrajectoryTest {
         BatchEndKeepsTrajectoryTest.waitQuiet(60_000);
         String before1 = p1.state();
         String before2 = p2.state();
-        RoundTrip.structures.setActiveStructure(p1.s);
+        select(p1.s);
         StubWindowManager.NMA_TOP_COMPONENT = window;
         ComputationHandle batch = nma.startSignScanWork(p1.s);
-        RoundTrip.structures.setActiveStructure(p2.s);
+        select(p2.s);
         record("at the batch's end the window's trajectory is of " + nma.getTopCompModeTrajectory(p1.s).getStructure().getName());
         nma.endSignScanWork(p1.s, batch);
         BatchEndKeepsTrajectoryTest.waitQuiet(60_000);

@@ -154,7 +154,7 @@ public class DropOldModesTrajectoryTest {
         assertNotNull(BatchEndKeepsTrajectoryTest.trajectory(p2, 9, 300_000) ? p2 : null);
         BatchEndKeepsTrajectoryTest.waitQuiet(60_000);
         String before2 = p2.state();
-        RoundTrip.structures.setActiveStructure(p2.s);
+        BatchEndWindowTrajectoryTest.select(p2.s);
         StubWindowManager.NMA_TOP_COMPONENT = window;
         newModes(p1);
         String after1 = p1.state();
