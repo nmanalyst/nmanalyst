@@ -6500,7 +6500,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // with the option off, a tunnel computed by an earlier all-tunnels trajectory follows none either: it is
                     // placed as a static tunnel, from its reference snapshot (its own undeformed geometry)
                     if (otherTunnel.getTunnelSnapshotCount() == 1 || prov == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
-                            || prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ) {
+                            || prov == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ || otherTunnel.isSnapshotsFromTrajectorySweep()) {
                         placeStaticTunnelOnUndeformedFrames(otherTunnel, modeTraj);
                     } else {
                         LOG_NMA.info("recenterTunnelTrajectory: Tunnel " + otherTunnel.getName()
@@ -6588,8 +6588,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         int tunnelSnapCount = tunnel.getTunnelSnapshotCount();
         // a tunnel placed before is placed again from its first copy, a computed one from its reference snapshot
         TunnelTrajectoryProvenance placedProv = getTunnelTrajectoryProvenance(tunnel);
+        // a reopened tunnel holds no provenance: one a trajectory made keeps its saved marker
+        boolean swept = placedProv == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ || tunnel.isSnapshotsFromTrajectorySweep();
         if (tunnelSnapCount != 1 && !(tunnelSnapCount > 1 && (placedProv == TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
-                || placedProv == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ))) {
+                || swept))) {
             LOG_NMA.debug("placeStaticTunnelOnUndeformedFrames: Tunnel " + tunnel.getName()
                     + " has " + tunnelSnapCount + " snapshots — skipping (not a static tunnel).");
             return;
@@ -6622,7 +6624,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 && mirroredMidIndex != forwardMidIndex;
 
         OptionalInt reference = getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
-        TunnelSnapshot originalSnapshot = placedProv == TunnelTrajectoryProvenance.COMPUTED_BY_MODE_TRAJ && reference.isPresent()
+        TunnelSnapshot originalSnapshot = swept && placedProv != TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED && reference.isPresent()
                 && tunnel.getTunnelSnapshotById(reference.getAsInt()) != null
                 ? tunnel.getTunnelSnapshotById(reference.getAsInt()) : tunnel.getTunnelSnapshots().get(0);
         List<Vector4f> originalSpheres = originalSnapshot.getSpheres();
