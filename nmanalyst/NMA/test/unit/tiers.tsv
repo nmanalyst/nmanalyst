@@ -84,3 +84,5 @@ cz.caver.nma.workspace.BatchEndWindowTrajectoryTest	slow
 cz.caver.nma.workspace.ReopenWithNoStructureSelectedTest	slow
 # slow: OtherTunnelsTableTest, the tunnels other than the active one by a table of 22 scenarios and M6-8's check, about 6 min.
 cz.caver.nma.workspace.OtherTunnelsTableTest	slow
+# slow: RebuiltReopenReferenceTest, a swept tunnel's reference after reopens whose frames are rebuilt or saved, 6 cases on outp, about 3 min.
+cz.caver.nma.workspace.RebuiltReopenReferenceTest	slow

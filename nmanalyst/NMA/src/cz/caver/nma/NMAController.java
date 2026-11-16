@@ -26766,6 +26766,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
+        // a swept tunnel whose snapshots are the trajectory's frames while the structure does not show them yet (a reopen
+        // whose frames are rebuilt): its zero-coefficient frame, as case 1 finds it once they are shown
+        int sweptMidId = (int) Math.ceil((double) trajRange / 4);
+        if (tunnel.isSnapshotsFromTrajectorySweep() && tunnelSnapCount == trajRange + 1
+                && tunnel.getTunnelSnapshotById(sweptMidId) != null) {
+            putActiveInitialTunnelSnapshotId(tunnel, sweptMidId, "setActiveInitialTunnelSnapshotId/sweptFrames");
+            return;
+        }
+
         // Case 2: Mismatch between tunnel and structure snapshot counts — try name-based identification
         if (tunnelSnapCount >= 1 && tunnelSnapCount != structSnapCount) {
             boolean found = false;
