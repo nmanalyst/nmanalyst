@@ -6412,7 +6412,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // its own reference spheres; an imported active tunnel the placement leaves follows that frame below, as before
         Tunnel activeAtOne = structure.getSnapshotCount() == 1 ? getActiveTunnelByStruct(structure) : null;
         if (structure.getSnapshotCount() == 1) {
-            for (TunnelResult set : activeTunnelResultStructSetMap.getOrDefault(structure, new LinkedHashSet<>())) {
+            // the entry holds the set made active last only (setFirstTunnelActiveFromTunnelResult): the active tunnel's set too
+            Set<TunnelResult> sets = new LinkedHashSet<>(activeTunnelResultStructSetMap.getOrDefault(structure, new LinkedHashSet<>()));
+            sets.add(activeAtOne == null ? null : activeAtOne.getTunnelResult());
+            sets.remove(null);
+            for (TunnelResult set : sets) {
                 set.getTunnels().forEach(t -> placeStaticTunnelOnUndeformedFrames(t, modeTraj));
             }
             placeStaticTunnelOnUndeformedFrames(activeAtOne, modeTraj);

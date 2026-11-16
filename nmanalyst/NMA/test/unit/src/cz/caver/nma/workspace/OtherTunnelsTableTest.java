@@ -567,6 +567,45 @@ public class OtherTunnelsTableTest {
         assertTrue("m68: " + faults, faults.isEmpty());
     }
 
+    /**
+     * R6-1: a second tunnel set added and made active (setFirstTunnelActiveFromTunnelResult, as tunnelResultAdded calls it)
+     * leaves the structure's active-set entry holding that set alone; then a tunnel of the first set made active, a
+     * trajectory with the option off, and new modes (the drop): every tunnel of both sets is at the one frame left, with
+     * its own reference spheres.
+     */
+    @Test
+    public void e4_off_aSecondSetMadeActiveLast() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = LastActiveSetReadersTest.study(s);
+        Tunnel a0 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a2 = AllStructureTunnelsTrajectoryTest.tunnelOf(2, "tun_cl_002_1", part(study, 10, 35));
+        Tunnel o2 = AllStructureTunnelsTrajectoryTest.tunnelOf(3, "tun_cl_003_1", part(study, 5, 30));
+        String a2Own = sph(a2.getTunnelSnapshots().get(0).getSpheres());
+        String o2Own = sph(o2.getTunnelSnapshots().get(0).getSpheres());
+        TunnelResult setA = AllStructureTunnelsTrajectoryTest.setOf(s, 1, a0, a2);
+        TunnelResult setO = AllStructureTunnelsTrajectoryTest.setOf(s, 2, o2);
+        sets(s, setA, setO);
+        Method first = NMAController.class.getDeclaredMethod("setFirstTunnelActiveFromTunnelResult", TunnelResult.class);
+        first.setAccessible(true);
+        first.invoke(nma, setO);
+        record("r61|the structure's active-set entry after the second set's activation: " + activeSets().get(s).size()
+                + " set(s), the first one in it " + activeSets().get(s).contains(setA));
+        nma.setTrajToAllTunnels(false);
+        activate(a0);
+        trajectory(s, r[0], 7);
+        record("r61|after the trajectory: " + a2.getName() + " ids " + frames(a2).keySet() + ", " + o2.getName() + " ids "
+                + frames(o2).keySet());
+        drop(s, r[0]);
+        record("r61|after the drop: frames " + s.getSnapshotCount() + "; " + a2.getName() + " ids " + frames(a2).keySet() + ", "
+                + o2.getName() + " ids " + frames(o2).keySet() + ", " + a0.getName() + " ids " + frames(a0).keySet());
+        assertTrue("r61: one frame", s.getSnapshotCount() == 1);
+        assertTrue("r61: " + a2.getName() + " at the one frame with its reference spheres: ids " + frames(a2).keySet(),
+                frames(a2).keySet().equals(new java.util.TreeSet<>(Arrays.asList(0))) && a2Own.equals(frames(a2).get(0)));
+        assertTrue("r61: " + o2.getName() + " at the one frame with its reference spheres: ids " + frames(o2).keySet(),
+                frames(o2).keySet().equals(new java.util.TreeSet<>(Arrays.asList(0))) && o2Own.equals(frames(o2).get(0)));
+    }
+
     @Test
     public void e1_off() throws Exception {
         scenario("E1", false, true);
