@@ -21,7 +21,8 @@ import static org.junit.Assert.assertTrue;
  * The side-chain windows take network nodes only: on outp with MET 88 written as HETATM MSE (no node), the three
  * side-chain routines (the trajectory's, the SNMV's and CNMV's, Suggest's second tier) place every atom of the residues
  * around MSE88 alike, bit for bit, at the working amplitude and at 12.5, for mode 7 (all three) and modes 7 to 12 (the
- * first two); and the line of HETATM residues with a C-alpha still names MSE88. Lines start with "MSEWIN|".
+ * first two); an atom one routine places and the other does not is a fault; and the line of HETATM residues with a
+ * C-alpha still names MSE88. Lines start with "MSEWIN|".
  */
 public class ModifiedResidueWindowsTest {
 
@@ -66,11 +67,15 @@ public class ModifiedResidueWindowsTest {
                     double worst = 0;
                     int compared = 0;
                     int missing = 0;
+                    int oneSided = 0;
                     for (Atom a : r.getAllAtoms()) {
                         Vector3f x = f.get(pair[0]).get(a);
                         Vector3f y = f.get(pair[1]).get(a);
                         if (x == null || y == null) {
                             missing++;
+                            if (x != y) {
+                                oneSided++;
+                            }
                             continue;
                         }
                         compared++;
@@ -78,10 +83,10 @@ public class ModifiedResidueWindowsTest {
                             worst = Math.max(worst, AlternateLocationsRuleTest.distance(x, y));
                         }
                     }
-                    String line = String.format(Locale.ROOT, "at %.4f, %s against %s, %s: %d atoms compared, %d not placed by both, largest difference %.4f A",
+                    String line = String.format(Locale.ROOT, "at %.4f, %s against %s, %s: %d atoms compared, %d not placed by both, %d placed by one only, largest difference %.4f A",
                             amplitude, FreeResidueWindowTest.PATHS[pair[0]], FreeResidueWindowTest.PATHS[pair[1]],
-                            AlternateLocationsRuleTest.name(r), compared, missing, worst);
-                    if (worst > 0 || compared == 0) {
+                            AlternateLocationsRuleTest.name(r), compared, missing, oneSided, worst);
+                    if (worst > 0 || compared == 0 || oneSided > 0) {
                         System.out.println("MSEWIN|" + line);
                         faults.add(line);
                     } else if (missing > 0) {
