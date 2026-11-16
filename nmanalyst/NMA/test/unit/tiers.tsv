@@ -82,3 +82,5 @@ cz.caver.nma.workspace.LastActiveSetReadersTest	slow
 cz.caver.nma.workspace.BatchEndWindowTrajectoryTest	slow
 # slow: ReopenWithNoStructureSelectedTest took 32.9 s in the fast tier on Temurin x86_64, over 30 s.
 cz.caver.nma.workspace.ReopenWithNoStructureSelectedTest	slow
+# slow: OtherTunnelsTableTest, the tunnels other than the active one by a table of 22 scenarios and M6-8's check, about 6 min.
+cz.caver.nma.workspace.OtherTunnelsTableTest	slow
