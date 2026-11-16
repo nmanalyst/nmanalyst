@@ -6631,6 +6631,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 && mirroredMidIndex != forwardMidIndex;
 
         OptionalInt reference = getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
+        // snapshots that are the trajectory's frames: the zero-coefficient one, whatever reference a load left (R6-4)
+        OptionalInt own = swept && placedProv != TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
+                && tunnelSnapCount == totalStructureFrames ? ownUndeformedSnapshotId(tunnel, modeTraj) : OptionalInt.empty();
+        reference = own.isPresent() ? own : reference;
         TunnelSnapshot originalSnapshot = swept && placedProv != TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED && reference.isPresent()
                 && tunnel.getTunnelSnapshotById(reference.getAsInt()) != null
                 ? tunnel.getTunnelSnapshotById(reference.getAsInt()) : tunnel.getTunnelSnapshots().get(0);

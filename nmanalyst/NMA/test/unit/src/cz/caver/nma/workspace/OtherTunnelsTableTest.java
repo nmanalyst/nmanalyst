@@ -35,6 +35,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.openide.util.Lookup;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -604,6 +605,71 @@ public class OtherTunnelsTableTest {
                 frames(a2).keySet().equals(new java.util.TreeSet<>(Arrays.asList(0))) && a2Own.equals(frames(a2).get(0)));
         assertTrue("r61: " + o2.getName() + " at the one frame with its reference spheres: ids " + frames(o2).keySet(),
                 frames(o2).keySet().equals(new java.util.TreeSet<>(Arrays.asList(0))) && o2Own.equals(frames(o2).get(0)));
+    }
+
+    /**
+     * R6-4: a reopen whose frames are not saved (above the atom limit) and are rebuilt from the record; the load
+     * re-resolves the tunnels' references while the structure may still show one frame. Then a tunnel of the active set
+     * that an all-tunnels trajectory computed, not active, meets a trajectory with the option off: it is placed at the
+     * undeformed frames with its own reference spheres, never from snapshot 0, the -A end.
+     */
+    @Test
+    public void e6_off_rebuiltReopen() throws Exception {
+        NMAResult[] r = new NMAResult[1];
+        Structure s = prepared(r);
+        List<Vector4f> study = LastActiveSetReadersTest.study(s);
+        Tunnel a0 = AllStructureTunnelsTrajectoryTest.tunnelOf(60, "tun_cl_025_1", part(study, 0, study.size()));
+        Tunnel a3 = AllStructureTunnelsTrajectoryTest.tunnelOf(1, "tun_cl_001_1", part(study, 0, 20));
+        String a3Own = sph(a3.getTunnelSnapshots().get(0).getSpheres());
+        TunnelResult setA = AllStructureTunnelsTrajectoryTest.setOf(s, 1, a0, a3);
+        sets(s, setA);
+        activate(a0);
+        nma.setTrajToAllTunnels(true);
+        trajectory(s, r[0], 7);
+        nma.setTrajToAllTunnels(false);
+        record("r64|before the save: " + a3.getName() + " " + kind(a3) + " ids " + frames(a3).keySet().size() + " reference "
+                + nma.getActiveInitialTunnelSnapshotIdByTunnelOptional(a3));
+        cz.caver.nma.NMAConfiguration configuration = cz.caver.nma.NMAConfiguration.getDefault();
+        Object threshold = configuration.getParameter("TRAJECTORY_ATOM_THRESHOLD");
+        configuration.setParameter("TRAJECTORY_ATOM_THRESHOLD", 1000);
+        Structure back;
+        try {
+            back = saveAndReopen("r64");
+        } finally {
+            configuration.setParameter("TRAJECTORY_ATOM_THRESHOLD", threshold);
+        }
+        long until = System.currentTimeMillis() + 180_000;
+        while (back.getSnapshotCount() == 1 && System.currentTimeMillis() < until) {
+            Thread.sleep(100);
+        }
+        Thread.sleep(2000);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        Tunnel active = byName(back, a0.getName());
+        Tunnel other = byName(back, a3.getName());
+        assertTrue("r64: the tunnels came back", active != null && other != null);
+        record("r64|after the reopen: frames " + back.getSnapshotCount() + "; " + other.getName() + " "
+                + nma.getTunnelTrajectoryProvenance(other) + " swept " + other.isSnapshotsFromTrajectorySweep() + " ids "
+                + frames(other).keySet().size() + " reference " + nma.getActiveInitialTunnelSnapshotIdByTunnelOptional(other));
+        activeSets().put(back, new LinkedHashSet<>(Arrays.asList(active.getTunnelResult())));
+        tunnels.addActiveTunnelResult(active.getTunnelResult());
+        activate(active);
+        trajectory(back, nma.getLatestCompletedNMAResultByStructure(back).get(), 8);
+        List<Integer> undeformed = new ArrayList<>();
+        cz.caver.nma.ShownTrajectory shownRecord = nma.getShownTrajectory(back);
+        for (int i = 0; shownRecord != null && i < shownRecord.coefficients.size(); i++) {
+            if (shownRecord.coefficients.get(i) == 0f) {
+                undeformed.add(i);
+            }
+        }
+        Map<Integer, String> got = frames(other);
+        record("r64|after the trajectory: frames " + back.getSnapshotCount() + ", undeformed " + undeformed + "; " + other.getName()
+                + " ids " + got.keySet() + ", its reference spheres at them " + (!got.isEmpty() && got.values().stream()
+                .allMatch(a3Own::equals)));
+        assertEquals("r64: " + other.getName() + " at the undeformed frames", undeformed, new ArrayList<>(got.keySet()));
+        for (Integer i : undeformed) {
+            assertEquals("r64: " + other.getName() + "'s own reference spheres at frame " + i, a3Own, got.get(i));
+        }
     }
 
     @Test
