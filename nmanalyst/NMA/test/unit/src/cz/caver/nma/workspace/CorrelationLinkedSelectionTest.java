@@ -5,6 +5,7 @@ import com.caversoft.structure.primary.Residue;
 import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.NMAExport;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
@@ -20,6 +21,7 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -31,6 +33,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JButton;
 import javax.swing.SwingUtilities;
@@ -132,14 +136,19 @@ public class CorrelationLinkedSelectionTest {
         return bl8;
     }
 
-    @SuppressWarnings("unchecked")
     private static Fx prepare(String tag, Structure s, List<String> chains) throws Exception {
+        return prepare(tag, s, chains, NetworkFixture.modes(s));
+    }
+
+    /** The fixture for modes the structure already holds as its latest result (computed or imported). */
+    @SuppressWarnings("unchecked")
+    private static Fx prepare(String tag, Structure s, List<String> chains, NMAResult result) throws Exception {
         NMAController nma = NetworkFixture.nma;
         Fx f = new Fx();
         f.tag = tag;
         f.s = s;
         f.chains = new ArrayList<>(chains);
-        f.result = NetworkFixture.modes(s);
+        f.result = result;
         SwingUtilities.invokeAndWait(() -> {
             RoundTrip.structures.clearActiveStructures();
             RoundTrip.structures.setActiveStructure(s);
@@ -979,6 +988,59 @@ public class CorrelationLinkedSelectionTest {
         List<Integer> d = positions(axis, "D");
         List<Integer> b = positions(axis, "B");
         fullDrag("1bl8 chains B and D (fresh) full drag", bl8bd, d.get(10), b.get(20), d.get(12), b.get(22));
+    }
+
+    // ------------------------------------------------------------------ 1BL8, chain C's modes imported after the four chains
+
+    private static Fx bl8c;
+
+    /**
+     * 1BL8 computed for its four chains (modes and correlations), then modes computed for chain C imported onto it as
+     * the NMA window's import button does (loadNormalModesAsync, no clearing before), then correlations for chain C.
+     */
+    private static Fx bl8c() throws Exception {
+        if (bl8c == null) {
+            Structure other = NetworkFixture.open(NetworkFixture.bl8(), "link_1bl8_c_modes", "C");
+            File modesFile = new File(RoundTrip.folder("link/1bl8_c_modes"), "1bl8_c_nma.dat");
+            try {
+                NMAExport.exportNMAResult(NetworkFixture.modes(other), modesFile);
+            } finally {
+                NetworkFixture.close(other);
+            }
+            Structure s = NetworkFixture.open(NetworkFixture.bl8(), "link_1bl8c", "A", "B", "C", "D");
+            OPENED.add(s);
+            prepare("1bl8c_all", s, Arrays.asList("A", "B", "C", "D"));
+            NMAResult[] loaded = new NMAResult[1];
+            CountDownLatch done = new CountDownLatch(1);
+            NetworkFixture.nma.loadNormalModesAsync(s, modesFile, r -> {
+                loaded[0] = r;
+                done.countDown();
+            });
+            assertTrue("the import of chain C's modes did not end", done.await(180, TimeUnit.SECONDS));
+            assertTrue("the import gave no result", loaded[0] != null);
+            NetworkFixture.latest().put(s, loaded[0]);
+            bl8c = prepare("1bl8c", s, Collections.singletonList("C"), loaded[0]);
+        }
+        reset(bl8c);
+        return bl8c;
+    }
+
+    /** After chain C's modes are imported onto 1BL8 computed for A to D: a drag selects and highlights chain C's cells. */
+    @Test
+    public void c01_bl8ChainCFullDrag() throws Exception {
+        Fx f = bl8c();
+        fullDrag("1bl8 chain C full drag", f, 20, 40, 23, 43);
+    }
+
+    /** The same fixture: residues selected in the sequence view are highlighted. */
+    @Test
+    public void c02_bl8ChainCFullSequence() throws Exception {
+        Fx f = bl8c();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> chosen = new ArrayList<>(axis.subList(10, 13));
+        chosen.addAll(axis.subList(50, 53));
+        chosen.add(axis.get(axis.size() - 1));
+        fullSequence("1bl8 chain C full sequence view", f, chosen);
     }
 
     // ------------------------------------------------------------------ the correlation window's Reset button

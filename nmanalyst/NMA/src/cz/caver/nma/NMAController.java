@@ -48423,8 +48423,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (sequenceIdComputedForChainMap == null) {
                     sequenceIdComputedForChainMap = new HashMap<>();
                 } else {
-                    // Make a copy to avoid modifying shared state directly
-                    sequenceIdComputedForChainMap = new HashMap<>(sequenceIdComputedForChainMap);
+                    // A new map, not a copy: a range kept from chains computed before would claim this one's indices
+                    sequenceIdComputedForChainMap = new HashMap<>();
                 }
 
                 // Build the sequence ID map for each chain
