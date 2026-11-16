@@ -1162,4 +1162,96 @@ public class CorrelationLinkedSelectionTest {
         }
         verdict("outp Reset after a selection made active", wrong);
     }
+
+    // ------------------------------------------------------------------ the filtered view's axis labels
+
+    /**
+     * The filtered view's axis labels as drawFilteredAxisLabels draws them for the filter's set at the test's drawing
+     * size: [0] the columns' (bottom), [1] the rows' (left), each in the set's order.
+     */
+    @SuppressWarnings("unchecked")
+    private static List<String>[] filteredLabels(Fx f, List<Residue> set, List<String> wrong) throws Exception {
+        filter(f, set);
+        BufferedImage img = drawFiltered(f);
+        List<Residue> shown = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+        same(wrong, "the filtered view's residues", set, shown);
+        Method draw = method("drawFilteredAxisLabels", java.awt.Graphics2D.class, Rectangle2D.class, List.class);
+        List<RecordingGraphics2D.Drawn> drawn = new ArrayList<>();
+        AtomicReference<Exception> failed = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            RecordingGraphics2D g = new RecordingGraphics2D(img.createGraphics(), drawn);
+            try {
+                draw.invoke(f.plot, g, f.plot.getDataArea(), shown);
+            } catch (Exception e) {
+                failed.set(e);
+            }
+            g.dispose();
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+        List<String> cols = new ArrayList<>();
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < drawn.size(); i++) {
+            (i < shown.size() ? cols : rows).add(drawn.get(i).text);
+        }
+        if (drawn.size() != 2 * shown.size()) {
+            wrong.add("labels drawn: " + drawn.size() + " for " + shown.size() + " residues on each axis");
+        }
+        return new List[]{cols, rows};
+    }
+
+    private static void labelsAre(List<String> wrong, String what, List<String> expected, List<String>[] labels) {
+        for (int a = 0; a < 2; a++) {
+            if (!expected.equals(labels[a])) {
+                wrong.add(what + ", " + (a == 0 ? "columns" : "rows") + ": expected " + expected + "|came " + labels[a]);
+            }
+            if (new LinkedHashSet<>(labels[a]).size() != labels[a].size()) {
+                wrong.add(what + ", " + (a == 0 ? "columns" : "rows") + ": two labels are equal in " + labels[a]);
+            }
+        }
+    }
+
+    /**
+     * R50: with chains A to D shown, each label names its chain as the residue's own identifier does (A:33), for the
+     * set of stretches in A, B and C and a single residue in D, and for four residues of one number in four chains.
+     */
+    @Test
+    public void f01_bl8FilteredLabelsNameChains() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        List<String> wrong = new ArrayList<>();
+        List<Residue> set = bl8Set(axis);
+        List<String> expected = new ArrayList<>();
+        for (Residue r : set) {
+            expected.add(r.getChainSequenceIdef());
+        }
+        labelsAre(wrong, "the set of stretches", expected, filteredLabels(f, set, wrong));
+        reset(f);
+        List<Residue> sameNumber = new ArrayList<>();
+        for (String c : Arrays.asList("A", "B", "C", "D")) {
+            for (int i : positions(axis, c)) {
+                if (axis.get(i).getSequenceNumber() == 40) {
+                    sameNumber.add(axis.get(i));
+                }
+            }
+        }
+        List<String> expectedSame = Arrays.asList("A:40", "B:40", "C:40", "D:40");
+        labelsAre(wrong, "four residues numbered 40", expectedSame, filteredLabels(f, sameNumber, wrong));
+        verdict("1bl8 filtered labels name their chains", wrong);
+    }
+
+    /** R50: with one chain shown, the labels stay the residues' numbers. */
+    @Test
+    public void f02_outpFilteredLabelsNumbers() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        List<String> wrong = new ArrayList<>();
+        List<String> expected = new ArrayList<>();
+        for (Residue r : set) {
+            expected.add(String.valueOf(r.getSequenceNumber()));
+        }
+        labelsAre(wrong, "outp's set", expected, filteredLabels(f, set, wrong));
+        verdict("outp filtered labels are numbers", wrong);
+    }
 }

@@ -694,11 +694,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         // Draw tick marks for labeled residues
         g2d.setStroke(new BasicStroke(1.0f));
 
+        // With more than one chain shown, a label names its chain as the residue's own identifier does (A:33)
+        boolean severalChains = filteredResidues.stream().map(Residue::getChain).distinct().count() > 1;
+
         // Draw X-axis labels (bottom)
         for (int i = 0; i < filteredResidues.size(); i++) {
             if (i % skipFactorX == 0) { // Skip labels to avoid overcrowding
                 Residue residue = filteredResidues.get(i);
-                String label = String.valueOf(residue.getSequenceNumber());
+                String label = severalChains ? residue.getChainSequenceIdef() : String.valueOf(residue.getSequenceNumber());
 
                 // Calculate position - CENTER of cell
                 double xPos = dataArea.getX() + (i + 0.5) * scaleX;
@@ -727,7 +730,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         for (int i = 0; i < filteredResidues.size(); i++) {
             if (i % skipFactorY == 0) { // Skip labels to avoid overcrowding
                 Residue residue = filteredResidues.get(i);
-                String label = String.valueOf(residue.getSequenceNumber());
+                String label = severalChains ? residue.getChainSequenceIdef() : String.valueOf(residue.getSequenceNumber());
 
                 // Calculate position (Y-axis is inverted in the matrix display)
                 double xPos = dataArea.getX() - yAxisLabelOffset;
