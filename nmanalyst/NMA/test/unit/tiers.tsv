@@ -86,3 +86,5 @@ cz.caver.nma.workspace.ReopenWithNoStructureSelectedTest	slow
 cz.caver.nma.workspace.OtherTunnelsTableTest	slow
 # slow: RebuiltReopenReferenceTest, a swept tunnel's reference after reopens whose frames are rebuilt or saved, 6 cases on outp, about 3 min.
 cz.caver.nma.workspace.RebuiltReopenReferenceTest	slow
+# slow: CorrelationLinkedSelectionTest, the correlation matrix's linked selection with the sequence and 3D views, outp and 1BL8, about 40 s.
+cz.caver.nma.workspace.CorrelationLinkedSelectionTest	slow

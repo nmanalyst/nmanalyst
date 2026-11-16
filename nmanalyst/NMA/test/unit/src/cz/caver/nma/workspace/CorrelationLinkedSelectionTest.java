@@ -1,0 +1,904 @@
+package cz.caver.nma.workspace;
+
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.controller.selection.GlobalSelection;
+import cz.caver.controller.selection.SelectionController;
+import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataType;
+import cz.caver.nma.gui.correlation.CorrelationDataItem;
+import cz.caver.nma.gui.correlation.CorrelationDataset;
+import cz.caver.nma.gui.correlation.CorrelationPanel;
+import cz.caver.nma.gui.correlation.CorrelationPlot;
+import cz.caver.nma.model.NMAResult;
+import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
+import cz.caver.visualization.properties.QuantitativeProperty_OLD;
+import java.awt.Graphics2D;
+import java.awt.event.InputEvent;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.SwingUtilities;
+import org.jfree.data.Range;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.FixMethodOrder;
+import org.junit.Test;
+import org.junit.runners.MethodSorters;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * The correlation matrix's linked selection with the sequence view and the 3D view, one test per path and mode, on
+ * outp (one chain), 1BL8 with its four chains computed, and 1BL8 fresh with chain C alone and with chains B and D.
+ * Each test calls the path's own entry method (the panel's mouse methods with Ctrl, the selection controller's select
+ * and invert as the sequence view calls them, the filter as the window's button applies it) and reads the selection
+ * from the selection controller and the highlight from what the plot draws: in the full view the axis bars of
+ * drawSelections, read as the pixels at each row's and column's centre that differ between a drawing with and without
+ * drawSelections; in the filtered view, which draws no axis bar, the positions drawSelections hands to
+ * drawFilteredSelection (getStructureResidues, then getSequencesFiltered). Residues are named chain:number. Every
+ * test prints one line "LINK|<test>|GREEN" or "LINK|<test>|RED|expected ...|came ..." and fails when red. The
+ * filtered view keeps the set it was made from when that set's selection is edited (Pierre's decision R49).
+ */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+public class CorrelationLinkedSelectionTest {
+
+    /** One fixture: a structure with its modes, correlations, panel and plot. */
+    static final class Fx {
+        String tag;
+        Structure s;
+        NMAResult result;
+        List<String> chains;
+        CorrelationDataset dataset;
+        CorrelationPanel panel;
+        CorrelationPlot plot;
+    }
+
+    private static Fx outp;
+    private static Fx bl8;
+    private static final List<Structure> OPENED = new ArrayList<>();
+
+    @BeforeClass
+    public static void install() throws Exception {
+        NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
+    }
+
+    @AfterClass
+    public static void uninstall() throws Exception {
+        try {
+            SelectionController sc = SelectionController.getDefault();
+            SwingUtilities.invokeAndWait(() -> {
+                for (GlobalSelection g : new ArrayList<>(sc.getSelections())) {
+                    sc.removeSelection(g);
+                }
+            });
+            for (Structure s : OPENED) {
+                NetworkFixture.close(s);
+            }
+        } finally {
+            NetworkFixture.uninstall();
+        }
+    }
+
+    // ------------------------------------------------------------------ names
+
+    static String name(Residue r) {
+        return r == null ? "null" : r.getChain().getIdentifier() + ":" + r.getSequenceNumber();
+    }
+
+    static String names(Collection<Residue> rs) {
+        List<Residue> l = new ArrayList<>(rs);
+        l.sort((a, b) -> Integer.compare(a.getId(), b.getId()));
+        List<String> out = new ArrayList<>();
+        for (Residue r : l) {
+            out.add(name(r));
+        }
+        return out.toString();
+    }
+
+    // ------------------------------------------------------------------ fixtures
+
+    private static Fx outp() throws Exception {
+        if (outp == null) {
+            Structure s = NetworkFixture.open(NetworkFixture.outp(), "link_outp");
+            OPENED.add(s);
+            outp = prepare("outp", s, NetworkFixture.chosenChains(s));
+        }
+        reset(outp);
+        return outp;
+    }
+
+    private static Fx bl8() throws Exception {
+        if (bl8 == null) {
+            Structure s = NetworkFixture.open(NetworkFixture.bl8(), "link_1bl8", "A", "B", "C", "D");
+            OPENED.add(s);
+            bl8 = prepare("1bl8", s, Arrays.asList("A", "B", "C", "D"));
+        }
+        reset(bl8);
+        return bl8;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Fx prepare(String tag, Structure s, List<String> chains) throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        Fx f = new Fx();
+        f.tag = tag;
+        f.s = s;
+        f.chains = new ArrayList<>(chains);
+        f.result = NetworkFixture.modes(s);
+        SwingUtilities.invokeAndWait(() -> {
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(s);
+        });
+        nma.setTempComputedForChainListByStruct(s, f.chains);
+        ChartStopTest.settle(nma.computeCorrelations(Collections.singleton(s), null));
+        ChartStopTest.waitForCharts();
+        f.dataset = nma.getPrecomputedCorrelationDatasetByStruct(f.result.getNMAs(), s, f.chains);
+        assertTrue(tag + ": a correlation dataset", f.dataset != null && !f.dataset.isEmpty());
+        nma.getDatasetCorrelationNMAResultMap().put(f.dataset, f.result);
+
+        // the selection controller and the renderer know every open structure, as in the application
+        SelectionController sc = SelectionController.getDefault();
+        cz.caver.renderer.RenderManager rm = org.openide.util.Lookup.getDefault().lookup(cz.caver.renderer.RenderManager.class);
+        Field rf = cz.caver.renderer.RenderManager.class.getDeclaredField("renderableStructures");
+        rf.setAccessible(true);
+        Map<Structure, cz.caver.renderer.renderable.RenderableStructure> renderables
+                = (Map<Structure, cz.caver.renderer.renderable.RenderableStructure>) rf.get(rm);
+        for (Structure open : RoundTrip.structures.getStructures()) {
+            if (sc.getStructureSelections(open) == null) {
+                sc.structureAdded(new com.caversoft.structure.controller.StructureEvent(CorrelationLinkedSelectionTest.class, open));
+            }
+            if (!renderables.containsKey(open)) {
+                renderables.put(open, new cz.caver.renderer.renderable.RenderableStructure(open));
+            }
+        }
+        nma.setDataset(NMADataType.CORRELATION, f.dataset);
+        SwingUtilities.invokeAndWait(() -> f.panel = new CorrelationPanel());
+        f.plot = f.panel.getPlotFromPanel();
+        assertTrue(tag + ": the panel has a correlation plot", f.plot != null);
+        if (f.plot.getDataset() != f.dataset) {
+            f.plot.setDataset(f.dataset);
+        }
+        return f;
+    }
+
+    /** No selection, no filter, the fixture's structure active and its chains the computed ones. */
+    private static void reset(Fx f) throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        SelectionController sc = SelectionController.getDefault();
+        SwingUtilities.invokeAndWait(() -> {
+            for (GlobalSelection g : new ArrayList<>(sc.getSelections())) {
+                sc.removeSelection(g);
+            }
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(f.s);
+        });
+        if (Boolean.TRUE.equals(nma.getIsCorrelationMatrixFilteredMapByStruct().get(f.s))) {
+            SwingUtilities.invokeAndWait(() -> nma.resetFilteredCorrelationChart(f.s, f.dataset));
+        }
+        try {
+            nma.getFilteredResiduesCorrMatrixByStructMap().remove(f.s);
+        } catch (UnsupportedOperationException e) {
+            // an unmodifiable view: the filter's state is then only switched off
+        }
+        nma.getIsCorrelationMatrixFilteredMapByStruct().put(f.s, false);
+        nma.setDataset(NMADataType.CORRELATION, f.dataset);
+        if (f.plot.getDataset() != f.dataset) {
+            f.plot.setDataset(f.dataset);
+        }
+    }
+
+    // ------------------------------------------------------------------ drawing and reading
+
+    private static Object field(Object o, String name) throws Exception {
+        for (Class<?> k = o.getClass(); k != null; k = k.getSuperclass()) {
+            try {
+                Field f = k.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(o);
+            } catch (NoSuchFieldException e) {
+                // up
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    private static Method method(String name, Class<?>... types) throws Exception {
+        Method m = CorrelationPlot.class.getDeclaredMethod(name, types);
+        m.setAccessible(true);
+        return m;
+    }
+
+    /** The full view as drawBufferedView draws it once its buffer is ready (no buffer here: axes and selections). */
+    private static BufferedImage drawFull(Fx f, boolean selections, int size) throws Exception {
+        BufferedImage img = new BufferedImage(size + 160, size + 80, BufferedImage.TYPE_INT_RGB);
+        Method axes = method("drawBufferAndLegend", Graphics2D.class, Rectangle2D.class, Structure.class);
+        Method sel = method("drawSelections", Graphics2D.class, Rectangle2D.class, Structure.class);
+        AtomicReference<Exception> failed = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            Graphics2D g = img.createGraphics();
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, img.getWidth(), img.getHeight());
+            Rectangle2D area = new Rectangle2D.Double(0, 0, img.getWidth(), img.getHeight());
+            try {
+                axes.invoke(f.plot, g, area, f.s);
+                if (selections) {
+                    sel.invoke(f.plot, g, area, f.s);
+                }
+            } catch (Exception e) {
+                failed.set(e);
+            }
+            g.dispose();
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+        return img;
+    }
+
+    /** The filtered view as the plot draws it (drawSelections included). */
+    private static BufferedImage drawFiltered(Fx f) throws Exception {
+        BufferedImage img = new BufferedImage(900, 800, BufferedImage.TYPE_INT_RGB);
+        Method draw = method("drawFilteredView", Graphics2D.class, Rectangle2D.class, Structure.class);
+        AtomicReference<Exception> failed = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            Graphics2D g = img.createGraphics();
+            g.setColor(java.awt.Color.WHITE);
+            g.fillRect(0, 0, img.getWidth(), img.getHeight());
+            try {
+                draw.invoke(f.plot, g, new Rectangle2D.Double(0, 0, img.getWidth(), img.getHeight()), f.s);
+            } catch (Exception e) {
+                failed.set(e);
+            }
+            g.dispose();
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+        return img;
+    }
+
+    private static int fullSize(Fx f) throws Exception {
+        drawFull(f, false, 400);
+        return 10 * f.plot.getAllResidues().size();
+    }
+
+    /** The full view's axis list (its labels), from a drawing at the size the readings use. */
+    private static List<Residue> fullAxis(Fx f) throws Exception {
+        drawFull(f, false, fullSize(f));
+        return new ArrayList<>(f.plot.getAllResidues());
+    }
+
+    /** The full view's highlighted columns [0] and rows [1], read from the axis bars drawSelections draws. */
+    @SuppressWarnings("unchecked")
+    private static Set<Residue>[] fullHighlight(Fx f) throws Exception {
+        int size = fullSize(f);
+        BufferedImage without = drawFull(f, false, size);
+        BufferedImage with = drawFull(f, true, size);
+        List<Residue> axis = new ArrayList<>(f.plot.getAllResidues());
+        Rectangle2D da = f.plot.getDataArea();
+        int n = axis.size();
+        double sx = da.getWidth() / n;
+        double sy = da.getHeight() / n;
+        int xAxisY = (int) ((Double) field(f.plot, "lastXAxisY")).doubleValue();
+        int yAxisX = (int) ((Double) field(f.plot, "lastYAxisX")).doubleValue();
+        Set<Residue> cols = new LinkedHashSet<>();
+        Set<Residue> rows = new LinkedHashSet<>();
+        for (int c = 0; c < n; c++) {
+            int x = (int) (da.getX() + (c + 0.5) * sx);
+            if (without.getRGB(x, xAxisY) != with.getRGB(x, xAxisY)) {
+                cols.add(axis.get(c));
+            }
+        }
+        for (int r = 0; r < n; r++) {
+            int y = (int) (da.getMaxY() - (r + 0.5) * sy);
+            if (without.getRGB(yAxisX, y) != with.getRGB(yAxisX, y)) {
+                rows.add(axis.get(r));
+            }
+        }
+        return new Set[]{cols, rows};
+    }
+
+    /** The filtered view's highlighted rows and columns: the positions drawSelections hands to drawFilteredSelection. */
+    private static Set<Residue> filteredHighlight(Fx f) throws Exception {
+        drawFiltered(f);
+        List<Residue> labels = f.plot.getFilteredResiduesFiltered(f.s);
+        Method gsr = method("getStructureResidues", GlobalSelection.class, Structure.class);
+        Method gsf = method("getSequencesFiltered", Set.class);
+        Set<Residue> out = new LinkedHashSet<>();
+        for (GlobalSelection sel : SelectionController.getDefault().getActiveSelections()) {
+            if (sel == null || sel.isEmpty()) {
+                continue;
+            }
+            Set<Residue> rset = (Set<Residue>) gsr.invoke(f.plot, sel, f.s);
+            if (rset.isEmpty()) {
+                continue;
+            }
+            for (Object seq : (Set<?>) gsf.invoke(f.plot, rset)) {
+                int start = (Integer) field(seq, "start");
+                int end = (Integer) field(seq, "end");
+                for (int p = start; p <= end; p++) {
+                    out.add(p >= 0 && p < labels.size() ? labels.get(p) : null);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The residues of the fixture's structure in the active selections: what the sequence view marks. */
+    private static Set<Residue> selected(Fx f) {
+        Set<Residue> out = new LinkedHashSet<>();
+        for (GlobalSelection g : SelectionController.getDefault().getActiveSelections()) {
+            Set<Residue> rs = g.getResiduesStructureAwareByStructure().get(f.s);
+            if (rs != null) {
+                out.addAll(rs);
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ gestures
+
+    /** The pixel at the centre of the cell (column c, row r) of the drawn view. */
+    private static Point2D cell(Fx f, int n, int c, int r) {
+        Rectangle2D da = f.plot.getDataArea();
+        return new Point2D.Double(da.getX() + (c + 0.5) * da.getWidth() / n, da.getMaxY() - (r + 0.5) * da.getHeight() / n);
+    }
+
+    /**
+     * A Ctrl press at one cell, a drag to another (none when drags is 0, one at the same pixel when the gesture is a
+     * click with a tremor), a release and, for a click, the click AWT sends: the panel's own mouse methods, on the EDT.
+     * Returns what the press left: its start point and its selection.
+     */
+    private static String gesture(Fx f, Point2D from, Point2D to, int drags) throws Exception {
+        CorrelationPanel p = f.panel;
+        AtomicReference<String> after = new AtomicReference<>();
+        AtomicReference<Exception> failed = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                long t = System.currentTimeMillis();
+                int down = InputEvent.CTRL_DOWN_MASK | InputEvent.BUTTON1_DOWN_MASK;
+                p.mousePressed(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, t, down, (int) from.getX(), (int) from.getY(), 1, false, MouseEvent.BUTTON1));
+                Object gs = field(p, "globalSelection");
+                after.set("start " + field(p, "selectionStartPoint") + ", selection " + (gs == null ? "none" : ((GlobalSelection) gs).getName()));
+                for (int i = 0; i < drags; i++) {
+                    p.mouseDragged(new MouseEvent(p, MouseEvent.MOUSE_DRAGGED, t + 20 + i, down, (int) to.getX(), (int) to.getY(), 0, false, MouseEvent.BUTTON1));
+                }
+                p.mouseReleased(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, t + 60, InputEvent.CTRL_DOWN_MASK, (int) to.getX(), (int) to.getY(), 1, false, MouseEvent.BUTTON1));
+                if (from.equals(to)) {
+                    p.mouseClicked(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, t + 61, InputEvent.CTRL_DOWN_MASK, (int) to.getX(), (int) to.getY(), 1, false, MouseEvent.BUTTON1));
+                }
+            } catch (Exception e) {
+                failed.set(e);
+            }
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+        return after.get();
+    }
+
+    /** As the sequence view's click does for each residue: the selection controller's select on the active selections. */
+    private static void sequenceSelect(Collection<Residue> residues) throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        SwingUtilities.invokeAndWait(() -> {
+            for (Residue r : residues) {
+                sc.setProgrammaticSelection();
+                sc.select(r);
+            }
+            sc.setSelectionsChanged();
+        });
+    }
+
+    /** As the sequence view's click on a selected residue does: invert. */
+    private static void sequenceInvert(Collection<Residue> residues) throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        SwingUtilities.invokeAndWait(() -> {
+            for (Residue r : residues) {
+                sc.setProgrammaticSelection();
+                sc.invert(r);
+            }
+            sc.setSelectionsChanged();
+        });
+    }
+
+    /** One active selection holding these residues, then the filter as the window's button applies it. */
+    private static GlobalSelection filter(Fx f, Collection<Residue> set) throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection selection = new GlobalSelection(sc.generateSelectionId(), "link set " + f.tag);
+        for (Residue x : set) {
+            selection.select(x);
+        }
+        SwingUtilities.invokeAndWait(() -> sc.addSelection(selection.getName(), selection, true));
+        ChartStopTest.settle(nma.filterCorrelationChart(f.s));
+        ChartStopTest.waitForCharts();
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        assertTrue(f.tag + ": the chart is filtered", Boolean.TRUE.equals(nma.getIsCorrelationMatrixFilteredMapByStruct().get(f.s)));
+        return selection;
+    }
+
+    /** Whether the filtered view's cell (column c, row r) shows the dataset's item for the pair its labels name. */
+    private static String cellShowsLabels(Fx f, BufferedImage picture, List<Residue> labels, int c, int r) {
+        Map<String, IDataItem_OLD> items = new HashMap<>();
+        for (CorrelationDataItem item : f.dataset.getDataItems()) {
+            items.put(name(item.getRowResidue().getResidue()) + "|" + name(item.getColumnResidue().getResidue()), item);
+        }
+        IDataItem_OLD expected = items.get(name(labels.get(r)) + "|" + name(labels.get(c)));
+        if (expected == null) {
+            return "no item for row " + name(labels.get(r)) + ", column " + name(labels.get(c));
+        }
+        QuantitativeProperty_OLD z = (QuantitativeProperty_OLD) f.dataset.getZProperty();
+        java.awt.Color want = expected.getColor(z, new Range(-1d, 1d)).toColor();
+        Rectangle2D da = f.plot.getDataArea();
+        int n = labels.size();
+        java.awt.Color got = new java.awt.Color(picture.getRGB((int) (da.getX() + (c + 0.5) * da.getWidth() / n),
+                (int) (da.getMaxY() - (r + 0.5) * da.getHeight() / n)));
+        int d = Math.abs(got.getRed() - want.getRed()) + Math.abs(got.getGreen() - want.getGreen()) + Math.abs(got.getBlue() - want.getBlue());
+        return d <= 6 ? null : "cell (column " + name(labels.get(c)) + ", row " + name(labels.get(r)) + ") shows another pair's colour";
+    }
+
+    // ------------------------------------------------------------------ verdicts
+
+    private static void verdict(String test, List<String> wrong) {
+        if (wrong.isEmpty()) {
+            System.out.println("LINK|" + test + "|GREEN");
+        } else {
+            System.out.println("LINK|" + test + "|RED|" + String.join(" ; ", wrong));
+        }
+        assertTrue(test + ": " + wrong, wrong.isEmpty());
+    }
+
+    private static void same(List<String> wrong, String what, Collection<Residue> expected, Collection<Residue> came) {
+        if (!new LinkedHashSet<>(expected).equals(new LinkedHashSet<>(came))) {
+            Set<Residue> missing = new LinkedHashSet<>(expected);
+            missing.removeAll(came);
+            Set<Residue> extra = new LinkedHashSet<>(came);
+            extra.removeAll(expected);
+            wrong.add(what + ": expected " + names(expected) + "|came " + names(came) + " (missing " + names(missing)
+                    + ", extra " + names(extra) + ")");
+        }
+    }
+
+    private static List<Residue> span(List<Residue> axis, int from, int to) {
+        return new ArrayList<>(axis.subList(Math.min(from, to), Math.max(from, to) + 1));
+    }
+
+    /** Positions of a chain's residues in an axis list. */
+    private static List<Integer> positions(List<Residue> axis, String chain) {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < axis.size(); i++) {
+            if (axis.get(i).getChain().getIdentifier().equals(chain)) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ the paths, full view
+
+    /** I1: one cell clicked (Ctrl, no motion) selects the residues its row and column labels name. */
+    private void fullClick(String test, Fx f, int c, int r, int drags) throws Exception {
+        List<Residue> axis = fullAxis(f);
+        String press = gesture(f, cell(f, axis.size(), c, r), cell(f, axis.size(), c, r), drags);
+        List<String> wrong = new ArrayList<>();
+        same(wrong, "selected after the click on column " + name(axis.get(c)) + ", row " + name(axis.get(r)) + " (press left "
+                + press + ")", Arrays.asList(axis.get(c), axis.get(r)), selected(f));
+        verdict(test, wrong);
+    }
+
+    /** I1, I2, I3: several cells dragged select their rows' and columns' residues, and those are highlighted. */
+    private void fullDrag(String test, Fx f, int c1, int r1, int c2, int r2) throws Exception {
+        List<Residue> axis = fullAxis(f);
+        String press = gesture(f, cell(f, axis.size(), c1, r1), cell(f, axis.size(), c2, r2), 3);
+        List<Residue> expected = span(axis, c1, c2);
+        expected.addAll(span(axis, r1, r2));
+        List<String> wrong = new ArrayList<>();
+        Set<Residue> sel = selected(f);
+        same(wrong, "selected after the drag (press left " + press + ")", expected, sel);
+        Set<Residue>[] h = fullHighlight(f);
+        same(wrong, "columns highlighted for the selection", sel, h[0]);
+        same(wrong, "rows highlighted for the selection", sel, h[1]);
+        if (!wrong.isEmpty()) {
+            diagnose(test, f, sel);
+        }
+        verdict(test, wrong);
+    }
+
+    /** I2, I3: residues selected in the sequence view highlight their rows and columns, and only those. */
+    private void fullSequence(String test, Fx f, List<Residue> chosen) throws Exception {
+        sequenceSelect(chosen);
+        List<String> wrong = new ArrayList<>();
+        same(wrong, "selected by the sequence view", chosen, selected(f));
+        Set<Residue>[] h = fullHighlight(f);
+        same(wrong, "columns highlighted", chosen, h[0]);
+        same(wrong, "rows highlighted", chosen, h[1]);
+        if (!wrong.isEmpty()) {
+            diagnose(test, f, chosen);
+        }
+        verdict(test, wrong);
+    }
+
+    /**
+     * Read only, for a red full-view highlight: each residue's index (resolveResidueSequence), the residue that index
+     * resolves back to (resolveUniqueResidue, as drawSelection calls it) and the chain ranges it decides the chain by.
+     */
+    private static void diagnose(String test, Fx f, Collection<Residue> residues) {
+        NMAController nma = NetworkFixture.nma;
+        List<String> computed = nma.getTempComputedForChainListByStruct(f.s);
+        List<com.caversoft.structure.primary.Chain> chainList = new ArrayList<>(f.s.getChains(new java.util.HashSet<>(computed)));
+        Map<String, String> ranges = new java.util.TreeMap<>();
+        Map<com.caversoft.structure.primary.Chain, List<Integer>> m = nma.getSequenceIdComputedForChainMapByStruct(f.s);
+        if (m != null) {
+            for (Map.Entry<com.caversoft.structure.primary.Chain, List<Integer>> e : m.entrySet()) {
+                ranges.put(e.getKey().getIdentifier(), String.valueOf(e.getValue()));
+            }
+        }
+        List<String> rows = new ArrayList<>();
+        for (Residue r : residues) {
+            String back;
+            int idx;
+            try {
+                idx = f.plot.resolveResidueSequence(r);
+                back = name(CorrelationPlot.resolveUniqueResidue(f.s, chainList, idx));
+            } catch (RuntimeException e) {
+                idx = -1;
+                back = "threw " + e;
+            }
+            rows.add(name(r) + " -> index " + idx + " -> " + back);
+        }
+        System.out.println("LINKDIAG|" + test + "|computed " + computed + "|chain ranges by residue id " + ranges + "|" + rows);
+    }
+
+    // ------------------------------------------------------------------ the paths, filtered view
+
+    /** I1, I4: a drag over filtered cells selects their labels' residues, inside the set only, and those are highlighted. */
+    private void filteredDrag(String test, Fx f, List<Residue> set, int c1, int r1, int c2, int r2) throws Exception {
+        filter(f, set);
+        BufferedImage picture = drawFiltered(f);
+        List<Residue> labels = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+        List<String> wrong = new ArrayList<>();
+        same(wrong, "the filtered view's labels", set, labels);
+        for (int[] cr : new int[][]{{c1, r1}, {c2, r2}}) {
+            String w = cellShowsLabels(f, picture, labels, cr[0], cr[1]);
+            if (w != null) {
+                wrong.add(w);
+            }
+        }
+        String press = gesture(f, cell(f, labels.size(), c1, r1), cell(f, labels.size(), c2, r2), 3);
+        List<Residue> expected = span(labels, c1, c2);
+        expected.addAll(span(labels, r1, r2));
+        Set<Residue> sel = selected(f);
+        same(wrong, "selected after the drag (press left " + press + ")", expected, sel);
+        Set<Residue> outside = new LinkedHashSet<>(sel);
+        outside.removeAll(set);
+        if (!outside.isEmpty()) {
+            wrong.add("selected outside the set: " + names(outside));
+        }
+        same(wrong, "rows and columns highlighted", sel, filteredHighlight(f));
+        verdict(test, wrong);
+    }
+
+    /**
+     * I4: with the filter on, a second active selection (as the sequence view makes once the first is switched off and
+     * on again) holding residues inside and outside the set: the inside ones are highlighted at their place, the
+     * outside ones nothing.
+     */
+    private void filteredSequence(String test, Fx f, List<Residue> set, List<Residue> inside, List<Residue> outsideSet) throws Exception {
+        filter(f, set);
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection second = new GlobalSelection(sc.generateSelectionId(), "link second " + f.tag);
+        for (Residue r : inside) {
+            second.select(r);
+        }
+        for (Residue r : outsideSet) {
+            second.select(r);
+        }
+        SwingUtilities.invokeAndWait(() -> sc.addSelection(second.getName(), second, true));
+        List<String> wrong = new ArrayList<>();
+        List<Residue> expected = new ArrayList<>(set);
+        Set<Residue> h = filteredHighlight(f);
+        same(wrong, "rows and columns highlighted (the set's own selection and the second one, whose outside residues "
+                + names(outsideSet) + " highlight nothing)", expected, h);
+        verdict(test, wrong);
+    }
+
+    /**
+     * I5 as decided (R49): the set's own selection edited as a drag in the sequence view edits it; the filtered view
+     * keeps the set it was made from. A residue added to the selection, outside the set, gets no row and lights up
+     * nothing; a residue taken out of the selection keeps its row and column, not lit.
+     */
+    private void filteredEdit(String test, Fx f, List<Residue> set, List<Residue> added, List<Residue> removed) throws Exception {
+        filter(f, set);
+        sequenceSelect(added);
+        sequenceInvert(removed);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        List<Residue> edited = new ArrayList<>(set);
+        edited.addAll(added);
+        edited.removeAll(removed);
+        List<Residue> lit = new ArrayList<>(set);
+        lit.removeAll(removed);
+        List<String> wrong = new ArrayList<>();
+        same(wrong, "the set's own selection after the edit", edited, selected(f));
+        drawFiltered(f);
+        same(wrong, "the filtered view's labels after the edit (the set it was made from)", set,
+                f.plot.getFilteredResiduesFiltered(f.s));
+        same(wrong, "rows and columns highlighted after the edit (the set without the residues taken out; the added ones "
+                + names(added) + " outside it light up nothing)", lit, filteredHighlight(f));
+        verdict(test, wrong);
+    }
+
+    // ------------------------------------------------------------------ outp (one chain)
+
+    /** outp's set: three stretches and a single residue. */
+    private static List<Residue> outpSet(List<Residue> axis) {
+        List<Residue> s = new ArrayList<>();
+        s.addAll(axis.subList(20, 24));
+        s.addAll(axis.subList(60, 64));
+        s.addAll(axis.subList(150, 154));
+        s.add(axis.get(200));
+        return s;
+    }
+
+    @Test
+    public void a02_outpFullClickTremor() throws Exception {
+        Fx f = outp();
+        fullClick("outp full click (one drag event at the same pixel)", f, 177, 66, 1);
+    }
+
+    @Test
+    public void a03_outpFullDrag() throws Exception {
+        Fx f = outp();
+        fullDrag("outp full drag", f, 20, 150, 23, 153);
+    }
+
+    @Test
+    public void a04_outpFullSequence() throws Exception {
+        Fx f = outp();
+        fullSequence("outp full sequence view", f, outpSet(fullAxis(f)));
+    }
+
+    @Test
+    public void a05_outpFilteredDrag() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        filteredDrag("outp filtered drag", f, set, 1, 5, 2, 6);
+    }
+
+    @Test
+    public void a06_outpFilteredSequence() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = outpSet(axis);
+        filteredSequence("outp filtered sequence view", f, set, Arrays.asList(axis.get(61), axis.get(200)),
+                Arrays.asList(axis.get(100)));
+    }
+
+    @Test
+    public void a07_outpFilteredEdit() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        filteredEdit("outp filtered set edited", f, outpSet(axis), Arrays.asList(axis.get(100), axis.get(101)),
+                Arrays.asList(axis.get(200)));
+    }
+
+    // ------------------------------------------------------------------ 1BL8 (four chains)
+
+    /** 1BL8's set: a stretch in A, B and C each and a single residue in D. */
+    private static List<Residue> bl8Set(List<Residue> axis) {
+        List<Integer> a = positions(axis, "A");
+        List<Integer> b = positions(axis, "B");
+        List<Integer> c = positions(axis, "C");
+        List<Integer> d = positions(axis, "D");
+        List<Residue> s = new ArrayList<>();
+        for (int i = 10; i <= 12; i++) {
+            s.add(axis.get(a.get(i)));
+        }
+        for (int i = 30; i <= 32; i++) {
+            s.add(axis.get(b.get(i)));
+        }
+        for (int i = 50; i <= 52; i++) {
+            s.add(axis.get(c.get(i)));
+        }
+        s.add(axis.get(d.get(70)));
+        return s;
+    }
+
+    @Test
+    public void b02_bl8FullClickTremor() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        fullClick("1bl8 full click (one drag event at the same pixel)", f, positions(axis, "C").get(0), positions(axis, "B").get(53), 1);
+    }
+
+    @Test
+    public void b03_bl8FullDrag() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        fullDrag("1bl8 full drag", f, positions(axis, "C").get(20), positions(axis, "D").get(40),
+                positions(axis, "C").get(23), positions(axis, "D").get(43));
+    }
+
+    @Test
+    public void b04_bl8FullSequence() throws Exception {
+        Fx f = bl8();
+        fullSequence("1bl8 full sequence view", f, bl8Set(fullAxis(f)));
+    }
+
+    @Test
+    public void b05_bl8FilteredDrag() throws Exception {
+        Fx f = bl8();
+        List<Residue> set = bl8Set(fullAxis(f));
+        filteredDrag("1bl8 filtered drag", f, set, 3, 6, 4, 9);
+    }
+
+    @Test
+    public void b06_bl8FilteredSequence() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = bl8Set(axis);
+        filteredSequence("1bl8 filtered sequence view", f, set, Arrays.asList(set.get(4), set.get(9)),
+                Arrays.asList(axis.get(positions(axis, "A").get(60))));
+    }
+
+    @Test
+    public void b07_bl8FilteredEdit() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = bl8Set(axis);
+        filteredEdit("1bl8 filtered set edited", f, set, Arrays.asList(axis.get(positions(axis, "B").get(60)),
+                axis.get(positions(axis, "B").get(61))), Arrays.asList(set.get(set.size() - 1)));
+    }
+
+    /** I2 at the chains' ends: the first and last residue of each of the four chains. */
+    @Test
+    public void b08_bl8FullSequenceChainEnds() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> chosen = new ArrayList<>();
+        for (String c : Arrays.asList("A", "B", "C", "D")) {
+            List<Integer> p = positions(axis, c);
+            chosen.add(axis.get(p.get(0)));
+            chosen.add(axis.get(p.get(p.size() - 1)));
+        }
+        fullSequence("1bl8 full sequence view, chain ends", f, chosen);
+    }
+
+    /** The 3D view's way (Selector.selectElements): select on each active selection, then updateSelection. */
+    @Test
+    public void a08_outpFull3dView() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> chosen = new ArrayList<>(axis.subList(300, 304));
+        chosen.add(axis.get(350));
+        SelectionController sc = SelectionController.getDefault();
+        SwingUtilities.invokeAndWait(() -> {
+            if (sc.getActiveSelections().isEmpty()) {
+                sc.addSelection("Selection link");
+            }
+            for (GlobalSelection g : new ArrayList<>(sc.getActiveSelections())) {
+                g.select(chosen);
+                sc.updateSelection(g);
+            }
+        });
+        List<String> wrong = new ArrayList<>();
+        same(wrong, "selected by the 3D view's way", chosen, selected(f));
+        Set<Residue>[] h = fullHighlight(f);
+        same(wrong, "columns highlighted", chosen, h[0]);
+        same(wrong, "rows highlighted", chosen, h[1]);
+        verdict("outp full 3D view's way", wrong);
+    }
+
+    /** P7: a dragged selection standing while the filter is made from it and then reset. */
+    @Test
+    public void a09_outpStandingAcrossFilterAndReset() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        gesture(f, cell(f, axis.size(), 40, 120), cell(f, axis.size(), 42, 122), 3);
+        Set<Residue> sel = selected(f);
+        List<String> wrong = new ArrayList<>();
+        List<Residue> expected = span(axis, 40, 42);
+        expected.addAll(span(axis, 120, 122));
+        same(wrong, "selected by the drag", expected, sel);
+        ChartStopTest.settle(NetworkFixture.nma.filterCorrelationChart(f.s));
+        ChartStopTest.waitForCharts();
+        if (!Boolean.TRUE.equals(NetworkFixture.nma.getIsCorrelationMatrixFilteredMapByStruct().get(f.s))) {
+            wrong.add("the filter was not applied");
+        } else {
+            drawFiltered(f);
+            same(wrong, "the filtered view's labels (the standing selection)", sel, f.plot.getFilteredResiduesFiltered(f.s));
+            same(wrong, "highlighted in the filtered view", sel, filteredHighlight(f));
+        }
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.resetFilteredCorrelationChart(f.s, f.dataset));
+        same(wrong, "selected after the reset", sel, selected(f));
+        Set<Residue>[] h = fullHighlight(f);
+        same(wrong, "columns highlighted after the reset", sel, h[0]);
+        same(wrong, "rows highlighted after the reset", sel, h[1]);
+        verdict("outp selection standing across the filter and its reset", wrong);
+    }
+
+    /** I2 at the one chain's ends: outp's first and last residue, and the cell they name dragged. */
+    @Test
+    public void a10_outpFullSequenceChainEnds() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        fullSequence("outp full sequence view, the chain's ends", f, Arrays.asList(axis.get(0), axis.get(1),
+                axis.get(axis.size() - 2), axis.get(axis.size() - 1)));
+    }
+
+    @Test
+    public void a11_outpFullDragLastCell() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        int n = axis.size();
+        fullDrag("outp full drag on the last cell", f, n - 1, n - 1, n - 1, n - 1);
+    }
+
+    // ------------------------------------------------------------------ 1BL8, chain C alone and chains B and D, fresh
+
+    private static Fx bl8onlyC;
+    private static Fx bl8bd;
+
+    @Test
+    public void d01_bl8FreshChainCFullSequence() throws Exception {
+        if (bl8onlyC == null) {
+            Structure s = NetworkFixture.open(NetworkFixture.bl8(), "link_1bl8_onlyc", "C");
+            OPENED.add(s);
+            bl8onlyC = prepare("1bl8_onlyc", s, Collections.singletonList("C"));
+        }
+        reset(bl8onlyC);
+        List<Residue> axis = fullAxis(bl8onlyC);
+        List<Residue> chosen = new ArrayList<>(axis.subList(10, 13));
+        chosen.addAll(axis.subList(50, 53));
+        chosen.add(axis.get(0));
+        chosen.add(axis.get(axis.size() - 1));
+        fullSequence("1bl8 chain C alone (fresh) full sequence view", bl8onlyC, chosen);
+    }
+
+    @Test
+    public void d02_bl8FreshChainsBDFullSequence() throws Exception {
+        if (bl8bd == null) {
+            Structure s = NetworkFixture.open(NetworkFixture.bl8(), "link_1bl8_bd", "B", "D");
+            OPENED.add(s);
+            bl8bd = prepare("1bl8_bd", s, Arrays.asList("B", "D"));
+        }
+        reset(bl8bd);
+        List<Residue> axis = fullAxis(bl8bd);
+        List<Residue> chosen = new ArrayList<>();
+        for (String c : Arrays.asList("B", "D")) {
+            List<Integer> p = positions(axis, c);
+            chosen.add(axis.get(p.get(0)));
+            chosen.addAll(Arrays.asList(axis.get(p.get(30)), axis.get(p.get(31))));
+            chosen.add(axis.get(p.get(p.size() - 1)));
+        }
+        fullSequence("1bl8 chains B and D (fresh) full sequence view", bl8bd, chosen);
+    }
+
+    @Test
+    public void d03_bl8FreshChainsBDFullDrag() throws Exception {
+        if (bl8bd == null) {
+            Structure s = NetworkFixture.open(NetworkFixture.bl8(), "link_1bl8_bd", "B", "D");
+            OPENED.add(s);
+            bl8bd = prepare("1bl8_bd", s, Arrays.asList("B", "D"));
+        }
+        reset(bl8bd);
+        List<Residue> axis = fullAxis(bl8bd);
+        List<Integer> d = positions(axis, "D");
+        List<Integer> b = positions(axis, "B");
+        fullDrag("1bl8 chains B and D (fresh) full drag", bl8bd, d.get(10), b.get(20), d.get(12), b.get(22));
+    }
+}
