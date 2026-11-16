@@ -593,6 +593,31 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
+     * R48: one filtered cell clicked (Ctrl, no motion) selects the two residues its labels name, inside the set, and
+     * the view keeps its rows.
+     */
+    private void filteredClick(String test, Fx f, List<Residue> set, int c, int r) throws Exception {
+        filter(f, set);
+        drawFiltered(f);
+        List<Residue> labels = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+        List<String> wrong = new ArrayList<>();
+        same(wrong, "the filtered view's labels", set, labels);
+        String press = gesture(f, cell(f, labels.size(), c, r), cell(f, labels.size(), c, r), 0);
+        Set<Residue> sel = selected(f);
+        same(wrong, "selected after the click on column " + name(labels.get(c)) + ", row " + name(labels.get(r))
+                + " (press left " + press + ")", Arrays.asList(labels.get(c), labels.get(r)), sel);
+        Set<Residue> outside = new LinkedHashSet<>(sel);
+        outside.removeAll(set);
+        if (!outside.isEmpty()) {
+            wrong.add("selected outside the set: " + names(outside));
+        }
+        drawFiltered(f);
+        same(wrong, "the filtered view's labels after the click", set, f.plot.getFilteredResiduesFiltered(f.s));
+        same(wrong, "rows and columns highlighted", sel, filteredHighlight(f));
+        verdict(test, wrong);
+    }
+
+    /**
      * I4: with the filter on, a second active selection (as the sequence view makes once the first is switched off and
      * on again) holding residues inside and outside the set: the inside ones are highlighted at their place, the
      * outside ones nothing.
@@ -652,6 +677,12 @@ public class CorrelationLinkedSelectionTest {
         s.addAll(axis.subList(150, 154));
         s.add(axis.get(200));
         return s;
+    }
+
+    @Test
+    public void a01_outpFullClick() throws Exception {
+        Fx f = outp();
+        fullClick("outp full click (no motion)", f, 177, 66, 0);
     }
 
     @Test
@@ -719,6 +750,13 @@ public class CorrelationLinkedSelectionTest {
     }
 
     @Test
+    public void b01_bl8FullClick() throws Exception {
+        Fx f = bl8();
+        List<Residue> axis = fullAxis(f);
+        fullClick("1bl8 full click (no motion)", f, positions(axis, "C").get(0), positions(axis, "B").get(53), 0);
+    }
+
+    @Test
     public void b02_bl8FullClickTremor() throws Exception {
         Fx f = bl8();
         List<Residue> axis = fullAxis(f);
@@ -776,6 +814,14 @@ public class CorrelationLinkedSelectionTest {
             chosen.add(axis.get(p.get(p.size() - 1)));
         }
         fullSequence("1bl8 full sequence view, chain ends", f, chosen);
+    }
+
+    /** R48: one filtered cell clicked, column in chain B and row in chain C of the set. */
+    @Test
+    public void b09_bl8FilteredClick() throws Exception {
+        Fx f = bl8();
+        List<Residue> set = bl8Set(fullAxis(f));
+        filteredClick("1bl8 filtered click (no motion)", f, set, 3, 7);
     }
 
     /** The 3D view's way (Selector.selectElements): select on each active selection, then updateSelection. */
@@ -846,6 +892,37 @@ public class CorrelationLinkedSelectionTest {
         List<Residue> axis = fullAxis(f);
         int n = axis.size();
         fullDrag("outp full drag on the last cell", f, n - 1, n - 1, n - 1, n - 1);
+    }
+
+    /**
+     * R48: a click (Ctrl, no motion) outside the data area, on the column axis or on the legend's colour bar, selects
+     * nothing, with no selection standing and with one standing, which it leaves as it was.
+     */
+    @Test
+    public void a12_outpClickOutsideDataArea() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        Rectangle2D da = f.plot.getDataArea();
+        int xAxisY = (int) ((Double) field(f.plot, "lastXAxisY")).doubleValue();
+        List<Point2D> outsidePoints = Arrays.asList(new Point2D.Double(da.getCenterX(), xAxisY),
+                new Point2D.Double(da.getMaxX() + 20, da.getCenterY()));
+        SelectionController sc = SelectionController.getDefault();
+        List<String> wrong = new ArrayList<>();
+        for (Point2D p : outsidePoints) {
+            gesture(f, p, p, 0);
+            same(wrong, "selected after a click at " + p + " with no selection standing",
+                    Collections.<Residue>emptyList(), selected(f));
+            if (!sc.getSelections().isEmpty()) {
+                wrong.add("selections left after a click at " + p + ": " + sc.getSelections().size());
+            }
+        }
+        List<Residue> standing = span(axis, 20, 23);
+        sequenceSelect(standing);
+        for (Point2D p : outsidePoints) {
+            gesture(f, p, p, 0);
+            same(wrong, "the standing selection after a click at " + p, standing, selected(f));
+        }
+        verdict("outp click outside the data area", wrong);
     }
 
     // ------------------------------------------------------------------ 1BL8, chain C alone and chains B and D, fresh

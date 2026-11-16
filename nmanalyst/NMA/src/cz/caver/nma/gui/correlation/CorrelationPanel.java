@@ -277,6 +277,13 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
                 plot.setSelectionShapeQuietly(null);
             }
 
+            // A click without motion selects its cell's two residues, inside the data area only
+            if (dragCounter == 0 && getChart() != null && getChart().getPlot() instanceof CorrelationPlot
+                    && ((CorrelationPlot) getChart().getPlot()).getDataArea().contains(event.getPoint())) {
+                this.selectionEndPoint = event.getPoint();
+                processSelectionInRealTime(event);
+            }
+
             // If the selection is empty after release, remove it
             if (globalSelection != null && globalSelection.isEmpty()) {
                 selectionController.removeSelection(globalSelection);
