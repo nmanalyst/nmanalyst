@@ -13348,6 +13348,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param success Whether the operation was successful
      */
     private void showFilterActivationFeedback(Structure structure, String message, boolean success) {
+        // The filter's state is published just before this (on the EDT): the correlation window's buttons follow it
+        getSpecificListeners(CorrelationTopComponent.class).forEach(window -> window.setGUIEnabled(true));
+
         // Find NMATopComponent to display feedback
         NMATopComponent topComponent = null;
         for (TopComponent tc : TopComponent.getRegistry().getOpened()) {

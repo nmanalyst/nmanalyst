@@ -10,6 +10,7 @@ import cz.caver.nma.gui.correlation.CorrelationDataItem;
 import cz.caver.nma.gui.correlation.CorrelationDataset;
 import cz.caver.nma.gui.correlation.CorrelationPanel;
 import cz.caver.nma.gui.correlation.CorrelationPlot;
+import cz.caver.nma.gui.correlation.CorrelationTopComponent;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.properties.QuantitativeProperty_OLD;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JButton;
 import javax.swing.SwingUtilities;
 import org.jfree.data.Range;
 import org.junit.AfterClass;
@@ -977,5 +979,187 @@ public class CorrelationLinkedSelectionTest {
         List<Integer> d = positions(axis, "D");
         List<Integer> b = positions(axis, "B");
         fullDrag("1bl8 chains B and D (fresh) full drag", bl8bd, d.get(10), b.get(20), d.get(12), b.get(22));
+    }
+
+    // ------------------------------------------------------------------ the correlation window's Reset button
+
+    /** The correlation window, made as the application makes it, its queued updates run. */
+    private static CorrelationTopComponent openWindow() throws Exception {
+        AtomicReference<CorrelationTopComponent> w = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> w.set(new CorrelationTopComponent()));
+        drainEdt();
+        return w.get();
+    }
+
+    /** Takes the window's listeners off the controllers (closing it does not), so no later test meets it. */
+    @SuppressWarnings("unchecked")
+    private static void closeWindow(CorrelationTopComponent w) throws Exception {
+        com.caversoft.structure.controller.StructureController st = org.openide.util.Lookup.getDefault()
+                .lookup(com.caversoft.structure.controller.StructureController.class);
+        SelectionController sc = SelectionController.getDefault();
+        SwingUtilities.invokeAndWait(() -> {
+            st.removeStructureListener(w);
+            st.removeStructureActivityListener(w);
+            NetworkFixture.nma.removeListener(w);
+            sc.removeSelectionListener(w);
+            sc.removeSelectionActivityListener(w);
+            NetworkFixture.nma.setMatrixSelectionFilterJButtonState(false);
+        });
+        Field ml = com.caversoft.structure.controller.StructureController.class.getDeclaredField("structureModificationListeners");
+        ml.setAccessible(true);
+        ((List<Object>) ml.get(st)).remove(w);
+    }
+
+    private static void drainEdt() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            SwingUtilities.invokeAndWait(() -> {
+            });
+        }
+    }
+
+    private static JButton button(CorrelationTopComponent w, String name) throws Exception {
+        return (JButton) field(w, name);
+    }
+
+    private static boolean filtered(Fx f) {
+        return Boolean.TRUE.equals(NetworkFixture.nma.getIsCorrelationMatrixFilteredMapByStruct().get(f.s));
+    }
+
+    /** Waits until the filter's state is the one named and every queued update has run (60 s at most). */
+    private static void waitFiltered(Fx f, boolean on) throws Exception {
+        long end = System.currentTimeMillis() + 60_000;
+        while (filtered(f) != on && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+        }
+        ChartStopTest.waitForCharts();
+        drainEdt();
+    }
+
+    /** One active selection holding the set, then the window's filter button pressed, as a user does. */
+    private static void filterByButton(Fx f, CorrelationTopComponent w, Collection<Residue> set, List<String> wrong) throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection selection = new GlobalSelection(sc.generateSelectionId(), "link set " + f.tag);
+        for (Residue x : set) {
+            selection.select(x);
+        }
+        SwingUtilities.invokeAndWait(() -> sc.addSelection(selection.getName(), selection, true));
+        drainEdt();
+        JButton filterButton = button(w, "matrixSelectionFilterJButton");
+        if (!filterButton.isEnabled()) {
+            wrong.add("the filter button is greyed with the set's selection active");
+            return;
+        }
+        SwingUtilities.invokeAndWait(filterButton::doClick);
+        waitFiltered(f, true);
+        if (!filtered(f)) {
+            wrong.add("the filtered view does not show after the filter button");
+        }
+    }
+
+    /**
+     * Whether the Reset button is enabled while the filtered view shows, and whether pressing it brings the full view
+     * back (every item shown, the filter off, the button greyed again).
+     */
+    private static void resetFollows(Fx f, CorrelationTopComponent w, String after, List<String> wrong) throws Exception {
+        JButton reset = button(w, "resetJButton");
+        if (!filtered(f)) {
+            wrong.add("after " + after + ": the filtered view does not show");
+            return;
+        }
+        if (!reset.isEnabled()) {
+            wrong.add("after " + after + ": the Reset button is greyed while the filtered view shows");
+            return;
+        }
+        SwingUtilities.invokeAndWait(reset::doClick);
+        waitFiltered(f, false);
+        int hidden = 0;
+        for (CorrelationDataItem item : f.dataset.getDataItems()) {
+            if (!item.isVisible()) {
+                hidden++;
+            }
+        }
+        if (filtered(f) || hidden > 0) {
+            wrong.add("after " + after + " and Reset: the full view is not back (filtered " + filtered(f) + ", "
+                    + hidden + " items hidden)");
+        }
+        if (reset.isEnabled()) {
+            wrong.add("after " + after + " and Reset: the Reset button stays enabled with the full view");
+        }
+    }
+
+    /** The filter made by the window's button. */
+    @Test
+    public void e01_outpResetAfterFilter() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = openWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, set, wrong);
+            resetFollows(f, w, "the filter made", wrong);
+        } finally {
+            closeWindow(w);
+        }
+        verdict("outp Reset after the filter made", wrong);
+    }
+
+    /** A click and a drag inside the filtered view. */
+    @Test
+    public void e02_outpResetAfterFilteredClickAndDrag() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = openWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, set, wrong);
+            drawFiltered(f);
+            int n = set.size();
+            gesture(f, cell(f, n, 1, 5), cell(f, n, 1, 5), 0);
+            gesture(f, cell(f, n, 1, 5), cell(f, n, 2, 6), 3);
+            drainEdt();
+            resetFollows(f, w, "a click and a drag inside the filtered view", wrong);
+        } finally {
+            closeWindow(w);
+        }
+        verdict("outp Reset after a click and a drag in the filtered view", wrong);
+    }
+
+    /** A residue clicked in the sequence view (added to the set's selection). */
+    @Test
+    public void e03_outpResetAfterSequenceClick() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        CorrelationTopComponent w = openWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, outpSet(axis), wrong);
+            sequenceSelect(Collections.singletonList(axis.get(100)));
+            drainEdt();
+            resetFollows(f, w, "a residue clicked in the sequence view", wrong);
+        } finally {
+            closeWindow(w);
+        }
+        verdict("outp Reset after a residue clicked in the sequence view", wrong);
+    }
+
+    /** A second selection made active while the filter is on. */
+    @Test
+    public void e04_outpResetAfterSelectionMadeActive() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        CorrelationTopComponent w = openWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, outpSet(axis), wrong);
+            SelectionController sc = SelectionController.getDefault();
+            GlobalSelection second = new GlobalSelection(sc.generateSelectionId(), "link second " + f.tag);
+            second.select(axis.get(61));
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(second.getName(), second, true));
+            drainEdt();
+            resetFollows(f, w, "a second selection made active", wrong);
+        } finally {
+            closeWindow(w);
+        }
+        verdict("outp Reset after a selection made active", wrong);
     }
 }
