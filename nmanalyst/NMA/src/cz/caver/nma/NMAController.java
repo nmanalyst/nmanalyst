@@ -41577,6 +41577,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // MODIFICATION: Create a promise that ensures all structures are loaded first
         Promise<Void> structuresReadyPromise = ensureAllStructuresLoaded(storableData, context);
 
+        // The SNMV and CNMV restores below run at once and are each structure's first callers of its chains' lists of
+        // C-alphas, filled at the first call without a lock: they are filled here first, on this one thread
+        java.util.stream.Stream.concat(storableData.nmaCharts.keySet().stream(), storableData.combineNmaCharts.keySet().stream())
+                .map(stored -> context.getObject(stored, Structure.class)).filter(Objects::nonNull).distinct()
+                .forEach(Structure::getCAlphaAtoms);
+
         // Process NMA charts
         for (Map.Entry<StorableStructure, StorableNMAChart> entry : storableData.nmaCharts.entrySet()) {
             Structure structure = context.getObject(entry.getKey(), Structure.class);
