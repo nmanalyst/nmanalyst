@@ -12,6 +12,7 @@ import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.structure.dynamics.DynamicsListener;
 import cz.caver.nma.StubWindowManager;
+import cz.caver.nma.gui.correlation.CorrelationTopComponent;
 import cz.caver.workspace.impl.WorkspaceControllerImpl;
 import java.awt.Dialog;
 import java.io.File;
@@ -166,17 +167,37 @@ final class RoundTrip {
         // the loader is the workspace's member for structures, as its registration makes it in the application
         workspace.addWorkspaceListener(loader);
         workspace.addWorkspaceDataListener(loader);
+        Field listening = cz.caver.controller.selection.SelectionController.class.getDeclaredField("selectionListeners");
+        listening.setAccessible(true);
+        selectionListeners = (List<?>) listening.get(cz.caver.controller.selection.SelectionController.getDefault());
+        atInstall = leaks();
         isolate();
         // the lookup must not reach the JVM's own temp folder (it holds other programs' files, some protected)
         systemTemp = System.getProperty("java.io.tmpdir");
         System.setProperty("java.io.tmpdir", folder("tmp").getAbsolutePath());
     }
 
-    /** Puts the JVM's own temp folder back. */
+    /** Puts the JVM's own temp folder back; fails the class that leaves more of {@link #LEAKS} than its install found. */
     static void uninstall() {
         if (systemTemp != null) {
             System.setProperty("java.io.tmpdir", systemTemp);
         }
+        int[] now = leaks();
+        String more = java.util.stream.IntStream.range(0, atInstall == null ? 0 : LEAKS.length).filter(i -> now[i] > atInstall[i])
+                .mapToObj(i -> " " + LEAKS[i] + " " + atInstall[i] + " -> " + now[i] + ";").collect(java.util.stream.Collectors.joining());
+        assertTrue(Arrays.stream(new Throwable().getStackTrace()).map(StackTraceElement::getClassName).filter(c -> c.endsWith("Test"))
+                .findFirst().orElse("a class") + " ends with more than it began with:" + more, more.isEmpty());
+    }
+
+    private static final String[] LEAKS = {"tunnel sets", "active selections", "loaded structures", "correlation windows"};
+    private static int[] atInstall;
+    private static List<?> selectionListeners; // a correlation window listens here and to the structure and NMA controllers
+    private static int[] leaks() {
+        java.util.Set<Object> windows = new java.util.HashSet<>(structures.getSpecificListeners(CorrelationTopComponent.class));
+        selectionListeners.stream().filter(CorrelationTopComponent.class::isInstance).forEach(windows::add);
+        windows.addAll(NetworkFixture.nma == null ? java.util.Collections.emptySet() : NetworkFixture.nma.getSpecificListeners(CorrelationTopComponent.class));
+        return new int[]{Lookup.getDefault().lookup(com.caversoft.tunnel.controller.TunnelController.class).getTunnelResults().size(),
+            cz.caver.controller.selection.SelectionController.getDefault().getActiveSelections().size(), structures.getStructures().size(), windows.size()};
     }
 
     /**
