@@ -15761,6 +15761,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private class ChartCacheManager {
 
         private final MemoryMonitor memoryMonitor;
+        private boolean memoryLowSaid; // the low-memory line was written and the heap has not read under the mark since
         private final long maxCacheSize;
 
         // ============ SNMV cache ============
@@ -15894,9 +15895,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Check memory
-            if (memoryMonitor.isMemoryLow()) {
-                pruneCaches();
-            }
+            sayIfMemoryLow();
 
             snmvDatasets.put(key, dataset);
             cacheGenerations.put(key, currentGeneration);
@@ -15978,9 +15977,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Check memory
-            if (memoryMonitor.isMemoryLow()) {
-                pruneCaches();
-            }
+            sayIfMemoryLow();
 
             cnmvDatasets.put(key, dataset);
             cacheGenerations.put(key, currentGeneration);
@@ -16141,31 +16138,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         /**
-         * Prune caches when memory is low.
+         * Over the mark at a put, no chart is removed: the user is told once, and again after the heap reads under it.
          */
-        private void pruneCaches() {
-            int totalSize = snmvDatasets.size() + cnmvDatasets.size();
-            if (totalSize <= 2) {
-                return;
+        private synchronized void sayIfMemoryLow() {
+            boolean low = memoryMonitor.isMemoryLow();
+            if (low && !memoryLowSaid) {
+                long max = java.lang.management.ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getMax() >> 20;
+                String line = "Memory is low (" + Math.round(memoryMonitor.getCurrentMemoryUsage() * max) + " of " + max
+                        + " MB in use). No chart was removed. Save the workspace and restart NMAnalyst to free memory.";
+                LOG_NMA.warn(line);
+                StatusDisplayer.getDefault().setStatusText(line);
             }
-
-            int removeCount = totalSize / 2;
-            LOG_NMA.info("ChartCacheManager: Pruning " + removeCount + " entries due to low memory");
-
-            // Prefer removing older entries (lower generations)
-            List<Map.Entry<TunnelChartResult, Long>> sortedEntries = new ArrayList<>(cacheGenerations.entrySet());
-            sortedEntries.sort(Comparator.comparingLong(Map.Entry::getValue));
-
-            for (int i = 0; i < removeCount && i < sortedEntries.size(); i++) {
-                TunnelChartResult key = sortedEntries.get(i).getKey();
-                snmvDatasets.remove(key);
-                cnmvDatasets.remove(key);
-                cacheGenerations.remove(key);
-            cacheSequenceNumbers.remove(key);
-                cacheSequenceNumbers.remove(key);
-            }
-
-            System.gc();
+            memoryLowSaid = low;
         }
 
         // -------------------------------------------------------------------------
