@@ -43,6 +43,13 @@ public class RestoresFindCAlphasFilledTest {
 
     @AfterClass
     public static void uninstall() throws Exception {
+        for (Structure x : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(x);
+        }
+        // the tunnel set the reopen restored leaves the tunnel controller, as a later class's save would keep it
+        TunnelSetsSharingCaverIdTest.forgetTheTunnels();
+        Lookup.getDefault().lookup(TunnelController.class).clearActiveTunnels();
+        RoundTrip.clearSession();
         TunnelSetsSharingCaverIdTest.uninstall();
     }
 
