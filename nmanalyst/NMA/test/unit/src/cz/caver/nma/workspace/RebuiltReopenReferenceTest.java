@@ -40,7 +40,10 @@ import static org.junit.Assert.assertTrue;
  * before any trajectory; its 17 snapshots equal the oracle's; its SNMV chart's values equal the oracle's. Both within
  * TOLERANCE: the reopened modes are read back from the workspace's text file, written with 6 decimals, so the reopened
  * frames differ from the oracle's by about 1e-5 A at most, while a sweep from a wrong reference (snapshot 0, the -A end
- * of mode 7) moves spheres by tenths of an angstrom. Lines start with "Q1REF|".
+ * of mode 7) moves spheres by tenths of an angstrom. Three more cases read, after the reopen with its frames rebuilt and
+ * before any trajectory, the other readers of that reference instead of the SNMV chart: the active tunnel's CNMV chart,
+ * the gate-opening ranking's table and the lining residues (the combination of modes 7 to 12 chosen just before, in both runs); each
+ * equal to the oracle's, numbers within TOLERANCE for the same reason. Lines start with "Q1REF|".
  */
 public class RebuiltReopenReferenceTest {
 
@@ -76,6 +79,7 @@ public class RebuiltReopenReferenceTest {
         String own;
         Map<Integer, String> frames;
         List<double[]> snmv;
+        List<String> read;
     }
 
     @Test
@@ -108,6 +112,133 @@ public class RebuiltReopenReferenceTest {
     @Test
     public void theActiveTunnel_chartBeforeAnyTrajectory_framesSaved() throws Exception {
         compare(false, null, false);
+    }
+
+    /** The active tunnel's CNMV chart, computed at once after a reopen whose frames are rebuilt. */
+    @Test
+    public void theActiveTunnel_cnmvChartBeforeAnyTrajectory() throws Exception {
+        compareReader("cnmv");
+    }
+
+    /** The gate-opening ranking's table, computed at once after a reopen whose frames are rebuilt. */
+    @Test
+    public void theActiveTunnel_gateRankingBeforeAnyTrajectory() throws Exception {
+        compareReader("ranking");
+    }
+
+    /** The active tunnel's lining residues, selected at once after a reopen whose frames are rebuilt. */
+    @Test
+    public void theActiveTunnel_liningResiduesBeforeAnyTrajectory() throws Exception {
+        compareReader("lining");
+    }
+
+    /** One reader of the reference after a rebuilt reopen and no trajectory, against the same steps without them. */
+    void compareReader(String reader) throws Exception {
+        String tag = "q1-active-none-" + reader;
+        Outcome oracle = steps(tag, false, null, false, true, reader);
+        clean();
+        Outcome got = steps(tag, false, null, true, true, reader);
+        double most = 0;
+        String first = null;
+        for (int i = 0; i < Math.max(oracle.read.size(), got.read.size()); i++) {
+            String a = i < oracle.read.size() ? oracle.read.get(i) : "none";
+            String b = i < got.read.size() ? got.read.get(i) : "none";
+            double d = apart(a, b);
+            most = Math.max(most, d);
+            if (d > TOLERANCE && first == null) {
+                first = "row " + i + ": oracle " + a + " | reopened " + b;
+            }
+        }
+        line(tag + "|" + reader + " rows oracle " + oracle.read.size() + ", reopened " + got.read.size()
+                + ", largest difference " + fmt(most) + (first == null ? "" : "; first beyond " + TOLERANCE + ": " + first));
+        assertTrue(tag + ": oracle has rows", !oracle.read.isEmpty());
+        assertEquals(tag + ": rows", oracle.read.size(), got.read.size());
+        assertTrue(tag + ": within " + TOLERANCE + " of the oracle's, largest " + fmt(most) + (first == null ? "" : "; " + first),
+                most <= TOLERANCE);
+    }
+
+    /** Two rows' largest numeric difference; infinite when a word differs or the rows' shapes differ. */
+    static double apart(String a, String b) {
+        String[] x = a.split(" ");
+        String[] y = b.split(" ");
+        if (x.length != y.length) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double most = 0;
+        for (int i = 0; i < x.length; i++) {
+            if (x[i].equals(y[i])) {
+                continue;
+            }
+            try {
+                most = Math.max(most, Math.abs(Double.parseDouble(x[i]) - Double.parseDouble(y[i])));
+            } catch (NumberFormatException word) {
+                return Double.POSITIVE_INFINITY;
+            }
+        }
+        return most;
+    }
+
+    /** The reader's result as rows of words and numbers (6 decimals). */
+    @SuppressWarnings("unchecked")
+    static List<String> read(String reader, Structure s, NMAResult result, Tunnel t) throws Exception {
+        List<String> rows = new ArrayList<>();
+        int from = RoundTrip.log.lines.size();
+        if (!"lining".equals(reader)) {
+            // the mode 7 trajectory made mode 7 the active mode: the combination is chosen now, as a user would
+            nma.addModeInActiveCombinationOrCreate(s, TunnelSetsSharingCaverIdTest.six(result));
+        }
+        if ("cnmv".equals(reader)) {
+            nma.setCnmvChartAmplitude(ChartStopTest.CNMV_AMPLITUDE);
+            nma.setModeSliderValue(ChartStopTest.MODE_RANGE);
+            nma.testModeExploration(s, true);
+            ChartStopTest.settle(nma.computeCompositionChart_2(result, t));
+            Field f = NMAController.class.getDeclaredField("chartCacheManager");
+            f.setAccessible(true);
+            Object cache = f.get(nma);
+            java.lang.reflect.Method map = cache.getClass().getMethod("getCnmvDatasetsMap");
+            map.setAccessible(true);
+            for (Map.Entry<TunnelChartResult, NMADataset> e : ((Map<TunnelChartResult, NMADataset>) map.invoke(cache)).entrySet()) {
+                for (Object o : e.getKey().getTunnel() == t ? e.getValue().getDataItems() : new ArrayList<>()) {
+                    NMADataItem item = (NMADataItem) o;
+                    rows.add(item.getSphereId(s) + " " + fmt(item.getRmsd()) + " " + fmt(item.getSphereOverlap()) + " "
+                            + fmt(item.getSphereRadius()) + " " + fmt(item.getSphereRadiusChange()) + " " + fmt(item.getSphereFluctuation()));
+                }
+            }
+        } else if ("ranking".equals(reader)) {
+            nma.setGateScanTableByStruct(s, null);
+            Class<?> batch = Class.forName("cz.caver.nma.batch.SignScanBatch");
+            java.lang.reflect.Constructor<?> newRun = Class.forName("cz.caver.nma.batch.SignScanBatch$RankingRun").getDeclaredConstructor();
+            newRun.setAccessible(true);
+            LocaleWritersTest.declared(batch, "computeGateRanking").invoke(null, nma, s, t, nma.getActiveCombinationByStruct(s),
+                    null, newRun.newInstance());
+            cz.caver.nma.GateScanTable table = nma.getGateScanTableByStruct(s);
+            for (cz.caver.nma.StorableGateScanRow r : table == null ? new ArrayList<cz.caver.nma.StorableGateScanRow>() : table.getRows()) {
+                rows.add(r.key + " " + num(r.peakCoeff) + " " + num(r.gateRadius) + " " + num(r.openingPct) + " " + r.constraintAtom
+                        + " " + r.inLining + " " + r.windowEdge + " " + r.cleanInWindow + " " + r.run);
+            }
+        } else {
+            // selectActiveTunnelLiningResidues's own computation (NMAController 11507): its selection that follows needs
+            // the renderer, which a test JVM has not, so the residues are read as it reads them, with its reference
+            nma.testModeExploration(s, false);
+            Tunnel explored = nma.getOrCreateModeExploration(s, false).getTunnel();
+            for (com.caversoft.structure.primary.Residue r : new cz.caver.asymmetric.search.LiningResidues().getResidues(t.getStructure(),
+                    t, nma.getActiveInitialTunnelSnapshotIdByTunnel(explored))) {
+                rows.add(r.getChain().getIdentifier() + ":" + r.getSequenceNumber());
+            }
+            java.util.Collections.sort(rows);
+            line(reader + "|the explored tunnel is the active one: " + (explored == t) + ", reference "
+                    + nma.getActiveInitialTunnelSnapshotIdByTunnel(explored));
+        }
+        for (String l : new ArrayList<>(RoundTrip.log.lines.subList(from, RoundTrip.log.lines.size()))) {
+            if (l.startsWith("WARN") || l.startsWith("ERROR") || l.startsWith("FATAL")) {
+                line(reader + "|log|" + l);
+            }
+        }
+        return rows;
+    }
+
+    static String num(Double d) {
+        return d == null ? "null" : fmt(d);
     }
 
     /** mode: the trajectory computed after the tunnel is made active (null: none); rebuilt: the save keeps no frames. */
@@ -156,6 +287,11 @@ public class RebuiltReopenReferenceTest {
     }
 
     Outcome steps(String tag, boolean sweptByAll, Integer mode, boolean reopen, boolean rebuilt) throws Exception {
+        return steps(tag, sweptByAll, mode, reopen, rebuilt, null);
+    }
+
+    /** reader: null for the frames and the SNMV chart, or the one reader read in their place (see read). */
+    Outcome steps(String tag, boolean sweptByAll, Integer mode, boolean reopen, boolean rebuilt, String reader) throws Exception {
         String path = tag + (reopen ? "|reopened" : "|oracle");
         NMAResult[] r = new NMAResult[1];
         Structure s = OtherTunnelsTableTest.prepared(r);
@@ -212,6 +348,11 @@ public class RebuiltReopenReferenceTest {
         line(path + "|made active: reference " + nma.getActiveInitialTunnelSnapshotIdByTunnelOptional(t));
         if (mode != null) {
             OtherTunnelsTableTest.trajectory(at, result, mode);
+        }
+        if (reader != null) {
+            out.read = read(reader, at, result, t);
+            line(path + "|" + reader + " rows " + out.read.size() + (out.read.isEmpty() ? "" : ", first " + out.read.get(0)));
+            return out;
         }
         out.frames = OtherTunnelsTableTest.frames(t);
         line(path + "|after " + (mode == null ? "no trajectory" : "mode " + mode) + ": frames " + at.getSnapshotCount() + ", " + t.getName() + " ids "
