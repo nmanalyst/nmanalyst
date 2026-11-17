@@ -51,7 +51,9 @@ public class ColourRestoreLockTest {
     }
 
     @AfterClass
-    public static void putTheTempFolderBack() {
+    public static void putTheTempFolderBack() throws Exception {
+        // the structure the test opened (outpd2) leaves the session; the class began with none loaded
+        RoundTrip.clearSession();
         RoundTrip.uninstall();
     }
 

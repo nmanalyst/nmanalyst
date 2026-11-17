@@ -82,8 +82,10 @@ public class FailedNormalModeLoadTest {
     }
 
     @AfterClass
-    public static void putBack() {
+    public static void putBack() throws Exception {
         Logger.getLogger(NMAController.class.getName()).removeHandler(COUNT_TASK_FAILURES);
+        // the two structures the tests opened (outpd1a, outpd1b) leave the session; the class began with none loaded
+        RoundTrip.clearSession();
         RoundTrip.uninstall();
     }
 
