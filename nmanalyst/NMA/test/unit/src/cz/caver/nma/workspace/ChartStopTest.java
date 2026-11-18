@@ -2030,6 +2030,8 @@ public class ChartStopTest {
                 RoundTrip.structures.removeStructureListener(window[0]);
                 RoundTrip.structures.removeStructureActivityListener(window[0]);
                 NetworkFixture.nma.removeListener(window[0]);
+                cz.caver.controller.selection.SelectionController.getDefault().removeSelectionListener(window[0]);
+                cz.caver.controller.selection.SelectionController.getDefault().removeSelectionActivityListener(window[0]);
             }
             NetworkFixture.nma.removeListener(g.plot);
         }
