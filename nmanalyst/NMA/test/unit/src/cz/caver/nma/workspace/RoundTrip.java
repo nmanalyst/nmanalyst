@@ -247,6 +247,18 @@ final class RoundTrip {
         return sb.toString();
     }
 
+    /** Until the open's re-apply of its stored alignment ends (its end line past endsBefore; none if negative), or fails. */
+    static void awaitAlignmentReapplied(int endsBefore) throws Exception {
+        for (long end = System.currentTimeMillis() + 120_000; endsBefore >= 0 && alignmentEnds() <= endsBefore; Thread.sleep(20)) {
+            assertTrue("the stored alignment's re-apply did not end within two minutes of the open", System.currentTimeMillis() < end);
+        }
+    }
+
+    /** The end lines so far of a load's re-apply of a stored alignment: applied (or found not one to one), or failed. */
+    static int alignmentEnds() {
+        return (linesWith("alignment loaded and applied successfully") + linesWith("Failed to load and apply structural")).split("\n", -1).length - 1;
+    }
+
     /** A folder of the test's home, made. */
     static File folder(String relative) {
         File f = new File(home, relative);

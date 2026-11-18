@@ -3058,6 +3058,8 @@ public class ChartStopTest {
         check("r17 " + tag + ": " + endedExpected + " line(s) of an ended alignment (" + ended + ")", ended == endedExpected);
         row.append(" | ended lines ").append(ended);
         File cws = new File(RoundTrip.folder("apply123_t57/" + tag), tag + ".cws");
+        // a save that stores an alignment: its reopen is read after the re-apply's end
+        int reapplied = NetworkFixture.nma.getMustangWrapperMapByStructList() != null ? RoundTrip.alignmentEnds() : -1;
         saveSession(cws);
         for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
             NetworkFixture.close(s);
@@ -3066,6 +3068,7 @@ public class ChartStopTest {
         int nmaLoaded = lines("(NMA load part) completed successfully", null);
         assertTrue(tag + ": reopened", loadAsTheApplication(cws, renderer()));
         awaitReopened(nmaLoaded, withModes);
+        RoundTrip.awaitAlignmentReapplied(reapplied);
         row.append(" || reopened:");
         for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
             opened.add(s);
@@ -3275,8 +3278,10 @@ public class ChartStopTest {
             int nmaLoaded = lines("(NMA load part) completed successfully", null);
             int why = lines("was not re-applied", null);
             int applied = lines("Applying reference-based alignment", null);
+            int reapplied = RoundTrip.alignmentEnds();
             assertTrue(tag + ": reopened", loadAsTheApplication(cws, renderer()));
             awaitReopened(nmaLoaded, withModes);
+            RoundTrip.awaitAlignmentReapplied(reapplied);
             StringBuilder row = new StringBuilder("r18 " + tag + ":");
             for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
                 opened.add(s);
