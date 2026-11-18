@@ -1362,7 +1362,16 @@ public class TunnelController extends AbstractActivityController<Tunnel> impleme
                 Structure structure = context.getObject(strs.getKey(), Structure.class);
                 if (structure == null) {
                     // structure may not have been loaded, missing sources or error
-                    log.info("Tunnels not loaded. Missing structure " + strs.getKey().name);
+                    if (strs.getKey() != null) {
+                        log.info("Tunnels not loaded. Missing structure " + strs.getKey().name);
+                    } else {
+                        // sets saved with no structure (closed before the save): not loaded, said once per set
+                        for (StorableTunnelResult lost : strs.getValue()) {
+                            String said = "Tunnel set " + lost.name + " was not loaded: its structure is not in the workspace file.";
+                            log.warn(said);
+                            org.openide.awt.StatusDisplayer.getDefault().setStatusText(said);
+                        }
+                    }
                     continue;
                 }
 

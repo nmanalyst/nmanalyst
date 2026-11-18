@@ -88,3 +88,5 @@ cz.caver.nma.workspace.OtherTunnelsTableTest	slow
 cz.caver.nma.workspace.RebuiltReopenReferenceTest	slow
 # slow: CorrelationLinkedSelectionTest, the correlation matrix's linked selection with the sequence and 3D views, outp and 1BL8, about 40 s.
 cz.caver.nma.workspace.CorrelationLinkedSelectionTest	slow
+# slow: ClosedStructureTunnelSetTest, a set left by a closed structure; its case d computes two outp structures' modes and charts and opens three workspaces, 64 s alone.
+cz.caver.nma.workspace.ClosedStructureTunnelSetTest	slow
