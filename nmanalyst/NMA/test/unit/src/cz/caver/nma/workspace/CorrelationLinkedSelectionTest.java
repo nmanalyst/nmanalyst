@@ -1382,6 +1382,54 @@ public class CorrelationLinkedSelectionTest {
         verdict("outp buttons when the window opens after the structure is made active", wrong);
     }
 
+    /** The correlations again, as prepare computes them, when a case lost them (the fixture then holds the new dataset). */
+    private static void correlationsBack(Fx f) throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        if (nma.hasCorrelationDataForCurrentNMA(f.s)) {
+            return;
+        }
+        ChartStopTest.settle(nma.computeCorrelations(Collections.singleton(f.s), null));
+        ChartStopTest.waitForCharts();
+        f.dataset = nma.getPrecomputedCorrelationDatasetByStruct(f.result.getNMAs(), f.s, f.chains);
+        nma.getDatasetCorrelationNMAResultMap().put(f.dataset, f.result);
+        nma.setDataset(NMADataType.CORRELATION, f.dataset);
+        f.plot.setDataset(f.dataset);
+    }
+
+    /** The filter made by the window's button, then the sticks pressed twice: every control after each, and the data kept. */
+    @Test
+    public void g05_outpButtonsAfterFilterThenSticksWindowShown() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        String diskBefore = cz.caver.nma.util.CorrelationPathCache.getCachedPath(f.s, f.chains);
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            expect(wrong, "g05 after the filter's press", ALL, buttons(w));
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            for (int press = 1; press <= 2; press++) {
+                SwingUtilities.invokeAndWait(sticks::doClick);
+                settlePress();
+                expect(wrong, "g05 after the sticks' press " + press + " (" + (sticks.isSelected() ? "on" : "off") + ")", ALL, buttons(w));
+            }
+            if (!NetworkFixture.nma.hasCorrelationDataForCurrentNMA(f.s)) {
+                wrong.add("after the sticks' presses: the structure's correlations are gone");
+            }
+            String diskAfter = cz.caver.nma.util.CorrelationPathCache.getCachedPath(f.s, f.chains);
+            System.out.println("LINKBUTTONS|g05 the disk cache's entry before " + diskBefore + ", after " + diskAfter);
+            if (diskBefore != null && !diskBefore.equals(diskAfter)) {
+                wrong.add("after the sticks' presses: the disk cache's entry changed from " + diskBefore + " to " + diskAfter);
+            }
+        } finally {
+            NetworkFixture.nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp buttons after the filter, then the sticks pressed twice, the window shown", wrong);
+    }
+
     /**
      * A second outp with its modes and no correlations, one selection of its residues, then the window's sticks button
      * pressed: the controls while the correlations are computed, and when the computation has ended.
@@ -1433,6 +1481,86 @@ public class CorrelationLinkedSelectionTest {
             hideWindow(w);
         }
         verdict("outp buttons while a correlation is computed by the sticks button", wrong);
+    }
+
+    /** The filter made by the window's button, then Reset pressed, then the sticks pressed twice: as with no filter. */
+    @Test
+    public void g07_outpButtonsAfterFilterResetThenSticksWindowShown() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            SwingUtilities.invokeAndWait(button(w, "resetJButton")::doClick);
+            waitFiltered(f, false);
+            settlePress();
+            expect(wrong, "g07 after Reset", ALL_BUT_RESET, buttons(w));
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            for (int press = 1; press <= 2; press++) {
+                SwingUtilities.invokeAndWait(sticks::doClick);
+                settlePress();
+                expect(wrong, "g07 after the sticks' press " + press + " (" + (sticks.isSelected() ? "on" : "off") + ")", ALL_BUT_RESET, buttons(w));
+            }
+            if (!NetworkFixture.nma.hasCorrelationDataForCurrentNMA(f.s)) {
+                wrong.add("after the sticks' presses: the structure's correlations are gone");
+            }
+        } finally {
+            NetworkFixture.nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp buttons after the filter, Reset, then the sticks pressed twice, the window shown", wrong);
+    }
+
+    /**
+     * A cached dataset damaged, with no filter applied: some rows hidden, so it fits neither the full view (407 rows) nor
+     * a filter (the flag is off). The sticks switched on by the window's button: it is still found and removed.
+     */
+    @Test
+    public void g08_outpADamagedDatasetIsStillRemovedBySticksOn() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        NMAController nma = NetworkFixture.nma;
+        nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        java.util.Set<Residue> hiddenRows = new java.util.HashSet<>(axis.subList(0, 10));
+        try {
+            for (CorrelationDataItem item : f.dataset.getDataItems()) {
+                if (hiddenRows.contains(item.getRowResidue().getResidue())) {
+                    item.setVisibility(false);
+                }
+            }
+            int rows = f.dataset.getRowKeys().size();
+            System.out.println("LINKBUTTONS|g08 the damaged dataset's rows " + rows + " of " + axis.size() + ", filtered " + filtered(f));
+            if (rows == axis.size() || filtered(f)) {
+                wrong.add("the dataset was not damaged as meant: rows " + rows + ", filtered " + filtered(f));
+            }
+            int from = RoundTrip.log.lines.size();
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            SwingUtilities.invokeAndWait(sticks::doClick);
+            settlePress();
+            int corruption = 0;
+            for (String l : new ArrayList<>(RoundTrip.log.lines.subList(from, RoundTrip.log.lines.size()))) {
+                corruption += l.contains("Cache corruption detected") ? 1 : 0;
+            }
+            boolean kept = nma.hasCorrelationDataForCurrentNMA(f.s);
+            System.out.println("LINKBUTTONS|g08 after the sticks' press (" + (sticks.isSelected() ? "on" : "off") + "): lines 'Cache corruption detected' "
+                    + corruption + ", correlations kept " + kept);
+            if (kept || corruption == 0) {
+                wrong.add("the damaged dataset was not removed: kept " + kept + ", corruption lines " + corruption);
+            }
+        } finally {
+            for (CorrelationDataItem item : f.dataset.getDataItems()) {
+                item.setVisibility(true);
+            }
+            nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp a damaged dataset is still removed when the sticks are switched on", wrong);
     }
 
     // ------------------------------------------------------------------ the filtered view's axis labels

@@ -42081,8 +42081,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // STEP 2: Validate cached dataset matches requested chains
         // ========================================================================
         try {
+            // a filtered dataset shows only the filter's residues: checked with the filter's state, as the lookup does
+            Boolean filtered = getIsCorrelationMatrixFilteredMapByStruct().get(structure);
             CorrelationDatasetValidator.validateDatasetMatchesChains(
-                    cachedDataset, chains, structure);
+                    cachedDataset, chains, structure, filtered != null && filtered);
             LOG_NMA.info("Cache validation passed for switch to chains: "
                     + ChainKeyHelper.getSortedChainKey(chains));
         } catch (IllegalStateException e) {
