@@ -257,6 +257,13 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         // currently active structure is set
     }
 
+    @Override
+    public void componentOpened() {
+        super.componentOpened();
+        // a closed window skips activeStructuresAdded: its controls are read again when it opens
+        updateButtonStates();
+    }
+
     // Clean up listeners when component is closed
     @Override
     public void componentClosed() {

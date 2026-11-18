@@ -1225,6 +1225,216 @@ public class CorrelationLinkedSelectionTest {
         verdict("outp Reset after a selection made active", wrong);
     }
 
+    // ------------------------------------------------------------------ the correlation window's buttons, the window shown
+
+    /** What the window's controls should read with correlations computed and one active selection (no filter). */
+    private static final String ALL_BUT_RESET = "sticks enabled, distance cutoff enabled, distance slider enabled, "
+            + "matrix selection filter enabled, reset greyed";
+    /** The same with the filtered view shown. */
+    private static final String ALL = "sticks enabled, distance cutoff enabled, distance slider enabled, "
+            + "matrix selection filter enabled, reset enabled";
+
+    /** The correlation window made as the application makes it, found by its id and open, as the window system has it. */
+    private static CorrelationTopComponent showWindow() throws Exception {
+        CorrelationTopComponent w = openWindow();
+        RoundTrip.WindowsOfATest.show(w, CorrelationTopComponent.UNIQUE_NAME);
+        drainEdt();
+        return w;
+    }
+
+    private static void hideWindow(CorrelationTopComponent w) throws Exception {
+        RoundTrip.WindowsOfATest.show(null, null);
+        closeWindow(w);
+    }
+
+    /** Every control of the window as a user sees it, enabled or greyed, read on the screen thread. */
+    private static String buttons(CorrelationTopComponent w) throws Exception {
+        AtomicReference<String> r = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                r.set("sticks " + on(field(w, "correlationSticksToggleButton"))
+                        + ", distance cutoff " + on(field(w, "distanceCutoffJButton"))
+                        + ", distance slider " + on(field(w, "distanceSelectionSlider"))
+                        + ", matrix selection filter " + on(field(w, "matrixSelectionFilterJButton"))
+                        + ", reset " + on(field(w, "resetJButton")));
+            } catch (Exception e) {
+                r.set("unreadable: " + e);
+            }
+        });
+        return r.get();
+    }
+
+    private static String on(Object control) {
+        return ((java.awt.Component) control).isEnabled() ? "enabled" : "greyed";
+    }
+
+    private static void expect(List<String> wrong, String when, String expected, String got) {
+        System.out.println("LINKBUTTONS|" + when + "|" + got);
+        if (!expected.equals(got)) {
+            wrong.add(when + ": " + got + " (expected: " + expected + ")");
+        }
+    }
+
+    /** Waits for what a press set going: the queued updates, a pool task's post (2 s), the charts, the queue again. */
+    private static void settlePress() throws Exception {
+        drainEdt();
+        Thread.sleep(2000);
+        ChartStopTest.waitForCharts();
+        drainEdt();
+    }
+
+    /** The filter made by the window's button on the shown window: then every control as the user sees it. */
+    @Test
+    public void g01_outpButtonsAfterFilterPressWindowShown() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            expect(wrong, "g01 after the filter's press", ALL, buttons(w));
+        } finally {
+            hideWindow(w);
+        }
+        verdict("outp buttons after the filter's press, the window shown", wrong);
+    }
+
+    /** One active selection, then the window's sticks button pressed twice (on, then off): every control after each. */
+    private static void sticksPressedTwice(String tag, boolean shownWindow) throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = shownWindow ? showWindow() : openWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            SelectionController sc = SelectionController.getDefault();
+            GlobalSelection selection = new GlobalSelection(sc.generateSelectionId(), "link sticks " + f.tag);
+            for (Residue x : set) {
+                selection.select(x);
+            }
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(selection.getName(), selection, true));
+            settlePress();
+            expect(wrong, tag + " before the sticks' press", ALL_BUT_RESET, buttons(w));
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            SwingUtilities.invokeAndWait(sticks::doClick);
+            settlePress();
+            expect(wrong, tag + " after the sticks' first press (" + (sticks.isSelected() ? "on" : "off") + ")", ALL_BUT_RESET, buttons(w));
+            SwingUtilities.invokeAndWait(sticks::doClick);
+            settlePress();
+            expect(wrong, tag + " after the sticks' second press (" + (sticks.isSelected() ? "on" : "off") + ")", ALL_BUT_RESET, buttons(w));
+        } finally {
+            NetworkFixture.nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            if (shownWindow) {
+                hideWindow(w);
+            } else {
+                closeWindow(w);
+            }
+        }
+        verdict("outp buttons after the sticks' presses, " + tag, wrong);
+    }
+
+    @Test
+    public void g02_outpButtonsAfterSticksPressWindowShown() throws Exception {
+        sticksPressedTwice("g02 the window shown", true);
+    }
+
+    @Test
+    public void g03_outpButtonsAfterSticksPressWindowNotShown() throws Exception {
+        sticksPressedTwice("g03 the window not shown", false);
+    }
+
+    /** One active selection, the structure made active again while the window is closed, then the window opened. */
+    @Test
+    public void g04_outpButtonsWhenTheWindowOpensAfterTheStructureIsMadeActive() throws Exception {
+        Fx f = outp();
+        List<Residue> set = outpSet(fullAxis(f));
+        CorrelationTopComponent w = openWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            SelectionController sc = SelectionController.getDefault();
+            GlobalSelection selection = new GlobalSelection(sc.generateSelectionId(), "link opened " + f.tag);
+            for (Residue x : set) {
+                selection.select(x);
+            }
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(selection.getName(), selection, true));
+            settlePress();
+            SwingUtilities.invokeAndWait(() -> {
+                RoundTrip.structures.clearActiveStructures();
+                RoundTrip.structures.setActiveStructure(f.s);
+            });
+            settlePress();
+            // the window opened as the window system opens a closed window: shown, then its componentOpened
+            RoundTrip.WindowsOfATest.show(w, CorrelationTopComponent.UNIQUE_NAME);
+            Method opened = org.openide.windows.TopComponent.class.getDeclaredMethod("componentOpened");
+            opened.setAccessible(true);
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    opened.invoke(w);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            settlePress();
+            expect(wrong, "g04 the window opened after the structure was made active", ALL_BUT_RESET, buttons(w));
+        } finally {
+            hideWindow(w);
+        }
+        verdict("outp buttons when the window opens after the structure is made active", wrong);
+    }
+
+    /**
+     * A second outp with its modes and no correlations, one selection of its residues, then the window's sticks button
+     * pressed: the controls while the correlations are computed, and when the computation has ended.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void g06_outpButtonsWhileACorrelationIsComputed() throws Exception {
+        outp();
+        NMAController nma = NetworkFixture.nma;
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "link_outp_computing");
+        OPENED.add(s);
+        NetworkFixture.modes(s);
+        nma.setTempComputedForChainListByStruct(s, NetworkFixture.chosenChains(s));
+        SelectionController sc = SelectionController.getDefault();
+        sc.structureAdded(new com.caversoft.structure.controller.StructureEvent(CorrelationLinkedSelectionTest.class, s));
+        Field rf = cz.caver.renderer.RenderManager.class.getDeclaredField("renderableStructures");
+        rf.setAccessible(true);
+        ((Map<Structure, cz.caver.renderer.renderable.RenderableStructure>) rf.get(org.openide.util.Lookup.getDefault()
+                .lookup(cz.caver.renderer.RenderManager.class))).put(s, new cz.caver.renderer.renderable.RenderableStructure(s));
+        SwingUtilities.invokeAndWait(() -> {
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(s);
+        });
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            GlobalSelection selection = new GlobalSelection(sc.generateSelectionId(), "link computing");
+            for (Residue x : new ArrayList<>(s.getChain("A").getResidues()).subList(20, 28)) {
+                selection.select(x);
+            }
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(selection.getName(), selection, true));
+            settlePress();
+            String none = "sticks enabled, distance cutoff greyed, distance slider greyed, matrix selection filter greyed, reset greyed";
+            expect(wrong, "g06 before the sticks' press (no correlation computed)", none, buttons(w));
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            SwingUtilities.invokeAndWait(sticks::doClick);
+            drainEdt();
+            boolean running = nma.isCorrelationComputationActive(s) || !nma.hasCorrelationDataForCurrentNMA(s);
+            expect(wrong, "g06 while the correlation is computed (running " + running + ")",
+                    "sticks greyed, distance cutoff greyed, distance slider greyed, matrix selection filter greyed, reset greyed", buttons(w));
+            long end = System.currentTimeMillis() + 180_000;
+            while ((nma.isCorrelationComputationActive(s) || !nma.hasCorrelationDataForCurrentNMA(s)) && System.currentTimeMillis() < end) {
+                Thread.sleep(50);
+            }
+            settlePress();
+            expect(wrong, "g06 after the computation ended", ALL_BUT_RESET, buttons(w));
+        } finally {
+            nma.setCorrelationToggleStateForAll(Collections.singleton(s), false);
+            hideWindow(w);
+        }
+        verdict("outp buttons while a correlation is computed by the sticks button", wrong);
+    }
+
     // ------------------------------------------------------------------ the filtered view's axis labels
 
     /**

@@ -110,6 +110,26 @@ final class RoundTrip {
         public java.awt.Frame getMainWindow() {
             return MAIN;
         }
+
+        /** A window a test shows: found by its id and open, as the window system has it (none unless a test sets it). */
+        private static volatile org.openide.windows.TopComponent shown;
+        private static volatile String shownId;
+
+        static void show(org.openide.windows.TopComponent window, String id) {
+            shown = window;
+            shownId = id;
+        }
+
+        @Override
+        public org.openide.windows.TopComponent findTopComponent(String tcID) {
+            org.openide.windows.TopComponent s = shown;
+            return s != null && tcID != null && tcID.equals(shownId) ? s : super.findTopComponent(tcID);
+        }
+
+        @Override
+        protected boolean topComponentIsOpened(org.openide.windows.TopComponent tc) {
+            return tc != null && tc == shown;
+        }
     }
 
     static CapturingLog log;
