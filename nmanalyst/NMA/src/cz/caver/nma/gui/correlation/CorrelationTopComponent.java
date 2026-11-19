@@ -899,17 +899,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     @Override
     public void activeSelectionsAdded(Collection<GlobalSelection> selections) {
         // Use invokeLater to ensure selection state is fully updated before checking
-        SwingUtilities.invokeLater(() -> {
-            Structure structure = nmaController.getSelectedStructure();
-
-            // Update button states first
-            updateButtonStates();
-
-            // If correlation matrix filtering is already active and we have exactly one selection, reapply it
-            if (structure != null && hasExactlyOneActiveSelection() && isFilteringActive(structure)) {
-                nmaController.filterCorrelationChart(structure);
-            }
-        });
+        // An activated selection never filters again: the filtered view keeps the set it was made from until Reset
+        SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
     @Override

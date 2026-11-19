@@ -1654,4 +1654,121 @@ public class CorrelationLinkedSelectionTest {
         labelsAre(wrong, "outp's set", expected, filteredLabels(f, set, wrong));
         verdict("outp filtered labels are numbers", wrong);
     }
+
+    // ------------------------------------------------------------------ the filter stays, one state (Pierre, 19 November)
+
+    /** The controls with the filter applied and no, or two, active selections: Reset enabled, the selection tools greyed. */
+    private static final String RESET_ONLY = "sticks enabled, distance cutoff greyed, distance slider greyed, "
+            + "matrix selection filter greyed, reset enabled";
+
+    /**
+     * What the window shows for the structure, from the state it is drawn from: whether the filter is applied, the
+     * filter's set, the rows of the dataset the window finds (as its buttons look it up) and whether that is still the
+     * structure's own dataset (none and a new one both mean the correlations were dropped or computed again).
+     */
+    private static String shown(Fx f) {
+        NMAController nma = NetworkFixture.nma;
+        Collection<Residue> set = nma.getFilteredResiduesCorrMatrixByStructMap().get(f.s);
+        CorrelationDataset ds = nma.getPrecomputedCorrelationDatasetByStruct(f.result.getNMAs(), f.s, f.chains);
+        return "filtered " + filtered(f) + ", set " + (set == null ? 0 : set.size()) + ", rows "
+                + (ds == null ? -1 : ds.getRowKeys().size()) + ", dataset kept " + (ds != null && ds == f.dataset);
+    }
+
+    private static void deactivateAll() throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        SwingUtilities.invokeAndWait(() -> {
+            for (GlobalSelection g : new ArrayList<>(sc.getActiveSelections())) {
+                sc.deactivateSelection(g);
+            }
+        });
+    }
+
+    /**
+     * P1 (K2, K4): the filter applied by the window's button, its selection switched off, a new selection made in the
+     * list (empty, as New... makes it) and active, then given residues, then a second one active: the filter stays,
+     * with the set it was made from, and Reset stays enabled with no, one and two active selections.
+     */
+    @Test
+    public void h01_outpFilterStaysWithANewSelection() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = outpSet(axis);
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        String kept = "filtered true, set " + set.size() + ", rows " + set.size() + ", dataset kept true";
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            expect(wrong, "h01 after the filter", kept, shown(f));
+            deactivateAll();
+            settlePress();
+            expect(wrong, "h01 no active selection", kept, shown(f));
+            expect(wrong, "h01 no active selection", RESET_ONLY, buttons(w));
+            SelectionController sc = SelectionController.getDefault();
+            GlobalSelection fresh = new GlobalSelection(sc.generateSelectionId(), "h01 new " + f.tag);
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(fresh.getName(), fresh, true));
+            settlePress();
+            expect(wrong, "h01 a new empty selection active", kept, shown(f));
+            expect(wrong, "h01 a new empty selection active", ALL, buttons(w));
+            SwingUtilities.invokeAndWait(() -> {
+                fresh.select(axis.get(100));
+                fresh.select(axis.get(101));
+                sc.updateSelection(fresh);
+            });
+            settlePress();
+            expect(wrong, "h01 the new selection given residues", kept, shown(f));
+            expect(wrong, "h01 the new selection given residues", ALL, buttons(w));
+            GlobalSelection second = new GlobalSelection(sc.generateSelectionId(), "h01 second " + f.tag);
+            second.select(axis.get(120));
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(second.getName(), second, true));
+            settlePress();
+            expect(wrong, "h01 two active selections", kept, shown(f));
+            expect(wrong, "h01 two active selections", RESET_ONLY, buttons(w));
+            resetFollows(f, w, "a new, an edited and a second selection", wrong);
+        } finally {
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp: the filter stays with a new, an edited and a second selection", wrong);
+    }
+
+    /**
+     * P4 (K1, K2, K3): filtered, a new selection with other residues made active, then the window's sticks pressed six
+     * times: the filter keeps its set, the structure keeps its own dataset (nothing computed again) and the controls
+     * stay as they were after each press.
+     */
+    @Test
+    public void h03_outpSticksSixTimesFilteredWithANewSelection() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = outpSet(axis);
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        String kept = "filtered true, set " + set.size() + ", rows " + set.size() + ", dataset kept true";
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            deactivateAll();
+            SelectionController sc = SelectionController.getDefault();
+            GlobalSelection other = new GlobalSelection(sc.generateSelectionId(), "h03 other " + f.tag);
+            for (int i = 100; i < 110; i++) {
+                other.select(axis.get(i));
+            }
+            SwingUtilities.invokeAndWait(() -> sc.addSelection(other.getName(), other, true));
+            settlePress();
+            expect(wrong, "h03 a new selection active", kept, shown(f));
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            for (int press = 1; press <= 6; press++) {
+                SwingUtilities.invokeAndWait(sticks::doClick);
+                settlePress();
+                expect(wrong, "h03 after the sticks' press " + press, kept, shown(f));
+                expect(wrong, "h03 after the sticks' press " + press, ALL, buttons(w));
+            }
+        } finally {
+            NetworkFixture.nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp: six presses of the sticks, filtered, with a new selection", wrong);
+    }
 }

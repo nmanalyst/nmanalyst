@@ -13283,7 +13283,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         if (!plan.applicable) {
-            getIsCorrelationMatrixFilteredMapByStruct().put(structure, false);
+            // a refused filter leaves the matrix as it is: an applied filter stays applied, with its own set
             showFilterActivationFeedback(structure, plan.feedback, false);
             return;
         }
@@ -18546,6 +18546,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             precomputedCorrelationDatasetByStruct.put(chartResult, correlationDataset);
             LOG_NMA.info("PRIMARY CACHE: Stored dataset with chart result " + chartResult.getInternalId());
         }
+        // new correlations replace the structure's matrix: its filter ends with the matrix it filtered
+        clearFilterStateForStructure(structure);
 
         // ============ Fill the SECOND store the save path reads ============
         //
