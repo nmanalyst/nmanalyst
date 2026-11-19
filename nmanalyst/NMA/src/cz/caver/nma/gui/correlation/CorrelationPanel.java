@@ -468,8 +468,12 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             LOG.info("Position: " + event.getPoint());
         }
 
-        // macOS: Control does not select, and a Control click (a right click there) opens no menu
+        // macOS: Control does not select; a Control click (a right click there) opens the chart's own menu, as in the
+        // fluctuation chart
         if (SelectionGesture.isMac() && (controlHeld || event.isControlDown())) {
+            if (event.isPopupTrigger()) {
+                super.mousePressed(event);
+            }
             return;
         }
         boolean isSelectionMode = (event.getModifiers() & SelectionGesture.selectionMask()) != 0;

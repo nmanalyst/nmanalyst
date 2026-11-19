@@ -1814,6 +1814,75 @@ public class CorrelationLinkedSelectionTest {
         verdict("outp: the matrix selects with the host's key, not with Control on macOS", wrong);
     }
 
+    /** A chart menu that records being shown instead of showing (a test JVM has no screen for it). */
+    private static final class RecordingMenu extends javax.swing.JPopupMenu {
+        int shown;
+
+        RecordingMenu() {
+            addSeparator();
+            add(new javax.swing.JMenuItem("Properties..."));
+        }
+
+        @Override
+        public void show(java.awt.Component invoker, int x, int y) {
+            shown++;
+        }
+    }
+
+    /**
+     * V3: the chart's own menu. A right click (the second button, the popup trigger) opens it; on macOS a Control click,
+     * which the system delivers as the popup trigger, opens it too, as in the fluctuation chart, and selects nothing; a
+     * click with the host's selection key selects and opens no menu.
+     */
+    @Test
+    public void k02_outpChartMenuOnRightAndControlClick() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<String> wrong = new ArrayList<>();
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection one = new GlobalSelection(sc.generateSelectionId(), "k02 " + f.tag);
+        one.select(axis.get(5));
+        SwingUtilities.invokeAndWait(() -> sc.addSelection(one.getName(), one, true));
+        drainEdt();
+        int n = axis.size();
+        CorrelationPanel p = f.panel;
+        javax.swing.JPopupMenu own = p.getPopupMenu();
+        RecordingMenu menu = new RecordingMenu();
+        try {
+            SwingUtilities.invokeAndWait(() -> p.setPopupMenu(menu));
+            Point2D at = cell(f, n, 60, 70);
+            int[][] presses = {
+                {InputEvent.BUTTON3_DOWN_MASK, MouseEvent.BUTTON3, 1},
+                {InputEvent.CTRL_DOWN_MASK | InputEvent.BUTTON3_DOWN_MASK, MouseEvent.BUTTON3, 1}};
+            String[] names = {"a right click", "a Control click as macOS delivers it"};
+            for (int k = 0; k < presses.length; k++) {
+                if (k == 1 && !cz.caver.nma.gui.SelectionGesture.isMac()) {
+                    continue;
+                }
+                int before = menu.shown;
+                int[] e = presses[k];
+                SwingUtilities.invokeAndWait(() -> {
+                    long t = System.currentTimeMillis();
+                    p.mousePressed(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, t, e[0], (int) at.getX(), (int) at.getY(), 1, e[2] == 1, e[1]));
+                    p.mouseReleased(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, t + 60, e[0] & ~(InputEvent.BUTTON3_DOWN_MASK), (int) at.getX(), (int) at.getY(), 1, false, e[1]));
+                });
+                drainEdt();
+                if (menu.shown != before + 1) {
+                    wrong.add(names[k] + " opened the chart's menu " + (menu.shown - before) + " times, not once");
+                }
+                same(wrong, "selected after " + names[k] + " (nothing changes)", Collections.singletonList(axis.get(5)), selected(f));
+            }
+            int before = menu.shown;
+            gestureWith(f, cell(f, n, 80, 90), cell(f, n, 80, 90), 0, selectionDown());
+            if (menu.shown != before) {
+                wrong.add("a click with the host's selection key opened the chart's menu");
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> p.setPopupMenu(own));
+        }
+        verdict("outp: the chart's menu opens on a right click and, on macOS, on a Control click", wrong);
+    }
+
     /**
      * P5 (K2, K7): filtered, every selection switched off, a drag in the filtered matrix with the host's key: it makes a
      * new selection of the dragged residues, the filter stays with its set, and then four presses of the window's
