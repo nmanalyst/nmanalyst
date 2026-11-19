@@ -4148,7 +4148,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         }
 
         new CorrelationSticksFlow(nmaController).apply(selectedStructures,
-                jToggleCorrButton1.isSelected(),
+                nmaController.correlationSticksPressTurnsOn(selectedStructures),
                 new CorrelationSticksFlow.Ui() {
             @Override
             public void setBusy(boolean busy) {

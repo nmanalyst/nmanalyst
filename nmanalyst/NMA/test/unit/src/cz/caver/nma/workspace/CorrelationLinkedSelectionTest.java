@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -1881,6 +1882,53 @@ public class CorrelationLinkedSelectionTest {
             SwingUtilities.invokeAndWait(() -> p.setPopupMenu(own));
         }
         verdict("outp: the chart's menu opens on a right click and, on macOS, on a Control click", wrong);
+    }
+
+    /**
+     * K11, K12: outp and 1BL8 active, both with their correlations, outp's sticks on and 1BL8's off. A press of the
+     * toolbar's Correlation Sticks (its state as its refresh sets it) shows the sticks for both and starts no task; the
+     * next press switches both off; the next shows both again.
+     */
+    @Test
+    public void k11_twoActiveOneShownPressShowsBoth() throws Exception {
+        Fx a = outp();
+        Fx b = bl8();
+        NMAController nma = NetworkFixture.nma;
+        Set<Structure> both = new HashSet<>(Arrays.asList(a.s, b.s));
+        List<String> wrong = new ArrayList<>();
+        cz.caver.nma.gui.StructureCorrelationSticksViewAction act
+                = org.openide.util.SharedClassObject.findObject(cz.caver.nma.gui.StructureCorrelationSticksViewAction.class, true);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                RoundTrip.structures.clearActiveStructures();
+                RoundTrip.structures.setActiveStructure(a.s);
+                new cz.caver.nma.CorrelationSticksFlow(nma).apply(Collections.singleton(a.s), true, () -> {
+                });
+                new cz.caver.nma.CorrelationSticksFlow(nma).apply(Collections.singleton(b.s), false, () -> {
+                });
+                RoundTrip.structures.addActiveStructure(b.s);
+            });
+            settlePress();
+            boolean[][] expected = {{true, true}, {false, false}, {true, true}};
+            for (int press = 0; press < 3; press++) {
+                SwingUtilities.invokeAndWait(() -> {
+                    act.setBooleanState(nma.shouldCorrelationToggleShowOn(both));
+                    act.actionPerformed(new java.awt.event.ActionEvent(act, java.awt.event.ActionEvent.ACTION_PERFORMED, "toolbar"));
+                });
+                settlePress();
+                boolean computing = nma.isCorrelationComputationActive(a.s) || nma.isCorrelationComputationActive(b.s);
+                String got = "outp " + nma.isCorrelationToggleOn(a.s) + ", 1BL8 " + nma.isCorrelationToggleOn(b.s) + ", computing " + computing;
+                if (nma.isCorrelationToggleOn(a.s) != expected[press][0] || nma.isCorrelationToggleOn(b.s) != expected[press][1] || computing) {
+                    wrong.add("after press " + (press + 1) + ": " + got + " (expected outp " + expected[press][0] + ", 1BL8 " + expected[press][1] + ", nothing computing)");
+                }
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                nma.setCorrelationToggleStateForAll(both, false);
+                RoundTrip.structures.clearActiveStructures();
+            });
+        }
+        verdict("outp and 1BL8: a press with one of them shown shows both", wrong);
     }
 
     /**

@@ -17717,6 +17717,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 structure -> correlationStickBooleanStructMap.getOrDefault(structure, false));
     }
 
+    /**
+     * What a press of a Correlation sticks control does for these structures: switch on, unless every one of them that
+     * has modes already shows its sticks (its toggle on and its correlations there). A press while one of them has no
+     * correlations computes those and switches nothing off.
+     */
+    public boolean correlationSticksPressTurnsOn(Set<Structure> structures) {
+        return structures != null && structures.stream()
+                .filter(structure -> getLatestCompletedNMAResultByStructure(structure).isPresent())
+                .anyMatch(structure -> !correlationStickBooleanStructMap.getOrDefault(structure, false)
+                || getCorrMapByStruct(structure) == null || getCorrMapByStruct(structure).isEmpty());
+    }
+
     public void fireCorrelationSticksListeners(Structure structure) {
         getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
             listener.onCorrelationSticksChanged(structure);

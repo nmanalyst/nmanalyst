@@ -115,7 +115,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         }
 
         new CorrelationSticksFlow(nmaController).apply(selectedStructures,
-                !getBooleanState(),
+                nmaController.correlationSticksPressTurnsOn(selectedStructures),
                 this::updateCorrelationStrategyButtonState);
     }
 

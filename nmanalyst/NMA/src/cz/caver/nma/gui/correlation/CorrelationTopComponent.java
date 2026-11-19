@@ -653,7 +653,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
         new CorrelationSticksFlow(nmaController).apply(
                 java.util.Collections.singleton(structure),
-                correlationSticksToggleButton.isSelected(),
+                nmaController.correlationSticksPressTurnsOn(java.util.Collections.singleton(structure)),
                 new CorrelationSticksFlow.Ui() {
             @Override
             public void refreshControls() {
