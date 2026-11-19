@@ -262,6 +262,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         super.componentOpened();
         // a closed window skips activeStructuresAdded: its controls are read again when it opens
         updateButtonStates();
+        onCorrelationSticksChanged(null); // its sticks toggle, which otherwise only the controller's sticks notice sets
     }
 
     // Clean up listeners when component is closed
@@ -679,20 +680,6 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             LOG.fine(String.format("updateButtonStates: hasCorrelation=%b, hasExactlyOneActive=%b, filteringActive=%b, activeCount=%d",
                     hasCorrelation, hasExactlyOneActive, filteringActive,
                     selectionController != null ? selectionController.getActiveSelectionCount() : -1));
-        }
-
-        // The correlation sticks toggle. Enabled as soon as the structure HAS normal modes,
-        // NOT only when correlations already exist: computing them is half of what this
-        // button does, which is what separates it from its neighbours below.
-        if (correlationSticksToggleButton != null) {
-            boolean hasModes = selectedStructure != null
-                    && nmaController.getLatestCompletedNMAResultByStructure(selectedStructure).isPresent();
-            correlationSticksToggleButton.setEnabled(hasModes && !nmaController.isCorrelationComputationActive(selectedStructure));
-            // setSelected fires item/change events, never an ActionEvent, so this cannot
-            // re-enter the handler above.
-            correlationSticksToggleButton.setSelected(selectedStructure != null
-                    && nmaController.shouldCorrelationToggleShowOn(
-                            java.util.Collections.singleton(selectedStructure)));
         }
 
         // Distance cutoff button: needs correlation data AND exactly one active selection
