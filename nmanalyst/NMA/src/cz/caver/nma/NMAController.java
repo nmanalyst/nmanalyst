@@ -29276,6 +29276,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ).stream().forEach((listener) -> {
             listener.nmaResultAdded(event);
         });
+        Optional.ofNullable(structure).ifPresent(this::fireCorrelationSticksListeners); // the three sticks controls read the new modes in one pass
 //        }
     }
 
@@ -29285,6 +29286,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ).stream().forEach((listener) -> {
             listener.nmaResultRemoved(event);
         });
+        Optional.ofNullable(structure).ifPresent(this::fireCorrelationSticksListeners); // and read their removal in one pass
     }
 
     private void fireActiveNMAsChangedEvent(NMA nma) {
