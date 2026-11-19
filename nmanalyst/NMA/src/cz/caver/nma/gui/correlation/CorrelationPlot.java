@@ -487,8 +487,10 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     /** The filtered view's keys and what they were read from (the dataset, the filter's set). */
     private Object filteredKeysDataset, filteredKeysSet, filteredCellsKeys;
     private List<PropertyValue_OLD> filteredRowKeys, filteredColumnKeys;
-    /** The filtered view's cells as drawn for filteredCellsKeys. */
+    /** The filtered view's cells as drawn for filteredCellsKeys, in filteredCellsArea at filteredCellsScale. */
     private java.awt.image.BufferedImage filteredCells;
+    private Rectangle2D filteredCellsArea;
+    private java.awt.geom.Point2D filteredCellsScale;
 
     private void drawFilteredView(Graphics2D g2d, Rectangle2D area, Structure structure) {
         // Draw the basic plot background
@@ -591,20 +593,27 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         double blockHeight = dataArea.getHeight() / (double) rowKeys.size();
 
         // Draw each visible cell WITHOUT using getDataItemShape (which creates crosshatch), once into an image for these
-        // keys, this size and this screen scale: a repaint for a selection only copies the image
-        double scale = Math.max(1d, g2d.getDeviceConfiguration().getDefaultTransform().getScaleX());
+        // keys, this data area and the drawing's own scale (the screen's, a picture's), with the drawing's hints on the
+        // plot's background: a repaint for a selection only copies the image, pixel for pixel what fills here would give
+        AffineTransform dt = g2d.getTransform();
+        double sx = dt.getScaleX() > 0 ? dt.getScaleX() : 1d, sy = dt.getScaleY() > 0 ? dt.getScaleY() : 1d;
+        java.awt.geom.Point2D cellsScale = new java.awt.geom.Point2D.Double(sx, sy);
         double ox = Math.floor(dataArea.getX()), oy = Math.floor(dataArea.getY());
-        int iw = Math.max(1, (int) Math.ceil((dataArea.getMaxX() - ox) * scale)), ih = Math.max(1, (int) Math.ceil((dataArea.getMaxY() - oy) * scale));
+        int iw = Math.max(1, (int) Math.ceil((dataArea.getMaxX() - ox) * sx)), ih = Math.max(1, (int) Math.ceil((dataArea.getMaxY() - oy) * sy));
         boolean redraw = filteredCells == null || filteredCellsKeys != rowKeys
-                || filteredCells.getWidth() != iw || filteredCells.getHeight() != ih;
+                || !dataArea.equals(filteredCellsArea) || !cellsScale.equals(filteredCellsScale);
         Graphics2D target = g2d;
         if (redraw) {
             filteredCells = new java.awt.image.BufferedImage(iw, ih, java.awt.image.BufferedImage.TYPE_INT_ARGB);
             filteredCellsKeys = rowKeys;
+            filteredCellsArea = (Rectangle2D) dataArea.clone();
+            filteredCellsScale = cellsScale;
             target = filteredCells.createGraphics();
-            target.scale(scale, scale);
+            target.setRenderingHints(g2d.getRenderingHints());
+            target.scale(sx, sy);
             target.translate(-ox, -oy);
             target.setClip(dataArea);
+            drawBackground(target, area);
         }
         Shape savedClip = g2d.getClip();
         g2d.setClip(dataArea);
@@ -650,7 +659,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         if (redraw) {
             target.dispose();
         }
-        g2d.drawImage(filteredCells, (int) ox, (int) oy, (int) Math.round(iw / scale), (int) Math.round(ih / scale), null);
+        g2d.drawImage(filteredCells, new AffineTransform(1 / sx, 0, 0, 1 / sy, ox, oy), null);
 
         g2d.setClip(savedClip);
 
