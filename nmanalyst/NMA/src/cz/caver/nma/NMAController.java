@@ -944,6 +944,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     // For large structure throttling
     private final Semaphore largeStructureComputationLimiter = new Semaphore(2); // Limit to 2 large computations
+    private final Set<String> largeRefused = ConcurrentHashMap.newKeySet(); // refused since the last message, named in it
 
     /**
      * A computation's work, from its request until its worker ends. A cancelled promise does not stop its worker:
@@ -19992,9 +19993,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + "Queueing computation for: " + structure.getName());
             // In a real implementation, you'd queue this for later execution
             // For now, just reject with a message
+            largeRefused.add(structure.getName());
             SwingUtilities.invokeLater(() -> {
-                Dialogs.showMessageDialog(
-                        "Too many large structure computations in progress. Please try again later.",
+                Set<String> refused = new TreeSet<>(largeRefused);
+                largeRefused.removeAll(refused);
+                if (refused.isEmpty()) {
+                    return; // named in the message of the refusal before this one
+                }
+                Dialogs.showMessageDialog("Normal modes are being computed for " + normalModesWorkByStruct.keySet().stream().filter(this::isLargeStructure)
+                        .map(Structure::getName).sorted().collect(Collectors.joining(" and ")) + ". Not started: " + String.join(", ", refused).replaceFirst(", ([^,]*)$", " and $1")
+                        + " (two structures of more than 500 residues at a time). Press Compute Modes again for " + (refused.size() > 1 ? "them" : "it") + " when these have finished.",
                         "NMA Computation",
                         NotifyDescriptor.INFORMATION_MESSAGE
                 );
