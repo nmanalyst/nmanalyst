@@ -35783,7 +35783,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
             for (int c = 0; activeTunnel != null && c < 2; c++) { // a structure's charts left out because its active tunnel's current one is not computed
                 if (!(c == 0 ? storableNMAChart.activeTunnel : storableCombineNMAChart.activeTunnel).isPresent() && (c == 0 ? chartCacheManager.getSnmvDatasetsMap() : chartCacheManager.getCnmvDatasetsMap()).keySet().stream().anyMatch(k -> k.getTunnel() != null && structure.equals(k.getTunnel().getStructure()))) {
-                    LOG_NMA.warn(structure.getName() + "'s " + (c == 0 ? "SNMV" : "CNMV") + " charts are not saved: the current " + (c == 0 ? "SNMV" : "CNMV") + " chart of its active tunnel " + activeTunnel.getName() + " is not computed.");
+                    ReasonLog.warn(structure.getName() + "'s " + (c == 0 ? "SNMV" : "CNMV") + " charts are not saved: the current " + (c == 0 ? "SNMV" : "CNMV") + " chart of its active tunnel " + activeTunnel.getName() + " is not computed.");
                 }
             }
 
