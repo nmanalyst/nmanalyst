@@ -21106,19 +21106,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (!getLatestCompletedNMAResultByStructure(selectedStructure).isPresent()) {
                 String merged = NetworkNodes.mergedResiduesLine(selectedStructure);
                 if (merged != null) {
-                    LOG_NMA.info(merged);
+                    ReasonLog.warn(merged);
                 }
             }
             String modified = NetworkNodes.modifiedResiduesLine(selectedStructure, activeChains);
             if (modified != null) {
-                LOG_NMA.info(modified);
+                ReasonLog.warn(modified);
             }
             String free = NetworkNodes.freeAminoAcidsLine(selectedStructure, activeChains);
             if (free != null) {
                 LOG_NMA.info(free);
             }
             String fixed = NetworkNodes.hetatmCaResiduesLine(selectedStructure, activeChains);
-            Optional.ofNullable(fixed).ifPresent(LOG_NMA::info);
+            Optional.ofNullable(fixed).ifPresent(ReasonLog::warn);
             // the masses follow the nodes of this computation's chains
             myMassValuesMapByStruct.remove(selectedStructure);
 
@@ -44689,7 +44689,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
         if (prov == null || rows == null || rows.isEmpty()) {
-            LOG_NMA.warn("Gate-scan table in the workspace for " + structure.getName()
+            ReasonLog.warn("Gate-scan table in the workspace for " + structure.getName()
                     + " is half-written (provenance " + (prov == null ? "absent" : "present")
                     + ", rows " + (rows == null ? "absent" : String.valueOf(rows.size()))
                     + "); ignoring it. The chart will fall back to mode-number order.");
