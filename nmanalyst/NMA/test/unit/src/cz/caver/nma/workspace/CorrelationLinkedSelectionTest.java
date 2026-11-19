@@ -1899,4 +1899,86 @@ public class CorrelationLinkedSelectionTest {
         }
         verdict("outp: a filtered repaint keeps its keys, a new filter reads them again", wrong);
     }
+
+    /**
+     * P4 (K1, K2, K3): a filter of 281 residues pressed on the shown window. The filter is applied in slices on the
+     * screen thread and the window refreshes its buttons between them: the structure keeps its own correlations (none
+     * computed again), the filtered view holds the 281 residues and every control reads as it should.
+     */
+    @Test
+    public void h05_outpLargeFilterKeepsTheCorrelations() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = new ArrayList<>(axis.subList(10, 291));
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            expect(wrong, "h05 after the filter of " + set.size(), "filtered true, set " + set.size() + ", rows " + set.size()
+                    + ", dataset kept true", shown(f));
+            expect(wrong, "h05 after the filter of " + set.size(), ALL, buttons(w));
+        } finally {
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp: a filter of 281 residues keeps the correlations", wrong);
+    }
+
+    /**
+     * P4 (K1, K2): the window's lookup of the correlations made while a filter of 281 residues is being applied in slices
+     * on the screen thread (as the window's refresh after the filter's press lands in the application) still finds them:
+     * the screen thread is held until the filter's application is queued, then the lookup is queued right behind it.
+     */
+    @Test
+    public void h06_outpLookupBetweenTheFiltersSlicesKeepsTheCorrelations() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = new ArrayList<>(axis.subList(10, 291));
+        NMAController nma = NetworkFixture.nma;
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection selection = new GlobalSelection(sc.generateSelectionId(), "h06 set " + f.tag);
+        for (Residue x : set) {
+            selection.select(x);
+        }
+        SwingUtilities.invokeAndWait(() -> sc.addSelection(selection.getName(), selection, true));
+        drainEdt();
+        java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1);
+        SwingUtilities.invokeLater(() -> {
+            try {
+                hold.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        AtomicReference<Boolean> between = new AtomicReference<>(Boolean.TRUE);
+        java.util.concurrent.atomic.AtomicInteger probes = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable[] probe = new Runnable[1];
+        // queued behind each slice until the filter is published (each slice queues the next one)
+        probe[0] = () -> {
+            if (!filtered(f) && probes.incrementAndGet() < 1000) {
+                if (nma.hasCorrelationDataForCurrentNMA(f.s)) {
+                    SwingUtilities.invokeLater(probe[0]);
+                } else {
+                    between.set(Boolean.FALSE);
+                }
+            }
+        };
+        try {
+            net.tascalate.concurrent.Promise<Void> planned = nma.filterCorrelationChart(f.s);
+            planned.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            SwingUtilities.invokeLater(probe[0]);
+        } finally {
+            hold.countDown();
+        }
+        waitFiltered(f, true);
+        List<String> wrong = new ArrayList<>();
+        if (!Boolean.TRUE.equals(between.get())) {
+            wrong.add("a lookup between the filter's slices found no correlations (probe " + probes.get() + ")");
+        }
+        expect(wrong, "h06 after the filter of " + set.size(), "filtered true, set " + set.size() + ", rows " + set.size()
+                + ", dataset kept true", shown(f));
+        correlationsBack(f);
+        verdict("outp: a lookup between the filter's slices keeps the correlations", wrong);
+    }
 }

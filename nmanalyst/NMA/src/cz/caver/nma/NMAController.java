@@ -12931,7 +12931,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 try {
                     // Check if this structure has an active filter
                     Boolean isFiltered = getIsCorrelationMatrixFilteredMapByStruct().get(structure);
-                    boolean datasetIsFiltered = (isFiltered != null && isFiltered);
+                    boolean datasetIsFiltered = (isFiltered != null && isFiltered) || correlationFilterApplying.containsKey(structure);
 
                     if (datasetIsFiltered) {
                         LOG_NMA.info("Dataset is in filtered state for " + structure.getName()
@@ -13067,6 +13067,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * that no longer holds the current value drops itself.
      */
     private final AtomicLong correlationFilterGeneration = new AtomicLong();
+    /** Structures whose filter is being applied in slices (by its generation): their datasets are already filtered. */
+    private final Map<Structure, Long> correlationFilterApplying = new ConcurrentHashMap<>();
 
     /**
      * What a correlation filter WOULD change. Computed off the EDT, applied on
@@ -13289,6 +13291,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         dataset.disableBroadcast();
+        correlationFilterApplying.put(structure, generation);
         applyCorrelationFilterChunk(structure, dataset, plan, generation, 0);
     }
 
@@ -13311,6 +13314,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // Release the broadcast disabled in applyCorrelationFilterPlan, or the
             // dataset would stay silent for the rest of the session.
             dataset.restoreBroadcast();
+            correlationFilterApplying.remove(structure, generation);
             LOG_NMA.info("Correlation filter for " + structure.getName()
                     + " superseded after " + start + " of " + plan.total()
                     + " changes - leaving the rest to the newer filter.");
@@ -13331,6 +13335,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Last chunk: publish everything the draw path reads, together.
         setFilteredResiduesCorrMatrixByStructMap(structure, plan.validResidues);
         getIsCorrelationMatrixFilteredMapByStruct().put(structure, true);
+        correlationFilterApplying.remove(structure, generation);
 
         dataset.restoreBroadcast();
         dataset.updateRanges();
@@ -42086,7 +42091,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // a filtered dataset shows only the filter's residues: checked with the filter's state, as the lookup does
             Boolean filtered = getIsCorrelationMatrixFilteredMapByStruct().get(structure);
             CorrelationDatasetValidator.validateDatasetMatchesChains(
-                    cachedDataset, chains, structure, filtered != null && filtered);
+                    cachedDataset, chains, structure, (filtered != null && filtered) || correlationFilterApplying.containsKey(structure));
             LOG_NMA.info("Cache validation passed for switch to chains: "
                     + ChainKeyHelper.getSortedChainKey(chains));
         } catch (IllegalStateException e) {
