@@ -211,6 +211,7 @@ public final class CorrelationSticksFlow {
                                     Math.min(lastUnit, percentage / 100));
                             if (percentage >= 100) {
                                 ui.refreshControls();
+                                controller.fireCorrelationSticksListeners(structure); // the other two controls in this same pass
                             }
                         } catch (Exception ex) {
                             LOG.error("Error updating progress UI: " + ex.getMessage());
@@ -229,6 +230,7 @@ public final class CorrelationSticksFlow {
             RenderingRefresher.requestRefresh();
             ui.setBusy(false);
             ui.refreshControls();
+            toCompute.forEach(controller::fireCorrelationSticksListeners); // the other two controls in this same pass
         }).whenComplete((results, failure) -> {
             try {
                 if (failure == null) {
