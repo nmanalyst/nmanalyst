@@ -227,8 +227,8 @@ public final class CorrelationSticksFlow {
                 LOG.error("Error during progress cleanup: " + ex.getMessage());
             }
             RenderingRefresher.requestRefresh();
-            ui.refreshControls();
             ui.setBusy(false);
+            ui.refreshControls();
         }).whenComplete((results, failure) -> {
             try {
                 if (failure == null) {

@@ -316,7 +316,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        // If correlation was turned on/off outside this action, update the toggle, in the same pass as the two windows' toggles
+        // If correlation was turned on/off outside this action, update the toggle
         updateCorrelationStrategyButtonStateNow();
     }
 
