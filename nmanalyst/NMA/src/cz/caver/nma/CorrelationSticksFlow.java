@@ -229,7 +229,6 @@ public final class CorrelationSticksFlow {
             RenderingRefresher.requestRefresh();
             ui.refreshControls();
             ui.setBusy(false);
-            toCompute.forEach(controller::fireCorrelationSticksListeners);
         }).whenComplete((results, failure) -> {
             try {
                 if (failure == null) {
@@ -252,6 +251,7 @@ public final class CorrelationSticksFlow {
                 });
             }
         });
+        toCompute.forEach(controller::fireCorrelationSticksListeners); // the three controls grey in this same pass
     }
 
     /** Hands each computed dataset to the controller, which activates the rendering for it. */
