@@ -20202,6 +20202,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.info("Completed normal modes computation for: " + structure.getName()
                             + " in " + (endTime - startTime) + "ms");
                     set.add(result);
+                } catch (OutOfMemoryError oome) { // told where the other failed computations are told, once for this computation
+                    SwingUtilities.invokeLater(() -> Dialogs.showMessageDialog("Not enough memory to compute the normal modes of " + structure.getName()
+                            + ". Close structures that are not needed, or raise the maximum heap size in File, Application Settings, General, and start NMAnalyst again.",
+                            "NMA Computation Error", NotifyDescriptor.ERROR_MESSAGE));
+                    throw oome;
                 } catch (Exception ex) {
                     // A stopped computation ends here: at a safe point, or when it reads what its structure's removal
                     // cleared after cancelling it. Its stop, not a failure.
