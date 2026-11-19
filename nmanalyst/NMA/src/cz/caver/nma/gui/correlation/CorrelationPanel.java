@@ -20,6 +20,7 @@ import cz.caver.visualization.shapes.selection.RectangularSelectionShape;
 import cz.visitlab.structure.controller.IStructureActivityListener;
 import java.awt.BorderLayout;
 import java.awt.Shape;
+import cz.caver.nma.gui.SelectionGesture;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
@@ -54,6 +55,17 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     private volatile AbstractSelectionShape<? extends Shape> pendingSelectionShape;
 
     private JLabel statusLabel;
+
+    /** Whether Control is held, read from the keyboard: on macOS a Control click arrives as a right click. */
+    private static volatile boolean controlHeld;
+
+    static {
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(e -> {
+            java.awt.event.KeyEvent k = (java.awt.event.KeyEvent) e;
+            controlHeld = k.isControlDown() || (k.getKeyCode() == java.awt.event.KeyEvent.VK_CONTROL
+                    && k.getID() == java.awt.event.KeyEvent.KEY_PRESSED);
+        }, java.awt.AWTEvent.KEY_EVENT_MASK);
+    }
 
     public CorrelationPanel() {
         super(NMADataType.CORRELATION, NMAController.class);
@@ -204,7 +216,10 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
     public void mouseDragged(MouseEvent event) {
         dragCounter++;
 
-        boolean isSelectionMode = (event.getModifiers() & InputEvent.CTRL_MASK) != 0;
+        if (SelectionGesture.isMac() && (controlHeld || event.isControlDown())) {
+            return;
+        }
+        boolean isSelectionMode = (event.getModifiers() & SelectionGesture.selectionMask()) != 0;
 
         if (!isSelectionMode) {
             super.mouseDragged(event);
@@ -301,7 +316,7 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             fireChartChangeEvent();
 
             LOG.info("Selection finalized and cleared");
-        } else {
+        } else if (!(SelectionGesture.isMac() && (controlHeld || event.isControlDown()))) {
             // Not selecting, let parent handle it
             super.mouseReleased(event);
         }
@@ -453,7 +468,11 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             LOG.info("Position: " + event.getPoint());
         }
 
-        boolean isSelectionMode = (event.getModifiers() & InputEvent.CTRL_MASK) != 0;
+        // macOS: Control does not select, and a Control click (a right click there) opens no menu
+        if (SelectionGesture.isMac() && (controlHeld || event.isControlDown())) {
+            return;
+        }
+        boolean isSelectionMode = (event.getModifiers() & SelectionGesture.selectionMask()) != 0;
 
         if (!isSelectionMode) {
             super.mousePressed(event);

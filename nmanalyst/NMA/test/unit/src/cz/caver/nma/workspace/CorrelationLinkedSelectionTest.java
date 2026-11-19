@@ -369,27 +369,32 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * A Ctrl press at one cell, a drag to another (none when drags is 0, one at the same pixel when the gesture is a
+     * A press with the host's selection key (Option on macOS, Ctrl elsewhere) at one cell, a drag to another (none when drags is 0, one at the same pixel when the gesture is a
      * click with a tremor), a release and, for a click, the click AWT sends: the panel's own mouse methods, on the EDT.
      * Returns what the press left: its start point and its selection.
      */
     private static String gesture(Fx f, Point2D from, Point2D to, int drags) throws Exception {
+        return gestureWith(f, from, to, drags, selectionDown());
+    }
+
+    /** The same gesture with the given key held (a down mask). */
+    private static String gestureWith(Fx f, Point2D from, Point2D to, int drags, int key) throws Exception {
         CorrelationPanel p = f.panel;
         AtomicReference<String> after = new AtomicReference<>();
         AtomicReference<Exception> failed = new AtomicReference<>();
         SwingUtilities.invokeAndWait(() -> {
             try {
                 long t = System.currentTimeMillis();
-                int down = InputEvent.CTRL_DOWN_MASK | InputEvent.BUTTON1_DOWN_MASK;
+                int down = key | InputEvent.BUTTON1_DOWN_MASK;
                 p.mousePressed(new MouseEvent(p, MouseEvent.MOUSE_PRESSED, t, down, (int) from.getX(), (int) from.getY(), 1, false, MouseEvent.BUTTON1));
                 Object gs = field(p, "globalSelection");
                 after.set("start " + field(p, "selectionStartPoint") + ", selection " + (gs == null ? "none" : ((GlobalSelection) gs).getName()));
                 for (int i = 0; i < drags; i++) {
                     p.mouseDragged(new MouseEvent(p, MouseEvent.MOUSE_DRAGGED, t + 20 + i, down, (int) to.getX(), (int) to.getY(), 0, false, MouseEvent.BUTTON1));
                 }
-                p.mouseReleased(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, t + 60, InputEvent.CTRL_DOWN_MASK, (int) to.getX(), (int) to.getY(), 1, false, MouseEvent.BUTTON1));
+                p.mouseReleased(new MouseEvent(p, MouseEvent.MOUSE_RELEASED, t + 60, key, (int) to.getX(), (int) to.getY(), 1, false, MouseEvent.BUTTON1));
                 if (from.equals(to)) {
-                    p.mouseClicked(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, t + 61, InputEvent.CTRL_DOWN_MASK, (int) to.getX(), (int) to.getY(), 1, false, MouseEvent.BUTTON1));
+                    p.mouseClicked(new MouseEvent(p, MouseEvent.MOUSE_CLICKED, t + 61, key, (int) to.getX(), (int) to.getY(), 1, false, MouseEvent.BUTTON1));
                 }
             } catch (Exception e) {
                 failed.set(e);
@@ -1770,5 +1775,88 @@ public class CorrelationLinkedSelectionTest {
             correlationsBack(f);
         }
         verdict("outp: six presses of the sticks, filtered, with a new selection", wrong);
+    }
+
+    /** The host's matrix selection key as a down mask, as SelectionGesture gives it: Option on macOS, Ctrl elsewhere. */
+    private static int selectionDown() {
+        return cz.caver.nma.gui.SelectionGesture.isMac() ? InputEvent.ALT_DOWN_MASK : InputEvent.CTRL_DOWN_MASK;
+    }
+
+    /**
+     * K6: in the full view with one active selection, a drag with the host's selection key replaces that selection's
+     * residues by the drag's; on macOS a drag and a click with Control select nothing and leave the selection as it was.
+     */
+    @Test
+    public void k01_outpSelectionKeyOfTheHost() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<String> wrong = new ArrayList<>();
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection one = new GlobalSelection(sc.generateSelectionId(), "k01 " + f.tag);
+        one.select(axis.get(5));
+        SwingUtilities.invokeAndWait(() -> sc.addSelection(one.getName(), one, true));
+        drainEdt();
+        int n = axis.size();
+        String press = gestureWith(f, cell(f, n, 30, 40), cell(f, n, 32, 42), 3, selectionDown());
+        List<Residue> expected = span(axis, 30, 32);
+        expected.addAll(span(axis, 40, 42));
+        same(wrong, "selected after a drag with the host's key (press left " + press + ")", expected, selected(f));
+        if (cz.caver.nma.gui.SelectionGesture.isMac()) {
+            int selections = sc.getSelections().size();
+            gestureWith(f, cell(f, n, 100, 110), cell(f, n, 104, 114), 3, InputEvent.CTRL_DOWN_MASK);
+            same(wrong, "selected after a drag with Control on macOS (nothing changes)", expected, selected(f));
+            gestureWith(f, cell(f, n, 200, 210), cell(f, n, 200, 210), 0, InputEvent.CTRL_DOWN_MASK);
+            same(wrong, "selected after a click with Control on macOS (nothing changes)", expected, selected(f));
+            if (sc.getSelections().size() != selections) {
+                wrong.add("a Control gesture on macOS made a selection: " + sc.getSelections().size() + " instead of " + selections);
+            }
+        }
+        verdict("outp: the matrix selects with the host's key, not with Control on macOS", wrong);
+    }
+
+    /**
+     * P5 (K2, K7): filtered, every selection switched off, a drag in the filtered matrix with the host's key: it makes a
+     * new selection of the dragged residues, the filter stays with its set, and then four presses of the window's
+     * sticks keep the structure's own correlations and every control as it was.
+     */
+    @Test
+    public void h02_outpFilteredDragWithNoActiveSelectionThenSticks() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = outpSet(axis);
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        String kept = "filtered true, set " + set.size() + ", rows " + set.size() + ", dataset kept true";
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            deactivateAll();
+            settlePress();
+            drawFiltered(f);
+            List<Residue> labels = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+            int before = SelectionController.getDefault().getSelections().size();
+            String press = gestureWith(f, cell(f, labels.size(), 1, 5), cell(f, labels.size(), 2, 6), 3, selectionDown());
+            settlePress();
+            List<Residue> expected = span(labels, 1, 2);
+            expected.addAll(span(labels, 5, 6));
+            same(wrong, "selected after the drag (press left " + press + ")", expected, selected(f));
+            if (SelectionController.getDefault().getSelections().size() != before + 1) {
+                wrong.add("the drag made " + (SelectionController.getDefault().getSelections().size() - before) + " selections, not one");
+            }
+            expect(wrong, "h02 after the drag", kept, shown(f));
+            expect(wrong, "h02 after the drag", ALL, buttons(w));
+            javax.swing.AbstractButton sticks = (javax.swing.AbstractButton) field(w, "correlationSticksToggleButton");
+            for (int p = 1; p <= 4; p++) {
+                SwingUtilities.invokeAndWait(sticks::doClick);
+                settlePress();
+                expect(wrong, "h02 after the sticks' press " + p, kept, shown(f));
+                expect(wrong, "h02 after the sticks' press " + p, ALL, buttons(w));
+            }
+        } finally {
+            NetworkFixture.nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp: a filtered drag with no active selection, then four presses of the sticks", wrong);
     }
 }
