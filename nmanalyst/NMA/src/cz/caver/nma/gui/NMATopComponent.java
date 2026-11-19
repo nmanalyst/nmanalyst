@@ -2642,6 +2642,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         final boolean on = nmaController.shouldCorrelationToggleShowOn(selectedStructures);
         if (SwingUtilities.isEventDispatchThread()) {
             jToggleCorrButton1.setSelected(on);
+            jToggleCorrButton1.setEnabled(!panelBusy && selectedStructures != null && selectedStructures.stream().noneMatch(nmaController::isCorrelationComputationActive) && selectedStructures.stream().anyMatch(s -> nmaController.getLatestCompletedNMAResultByStructure(s).isPresent()));
         } else {
             // A computation's completion callback reaches this off the EDT.
             SwingUtilities.invokeLater(() -> jToggleCorrButton1.setSelected(on));

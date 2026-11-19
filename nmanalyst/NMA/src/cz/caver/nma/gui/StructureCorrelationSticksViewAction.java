@@ -176,7 +176,7 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
         // Always enable the button if there are selected structures with NMA results
         boolean hasStructuresWithNMA = selectedStructures.stream()
                 .anyMatch(s -> nmaController.getLatestCompletedNMAResultByStructure(s).isPresent());
-        setEnabled(hasStructuresWithNMA);
+        setEnabled(hasStructuresWithNMA && selectedStructures.stream().noneMatch(nmaController::isCorrelationComputationActive));
 
         // Enhanced status display
         StringBuilder tooltip = new StringBuilder("Correlation computation: ");
@@ -316,8 +316,8 @@ public final class StructureCorrelationSticksViewAction extends BooleanStateActi
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        // If correlation was turned on/off outside this action, update the toggle
-        SwingUtilities.invokeLater(this::updateCorrelationStrategyButtonState);
+        // If correlation was turned on/off outside this action, update the toggle, in the same pass as the two windows' toggles
+        updateCorrelationStrategyButtonStateNow();
     }
 
     @Override

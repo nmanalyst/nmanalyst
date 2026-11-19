@@ -687,7 +687,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         if (correlationSticksToggleButton != null) {
             boolean hasModes = selectedStructure != null
                     && nmaController.getLatestCompletedNMAResultByStructure(selectedStructure).isPresent();
-            correlationSticksToggleButton.setEnabled(hasModes && !correlationComputationRunning);
+            correlationSticksToggleButton.setEnabled(hasModes && !nmaController.isCorrelationComputationActive(selectedStructure));
             // setSelected fires item/change events, never an ActionEvent, so this cannot
             // re-enter the handler above.
             correlationSticksToggleButton.setSelected(selectedStructure != null
@@ -841,7 +841,9 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        // Correlation sticks changed - might affect state
+        Structure s = getSelectedStructure(); // the sticks toggle now, in the same pass as the other two controls; the rest after
+        correlationSticksToggleButton.setSelected(s != null && nmaController.shouldCorrelationToggleShowOn(java.util.Collections.singleton(s)));
+        correlationSticksToggleButton.setEnabled(s != null && nmaController.getLatestCompletedNMAResultByStructure(s).isPresent() && !nmaController.isCorrelationComputationActive(s));
         SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 

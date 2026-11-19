@@ -126,13 +126,16 @@ public class CorrelationSticksFlowTest {
 
     // --- whether a toggle should read as on ------------------------------------
 
+    /** K10 (apply 159): pressed only when every consulted structure shows its sticks; one showing them is not enough. */
     @Test
     public void aToggleReadsOnWhenAnyStructureWithDataHasItsIntentOn() {
         Structure off = structureWithId(8301);
         Structure on = structureWithId(8302);
 
-        assertTrue(CorrelationSticksFlow.shouldShowToggleOn(
+        assertFalse(CorrelationSticksFlow.shouldShowToggleOn(
                 setOf(off, on), s -> true, s -> s.equals(on)));
+        assertTrue(CorrelationSticksFlow.shouldShowToggleOn(
+                setOf(off, on), s -> true, s -> true));
     }
 
     @Test
@@ -161,8 +164,10 @@ public class CorrelationSticksFlowTest {
     public void aStructureStillComputingReadsOn() {
         Structure computing = structureWithId(8502);
 
-        assertTrue(CorrelationSticksFlow.shouldShowToggleOn(
-                setOf(computing), s -> true, s -> true));
+        // K10 (apply 159): a structure still being computed shows nothing yet, so the controller passes it as not
+        // shown and the toggle reads off until the computation has ended well
+        assertFalse(CorrelationSticksFlow.shouldShowToggleOn(
+                setOf(computing), s -> true, s -> false));
     }
 
     @Test
@@ -179,9 +184,11 @@ public class CorrelationSticksFlowTest {
         Structure withoutData = structureWithId(8602);
         Predicate<Structure> hasData = s -> s.equals(withData);
 
-        assertTrue("the one with data is on", CorrelationSticksFlow.shouldShowToggleOn(
+        // K10 (apply 159): the consulted ones are those the controller passes (with normal modes); the one left out does not
+        // count either way
+        assertTrue("the one consulted shows its sticks", CorrelationSticksFlow.shouldShowToggleOn(
                 setOf(withData, withoutData), hasData, s -> s.equals(withData)));
-        assertFalse("intent belongs to the one WITHOUT data", CorrelationSticksFlow.shouldShowToggleOn(
+        assertFalse("the one consulted does not show them", CorrelationSticksFlow.shouldShowToggleOn(
                 setOf(withData, withoutData), hasData, s -> s.equals(withoutData)));
     }
 }

@@ -17712,10 +17712,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     public boolean shouldCorrelationToggleShowOn(Set<Structure> structures) {
         return CorrelationSticksFlow.shouldShowToggleOn(structures,
-                structure -> (getCorrMapByStruct(structure) != null
-                && !getCorrMapByStruct(structure).isEmpty())
-                || isCorrelationComputationActive(structure),
-                structure -> correlationStickBooleanStructMap.getOrDefault(structure, false));
+                structure -> getLatestCompletedNMAResultByStructure(structure).isPresent(),
+                structure -> correlationStickBooleanStructMap.getOrDefault(structure, false) && !isCorrelationComputationActive(structure)
+                && getCorrMapByStruct(structure) != null && !getCorrMapByStruct(structure).isEmpty());
     }
 
     /**
@@ -17724,13 +17723,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * correlations computes those and switches nothing off.
      */
     public boolean correlationSticksPressTurnsOn(Set<Structure> structures) {
-        return structures != null && structures.stream()
-                .filter(structure -> getLatestCompletedNMAResultByStructure(structure).isPresent())
-                .anyMatch(structure -> !correlationStickBooleanStructMap.getOrDefault(structure, false)
-                || getCorrMapByStruct(structure) == null || getCorrMapByStruct(structure).isEmpty());
+        return !shouldCorrelationToggleShowOn(structures); // one rule: a press does the opposite of what the controls show
     }
 
     public void fireCorrelationSticksListeners(Structure structure) {
+        if (!SwingUtilities.isEventDispatchThread()) { // the three sticks controls take their state in one pass of the screen thread
+            SwingUtilities.invokeLater(() -> fireCorrelationSticksListeners(structure));
+            return;
+        }
         getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
             listener.onCorrelationSticksChanged(structure);
         });
@@ -32852,6 +32852,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
+        structures.forEach(this::fireCorrelationSticksListeners);
         if (structures.size() != 1) {
             LOG_NMA.debug("Multiple structures added or no structures added. Clearing datasets.");
             clearAllDatasets();
@@ -32985,6 +32986,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
+        structures.forEach(this::fireCorrelationSticksListeners);
         if (structures.size() == 1) {
             setPreviousStructure(structures.get(0));
         }

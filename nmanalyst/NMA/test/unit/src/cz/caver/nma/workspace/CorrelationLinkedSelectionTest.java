@@ -1932,6 +1932,51 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
+     * K14: the three Correlation sticks controls are one state shown three times. outp alone active, its correlations
+     * there, the correlation window shown: a press of the toolbar's action, and in the same pass of the screen thread
+     * (before any repaint) the correlation window's toggle and the toolbar's own state already read what the controls
+     * read; three times (on, off, on: the case leaves outp's correlations shown, as the cases after it need them).
+     */
+    @Test
+    public void k14_outpThreeControlsInTheSamePass() throws Exception {
+        Fx a = outp();
+        NMAController nma = NetworkFixture.nma;
+        List<String> wrong = new ArrayList<>();
+        cz.caver.nma.gui.StructureCorrelationSticksViewAction act
+                = org.openide.util.SharedClassObject.findObject(cz.caver.nma.gui.StructureCorrelationSticksViewAction.class, true);
+        CorrelationTopComponent w = showWindow();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                RoundTrip.structures.clearActiveStructures();
+                RoundTrip.structures.setActiveStructure(a.s);
+                nma.setCorrelationToggleStateForAll(Collections.singleton(a.s), false);
+            });
+            settlePress();
+            for (int press = 0; press < 3; press++) {
+                int p = press;
+                SwingUtilities.invokeAndWait(() -> {
+                    try {
+                        act.actionPerformed(new java.awt.event.ActionEvent(act, java.awt.event.ActionEvent.ACTION_PERFORMED, "toolbar"));
+                        boolean rule = nma.shouldCorrelationToggleShowOn(Collections.singleton(a.s));
+                        boolean window = ((javax.swing.AbstractButton) field(w, "correlationSticksToggleButton")).isSelected();
+                        if (window != rule || act.getBooleanState() != rule) {
+                            wrong.add("press " + (p + 1) + ", the same pass: the controls read " + rule + ", the correlation window "
+                                    + window + ", the toolbar " + act.getBooleanState());
+                        }
+                    } catch (Exception e) {
+                        wrong.add(e.toString());
+                    }
+                });
+                settlePress();
+            }
+        } finally {
+            SwingUtilities.invokeAndWait(() -> nma.setCorrelationToggleStateForAll(Collections.singleton(a.s), false));
+            hideWindow(w);
+        }
+        verdict("outp: the three sticks controls change in the same pass of the screen thread", wrong);
+    }
+
+    /**
      * P5 (K2, K7): filtered, every selection switched off, a drag in the filtered matrix with the host's key: it makes a
      * new selection of the dragged residues, the filter stays with its set, and then four presses of the window's
      * sticks keep the structure's own correlations and every control as it was.

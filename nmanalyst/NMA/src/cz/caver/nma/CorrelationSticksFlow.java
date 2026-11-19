@@ -111,22 +111,17 @@ public final class CorrelationSticksFlow {
     }
 
     /**
-     * Whether a toggle covering these structures should read as on: true when at least one of them
-     * has its flag set AND has something to show for it.
-     * <p>
-     * "Something to show" is computed correlation data, or a computation in flight — a structure
-     * whose correlations are still being computed reads as on, because the user asked for them and
-     * they are coming. Flag alone, with neither, does not count: there would be nothing on screen
-     * to match a lit toggle.
+     * Whether a toggle covering these structures should read as on: true when every consulted one
+     * (the controller consults those with normal modes) shows its sticks (the controller: its flag
+     * set and its correlations there, none still being computed). A press does the opposite.
      */
     public static boolean shouldShowToggleOn(Set<Structure> structures,
-            Predicate<Structure> hasSomethingToShow, Predicate<Structure> intentOn) {
-        if (structures == null || structures.isEmpty()) {
+            Predicate<Structure> consulted, Predicate<Structure> shown) {
+        // pressed exactly when every consulted structure shows its sticks; none consulted: not pressed
+        if (structures == null || structures.stream().noneMatch(consulted)) {
             return false;
         }
-        return structures.stream()
-                .filter(hasSomethingToShow)
-                .anyMatch(intentOn);
+        return structures.stream().filter(consulted).allMatch(shown);
     }
 
     /**
@@ -234,6 +229,7 @@ public final class CorrelationSticksFlow {
             RenderingRefresher.requestRefresh();
             ui.refreshControls();
             ui.setBusy(false);
+            toCompute.forEach(controller::fireCorrelationSticksListeners);
         }).whenComplete((results, failure) -> {
             try {
                 if (failure == null) {
@@ -247,6 +243,7 @@ public final class CorrelationSticksFlow {
                         controller.getCorrelationManager().removeProgressListener(progressListener);
                         batchProgress.finish();
                         ui.refreshControls();
+                        toCompute.forEach(controller::fireCorrelationSticksListeners);
                     } catch (Exception ex) {
                         LOG.error("Error during final cleanup: " + ex.getMessage());
                     } finally {

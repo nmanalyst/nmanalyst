@@ -311,6 +311,81 @@ public class CorrelationSticksRefusalTest {
         assertEquals(RecordingDialogs.MESSAGES.toString(), 1, RecordingDialogs.MESSAGES.size());
     }
 
+    /** A press of a Correlation sticks control over these structures, as the three controls press: by the one rule. */
+    private static void press(Set<Structure> structures) throws Exception {
+        NMAController c = CorrelationPairsFixture.controller;
+        SwingUtilities.invokeAndWait(() -> new CorrelationSticksFlow(c).apply(structures, c.correlationSticksPressTurnsOn(structures), () -> {
+        }));
+    }
+
+    /**
+     * K10: the controls over A and B read pressed exactly when both show their sticks, a computation in flight counting
+     * as not shown, and a press does the opposite of the reading. A shown, B without correlations: not pressed; B
+     * computed with its sticks off: not pressed, a press shows B's: pressed; a press then switches both off; a third
+     * structure in flight: not pressed, pressed at its end; a fourth cancelled in flight: not pressed.
+     */
+    @Test
+    public void theControlsReadPressedOnlyWhenEveryStructureShowsItsSticks() throws Exception {
+        NMAController c = CorrelationPairsFixture.controller;
+        CorrelationMemoryEstimate.availableHeap = () -> 4096 * MB;
+        Structure a = activeHelix(5);
+        click(a);
+        assertTrue("A's sticks", waitUntil(() -> settled(a)));
+        Structure b = activeHelix(6);
+        Set<Structure> ab = new HashSet<>(Arrays.asList(a, b));
+        flushEventThread();
+        assertFalse("A shown, B without correlations: not pressed", c.shouldCorrelationToggleShowOn(ab));
+        click(b);
+        assertTrue("B's sticks", waitUntil(() -> settled(b)));
+        SwingUtilities.invokeAndWait(() -> new CorrelationSticksFlow(c).apply(Collections.singleton(b), false, () -> {
+        }));
+        assertTrue(waitUntil(() -> !toggleOn(b)));
+        flushEventThread();
+        assertFalse("A shown, B computed with its sticks off: not pressed", c.shouldCorrelationToggleShowOn(ab));
+        press(ab);
+        assertTrue("a press shows B's: pressed", waitUntil(() -> toggleOn(b) && c.shouldCorrelationToggleShowOn(ab)));
+        press(ab);
+        assertTrue("a press with both shown switches both off", waitUntil(() -> !toggleOn(a) && !toggleOn(b)));
+        assertFalse(c.shouldCorrelationToggleShowOn(ab));
+        press(ab);
+        assertTrue(waitUntil(() -> c.shouldCorrelationToggleShowOn(ab)));
+        for (boolean cancel : new boolean[]{false, true}) {
+            Structure d = activeHelix(cancel ? 8 : 7);
+            Set<Structure> ad = new HashSet<>(Arrays.asList(a, d));
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            if (progressListener != null) {
+                c.getCorrelationManager().removeProgressListener(progressListener);
+            }
+            progressListener = (s, percentage, message) -> {
+                if (s == d && started.getCount() > 0) {
+                    started.countDown();
+                    try {
+                        release.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            };
+            c.getCorrelationManager().addProgressListener(progressListener);
+            press(ad);
+            assertTrue("the computation did not start", started.await(30, TimeUnit.SECONDS));
+            flushEventThread();
+            assertFalse("a structure in flight: not pressed", c.shouldCorrelationToggleShowOn(ad));
+            if (cancel) {
+                c.cancelCorrelationComputationForStructure(d);
+            }
+            release.countDown();
+            if (cancel) {
+                assertTrue("cancelled: its toggle goes off", waitUntil(() -> !c.isCorrelationComputationActive(d) && !toggleOn(d)));
+                flushEventThread();
+                assertFalse("cancelled: not pressed", c.shouldCorrelationToggleShowOn(ad));
+            } else {
+                assertTrue("pressed at its end", waitUntil(() -> settled(d) && c.shouldCorrelationToggleShowOn(ad)));
+            }
+        }
+    }
+
     /**
      * A computation that ends on its own thread after the request has returned, out of memory: the toggle stays on
      * while it runs, then goes off once it has ended.
@@ -370,7 +445,7 @@ public class CorrelationSticksRefusalTest {
     /**
      * Structure A's correlations computed and its sticks drawn; then a request for B that the memory check refuses. B's
      * toggle goes off; A's toggle, correlations, sticks and everything the automatic recomputation reads stay as they
-     * were; no other toggle changes; the listeners hear of B only; the button over both reads on, by A.
+     * were; no other toggle changes; the listeners hear of B only; the button over both reads off (K10: B shows nothing).
      */
     @Test
     public void aRefusalForBLeavesTheSticksOfADrawn() throws Exception {
@@ -404,13 +479,14 @@ public class CorrelationSticksRefusalTest {
         togglesAfter.remove(b);
         assertEquals("a toggle other than B's changed", togglesBefore, togglesAfter);
         assertEquals(listener.changes.toString(), Collections.emptyList(), changesOf(a, mark));
-        assertTrue(CorrelationPairsFixture.controller.shouldCorrelationToggleShowOn(new HashSet<>(Arrays.asList(a, b))));
+        // K10 (apply 159): B shows nothing, so the button over both reads off
+        assertFalse(CorrelationPairsFixture.controller.shouldCorrelationToggleShowOn(new HashSet<>(Arrays.asList(a, b))));
     }
 
     /**
      * One request for A and B: A computed, B refused by the memory check (A's 25 pairs fit the heap, B's 100 do not).
      * B's toggle goes off; A ends with its toggle on and its correlations shown, as a request for A alone leaves it;
-     * the listeners never hear A switched off; the button over both reads on, by A.
+     * the listeners never hear A switched off; the button over both reads off (K10: B shows nothing).
      */
     @Test
     public void oneRequestComputingAAndRefusingBLeavesASticksDrawn() throws Exception {
@@ -439,7 +515,8 @@ public class CorrelationSticksRefusalTest {
         assertEquals(Boolean.FALSE, aAfter.get(7));
         assertFalse(listener.changes.toString(), changesOf(a, mark).contains(a.getName() + " off on the event thread"));
         assertTrue(listener.changes.toString(), changesOf(b, mark).contains(b.getName() + " off on the event thread"));
-        assertTrue(CorrelationPairsFixture.controller.shouldCorrelationToggleShowOn(new HashSet<>(Arrays.asList(a, b))));
+        // K10 (apply 159): B shows nothing, so the button over both reads off
+        assertFalse(CorrelationPairsFixture.controller.shouldCorrelationToggleShowOn(new HashSet<>(Arrays.asList(a, b))));
     }
 
     /** A request that computes keeps its sticks on, with the correlations to draw, and shows no dialog. */
