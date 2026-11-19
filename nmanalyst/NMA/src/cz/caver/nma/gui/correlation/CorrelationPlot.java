@@ -484,6 +484,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
     }
 
+    /** The filtered view's keys and what they were read from (the dataset, the filter's set). */
+    private Object filteredKeysDataset, filteredKeysSet, filteredCellsKeys;
+    private List<PropertyValue_OLD> filteredRowKeys, filteredColumnKeys;
+    /** The filtered view's cells as drawn for filteredCellsKeys. */
+    private java.awt.image.BufferedImage filteredCells;
+
     private void drawFilteredView(Graphics2D g2d, Rectangle2D area, Structure structure) {
         // Draw the basic plot background
         drawBackground(g2d, area);
@@ -497,10 +503,18 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // Get the filtered keys and residues, ascending from the bottom left as the axis labels are written (the
         // dataset keeps its keys descending, the order the full view's batches use)
-        List<PropertyValue_OLD> rowKeys = new ArrayList<>(dataset.getRowKeys());
-        Collections.reverse(rowKeys);
-        List<PropertyValue_OLD> columnKeys = new ArrayList<>(dataset.getColumnKeys());
-        Collections.reverse(columnKeys);
+        // kept while the dataset and the filter's set are the same: each lookup scans every item, and a selection
+        // dragged in the matrix repaints the view at every move
+        Object filterSet = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
+        if (filteredKeysDataset != dataset || filteredKeysSet != filterSet) {
+            filteredRowKeys = new ArrayList<>(dataset.getRowKeys());
+            Collections.reverse(filteredRowKeys);
+            filteredColumnKeys = new ArrayList<>(dataset.getColumnKeys());
+            Collections.reverse(filteredColumnKeys);
+            filteredKeysDataset = dataset;
+            filteredKeysSet = filterSet;
+        }
+        List<PropertyValue_OLD> rowKeys = filteredRowKeys, columnKeys = filteredColumnKeys;
 
         if (rowKeys.isEmpty() || columnKeys.isEmpty()) {
             drawNoDataMessage(g2d, "No residues in the current selection match the correlation data.");
@@ -576,11 +590,26 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         double blockWidth = dataArea.getWidth() / (double) columnKeys.size();
         double blockHeight = dataArea.getHeight() / (double) rowKeys.size();
 
-        // Draw each visible cell WITHOUT using getDataItemShape (which creates crosshatch)
+        // Draw each visible cell WITHOUT using getDataItemShape (which creates crosshatch), once into an image for these
+        // keys, this size and this screen scale: a repaint for a selection only copies the image
+        double scale = Math.max(1d, g2d.getDeviceConfiguration().getDefaultTransform().getScaleX());
+        double ox = Math.floor(dataArea.getX()), oy = Math.floor(dataArea.getY());
+        int iw = Math.max(1, (int) Math.ceil((dataArea.getMaxX() - ox) * scale)), ih = Math.max(1, (int) Math.ceil((dataArea.getMaxY() - oy) * scale));
+        boolean redraw = filteredCells == null || filteredCellsKeys != rowKeys
+                || filteredCells.getWidth() != iw || filteredCells.getHeight() != ih;
+        Graphics2D target = g2d;
+        if (redraw) {
+            filteredCells = new java.awt.image.BufferedImage(iw, ih, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            filteredCellsKeys = rowKeys;
+            target = filteredCells.createGraphics();
+            target.scale(scale, scale);
+            target.translate(-ox, -oy);
+            target.setClip(dataArea);
+        }
         Shape savedClip = g2d.getClip();
         g2d.setClip(dataArea);
 
-        for (int i = 0; i < columnKeys.size(); i++) {
+        for (int i = 0; redraw && i < columnKeys.size(); i++) {
             PropertyValue_OLD columnKey = columnKeys.get(i);
             for (int j = 0; j < rowKeys.size(); j++) {
                 PropertyValue_OLD rowKey = rowKeys.get(j);
@@ -613,11 +642,15 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                     }
 
                     // Simply fill the rectangle with the correlation color - NO border, NO crosshatch
-                    g2d.setColor(fillColor);
-                    g2d.fill(itemArea);
+                    target.setColor(fillColor);
+                    target.fill(itemArea);
                 }
             }
         }
+        if (redraw) {
+            target.dispose();
+        }
+        g2d.drawImage(filteredCells, (int) ox, (int) oy, (int) Math.round(iw / scale), (int) Math.round(ih / scale), null);
 
         g2d.setClip(savedClip);
 

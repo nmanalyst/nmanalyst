@@ -1859,4 +1859,44 @@ public class CorrelationLinkedSelectionTest {
         }
         verdict("outp: a filtered drag with no active selection, then four presses of the sticks", wrong);
     }
+
+    /**
+     * P3 (K8): the filtered view keeps the keys it draws while its dataset and the filter's set are the same, so a
+     * repaint for a selection does not scan every item again; a new filter (a new set) reads them again; the cells show
+     * their labelled pairs either way.
+     */
+    @Test
+    public void h04_outpFilteredRepaintKeepsItsKeys() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<String> wrong = new ArrayList<>();
+        filter(f, outpSet(axis));
+        drawFiltered(f);
+        Object rows = field(f.plot, "filteredRowKeys");
+        BufferedImage second = drawFiltered(f);
+        if (field(f.plot, "filteredRowKeys") != rows) {
+            wrong.add("a second repaint with the same filter read the keys again");
+        }
+        List<Residue> labels = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+        for (int[] cr : new int[][]{{0, 0}, {3, 7}, {12, 12}}) {
+            String w = cellShowsLabels(f, second, labels, cr[0], cr[1]);
+            if (w != null) {
+                wrong.add("after the second repaint: " + w);
+            }
+        }
+        reset(f);
+        List<Residue> other = new ArrayList<>(axis.subList(100, 110));
+        filter(f, other);
+        BufferedImage third = drawFiltered(f);
+        if (field(f.plot, "filteredRowKeys") == rows) {
+            wrong.add("a new filter kept the keys of the one before");
+        }
+        labels = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+        same(wrong, "the new filter's labels", other, labels);
+        String w = cellShowsLabels(f, third, labels, 2, 5);
+        if (w != null) {
+            wrong.add("after the new filter: " + w);
+        }
+        verdict("outp: a filtered repaint keeps its keys, a new filter reads them again", wrong);
+    }
 }
