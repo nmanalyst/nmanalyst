@@ -408,11 +408,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 (int) (area.getY() + area.getHeight() / 2));
     }
 
+    static final String SEVERAL_ACTIVE_TEXT = "The correlation matrix shows one structure. Make one structure the only active one to see its matrix. The Correlations button works for all active structures.";
+
     /** The actual draw, routed by whether filtering is active. See {@link #draw}. */
     private void drawContent(Graphics2D g2d, Rectangle2D area) {
         Structure structure = nmaController.getSelectedStructure();
         if (structure == null) {
-            drawNoDataMessage(g2d, area);
+            java.util.Set<Structure> active = nmaController.getSelectedStructuresFromFirst(); // several active: the matrix shows one
+            if (active != null && active.size() > 1) drawNoDataMessage(g2d, SEVERAL_ACTIVE_TEXT); else drawNoDataMessage(g2d, area);
             return;
         }
 

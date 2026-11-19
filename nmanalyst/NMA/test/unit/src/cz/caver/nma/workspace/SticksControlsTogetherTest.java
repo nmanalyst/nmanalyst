@@ -27,12 +27,16 @@ import static org.junit.Assert.assertTrue;
  * The three Correlation sticks controls (the NMA window's toggle, the correlation window's toggle and the toolbar's
  * action) read one state in one pass of the screen thread. a: at the end of a correlation computation the NMA window
  * started, its panel is still busy for a moment while no computation runs: its toggle is enabled as the toolbar's, in
- * the same pass.
+ * the same pass. b: two active structures with modes: the correlation window's toggle reads and is enabled as the
+ * other two, after the notice and after the window's own later update, its matrix area says why it is empty, and
+ * its press acts on both structures.
  * Lines start with "TOGETHER|".
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class SticksControlsTogetherTest {
 
+    static final String SEVERAL = "The correlation matrix shows one structure. Make one structure the only active one to see"
+            + " its matrix. The Correlations button works for all active structures.";
     private static NMATopComponent nmaWindow;
     private static CorrelationTopComponent corrWindow;
     private static final List<Structure> OPENED = new ArrayList<>();
@@ -177,5 +181,87 @@ public class SticksControlsTogetherTest {
             drain();
         }
         assertTrue("1T3R, the NMA window's panel busy, no computation: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * b: two copies of 1T3R active, both with modes and no correlations, sticks off. After the controller's notice, and
+     * after the correlation window's own later update, its toggle reads and is enabled as the NMA window's and the
+     * toolbar's; a press of it switches the sticks on for both (their correlations are then computed; switched off and
+     * waited for at the end).
+     */
+    @Test
+    public void b_twoActiveCorrelationWindowToggleReadsAndActsOnBoth() throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        Structure s1 = withModes("together_b1");
+        Structure s2 = withModes("together_b2");
+        Set<Structure> both = new HashSet<>(Arrays.asList(s1, s2));
+        StructureCorrelationSticksViewAction tb = toolbar();
+        AbstractButton nmaToggle = (AbstractButton) field(nmaWindow, "jToggleCorrButton1");
+        AbstractButton cwToggle = (AbstractButton) field(corrWindow, "correlationSticksToggleButton");
+        List<String> wrong = new ArrayList<>();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                RoundTrip.structures.clearActiveStructures();
+                RoundTrip.structures.setActiveStructure(s1);
+                RoundTrip.structures.addActiveStructure(s2);
+                nma.setCorrelationToggleStateForAll(both, false);
+            });
+            drain();
+            SwingUtilities.invokeAndWait(() -> {
+                nma.fireCorrelationSticksListeners(s1);
+                String got = read(nmaToggle, cwToggle, tb);
+                System.out.println("TOGETHER|b the notice, two active|" + got);
+                if (!tb.isEnabled() || cwToggle.isEnabled() != tb.isEnabled() || cwToggle.isSelected() != tb.getBooleanState()) {
+                    wrong.add("the notice's pass: " + got);
+                }
+            });
+            drain();
+            List<String> shown = new ArrayList<>(); // the texts the matrix area takes while it is drawn with two active
+            SwingUtilities.invokeAndWait(() -> {
+                cz.caver.nma.gui.correlation.CorrelationPlot plot = corrWindow.getCorrelationPanel1().getPlotFromPanel();
+                org.jfree.chart.event.PlotChangeListener l = ev -> shown.add(plot.getNoDataMessage());
+                plot.addChangeListener(l);
+                try {
+                    java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(600, 400, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    java.awt.Graphics2D g = img.createGraphics();
+                    java.lang.reflect.Method draw = cz.caver.nma.gui.correlation.CorrelationPlot.class.getDeclaredMethod("draw",
+                            java.awt.Graphics2D.class, java.awt.geom.Rectangle2D.class); // the plot's own draw of its matrix area
+                    draw.setAccessible(true);
+                    draw.invoke(plot, g, new java.awt.geom.Rectangle2D.Double(0, 0, 600, 400));
+                    g.dispose();
+                } catch (ReflectiveOperationException e) {
+                    shown.add("unreadable: " + e);
+                } finally {
+                    plot.removeChangeListener(l);
+                }
+            });
+            System.out.println("TOGETHER|b the matrix area's texts, two active|" + shown);
+            if (!shown.contains(SEVERAL)) {
+                wrong.add("the matrix area's texts with two active: " + shown);
+            }
+            SwingUtilities.invokeAndWait(() -> {
+                String got = read(nmaToggle, cwToggle, tb);
+                System.out.println("TOGETHER|b after the window's own update|" + got);
+                if (cwToggle.isEnabled() != tb.isEnabled() || cwToggle.isSelected() != tb.getBooleanState()) {
+                    wrong.add("after the window's own update: " + got);
+                }
+                cwToggle.doClick();
+                String on = "1T3R " + nma.isCorrelationToggleOn(s1) + ", its copy " + nma.isCorrelationToggleOn(s2);
+                System.out.println("TOGETHER|b the correlation window's press|" + on);
+                if (!nma.isCorrelationToggleOn(s1) || !nma.isCorrelationToggleOn(s2)) {
+                    wrong.add("the correlation window's press switched on: " + on + " (expected both)");
+                }
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> new CorrelationSticksFlow(nma).apply(both, false, () -> {
+            }));
+            waitForNoComputation(nma, both);
+            SwingUtilities.invokeAndWait(() -> {
+                nma.setCorrelationToggleStateForAll(both, false);
+                RoundTrip.structures.clearActiveStructures();
+            });
+            drain();
+        }
+        assertTrue("two copies of 1T3R active: " + wrong, wrong.isEmpty());
     }
 }

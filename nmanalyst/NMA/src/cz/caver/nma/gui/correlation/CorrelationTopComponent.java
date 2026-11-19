@@ -642,19 +642,12 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
      */
 
     private void correlationSticksToggleButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_correlationSticksToggleButtonActionPerformed
-        // This panel only ever shows ONE structure: getSelectedStructure() returns null unless
-        // exactly one is active, and every other control here is disabled in that case. So the
-        // toggle acts on the displayed structure alone, while the toolbar action and the NMA
-        // panel's toggle act on the whole active set — which is the same set whenever this
-        // button is usable, so the three can never disagree.
-        Structure structure = getSelectedStructure();
-        if (structure == null) {
+        java.util.Set<Structure> structures = nmaController.getSelectedStructuresFromFirst(); // every active structure, as the other two controls
+        if (structures == null) {
             return;
         }
 
-        new CorrelationSticksFlow(nmaController).apply(
-                java.util.Collections.singleton(structure),
-                nmaController.correlationSticksPressTurnsOn(java.util.Collections.singleton(structure)),
+        new CorrelationSticksFlow(nmaController).apply(structures, nmaController.correlationSticksPressTurnsOn(structures),
                 new CorrelationSticksFlow.Ui() {
             @Override
             public void refreshControls() {
@@ -828,9 +821,9 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
     @Override
     public void onCorrelationSticksChanged(Structure structure) {
-        Structure s = getSelectedStructure(); // the sticks toggle now, in the same pass as the other two controls; the rest after
-        correlationSticksToggleButton.setSelected(s != null && nmaController.shouldCorrelationToggleShowOn(java.util.Collections.singleton(s)));
-        correlationSticksToggleButton.setEnabled(s != null && nmaController.getLatestCompletedNMAResultByStructure(s).isPresent() && !nmaController.isCorrelationComputationActive(s));
+        java.util.Set<Structure> s = nmaController.getSelectedStructuresFromFirst(); // the sticks toggle now, over every active structure, in the same pass as the other two controls; the rest after
+        correlationSticksToggleButton.setSelected(nmaController.shouldCorrelationToggleShowOn(s));
+        correlationSticksToggleButton.setEnabled(s != null && s.stream().anyMatch(x -> nmaController.getLatestCompletedNMAResultByStructure(x).isPresent()) && s.stream().noneMatch(nmaController::isCorrelationComputationActive));
         SwingUtilities.invokeLater(() -> updateButtonStates());
     }
 
