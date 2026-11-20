@@ -5390,10 +5390,14 @@ public class ChartStopTest {
     /** The promise's end (five minutes at most), then the charts' display steps. */
     static void settle(Promise<?> p) throws Exception {
         if (p != null) {
+            String by = new Throwable().getStackTrace()[1].getMethodName() + (p.isDone() ? "|ended when handed over" : "|ended later");
             try {
                 p.get(300, TimeUnit.SECONDS);
-            } catch (Exception endedOtherwise) {
-                // a cancelled or failed promise: its work is waited for below
+                System.out.println("SETTLE|" + by + "|done");
+            } catch (Exception endedOtherwise) { // a cancelled or failed promise: its end and by what are printed, its work waited for below
+                Throwable c = endedOtherwise instanceof java.util.concurrent.ExecutionException && endedOtherwise.getCause() != null ? endedOtherwise.getCause() : endedOtherwise;
+                System.out.println("SETTLE|" + by + "|" + (p.isCancelled() || c instanceof java.util.concurrent.CancellationException ? "stopped" : c instanceof java.util.concurrent.TimeoutException ? "not ended in 300 s" : "failed") + "|" + c + "|"
+                        + java.util.Arrays.stream(c.getStackTrace()).filter(f -> f.getClassName().startsWith("cz.") || f.getClassName().startsWith("net.tascalate")).limit(8).map(String::valueOf).collect(java.util.stream.Collectors.joining(" < ")));
             }
         }
         waitForCharts();
