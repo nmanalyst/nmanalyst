@@ -90,3 +90,5 @@ cz.caver.nma.workspace.RebuiltReopenReferenceTest	slow
 cz.caver.nma.workspace.CorrelationLinkedSelectionTest	slow
 # slow: ClosedStructureTunnelSetTest, a set left by a closed structure; its case d computes two outp structures' modes and charts and opens three workspaces, 64 s alone.
 cz.caver.nma.workspace.ClosedStructureTunnelSetTest	slow
+# slow: SticksControlsTogetherTest took 54.7 s in the fast tier on Zulu 8, over 30 s.
+cz.caver.nma.workspace.SticksControlsTogetherTest	slow
