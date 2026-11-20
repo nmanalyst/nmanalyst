@@ -4,6 +4,7 @@ import com.caversoft.structure.primary.Residue;
 import com.caversoft.structure.Structure;
 import cz.caver.nma.CorrelationSticksFlow;
 import cz.caver.nma.NMAController;
+import cz.caver.nma.NMADataType;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.nma.model.NMAs;
 import cz.caver.nma.gui.correlation.CorrelationDataItem;
@@ -34,6 +35,7 @@ import org.junit.runners.MethodSorters;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -43,7 +45,9 @@ import static org.junit.Assert.assertTrue;
  * stretched by 10 % along x (the same residues and chains, other modes) take the old correlations off the screen, and a
  * press computes the imported modes' ones. c: a saved workspace with correlations, opened again. d: computed modes'
  * correlations in the cache on disk, then a new copy of the structure with imported modes. e: the other way round. f: a
- * workspace saved with imported modes and their correlations, opened again. Lines start with "FOLLOW|".
+ * workspace saved with imported modes and their correlations, opened again. g: the matrix shown in the Correlation Chart,
+ * filtered by a selection, when modes are imported: the chart's matrix and its filter are taken off. Lines start
+ * with "FOLLOW|".
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class CorrelationsFollowModesTest {
@@ -417,5 +421,30 @@ public class CorrelationsFollowModesTest {
         assertEquals("f: the reopened sticks' correlations", 0, st);
         assertEquals("f: the reopened matrix's correlations", 0, mx);
         press(again, false);
+    }
+
+    /** g: modes imported while the structure's matrix is shown, filtered: the chart's matrix and its filter are taken off. */
+    @Test
+    public void g_importedModesTakeTheShownMatrixAndItsFilterOff() throws Exception {
+        File modes = stretchedModes("follow_g_stretched");
+        Structure s = withCorrelations("follow_g");
+        NMAResult present = NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).orElse(null);
+        CorrelationDataset shown = NetworkFixture.nma.getPrecomputedCorrelationDatasetByStruct(present.getNMAs(), s, CHAINS);
+        // the Correlation Chart shows the structure's matrix (as a press publishes it) and the Matrix selection filter is on
+        SwingUtilities.invokeAndWait(() -> {
+            NetworkFixture.nma.setCorrelationDataset(shown);
+            NetworkFixture.nma.getIsCorrelationMatrixFilteredMapByStruct().put(s, true);
+        });
+        assertNotNull("g: the chart shows the structure's matrix (the case's premise)", NetworkFixture.nma.getDataset(NMADataType.CORRELATION));
+        importInto(s, modes);
+        waitQuiet(s);
+        Object after = NetworkFixture.nma.getDataset(NMADataType.CORRELATION);
+        Boolean filtered = NetworkFixture.nma.getIsCorrelationMatrixFilteredMapByStruct().get(s);
+        System.out.println("FOLLOW|g|after the import: the chart's matrix " + (after == null ? "none" : after == shown ? "the old one" : "another")
+                + ", filter " + filtered + "; " + screen(s));
+        assertNotSame("g: after the import the chart does not show the old modes' matrix", shown, after);
+        assertTrue("g: after the import the chart shows no matrix", after == null);
+        assertFalse("g: after the import the matrix is not filtered", Boolean.TRUE.equals(filtered));
+        press(s, false);
     }
 }
