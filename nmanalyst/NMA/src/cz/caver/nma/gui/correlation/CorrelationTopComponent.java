@@ -260,8 +260,8 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     @Override
     public void componentOpened() {
         super.componentOpened();
-        // a closed window skips activeStructuresAdded: its controls are read again when it opens
-        updateButtonStates();
+        // a closed window skips activeStructuresAdded: its chain label and its controls are read again when it opens
+        refreshGUI();
         onCorrelationSticksChanged(null); // its sticks toggle, which otherwise only the controller's sticks notice sets
     }
 
