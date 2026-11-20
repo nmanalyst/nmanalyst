@@ -20573,7 +20573,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         updateState(latestResult);
                         // the old modes' correlations are not these modes': sticks left on with nothing to draw go off
                         WindowManager.getDefault().invokeWhenUIReady(() -> {
-                            switchOffSticksWithNothingToDraw(Collections.singleton(finalStructure), Collections.emptyList());
+                            if (!isCorrelationComputationActive(finalStructure)) { // not while new chains' are computed
+                                switchOffSticksWithNothingToDraw(Collections.singleton(finalStructure), Collections.emptyList());
+                            }
                             if (finalStructure.equals(getSelectedStructure()) && !hasCorrelationCacheForChains(finalStructure, latestResult.getNMAs().getComputedForChainList())) {
                                 getIsCorrelationMatrixFilteredMapByStruct().put(finalStructure, false); // its filter was the old matrix's
                                 setDataset(NMADataType.CORRELATION, null); // the matrix area as with no correlations
