@@ -17732,7 +17732,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
         getSpecificListeners(NMACorrelationListener.class).forEach(listener -> {
-            listener.onCorrelationSticksChanged(structure);
+            try {
+                listener.onCorrelationSticksChanged(structure);
+            } catch (java.util.ConcurrentModificationException changing) { // the active set changed on another thread meanwhile
+                SwingUtilities.invokeLater(() -> fireCorrelationSticksListeners(structure)); // all read again in the next event
+            }
         });
     }
 

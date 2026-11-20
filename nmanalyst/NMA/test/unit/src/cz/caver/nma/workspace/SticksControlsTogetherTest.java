@@ -29,7 +29,8 @@ import static org.junit.Assert.assertTrue;
  * started, its panel is still busy for a moment while no computation runs: its toggle is enabled as the toolbar's, in
  * the same pass. b: two active structures with modes: the correlation window's toggle reads and is enabled as the
  * other two, after the notice and after the window's own later update, its matrix area says why it is empty, and
- * its press acts on both structures.
+ * its press acts on both structures. c: the active structures changed on another thread during the notices: nothing
+ * escapes on the screen thread.
  * Lines start with "TOGETHER|".
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
@@ -263,5 +264,60 @@ public class SticksControlsTogetherTest {
             drain();
         }
         assertTrue("two copies of 1T3R active: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * c: the active structures change on another thread while the screen thread runs the sticks notices (as when a
+     * computation's end posts them): the three controls read the active set, and nothing escapes on the screen thread
+     * (apply 160 X1: a ConcurrentModificationException there broke ChartStopTest's o5 once in the slow tier).
+     */
+    @Test
+    public void c_activeSetChangedOnAnotherThreadDuringTheNoticesEscapesNothing() throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        Structure s1 = NetworkFixture.open(NetworkFixture.t3r(), "together_c1");
+        OPENED.add(s1);
+        Structure s2 = NetworkFixture.open(NetworkFixture.t3r(), "together_c2");
+        OPENED.add(s2);
+        List<String> escaped = java.util.Collections.synchronizedList(new ArrayList<>());
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        List<String> changerThrew = java.util.Collections.synchronizedList(new ArrayList<>());
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            String trace = java.util.Arrays.toString(e.getStackTrace());
+            // the case's subject: what escapes from inside the sticks notice; a Swing model the change's own listeners touched
+            // off the screen thread, or a reader posted for a later event, is not the notice's own reading
+            (trace.contains("fireCorrelationSticksListeners") ? escaped : changerThrew)
+                    .add(t.getName() + ": " + e + " at " + java.util.Arrays.toString(java.util.Arrays.copyOf(e.getStackTrace(), Math.min(4, e.getStackTrace().length))));
+        });
+        java.util.concurrent.atomic.AtomicBoolean run = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Thread changer = new Thread(() -> {
+            while (run.get()) {
+                try {
+                    RoundTrip.structures.setActiveStructure(s1);
+                    RoundTrip.structures.addActiveStructure(s2);
+                } catch (RuntimeException e) { // the change's own listeners on this thread: not the screen thread's reading
+                    changerThrew.add(e + " at " + (e.getStackTrace().length > 0 ? e.getStackTrace()[0] : "?"));
+                }
+            }
+        }, "together_c_changer");
+        try {
+            changer.start();
+            long end = System.currentTimeMillis() + 4_000L;
+            while (System.currentTimeMillis() < end && escaped.isEmpty()) {
+                for (int i = 0; i < 200; i++) {
+                    nma.fireCorrelationSticksListeners(s1); // posted to the screen thread, as from a computation's thread
+                }
+                SwingUtilities.invokeAndWait(() -> {
+                });
+            }
+        } finally {
+            run.set(false);
+            changer.join(10_000L);
+            drain();
+            Thread.setDefaultUncaughtExceptionHandler(previous);
+            SwingUtilities.invokeAndWait(() -> RoundTrip.structures.clearActiveStructures());
+            drain();
+        }
+        System.out.println("TOGETHER|c escaped on the screen thread|" + escaped.size() + (escaped.isEmpty() ? "" : " " + escaped.get(0)) + "|other exceptions (not asserted): " + changerThrew.size());
+        assertTrue("two copies of 1T3R made active on another thread during the notices: " + escaped, escaped.isEmpty());
     }
 }
