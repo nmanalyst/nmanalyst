@@ -20571,6 +20571,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // Normal operation - fire events immediately
                     try {
                         updateState(latestResult);
+                        // the old modes' correlations are not these modes': sticks left on with nothing to draw go off
+                        WindowManager.getDefault().invokeWhenUIReady(() -> switchOffSticksWithNothingToDraw(Collections.singleton(finalStructure), Collections.emptyList()));
                     } finally {
                         callback.accept(latestResult);
                     }
@@ -28741,6 +28743,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // STEP 1: Check the chain-aware cache FIRST (most reliable)
         NMACacheKey cacheKey = new NMACacheKey(struct, chains);
         NMAResult cachedResult = cachedNMAResults.get(cacheKey);
+        NMAResult present = latestCompletedNMAResultMap.get(struct); // the present modes of these chains (an import too) come first
+        if (present != null && present != cachedResult && ChainKeyHelper.chainsEqual(present.getNMAs().getComputedForChainList(), chains)) {
+            cachedResult = null; // step 2 returns them and caches them
+        }
 
         if (cachedResult != null) {
             // Verify the result actually matches the requested chains (defensive check)
@@ -33089,6 +33095,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         if (oldChartResult.equals(newChartResult)) {
             LOG_NMA.debug("No transfer needed: chart results are identical");
+            return false;
+        }
+
+        if (!Objects.equals(oldChartResult.getNmas().getEigenvalues(), newChartResult.getNmas().getEigenvalues())) {
+            // other modes than those the dataset was computed for (their count or an eigenvalue differs, bit for bit):
+            // their correlations are not these; none is carried, and the next press computes them
+            LOG_NMA.info("No transfer: the new normal modes of " + structure.getName() + " differ from the dataset's");
             return false;
         }
 
