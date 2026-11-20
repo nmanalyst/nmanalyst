@@ -129,6 +129,7 @@ public final class TierRunner {
                 + selectedClasses.size() + " classes.");
         JUnitCore core = new JUnitCore();
         core.addListener(new TextListener(System.out));
+        Watchdog.start(core, report.toAbsolutePath().getParent()); // a test JVM that stops moving names its threads
         final Map<String, long[]> perClass = new LinkedHashMap<>();
         core.addListener(new RunListener() {
             @Override
@@ -249,5 +250,103 @@ public final class TierRunner {
     static void fail(String message) {
         System.out.println("ERROR (TierRunner): " + message);
         System.exit(2);
+    }
+
+    /**
+     * When no test has ended for NMA_TEST_WATCHDOG_MINUTES (default 5; 0 switches it off), every thread's stack, with
+     * the monitors and locks it holds and the one it waits for, and its CPU time, is written to a file in
+     * NMA_TEST_WATCHDOG_DIR (default the report's folder), and the JVM ends itself with status 97. A JVM whose threads
+     * cannot be read (one that never reaches a safepoint) writes nothing: the file's absence says so.
+     */
+    static final class Watchdog extends RunListener implements Runnable {
+        private final long limit;
+        private final Path dir;
+        private volatile long lastEnd = System.nanoTime();
+        private volatile String running = "(none started)";
+        private volatile String ended = "(none ended)";
+
+        private Watchdog(long limit, Path dir) {
+            this.limit = limit;
+            this.dir = dir;
+        }
+
+        static void start(JUnitCore core, Path reportDir) {
+            String m = System.getenv("NMA_TEST_WATCHDOG_MINUTES");
+            double minutes = m == null || m.trim().isEmpty() ? 5 : Double.parseDouble(m.trim());
+            if (minutes <= 0) {
+                return;
+            }
+            String d = System.getenv("NMA_TEST_WATCHDOG_DIR");
+            Watchdog w = new Watchdog((long) (minutes * 60e9), d == null || d.trim().isEmpty() ? reportDir : Paths.get(d.trim()));
+            core.addListener(w);
+            Thread t = new Thread(w, "nma-test-watchdog");
+            t.setDaemon(true);
+            t.start();
+            System.out.println("Watchdog: a dump of every thread after " + minutes + " min with no test ended, in " + w.dir);
+        }
+
+        @Override
+        public void testStarted(Description d) {
+            running = d.getDisplayName();
+        }
+
+        @Override
+        public void testFinished(Description d) {
+            ended = d.getDisplayName();
+            lastEnd = System.nanoTime();
+        }
+
+        @Override
+        public void run() {
+            while (System.nanoTime() - lastEnd < limit) {
+                try {
+                    Thread.sleep(Math.min(10000L, Math.max(1000L, limit / 6000000L)));
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+            java.lang.management.ThreadMXBean mx = java.lang.management.ManagementFactory.getThreadMXBean();
+            String pid = java.lang.management.ManagementFactory.getRuntimeMXBean().getName().split("@")[0];
+            StringBuilder s = new StringBuilder("Watchdog dump " + new java.util.Date() + ", JVM " + pid + ", "
+                    + System.getProperty("os.arch") + " " + System.getProperty("java.vm.version") + "\nno test ended for "
+                    + (System.nanoTime() - lastEnd) / 1000000000L + " s; running: " + running + "; last ended: " + ended
+                    + "\nheap used " + (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1048576
+                    + " of " + Runtime.getRuntime().maxMemory() / 1048576 + " MB\n");
+            long[] dead = mx.findDeadlockedThreads();
+            s.append("deadlocked threads: ").append(dead == null ? "none" : Arrays.toString(dead)).append("\n\n");
+            for (java.lang.management.ThreadInfo t : mx.dumpAllThreads(mx.isObjectMonitorUsageSupported(), mx.isSynchronizerUsageSupported())) {
+                s.append('"').append(t.getThreadName()).append("\" id=").append(t.getThreadId()).append(' ').append(t.getThreadState())
+                        .append(" cpu ").append(mx.isThreadCpuTimeSupported() ? mx.getThreadCpuTime(t.getThreadId()) / 1000000L + " ms" : "?");
+                if (t.getLockName() != null) {
+                    s.append(" waits for ").append(t.getLockName()).append(t.getLockOwnerName() == null ? ""
+                            : " held by \"" + t.getLockOwnerName() + "\" id=" + t.getLockOwnerId());
+                }
+                s.append('\n');
+                StackTraceElement[] frames = t.getStackTrace();
+                for (int i = 0; i < frames.length; i++) {
+                    s.append("    at ").append(frames[i]).append('\n');
+                    for (java.lang.management.MonitorInfo mi : t.getLockedMonitors()) {
+                        if (mi.getLockedStackDepth() == i) {
+                            s.append("      - holds ").append(mi).append('\n');
+                        }
+                    }
+                }
+                for (java.lang.management.LockInfo li : t.getLockedSynchronizers()) {
+                    s.append("    holds lock ").append(li).append('\n');
+                }
+                s.append('\n');
+            }
+            Path f = dir.resolve("watchdog-" + pid + ".txt");
+            try {
+                Files.createDirectories(dir);
+                Files.write(f, s.toString().getBytes(StandardCharsets.UTF_8));
+                System.out.println("\nWATCHDOG: no test ended for " + limit / 60000000000.0 + " min; running: " + running
+                        + "; every thread written to " + f + "; the JVM ends (97).");
+            } catch (IOException e) {
+                System.out.println("\nWATCHDOG: no test ended; the dump could not be written (" + e + "):\n" + s);
+            }
+            System.out.flush();
+            Runtime.getRuntime().halt(97);
+        }
     }
 }
