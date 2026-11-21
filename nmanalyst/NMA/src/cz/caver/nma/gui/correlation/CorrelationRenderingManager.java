@@ -621,6 +621,7 @@ public class CorrelationRenderingManager {
             if (contextBuffer != null && state.getStatus() == RenderingStatus.COMPLETED) {
                 // Restore the buffer to state before saving
                 state.setBuffer(contextBuffer);
+                state.bufferFingerprint = StructureRenderingState.fingerprintOf(renderContext.getDataset());
                 // ======================================
 
                 if (state.hasCompletedBuffer()) {

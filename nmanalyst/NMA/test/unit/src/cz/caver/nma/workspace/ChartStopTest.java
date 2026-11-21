@@ -2123,9 +2123,13 @@ public class ChartStopTest {
         }
 
         File image() throws Exception {
-            Method name = state.getClass().getDeclaredMethod("getBufferFileName");
+            // the picture's file is named after the drawn dataset's fingerprint since apply 165
+            Method name = state.getClass().getDeclaredMethod("getBufferFileName", String.class);
+            Method fingerprint = state.getClass().getDeclaredMethod("fingerprintOf", CorrelationDataset.class);
             name.setAccessible(true);
-            return new File(new File(System.getProperty("java.io.tmpdir"), "correlation_buffers"), (String) name.invoke(state));
+            fingerprint.setAccessible(true);
+            return new File(new File(System.getProperty("java.io.tmpdir"), "correlation_buffers"),
+                    (String) name.invoke(state, fingerprint.invoke(null, dataset)));
         }
     }
 

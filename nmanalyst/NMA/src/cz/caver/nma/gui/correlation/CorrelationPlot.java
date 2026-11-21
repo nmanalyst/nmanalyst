@@ -843,10 +843,15 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
      */
     private void drawBufferedView(Graphics2D g2d, Rectangle2D area, Structure structure) {
         StructureRenderingState state = renderingManager.getState(structure);
+        // the kept picture is painted only when it was drawn from the dataset held now for the present modes and chains
+        Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
+        CorrelationDataset datasetToRender = !nmaResult.isPresent() ? null : nmaController.getPrecomputedCorrelationDatasetByStruct(
+                nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
+        String fingerprint = state.wantedFingerprint = StructureRenderingState.fingerprintOf(datasetToRender);
 
         boolean bufferReady = false;  // Track whether buffer is ready for selection overlay
 
-        if (state.hasCompletedBuffer()) {
+        if (fingerprint != null && fingerprint.equals(state.bufferFingerprint) && state.hasCompletedBuffer()) {
             drawBufferAndLegend(g2d, area, structure);
             bufferReady = true;
         } else if (state.isRendering()) {
@@ -857,10 +862,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 drawBufferAndLegend(g2d, area, structure);
                 bufferReady = true;
             } else {
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(structure);
                 if (nmaResult.isPresent()) {
-                    CorrelationDataset datasetToRender = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                            nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
                     if (datasetToRender != null && !datasetToRender.isEmpty()) {
                         // Hand over the configuration of the Graphics2D being painted
                         // into: during a real paint it cannot be null, and it names the

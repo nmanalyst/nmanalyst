@@ -56,6 +56,9 @@ public class StructureRenderingState {
     private final ReentrantLock stateLock = new ReentrantLock();
 
     private volatile List<String> computedChains;
+    // the fingerprints of the present dataset (a load from disk looks for its file) and of the kept picture's dataset
+    volatile String wantedFingerprint, bufferFingerprint;
+    private static final java.util.Map<CorrelationDataset, String> FINGERPRINTS = Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /**
      * Creates a new rendering state for a specific structure.
@@ -81,10 +84,24 @@ public class StructureRenderingState {
     /**
      * Generates a chain-aware filename for buffer caching.
      */
-    private String getBufferFileName() {
+    private String getBufferFileName(String fingerprint) {
         String baseName = structure.getName().replaceAll("[^a-zA-Z0-9.-]", "_");
         String chainSuffix = ChainKeyHelper.getSortedChainKeySuffix(computedChains);
-        return baseName + chainSuffix + ".png";
+        return baseName + chainSuffix + "_" + fingerprint + ".png";
+    }
+
+    /** A dataset's cells (pairs and values, in any order) as a fingerprint, computed once per dataset and size. */
+    static String fingerprintOf(CorrelationDataset d) {
+        String fp = d == null || d.isEmpty() ? null : FINGERPRINTS.get(d);
+        if (d != null && !d.isEmpty() && (fp == null || !fp.startsWith(d.size() + "-"))) {
+            long h = 0;
+            for (CorrelationDataItem i : d.getDataItems()) {
+                long v = ((long) i.getDataItemID().hashCode() << 32) ^ (Float.floatToIntBits(i.getCorrelation()) & 0xffffffffL);
+                h += (v = (v ^ (v >>> 33)) * 0xff51afd7ed558ccdL) ^ (v >>> 33);
+            }
+            FINGERPRINTS.put(d, fp = d.size() + "-" + Long.toHexString(h));
+        }
+        return fp;
     }
 
     /**
@@ -93,7 +110,7 @@ public class StructureRenderingState {
      */
     public boolean saveBufferToDisk() {
         if (buffer == null || !bufferValid || status.get() != RenderingStatus.COMPLETED
-                || completionPercentage < MINIMUM_VALID_COMPLETION) {
+                || completionPercentage < MINIMUM_VALID_COMPLETION || bufferFingerprint == null) {
             LOG.info("Not saving buffer for " + structure.getName()
                     + " - buffer is null, invalid, or incomplete (status: " + status.get()
                     + ", completion: " + completionPercentage + "%)");
@@ -107,7 +124,7 @@ public class StructureRenderingState {
             }
 
             // CRITICAL CHANGE: Use chain-aware filename
-            File bufferFile = new File(tempDir, getBufferFileName());
+            File bufferFile = new File(tempDir, getBufferFileName(bufferFingerprint));
 
             // Save buffer as PNG
             BufferedImage bufferedImage = new BufferedImage(
@@ -131,13 +148,14 @@ public class StructureRenderingState {
      * correct cache file for current chain selection.
      */
     public boolean loadBufferFromDisk() {
+        String fingerprint = wantedFingerprint;
         try {
             File tempDir = new File(System.getProperty("java.io.tmpdir"), "correlation_buffers");
 
             // CRITICAL CHANGE: Use chain-aware filename
-            File bufferFile = new File(tempDir, getBufferFileName());
+            File bufferFile = new File(tempDir, getBufferFileName(fingerprint));
 
-            if (bufferFile.exists()) {
+            if (fingerprint != null && bufferFile.exists()) {
                 BufferedImage loadedImage = ImageIO.read(bufferFile);
 
                 if (loadedImage != null && loadedImage.getWidth() > 0 && loadedImage.getHeight() > 0) {
@@ -146,6 +164,7 @@ public class StructureRenderingState {
                     if (hasContent) {
                         synchronized (this) {
                             this.buffer = loadedImage;
+                            this.bufferFingerprint = fingerprint;
                             this.bufferValid = true;
                             this.status.set(RenderingStatus.COMPLETED);
                             this.completionPercentage = 100;

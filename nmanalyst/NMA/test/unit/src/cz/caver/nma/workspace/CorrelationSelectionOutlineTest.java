@@ -93,9 +93,13 @@ public class CorrelationSelectionOutlineTest {
         source.set(nma, (java.util.function.Supplier<CorrelationPlot>) () -> plot);
         StructureRenderingState state = plot.getRenderingManager().getState(s);
         state.setComputedChains(chains);
-        Method name = StructureRenderingState.class.getDeclaredMethod("getBufferFileName");
+        // the picture's file is named after the drawn dataset's fingerprint since apply 165
+        Method name = StructureRenderingState.class.getDeclaredMethod("getBufferFileName", String.class);
+        Method fingerprint = StructureRenderingState.class.getDeclaredMethod("fingerprintOf", CorrelationDataset.class);
         name.setAccessible(true);
-        image = new File(new File(System.getProperty("java.io.tmpdir"), "correlation_buffers"), (String) name.invoke(state));
+        fingerprint.setAccessible(true);
+        image = new File(new File(System.getProperty("java.io.tmpdir"), "correlation_buffers"),
+                (String) name.invoke(state, fingerprint.invoke(null, dataset)));
         imageBefore = image.exists();
         SwingUtilities.invokeAndWait(() -> nma.requestCorrelationRender(s, dataset, plot.getRenderingManager()));
         long end = System.currentTimeMillis() + 120_000L;
