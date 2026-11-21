@@ -92,3 +92,5 @@ cz.caver.nma.workspace.CorrelationLinkedSelectionTest	slow
 cz.caver.nma.workspace.ClosedStructureTunnelSetTest	slow
 # slow: SticksControlsTogetherTest took 54.7 s in the fast tier on Zulu 8, over 30 s.
 cz.caver.nma.workspace.SticksControlsTogetherTest	slow
+# slow: CorrelationsFollowModesTest took 47 s alone and 33.9 s in the fast tier on Zulu 8, over 30 s.
+cz.caver.nma.workspace.CorrelationsFollowModesTest	slow

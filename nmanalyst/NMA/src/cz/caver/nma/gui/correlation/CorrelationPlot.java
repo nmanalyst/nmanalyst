@@ -1622,7 +1622,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             // Draw selection rectangle
             g2d.setColor(color1.toColor());
-            g2d.setStroke(new BasicStroke(2.0f));
+            g2d.setStroke(new BasicStroke(1.0f));
             g2d.drawLine((int) minX, (int) minY, (int) maxX, (int) minY);
             g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY);
 
@@ -1637,7 +1637,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             // Vertical lines of selection rectangle
             g2d.setColor(color2.toColor());
-            g2d.setStroke(new BasicStroke(2.0f));
+            g2d.setStroke(new BasicStroke(1.0f));
             g2d.drawLine((int) minX, (int) minY, (int) minX, (int) maxY);
             g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY);
 
@@ -2102,6 +2102,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         double maxY = Math.max(y1, y2);
 
         // Draw horizontal edges with color1
+        g2d.setStroke(new BasicStroke(1.0f));
         g2d.setColor(color1.toColor());
         g2d.drawLine((int) minX, (int) minY, (int) maxX, (int) minY); // Bottom edge
         g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY); // Top edge
@@ -2116,11 +2117,13 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
 
         // Draw vertical edges with color2
+        g2d.setStroke(new BasicStroke(1.0f));
         g2d.setColor(color2.toColor());
         g2d.drawLine((int) minX, (int) minY, (int) minX, (int) maxY); // Left edge
         g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY); // Right edge
 
         // Draw Y-axis highlight with color2
+        g2d.setStroke(new BasicStroke(4.0f)); // the axis mark keeps its 4 px after the 1 px edges
         int yAxisX = (int) lastYAxisX;
         if (yAxisX > 0) {
             g2d.drawLine(yAxisX, (int) minY, yAxisX, (int) maxY);
