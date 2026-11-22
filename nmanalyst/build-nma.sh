@@ -157,6 +157,17 @@ ANT="${ANT:-$(command -v ant || true)}"
 [ -n "$ANT" ] || ANT="$NB_DEST/extide/ant/bin/ant"
 [ -x "$ANT" ] || { echo "ERROR: ant not found (PATH or $NB_DEST/extide/ant/bin/ant)." >&2; exit 1; }
 
+# Every ant run goes through run_ant: it ends with ant's status, or 1 when ant ended with 0 but printed BUILD
+# FAILED, so no mode reports success on a failed build. Ant's output is teed to a temporary file to read it back.
+run_ant() {
+  local log status=0
+  log="$(mktemp "${TMPDIR:-/tmp}/build-nma-ant.XXXXXX")"
+  "$ANT" "$@" 2>&1 | tee "$log" || status=$?
+  if [ "$status" -eq 0 ] && grep -q 'BUILD FAILED' "$log"; then status=1; fi
+  rm -f "$log"
+  return "$status"
+}
+
 # --- Build whole suite, or a single module if MODULE is set -------------------
 if [ -n "${MODULE:-}" ]; then
   BUILD_FILE="$SUITE_DIR/$MODULE/build.xml"
@@ -201,7 +212,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   # 1) Refresh the module's compiled classes against the current sources. Its exit code is checked here, not left
   #    to set -e: a failed build must never be followed by tests on the classes of an earlier one.
   set +e
-  "$ANT" -f "$SUITE_DIR/NMA/build.xml" \
+  run_ant -f "$SUITE_DIR/NMA/build.xml" \
     -Dnbplatform.default.netbeans.dest.dir="$NB_DEST" \
     -Dnbplatform.default.harness.dir="$HARNESS" \
     compile
@@ -683,7 +694,7 @@ echo "Build file: $BUILD_FILE"
 echo "Target(s):  $TARGET"
 echo
 
-"$ANT" -f "$BUILD_FILE" \
+run_ant -f "$BUILD_FILE" \
   -Dnbplatform.default.netbeans.dest.dir="$NB_DEST" \
   -Dnbplatform.default.harness.dir="$HARNESS" \
   $TARGET
