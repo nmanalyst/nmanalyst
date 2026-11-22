@@ -544,11 +544,6 @@ ojAlgo (org-ojalgo.jar built from the repository's ojAlgo source) source of 1997
   Licence: MIT (licenses/MIT.txt)
   Copyright: Copyright 1997-2021 Optimatika
 
-ojAlgo 48.4.2 source archives (ojAlgo-48.4.2.jar, ojAlgo.jar: sources only, no classes)
-  Files: modules/ext/ojAlgo-48.4.2.jar; modules/ext/ojAlgo.jar
-  Licence: MIT (licenses/MIT.txt)
-  Copyright: as its LICENSE member states
-
 OSGi Core and Compendium API (in the NetBeans Platform) 8.0.0 / 7.0.0
   Files: platform/modules/ext/osgi.cmpn-7.0.0.jar; platform/modules/ext/osgi.core-8.0.0.jar
   Licence: Apache-2.0 (licenses/Apache-2.0.txt)
