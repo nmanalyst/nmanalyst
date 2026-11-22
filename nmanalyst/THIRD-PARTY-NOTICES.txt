@@ -12,9 +12,9 @@ organisation on GitHub: https://github.com/nmanalyst
 
 AMBER amino acid libraries (amino12.lib, aminoct12.lib, aminont12.lib, inside com-caversoft-structure.jar) AmberTools15
   Files: modules/com-caversoft-structure.jar (resources/chemistry/amber)
-  Licence: NOT FOUND
+  Licence: LicenseRef-Public-Domain (licenses/LicenseRef-Public-Domain.txt)
   Copyright: not stated in the part
-  OPEN: AmberTools names no licence for its library files
+  Source: https://ambermd.org
 
 ANTLR 4 (with ANTLR 3 runtime, StringTemplate 4, abego TreeLayout) 4.5.3
   Files: modules/ext/antlr4-4.5.3.jar
@@ -248,10 +248,9 @@ More about CAVER: https://www.caver.cz
 
 Chemistry Development Kit, bundle (with the libraries its poms list inside: vecmath 1.5.2, Guava 17, commons-math 2.2 and 3.1.1, log4j 1.2.16, Joda-Time, Jena, JNI-InChI 0.8 with InChI 1.03 natives, FreeHEP, beam, signatures, CMLXOM, Euclid, Jama, java_cup)
   Files: modules/ext/cdk-2.2.jar
-  Licence: LGPL-2.1-or-later (CDK; the bundled libraries under their own: Apache-2.0, MIT, GPL-2.0 WITH Classpath-exception-2.0, LGPL-3.0 OR GPL-3.0 for JNI-InChI, Apache-2.0 OR LGPL-2.0 for FreeHEP IO, and others) (licenses/LGPL-2.1.txt, licenses/Apache-2.0.txt, licenses/MIT.txt, licenses/GPL-2.0-with-classpath-exception.txt, licenses/GPL-3.0.txt)
+  Licence: LGPL-2.1-or-later (CDK; the bundled libraries under their own: Apache-2.0, MIT, GPL-2.0 WITH Classpath-exception-2.0, LGPL-3.0 OR GPL-3.0 for JNI-InChI, LGPL-2.1-only for InChI 1.03, Apache-2.0 OR LGPL-2.0 for FreeHEP IO, and others) (licenses/LGPL-2.1.txt, licenses/Apache-2.0.txt, licenses/MIT.txt, licenses/GPL-2.0-with-classpath-exception.txt, licenses/GPL-3.0.txt)
   Copyright: The Chemistry Development Kit (CDK) project
-  Source: https://github.com/cdk/cdk/tree/cdk-2.2
-  OPEN: InChI 1.03 (its natives inside the jar, "Software version 1.03"): no licence found; IUPAC's release page for 1.03 refused the read (403), the InChI Trust's downloads page names none for 1.03, JNI-InChI's sources (LGPL 3 or later) hold no InChI text
+  Source: https://github.com/cdk/cdk/tree/cdk-2.2; InChI 1.03: https://github.com/SureChEMBL/jni-inchi/tree/v0.8/src/main/native/inchi-1.03
 
 ClassMate 0.8.0
   Files: modules/ext/classmate-0.8.0.jar
