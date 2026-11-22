@@ -228,7 +228,7 @@ public class CorrelationSelectionOutlineTest {
         String read = readBlock(100, 119);
         System.out.println("OUTLINE|one active selection|" + read);
         assertEquals("one active selection: " + read,
-                "outline top 1 left 1; axis marks x 4 y 4; cell centres inside the block changed 0 of 400", read);
+                "outline top 1 left 1; axis marks x 2 y 2; cell centres inside the block changed 0 of 400", read);
     }
 
     @Test
@@ -239,7 +239,7 @@ public class CorrelationSelectionOutlineTest {
         String read = readBlock(100, 119);
         System.out.println("OUTLINE|two active selections|" + read);
         assertEquals("two active selections: " + read,
-                "outline top 1 left 1; axis marks x 4 y 4; cell centres inside the block changed 0 of 400", read);
+                "outline top 1 left 1; axis marks x 2 y 2; cell centres inside the block changed 0 of 400", read);
         removeSelections();
     }
 }

@@ -1629,7 +1629,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY);
 
             // X-axis highlight bar
-            g2d.setStroke(new BasicStroke(4.0f));
+            g2d.setStroke(new BasicStroke(2.0f));
             g2d.setColor(color1.toColor());
             int xAxisY = (int) lastXAxisY;
 
@@ -1644,7 +1644,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY);
 
             // Y-axis highlight bar
-            g2d.setStroke(new BasicStroke(4.0f));
+            g2d.setStroke(new BasicStroke(2.0f));
             g2d.setColor(color2.toColor());
             int yAxisX = (int) lastYAxisX;
 
@@ -2110,7 +2110,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         g2d.drawLine((int) minX, (int) maxY, (int) maxX, (int) maxY); // Top edge
 
         // Draw X-axis highlight with color1
-        g2d.setStroke(new BasicStroke(4.0f));
+        g2d.setStroke(new BasicStroke(2.0f));
         int xAxisY = (int) lastXAxisY;
         if (xAxisY > 0) {
             g2d.drawLine((int) minX, xAxisY, (int) maxX, xAxisY);
@@ -2125,7 +2125,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY); // Right edge
 
         // Draw Y-axis highlight with color2
-        g2d.setStroke(new BasicStroke(4.0f)); // the axis mark keeps its 4 px after the 1 px edges
+        g2d.setStroke(new BasicStroke(2.0f)); // the axis mark keeps its 4 px after the 1 px edges
         int yAxisX = (int) lastYAxisX;
         if (yAxisX > 0) {
             g2d.drawLine(yAxisX, (int) minY, yAxisX, (int) maxY);
