@@ -2125,7 +2125,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         g2d.drawLine((int) maxX, (int) minY, (int) maxX, (int) maxY); // Right edge
 
         // Draw Y-axis highlight with color2
-        g2d.setStroke(new BasicStroke(2.0f)); // the axis mark keeps its 4 px after the 1 px edges
+        g2d.setStroke(new BasicStroke(2.0f)); // the axis mark keeps its 2 px after the 1 px edges
         int yAxisX = (int) lastYAxisX;
         if (yAxisX > 0) {
             g2d.drawLine(yAxisX, (int) minY, yAxisX, (int) maxY);
