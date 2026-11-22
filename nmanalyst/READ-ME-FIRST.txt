@@ -99,14 +99,11 @@ THE FIX - run this once, before the first launch:
 
 The "-r" matters. It is the ONLY remedy that reaches the files INSIDE the app.
 
-  Why that matters: System Settings -> Privacy & Security -> "Open Anyway"
-  (which appears after a blocked launch) approves the app BUNDLE only.
-  Quarantine is a per-file attribute, and the bundled alignment binary
-  lib/mustang/mustang-3.2.4 carries its own. It survives a bundle approval.
-  The result is an app that launches and works normally, but where computing a
-  NEW comparative alignment silently does nothing - the binary is killed on
-  sight, produces no error text at all, and only puts up another of the panels
-  above. Use xattr -dr and this cannot happen.
+  Why -r: System Settings -> Privacy & Security -> "Open Anyway" (it appears
+  after a blocked launch) approves the app bundle only. The alignment program
+  inside it, lib/mustang/mustang-3.2.4, carries its own quarantine, but
+  NMAnalyst runs a copy of it from its home folder, so comparative alignment
+  works either way. xattr -dr clears every file at once.
 
 If macOS still reports the app as "damaged", run:
 
@@ -139,9 +136,9 @@ STEP 4 - Launch
 ====================================================================
 
   * Unzip anywhere (e.g. the Desktop). On macOS the archive expands into a
-    folder named NMAnalyst-<version>-mac containing this file and the
-    application bundle, nmanalyst.app. Use nmanalyst.app in every command
-    below.
+    folder named NMAnalyst-<version>-mac containing this file, the licence
+    files and the application bundle, nmanalyst.app. Use nmanalyst.app in
+    every command below.
   * Windows:  run  bin\nmanalyst64.exe   (64-bit - the normal choice)
               or   bin\nmanalyst.exe     (only on a 32-bit JVM)
               The .exe is unsigned, so SmartScreen may warn:
@@ -160,10 +157,10 @@ STEP 5 - Acceptance test: cross-machine workspace import
 The key thing to validate is loading a workspace saved on a DIFFERENT machine:
 
   * Take a .cws workspace file created on another computer.
-  * In NMAnalyst, open / import it.
+  * In NMAnalyst, choose File > Load Workspace and open it.
   * Confirm everything loads correctly: structures, normal modes, fluctuations
     (chart + 3D colouring), correlations, and mode trajectories.
-    Check the Fluctuations panel both when it is already OPEN during the import
+    Check the Fluctuation Chart both when it is already OPEN during the import
     and when it is CLOSED during import and opened afterwards.
   * Optional (comparative alignment): recomputing a NEW comparative alignment
     from several structures should also work, on Intel and Apple Silicon alike.
