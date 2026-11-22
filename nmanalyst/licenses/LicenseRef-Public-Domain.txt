@@ -1,0 +1,9 @@
+Parts that their authors placed in the public domain
+
+JAMA 1.0.2: its page at the National Institute of Standards and Technology
+(https://math.nist.gov/javanumerics/jama/) states that it has been released to the
+public domain; its Maven Central pom (gov.nist.math:jama:1.0.2) names "Public Domain".
+
+AOP Alliance 1.0: its Maven Central pom (aopalliance:aopalliance:1.0) names "Public Domain".
+
+No licence text applies to these parts.

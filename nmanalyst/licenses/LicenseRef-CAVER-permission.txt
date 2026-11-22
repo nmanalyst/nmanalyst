@@ -1,0 +1,15 @@
+CAVER binaries in NMAnalyst
+
+NMAnalyst includes these compiled files of CAVER, software for the analysis of tunnels and
+channels in protein structures:
+- caver-3.0.2.jar, AverageLinkClustering.jar and caver-3.0-config.jar, in tunnel's
+  release/modules/ext folder;
+- caver2-3.0.0.jar, in Caver2's release/modules/ext folder.
+
+The copyright holder of CAVER is Masaryk University, Brno, Czech Republic. NMAnalyst
+redistributes these files with the holder's written permission: free of charge, for academic
+and commercial use, as compiled jars. CAVER's source code is not part of NMAnalyst and is not
+distributed with it, apart from the Python viewer scripts that caver-3.0.2.jar carries for
+CAVER's outputs.
+
+More about CAVER: https://www.caver.cz

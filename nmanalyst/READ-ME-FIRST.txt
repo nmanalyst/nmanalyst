@@ -196,6 +196,16 @@ Notes
 
 
 ====================================================================
+LICENCE
+====================================================================
+
+NMAnalyst is open-source software under the MIT licence: see LICENSE.txt,
+beside this file. The components it bundles keep their own licences. They
+are listed in THIRD-PARTY-NOTICES.txt, beside this file, and their licence
+texts are in the folder licenses.
+
+
+====================================================================
 Bundled third-party software: MUSTANG
 ====================================================================
 

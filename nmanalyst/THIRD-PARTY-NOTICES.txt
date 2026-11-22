@@ -1,0 +1,666 @@
+NMAnalyst's own code is distributed under the MIT licence (see LICENSE.txt).
+A release also contains the third-party components listed below. Each of
+them stays under its own licence. The full licence texts are in the folder
+licenses. Where a licence asks that source code be available, the entry
+says where to obtain it.
+
+For three years from the date of a release, the NMAnalyst authors will
+provide, on request and at no charge, the source code of any component of
+that release whose licence asks that its source be made available (the
+GPL, LGPL, EPL, CDDL and MPL components below). Ask through the NMAnalyst
+organisation on GitHub: https://github.com/nmanalyst
+
+AMBER amino acid libraries (amino12.lib, aminoct12.lib, aminont12.lib, inside com-caversoft-structure.jar) AmberTools15
+  Files: modules/com-caversoft-structure.jar (resources/chemistry/amber)
+  Licence: NOT FOUND
+  Copyright: not stated in the part
+  OPEN: AmberTools names no licence for its library files
+
+ANTLR 4 (with ANTLR 3 runtime, StringTemplate 4, abego TreeLayout) 4.5.3
+  Files: modules/ext/antlr4-4.5.3.jar
+  Licence: BSD-3-Clause (licenses/BSD-3-Clause.txt)
+  Copyright: not stated in the jar
+
+AOP Alliance 1.0
+  Files: modules/ext/aopalliance-1.0.jar
+  Licence: LicenseRef-Public-Domain (licenses/LicenseRef-Public-Domain.txt)
+  Copyright: not stated in the part
+
+Apache Avro 1.7.6
+  Files: modules/ext/avro-1.7.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2009-2014 The Apache Software Foundation (its notice or licence member)
+
+Apache Avro IPC 1.7.6
+  Files: modules/ext/avro-ipc-1.7.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2009-2014 The Apache Software Foundation (its notice or licence member)
+
+Apache Batik (in the NetBeans Platform) 1.14
+  Files: platform/modules/ext/batik-anim-1.14.jar; platform/modules/ext/batik-awt-util-1.14.jar; platform/modules/ext/batik-bridge-1.14.jar; platform/modules/ext/batik-constants-1.14.jar; platform/modules/ext/batik-css-1.14.jar; platform/modules/ext/batik-dom-1.14.jar; platform/modules/ext/batik-ext-1.14.jar; platform/modules/ext/batik-gvt-1.14.jar; platform/modules/ext/batik-i18n-1.14.jar; platform/modules/ext/batik-parser-1.14.jar; platform/modules/ext/batik-script-1.14.jar; platform/modules/ext/batik-svg-dom-1.14.jar; platform/modules/ext/batik-util-1.14.jar; platform/modules/ext/batik-xml-1.14.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 1999-2020 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons BeanUtils 1.9.3
+  Files: modules/ext/commons-beanutils-1.9.3.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2000-2016 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons CLI 1.2
+  Files: modules/ext/commons-cli-1.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2009 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Codec 1.4
+  Files: modules/ext/commons-codec.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2002-2009 The Apache Software Foundation; Copyright (C) 2002 Kevin Atkinson (kevina@gnu.org). Verbatim copying (its notice or licence member)
+
+Apache Commons Codec, IO, Logging as NetBeans modules (in the NetBeans Platform) 12.4
+  Files: platform/modules/org-apache-commons-codec.jar; platform/modules/org-apache-commons-io.jar; platform/modules/org-apache-commons-logging.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2002-2019 The Apache Software Foundation; Copyright (C) 2002 Kevin Atkinson (kevina@gnu.org); Copyright (c) 2008 Alexander Beider & Stephen P. Morse. (its notice or licence member)
+
+Apache Commons Collections 3.2.2
+  Files: modules/ext/commons-collections-3.2.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2015 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Collections 4.1
+  Files: modules/ext/commons-collections4-4.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2015 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Compress 1.12
+  Files: modules/ext/commons-compress-1.12.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2002-2016 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons CSV 1.4
+  Files: modules/ext/commons-csv-1.4.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2005-2016 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons IO 2.5
+  Files: modules/ext/commons-io-2.5.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2002-2016 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Lang 2.6
+  Files: modules/ext/commons-lang-2.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2011 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Lang 3.11
+  Files: modules/ext/commons-lang3-3.11.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2020 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Logging 1.1.1
+  Files: modules/ext/commons-logging-1.1.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2007 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Logging 1.2
+  Files: modules/ext/commons-logging-1.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2003-2014 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Math 3.3
+  Files: ext/commons-math3-3.3.jar; modules/ext/commons-math3-3.3.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2014 The Apache Software Foundation; Copyright © 2003-2009 SciPy Developers.; Copyright (c) 2004, Ernst Hairer (its notice or licence member)
+
+Apache Commons Math 3.6.1
+  Files: modules/ext/commons-math3-3.6.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright (c) 2004, Ernst Hairer; Copyright (C) 1997 - 2002, Makoto Matsumoto and Takuji Nishimura,; Copyright (c) 2008, Frances Y. Kuo and Stephen Joe (its notice or licence member)
+
+Apache Commons Net 2.0
+  Files: modules/ext/commons-net-2.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2008 The Apache Software Foundation (its notice or licence member)
+
+Apache Commons Net 3.6
+  Files: modules/ext/commons-net-3.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2001-2017 The Apache Software Foundation (its notice or licence member)
+
+Apache Felix framework (in the NetBeans Platform) 7.0.0
+  Files: platform/modules/ext/org.apache.felix.main-7.0.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2006-2020 The Apache Software Foundation; Copyright (c) OSGi Alliance (2000, 2020). (its notice or licence member)
+
+Apache HttpComponents HttpClient 4.4.1
+  Files: modules/ext/httpclient-4.4.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 1999-2015 The Apache Software Foundation (its notice or licence member)
+
+Apache HttpComponents HttpClient 4.5.2
+  Files: modules/ext/httpclient-4.5.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 1999-2016 The Apache Software Foundation (its notice or licence member)
+
+Apache HttpComponents HttpClient Mime 4.4.1
+  Files: modules/ext/httpmime-4.4.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 1999-2015 The Apache Software Foundation (its notice or licence member)
+
+Apache HttpComponents HttpClient Mime 4.5.2
+  Files: modules/ext/httpmime-4.5.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 1999-2016 The Apache Software Foundation (its notice or licence member)
+
+Apache HttpComponents HttpCore 4.4.1
+  Files: modules/ext/httpcore-4.4.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2005-2015 The Apache Software Foundation; Copyright (c) 2005 Brian Goetz and Tim Peierls. See http://www.jcip.net; Copyright (c) 2005 Brian Goetz and Tim Peierls. (its notice or licence member)
+
+Apache HttpComponents HttpCore 4.4.4
+  Files: modules/ext/httpcore-4.4.4.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2005-2015 The Apache Software Foundation; Copyright (c) 2005 Brian Goetz and Tim Peierls. See http://www.jcip.net; Copyright (c) 2005 Brian Goetz and Tim Peierls. (its notice or licence member)
+
+Apache HttpComponents HttpCore 4.4.5
+  Files: modules/ext/httpcore-4.4.5.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2005-2016 The Apache Software Foundation; Copyright (c) 2005 Brian Goetz and Tim Peierls. See http://www.jcip.net; Copyright (c) 2005 Brian Goetz and Tim Peierls. (its notice or licence member)
+
+Apache NetBeans Platform (platform, harness and nb clusters, launchers) 12.4
+  Files: the folders platform, harness, nb and bin of the application, and the launcher
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt, licenses/NetBeans-NOTICE.txt)
+  Copyright: Copyright 2017-2021 The Apache Software Foundation (its NOTICE)
+
+Apache Solr SolrJ 6.1.0
+  Files: modules/ext/solr-solrj-6.1.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright (c) 2010 John Resig, http://jquery.com/; Copyright 2006-2014 The Apache Software Foundation; Copyright (c) 2013 Aggregate Knowledge, Inc., https://github.com/aggregateknowledge/java-hll/ (its notice or licence member)
+
+Apache Velocity 1.7
+  Files: modules/ext/velocity-1.7.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright (C) 2000-2007 The Apache Software Foundation (its notice or licence member)
+
+Apache XML Graphics Commons (in the NetBeans Platform) 2.6
+  Files: platform/modules/ext/xmlgraphics-commons-2.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2006-2021 The Apache Software Foundation (its notice or licence member)
+
+Apache ZooKeeper 3.4.6
+  Files: modules/ext/zookeeper-3.4.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+ASM (in the NetBeans Platform) 8.0.1
+  Files: platform/core/asm-8.0.1.jar; platform/core/asm-commons-8.0.1.jar; platform/core/asm-tree-8.0.1.jar
+  Licence: BSD-3-Clause (licenses/NetBeans-BSD-INRIA.txt)
+  Copyright: not stated in the part
+
+Backbone-dependent rotamer library 2010 (dunbrack.lib, inside cz-caver-controller.jar) 2010 (computed 19 July 2010, produced 22 April 2011)
+  Files: modules/cz-caver-controller.jar (resources/mutagenesis/lib/dunbrack.lib, 83 MB)
+  Licence: CC-BY-4.0 (licenses/CC-BY-4.0.txt)
+  Copyright: Copyright (c) 2007-2010 Maxim V. Shapovalov and Roland L. Dunbrack Jr., Fox Chase Cancer Center (its header)
+  Citation: Shapovalov, M. V. and Dunbrack, R. L. Jr. A smoothed backbone-dependent rotamer library for proteins derived from adaptive kernel density estimates and regressions. Structure 19, 844-858 (2011).
+
+Backbone-independent rotamer library (rpbs.lib, "BBInd[RPBS'03]", inside cz-caver-controller.jar) 2003
+  Files: modules/cz-caver-controller.jar (resources/mutagenesis/lib/rpbs.lib)
+  Licence: NOT FOUND
+  Copyright: not stated in the part
+  OPEN: origin and licence not found
+
+Bean Validation API 1.1.0.Final
+  Files: modules/ext/validation-api-1.1.0.Final.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Beans Binding (JSR 295) and its wrapper module 1.2.1
+  Files: modules/cz-caver-beansbinding.jar; modules/ext/beansbinding-1.2.1.jar
+  Licence: LGPL-2.0-or-later (the GNU LGPL, no version named) (licenses/LGPL-2.1.txt)
+  Copyright: Copyright (C) 2006-2007 Sun Microsystems, Inc. (its sources' headers)
+  Source: https://repo1.maven.org/maven2/net/java/dev/beansbinding/beansbinding/1.2.1/beansbinding-1.2.1-sources.jar
+
+BigBufferedImage (Puli Space MCFS), inside cz-caver-renderer.jar
+  Files: modules/cz-caver-renderer.jar (com/pulispace/ui/panorama/util)
+  Licence: CC0-1.0 (licenses/CC0-1.0.txt)
+  Copyright: Zsolt Pocze, Team Puli Space (its header names the author)
+
+Catalytic Site Atlas 2.0 (CSA_2_0_121113.dat, inside com-caversoft-sites.jar) 2.0 (13 Nov 2012)
+  Files: modules/com-caversoft-sites.jar (resources/csa, 9.4 MB)
+  Licence: NOT FOUND
+  Copyright: not stated in the part
+  OPEN: no licence stated for CSA 2.0 itself
+
+CAVER binaries in NMAnalyst
+
+NMAnalyst includes these compiled files of CAVER, software for the analysis of tunnels and
+channels in protein structures:
+- caver-3.0.2.jar, AverageLinkClustering.jar and caver-3.0-config.jar, in tunnel's
+  release/modules/ext folder;
+- caver2-3.0.0.jar, in Caver2's release/modules/ext folder.
+
+The copyright holder of CAVER is Masaryk University, Brno, Czech Republic. NMAnalyst
+redistributes these files with the holder's written permission: free of charge, for academic
+and commercial use, as compiled jars. CAVER's source code is not part of NMAnalyst and is not
+distributed with it, apart from the Python viewer scripts that caver-3.0.2.jar carries for
+CAVER's outputs.
+
+More about CAVER: https://www.caver.cz
+
+Chemistry Development Kit, bundle (with the libraries its poms list inside: vecmath 1.5.2, Guava 17, commons-math 2.2 and 3.1.1, log4j 1.2.16, Joda-Time, Jena, JNI-InChI 0.8 with InChI 1.03 natives, FreeHEP, beam, signatures, CMLXOM, Euclid, Jama, java_cup)
+  Files: modules/ext/cdk-2.2.jar
+  Licence: LGPL-2.1-or-later (CDK; the bundled libraries under their own: Apache-2.0, MIT, GPL-2.0 WITH Classpath-exception-2.0, LGPL-3.0 OR GPL-3.0 for JNI-InChI, Apache-2.0 OR LGPL-2.0 for FreeHEP IO, and others) (licenses/LGPL-2.1.txt, licenses/Apache-2.0.txt, licenses/MIT.txt, licenses/GPL-2.0-with-classpath-exception.txt, licenses/GPL-3.0.txt)
+  Copyright: The Chemistry Development Kit (CDK) project
+  Source: https://github.com/cdk/cdk/tree/cdk-2.2
+  OPEN: InChI 1.03 (its natives inside the jar, "Software version 1.03"): no licence found; IUPAC's release page for 1.03 refused the read (403), the InChI Trust's downloads page names none for 1.03, JNI-InChI's sources (LGPL 3 or later) hold no InChI text
+
+ClassMate 0.8.0
+  Files: modules/ext/classmate-0.8.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+dt3d, a library of CAVER (Delaunay triangulation and QuickHull 4D; used by CAVER 2) 2007
+  Files: modules/ext/dt3d.jar
+  Licence: LicenseRef-CAVER-permission (licenses/LicenseRef-CAVER-permission.txt)
+  Copyright: Masaryk University (the CAVER notice), as part of CAVER
+
+Eclipse OSGi (Equinox, in the NetBeans Platform) 3.9.1
+  Files: platform/modules/ext/org.eclipse.osgi_3.9.1.nb9.jar
+  Licence: EPL-1.0 (licenses/NetBeans-OSGi.txt)
+  Copyright: not stated in the part
+  Source: https://archive.apache.org/dist/netbeans/netbeans/12.4/netbeans-12.4-source.zip (the Apache NetBeans 12.4 source release)
+
+FindBugs JSR305 annotations 2.0.3
+  Files: modules/ext/jsr305-2.0.3.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+FlatLaf (in the NetBeans Platform) 1.1.2
+  Files: platform/modules/ext/flatlaf-1.1.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+GCC runtime libraries (libgcc, libstdc++), linked statically into the Windows MUSTANG 11.3.0
+  Files: lib/mustang/windows/COPYING.RUNTIME; lib/mustang/windows/COPYING3; lib/mustang/windows/README.txt
+  Licence: GPL-3.0-or-later WITH GCC-exception-3.1 (licenses/GPL-3.0.txt, licenses/GCC-exception-3.1.txt)
+  Copyright: not stated in the part
+
+GlueGen run-time (with its natives) 2.4.0-rc-20210111
+  Files: modules/ext/gluegen-rt-natives-linux-amd64.jar; modules/ext/gluegen-rt-natives-linux-i586.jar; modules/ext/gluegen-rt-natives-macosx-universal.jar; modules/ext/gluegen-rt-natives-windows-amd64.jar; modules/ext/gluegen-rt-natives-windows-i586.jar; modules/ext/gluegen-rt.jar
+  Licence: BSD-2-Clause (with the other licences JogAmp's LICENSE.txt lists) (licenses/JogAmp-GlueGen-LICENSE.txt)
+  Copyright: Copyright 2010 - 2019 JogAmp Community (L.1 of its LICENSE.txt)
+
+GNU Trove 3.0.3
+  Files: modules/ext/trove-3.0.3.jar
+  Licence: LGPL-2.1-only (licenses/LGPL-2.1.txt)
+  Copyright: not stated in the part
+  Source: https://repo1.maven.org/maven2/net/sf/trove4j/trove4j/3.0.3/trove4j-3.0.3-sources.jar
+
+Google Guice 4.0
+  Files: modules/ext/guice-4.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2006-2015 Google, Inc. (its notice or licence member)
+
+Guava 19.0
+  Files: modules/ext/guava-19.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Hibernate Validator 5.0.1.Final
+  Files: modules/ext/hibernate-validator-5.0.1.Final.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+HK2 (API, locator, utils, javax.inject and aopalliance repackaged) 2.4.0-b10
+  Files: modules/ext/aopalliance-repackaged-2.4.0-b10.jar; modules/ext/hk2-api-2.4.0-b10.jar; modules/ext/hk2-locator-2.4.0-b10.jar; modules/ext/hk2-utils-2.4.0-b10.jar; modules/ext/javax.inject-2.4.0-b10.jar
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/org/glassfish/hk2/hk2-api/2.4.0-b10/hk2-api-2.4.0-b10-sources.jar
+
+Jackson (annotations 2.7.0, core 2.5.4, databind 2.7.5) 2.7.0 / 2.5.4 / 2.7.5
+  Files: modules/ext/jackson-annotations-2.7.0.jar; modules/ext/jackson-core-2.5.4.jar; modules/ext/jackson-databind-2.7.5.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Jackson (annotations, core, databind) 2.15.2
+  Files: modules/ext/jackson-annotations-2.15.2.jar; modules/ext/jackson-core-2.15.2.jar; modules/ext/jackson-databind-2.15.2.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2007-, Tatu Saloranta (tatu.saloranta@iki.fi); Copyright © 2023 Werner Randelshofer, Switzerland. MIT License. (its notice or licence member)
+
+Jackson 1 (core-asl, mapper-asl) 1.9.13
+  Files: modules/ext/jackson-core-asl-1.9.13.jar; modules/ext/jackson-mapper-asl-1.9.13.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Jakarta Commons HttpClient 3.0.1
+  Files: modules/ext/commons-httpclient.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+JAMA 1.0.2
+  Files: modules/ext/Jama-1.0.2.jar
+  Licence: LicenseRef-Public-Domain (licenses/LicenseRef-Public-Domain.txt)
+  Copyright: The MathWorks and NIST (released to the public domain)
+
+Java Servlet API 2.3 (servlet.jar, from Apache Tomcat 4.0.6) 2.3.1
+  Files: modules/ext/servlet.jar
+  Licence: Apache-1.1 (licenses/Apache-1.1.txt)
+  Copyright: Copyright (c) 1999, 2000 The Apache Software Foundation (that release's LICENSE)
+
+JavaBeans Activation Framework 1.2.0
+  Files: modules/ext/javax.activation-1.2.0.jar; modules/ext/javax.activation-license.txt
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: Oracle and/or its affiliates (as its licence text states)
+  Source: https://repo1.maven.org/maven2/com/sun/activation/javax.activation/1.2.0/javax.activation-1.2.0-sources.jar
+
+JavaMail (javax.mail and javax.mail-api) 1.5.0
+  Files: modules/ext/javax.mail-1.5.0.jar; modules/ext/javax.mail-api-1.5.0.jar
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: Oracle and/or its affiliates (as its licence text states)
+  Source: https://repo1.maven.org/maven2/com/sun/mail/javax.mail/1.5.0/javax.mail-1.5.0-sources.jar
+
+JavaPoet 1.9.0
+  Files: modules/ext/javapoet-1.9.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Javassist 3.18.0-GA / 3.18.1-GA
+  Files: modules/ext/javassist-3.18.1-GA.jar; modules/ext/javassist.jar
+  Licence: MPL-1.1 OR LGPL-2.1-or-later OR Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the jar
+
+javax.annotation API 1.2
+  Files: modules/ext/javax.annotation-api-1.2.jar
+  Licence: CDDL-1.0 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.0.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/javax/annotation/javax.annotation-api/1.2/javax.annotation-api-1.2-sources.jar
+
+javax.inject (JSR 330) 1
+  Files: modules/ext/javax.inject-1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+JAX-RS API (javax.ws.rs-api) 2.0.1
+  Files: modules/ext/javax.ws.rs-api-2.0.1.jar
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/javax/ws/rs/javax.ws.rs-api/2.0.1/javax.ws.rs-api-2.0.1-sources.jar
+
+JAXB API 2.3.0
+  Files: modules/ext/jaxb-api-2.3.0.jar
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: Oracle and/or its affiliates (as its licence text states)
+  Source: https://repo1.maven.org/maven2/javax/xml/bind/jaxb-api/2.3.0/jaxb-api-2.3.0-sources.jar
+
+JAXB reference implementation (Old JAXB Core and Runtime) 2.3.0
+  Files: modules/ext/jaxb-core-2.3.0.jar; modules/ext/jaxb-impl-2.3.0.jar
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/com/sun/xml/bind/jaxb-impl/2.3.0/jaxb-impl-2.3.0-sources.jar
+
+JAXB2 Basics Runtime 0.11.0
+  Files: modules/ext/jaxb2-basics-runtime-0.11.0.jar
+  Licence: BSD-2-Clause (licenses/BSD-2-Clause.txt)
+  Copyright: not stated in the jar
+
+JBoss Logging 3.1.1.GA
+  Files: modules/ext/jboss-logging-3.1.1.GA.jar
+  Licence: LGPL-2.1-only (licenses/LGPL-2.1.txt)
+  Copyright: not stated in the part
+  Source: https://repo1.maven.org/maven2/org/jboss/logging/jboss-logging/3.1.1.GA/jboss-logging-3.1.1.GA-sources.jar
+
+JCommander (in the NetBeans Platform) 1.78
+  Files: platform/modules/ext/jcommander-1.78.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+JCommander 1.32
+  Files: modules/ext/jcommander-1.32.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+JCommon 1.0.16 / 1.0.21
+  Files: modules/ext/jcommon-1.0.16.jar; modules/ext/jcommon-1.0.21.jar; modules/ext/jcommon-license.txt
+  Licence: LGPL-2.1-or-later (licenses/LGPL-2.1.txt)
+  Copyright: Object Refinery Limited and Contributors
+  Source: https://repo1.maven.org/maven2/org/jfree/jcommon/1.0.21/jcommon-1.0.21-sources.jar (1.0.21) and https://repo1.maven.org/maven2/jfree/jcommon/1.0.16/jcommon-1.0.16-sources.jar (1.0.16)
+
+Jersey (client, common, repackaged Guava, JAXB media) 2.17
+  Files: modules/ext/jersey-client-2.17.jar; modules/ext/jersey-common-2.17.jar; modules/ext/jersey-guava-2.17.jar; modules/ext/jersey-media-jaxb-2.17.jar
+  Licence: CDDL-1.1 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.1.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/org/glassfish/jersey/core/jersey-common/2.17/jersey-common-2.17-sources.jar
+
+Jetty 6 (server, util) 6.1.26
+  Files: modules/ext/jetty-6.1.26.jar; modules/ext/jetty-util-6.1.26.jar
+  Licence: Apache-2.0 OR EPL-1.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+JFreeChart (org-jfree.jar, built from the repository's copy of its source) 1.0.17
+  Files: modules/org-jfree.jar
+  Licence: LGPL-2.1-or-later (licenses/LGPL-2.1.txt)
+  Copyright: (C) Copyright 2000-2013, by Object Refinery Limited and Contributors.
+  Source: the NMAnalyst repository, caver_analyst/jfreechart (https://github.com/nmanalyst/nmanalyst, private today): 3 of its 677 sources differ from upstream 1.0.17 (ChartPanel, ValueAxis, BarRenderer), 1 file added (the module's Bundle.properties); upstream 1.0.17: https://repo1.maven.org/maven2/org/jfree/jfreechart/1.0.17/jfreechart-1.0.17-sources.jar
+
+JHeatChart and its wrapper module 0.6
+  Files: modules/ext/jheatchart-0.6.jar; modules/org-tc33-jheatchart.jar
+  Licence: LGPL-3.0-or-later (licenses/LGPL-3.0.txt, licenses/GPL-3.0.txt)
+  Copyright: Copyright 2010 Tom Castle (www.tc33.org) (its header)
+  Source: https://github.com/tc33/jheatchart
+
+JNA and JNA Platform (in the NetBeans Platform; with its native dispatch libraries) 5.4.0
+  Files: platform/modules/ext/jna-5.4.0.jar; platform/modules/ext/jna-platform-5.4.0.jar; platform/modules/lib/amd64/jnidispatch-nb.dll; platform/modules/lib/amd64/linux/libjnidispatch-nb.so; platform/modules/lib/i386/linux/libjnidispatch-nb.so; platform/modules/lib/libjnidispatch-nb.jnilib; platform/modules/lib/x86/jnidispatch-nb.dll
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+JOGL (Java Binding for the OpenGL API, with its natives for Linux, macOS and Windows) 2.4.0-rc-20210111
+  Files: modules/ext/jogl-all-natives-linux-amd64.jar; modules/ext/jogl-all-natives-linux-i586.jar; modules/ext/jogl-all-natives-macosx-universal.jar; modules/ext/jogl-all-natives-windows-amd64.jar; modules/ext/jogl-all-natives-windows-i586.jar; modules/ext/jogl-all.jar
+  Licence: BSD-2-Clause AND BSD-3-Clause-No-Nuclear-Warranty AND SGI-B-2.0 (with the other licences JogAmp's LICENSE.txt lists) (licenses/JogAmp-JOGL-LICENSE.txt)
+  Copyright: Copyright 2009-2024 JogAmp Community (L.1 of its LICENSE.txt); Copyright (c) 2003-2009 Sun Microsystems, Inc. and others as listed
+
+JOGL TextRenderer and TextureRenderer, copied into the renderer (inside cz-caver-renderer.jar) from JOGL 2
+  Files: modules/cz-caver-renderer.jar (com/jogamp/opengl/util/awt/gl2es2)
+  Licence: BSD-3-Clause-No-Nuclear-Warranty (licenses/BSD-3-Clause-No-Nuclear-Warranty.txt)
+  Copyright: Copyright (c) 2006 Sun Microsystems, Inc. All Rights Reserved. Copyright (c) 2010 JogAmp Community. All rights reserved.
+
+JSR 166y concurrency utilities as shipped with CAVER 2
+  Files: modules/ext/jsr166y.jar
+  Licence: CC0-1.0 (licenses/CC0-1.0.txt)
+  Copyright: Doug Lea and the JSR 166 expert group (public domain dedication)
+
+JTouchToolkit native bindings (JHDAL.dll, JHDAPI.dll, JHLAPI.dll; named "JTouchToolkit v. 2.0_beta" by the About dialog's list)
+  Files: modules/lib/JHDAL.dll; modules/lib/JHDAPI.dll; modules/lib/JHLAPI.dll
+  Licence: NOT FOUND
+  Copyright: not stated in the part
+  OPEN: licence not found; nothing calls them
+
+JTS Topology Suite 1.13
+  Files: ext/jts-1.13.jar; modules/ext/jts-1.13.jar
+  Licence: LGPL-2.1-or-later (licenses/LGPL-2.1.txt)
+  Copyright: Vivid Solutions (the JTS Topology Suite's headers)
+  Source: https://repo1.maven.org/maven2/com/vividsolutions/jts/1.13/jts-1.13-sources.jar
+
+KD-tree implementation of Simon D. Levy (edu.wlu.cs.levy.CG; classes and source files) as shipped with CAVER 3
+  Files: modules/ext/kd.jar
+  Licence: LGPL-2.0-or-later (the GNU LGPL, no version named by its author) (licenses/LGPL-2.1.txt)
+  Copyright: Simon D. Levy (its page)
+  Source: inside kd.jar itself (its .java files ship with the classes)
+
+LigASite 9.7 (ligasite_9-7.csv, inside com-caversoft-sites.jar)
+  Files: modules/com-caversoft-sites.jar (resources/ligasite)
+  Licence: NOT FOUND
+  Copyright: not stated in the part
+  OPEN: its pages do not answer
+
+Logback (classic, core) 1.1.7
+  Files: modules/ext/logback-classic-1.1.7.jar; modules/ext/logback-core-1.1.7.jar
+  Licence: EPL-1.0 OR LGPL-2.1-only (licenses/EPL-1.0.txt)
+  Copyright: QOS.ch (its Bundle-Vendor)
+  Source: https://repo1.maven.org/maven2/ch/qos/logback/logback-classic/1.1.7/logback-classic-1.1.7-sources.jar
+
+LZ4 Java (with its native libraries) 1.3
+  Files: modules/ext/lz4-1.3.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Metrics Core (Dropwizard) 3.1.0
+  Files: modules/ext/metrics-core-3.1.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+mingw-w64 runtime, linked statically into the Windows MUSTANG 10.0.0
+  Files: lib/mustang/windows/COPYING.MinGW-w64-runtime.txt
+  Licence: LicenseRef-MinGW-w64-runtime (licenses/LicenseRef-MinGW-w64-runtime.txt)
+  Copyright: not stated in the part
+
+MMTK database files: the C-alpha atoms of the 20 amino acids (data/residues) MMTK master (github.com/khinsen/MMTK)
+  Files: data/residues/alanine; data/residues/arginine; data/residues/asparagine; data/residues/aspartic_acid; data/residues/cysteine; data/residues/glutamic_acid; data/residues/glutamine; data/residues/glycine; data/residues/histidine; data/residues/isoleucine; data/residues/leucine; data/residues/lysine; data/residues/methionine; data/residues/phenylalanine; data/residues/proline; data/residues/serine; data/residues/threonine; data/residues/tryptophan; data/residues/tyrosine; data/residues/valine
+  Licence: CECILL-C (licenses/CECILL-C.txt)
+  Copyright: Konrad Hinsen (MMTK's README names him as its author)
+  Source: https://github.com/khinsen/MMTK (MMTK/Database/Atoms)
+  Citation: Hinsen, K.; Petrescu, A.-J.; Dellerue, S.; Bellissent-Funel, M.-C.; Kneller, G. R. Harmonicity in slow protein dynamics. Chem. Phys. 2000, 261, 25-37 (the citation the manuscript uses for Hinsen's C-alpha force field).
+
+MUSTANG (multiple structural alignment program), the program for macOS, Linux and Windows 3.2.4
+  Files: lib/mustang/COPYING; lib/mustang/linux/mustang-3.2.4; lib/mustang/mustang-3.2.4; lib/mustang/windows/mustang-3.2.4
+  Licence: BSD-3-Clause (licenses/Mustang-COPYING.txt)
+  Copyright: Copyright (c) 2005-, Arun Konagurthu, Monash University.
+
+NetBeans HTML/Java API (net-java-html, ko4j, xhr4j; in the NetBeans Platform) 12.4
+  Files: platform/modules/net-java-html-boot-fx.jar; platform/modules/net-java-html-boot-script.jar; platform/modules/net-java-html-boot.jar; platform/modules/net-java-html-geo.jar; platform/modules/net-java-html-json.jar; platform/modules/net-java-html-sound.jar; platform/modules/net-java-html.jar; platform/modules/org-netbeans-html-ko4j.jar; platform/modules/org-netbeans-html-xhr4j.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2019 The Apache Software Foundation; Copyright (c) Steven Sanderson, the Knockout.js team, and other contributors (its notice or licence member)
+
+netCDF-Java CDM and HttpClient Wrappers (UCAR/Unidata) 4.6.3
+  Files: modules/ext/cdm-4.6.3.jar; modules/ext/httpservices-4.6.3.jar
+  Licence: LicenseRef-UCAR-Unidata (licenses/LicenseRef-UCAR-Unidata.txt)
+  Copyright: Copyright 1998-2015 University Corporation for Atmospheric Research/Unidata
+  Citation: UCAR requests that the user credit UCAR/Unidata in any publications that result from the use of this software or in any product that includes it (its licence)
+
+Netty 3.4.0.Final
+  Files: modules/ext/netty-3.4.0.Final.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: Copyright 2011 The Netty Project; Copyright (c) 2000,2001,2002,2003,2004 ymnk, JCraft,Inc. All rights reserved.; Copyright 2008, Google Inc. (its notice or licence member)
+
+Noggit 0.6
+  Files: modules/ext/noggit-0.6.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+ojAlgo (org-ojalgo.jar built from the repository's ojAlgo source) source of 1997-2021
+  Files: modules/org-ojalgo.jar
+  Licence: MIT (licenses/MIT.txt)
+  Copyright: Copyright 1997-2021 Optimatika
+
+ojAlgo 48.4.2 source archives (ojAlgo-48.4.2.jar, ojAlgo.jar: sources only, no classes)
+  Files: modules/ext/ojAlgo-48.4.2.jar; modules/ext/ojAlgo.jar
+  Licence: MIT (licenses/MIT.txt)
+  Copyright: as its LICENSE member states
+
+OSGi Core and Compendium API (in the NetBeans Platform) 8.0.0 / 7.0.0
+  Files: platform/modules/ext/osgi.cmpn-7.0.0.jar; platform/modules/ext/osgi.core-8.0.0.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+OSGi resource locator 1.0.1
+  Files: modules/ext/osgi-resource-locator-1.0.1.jar
+  Licence: CDDL-1.0 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.0.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/org/glassfish/hk2/osgi-resource-locator/1.0.1/osgi-resource-locator-1.0.1-sources.jar
+
+ParaNamer 2.3
+  Files: modules/ext/paranamer-2.3.jar
+  Licence: BSD-3-Clause (licenses/BSD-3-Clause.txt)
+  Copyright: not stated in the jar
+
+Poly2Tri 0.1.1-SNAPSHOT
+  Files: ext/poly2tri-core-0.1.1-SNAPSHOT.jar; modules/ext/poly2tri-core-0.1.1-SNAPSHOT.jar
+  Licence: BSD-3-Clause (licenses/BSD-3-Clause.txt)
+  Copyright: not stated in the jar
+
+Project Lombok 1.18.12
+  Files: modules/ext/lombok.jar
+  Licence: MIT (licenses/MIT.txt)
+  Copyright: Copyright (C) 2009-2015 The Project Lombok Authors.
+
+RSyntaxTextArea 2.5.1
+  Files: modules/ext/rsyntaxtextarea.jar
+  Licence: BSD-3-Clause (licenses/BSD-3-Clause.txt)
+  Copyright: not stated in the jar
+
+Servlet Specification API (Jetty build) 2.5-20081211
+  Files: modules/ext/servlet-api-2.5-20081211.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+SezPoz 1.13
+  Files: modules/ext/sezpoz-1.13.jar
+  Licence: CDDL-1.0 OR GPL-2.0-only WITH Classpath-exception-2.0 (licenses/CDDL-1.0.txt)
+  Copyright: not stated in the jar
+  Source: https://repo1.maven.org/maven2/net/java/sezpoz/sezpoz/1.13/sezpoz-1.13-sources.jar
+
+SLF4J API and JCL over SLF4J 1.7.20 / 1.7.7
+  Files: modules/ext/jcl-over-slf4j-1.7.7.jar; modules/ext/slf4j-api-1.7.20.jar
+  Licence: MIT (licenses/MIT.txt)
+  Copyright: not stated in the jars
+
+Snappy for Java (with its native libraries) 1.0.5
+  Files: modules/ext/snappy-java-1.0.5.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Stax2 API 3.1.4
+  Files: modules/ext/stax2-api-3.1.4.jar
+  Licence: BSD-2-Clause (licenses/BSD-2-Clause.txt)
+  Copyright: not stated in the jar
+
+StreamEx 0.6.7
+  Files: modules/ext/streamex-0.6.7.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+Tascalate Concurrent 0.6.5
+  Files: modules/ext/net.tascalate.concurrent.lib-0.6.5.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+TestNG and its javadoc (in the NetBeans Platform) 6.14.3 / 6.13.1
+  Files: platform/docs/testng-6.13.1-javadoc.jar; platform/modules/ext/testng-6.14.3.jar
+  Licence: Apache-2.0 AND MIT (licenses/NetBeans-Apache-2.0+MIT+testng.txt)
+  Copyright: not stated in the part
+
+UniProt JAPI 1.0.16
+  Files: modules/ext/japi-1.0.16.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+vecmath (javax.vecmath) 1.5.2
+  Files: modules/ext/vecmath-license.txt; modules/ext/vecmath.jar
+  Licence: GPL-2.0-only WITH Classpath-exception-2.0 (licenses/GPL-2.0-with-classpath-exception.txt)
+  Copyright: not stated in the part
+  Source: https://repo1.maven.org/maven2/javax/vecmath/vecmath/1.5.2/vecmath-1.5.2-sources.jar
+
+Weka (ml.jar: a cut of Weka's classes) 3.6.5
+  Files: modules/ext/ml.jar
+  Licence: GPL-2.0-only (licenses/GPL-2.0.txt)
+  Copyright: Copyright (C) 1999-2011 The University of Waikato, Hamilton, New Zealand (its Copyright.props)
+  Source: https://sourceforge.net/projects/weka/files/weka-3-6/3.6.5/
+
+winpthreads, linked statically into the Windows MUSTANG 10.0.0
+  Files: lib/mustang/windows/COPYING.winpthreads
+  Licence: MIT AND BSD-3-Clause (licenses/winpthreads-COPYING.txt)
+  Copyright: not stated in the part
+
+Woodstox XML processor 4.4.1
+  Files: modules/ext/woodstox-core-asl-4.4.1.jar
+  Licence: Apache-2.0 (licenses/Apache-2.0.txt)
+  Copyright: not stated in the part
+
+XML Commons External, xml-apis-ext (in the NetBeans Platform) 1.3.04
+  Files: platform/modules/ext/xml-apis-ext-1.3.04.jar
+  Licence: Apache-2.0 AND W3C (licenses/NetBeans-Apache-2.0-XML-Commons-APIs.txt)
+  Copyright: Copyright 2006 The Apache Software Foundation. (its notice or licence member)
+
+XStream 1.4.9
+  Files: modules/ext/xstream-1.4.9.jar; modules/ext/xstream-license.txt
+  Licence: BSD-3-Clause (licenses/XStream-BSD-3-Clause.txt)
+  Copyright: Copyright (c) 2003-2006, Joe Walnes; Copyright (c) 2006-2007, XStream Committers
+
