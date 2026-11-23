@@ -202,12 +202,6 @@ Backbone-dependent rotamer library 2010 (dunbrack.lib, inside cz-caver-controlle
   Copyright: Copyright (c) 2007-2010 Maxim V. Shapovalov and Roland L. Dunbrack Jr., Fox Chase Cancer Center (its header)
   Citation: Shapovalov, M. V. and Dunbrack, R. L. Jr. A smoothed backbone-dependent rotamer library for proteins derived from adaptive kernel density estimates and regressions. Structure 19, 844-858 (2011).
 
-Backbone-independent rotamer library (rpbs.lib, "BBInd[RPBS'03]", inside cz-caver-controller.jar) 2003
-  Files: modules/cz-caver-controller.jar (resources/mutagenesis/lib/rpbs.lib)
-  Licence: NOT FOUND
-  Copyright: not stated in the part
-  OPEN: origin and licence not found
-
 Bean Validation API 1.1.0.Final
   Files: modules/ext/validation-api-1.1.0.Final.jar
   Licence: Apache-2.0 (licenses/Apache-2.0.txt)
@@ -223,12 +217,6 @@ BigBufferedImage (Puli Space MCFS), inside cz-caver-renderer.jar
   Files: modules/cz-caver-renderer.jar (com/pulispace/ui/panorama/util)
   Licence: CC0-1.0 (licenses/CC0-1.0.txt)
   Copyright: Zsolt Pocze, Team Puli Space (its header names the author)
-
-Catalytic Site Atlas 2.0 (CSA_2_0_121113.dat, inside com-caversoft-sites.jar) 2.0 (13 Nov 2012)
-  Files: modules/com-caversoft-sites.jar (resources/csa, 9.4 MB)
-  Licence: NOT FOUND
-  Copyright: not stated in the part
-  OPEN: no licence stated for CSA 2.0 itself
 
 CAVER binaries in NMAnalyst
 
@@ -477,12 +465,6 @@ KD-tree implementation of Simon D. Levy (edu.wlu.cs.levy.CG; classes and source 
   Licence: LGPL-2.0-or-later (the GNU LGPL, no version named by its author) (licenses/LGPL-2.1.txt)
   Copyright: Simon D. Levy (its page)
   Source: inside kd.jar itself (its .java files ship with the classes)
-
-LigASite 9.7 (ligasite_9-7.csv, inside com-caversoft-sites.jar)
-  Files: modules/com-caversoft-sites.jar (resources/ligasite)
-  Licence: NOT FOUND
-  Copyright: not stated in the part
-  OPEN: its pages do not answer
 
 Logback (classic, core) 1.1.7
   Files: modules/ext/logback-classic-1.1.7.jar; modules/ext/logback-core-1.1.7.jar
