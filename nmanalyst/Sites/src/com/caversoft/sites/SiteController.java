@@ -204,8 +204,7 @@ public class SiteController implements StructureListener, WorkspaceListener {
         // load from HDD
         if (structure.getPDBId() != null) {
             List<Site> localSites = new ArrayList<>();
-            localSites.addAll(loadCSASites(structure));
-            localSites.addAll(loadLigASiteSites(structure));
+            // the CSA and LigASite databases are no longer shipped: no site is read from them
             structureSites.addAll(localSites);          
             // let listeners know about new sites
             for (Site site : localSites) {

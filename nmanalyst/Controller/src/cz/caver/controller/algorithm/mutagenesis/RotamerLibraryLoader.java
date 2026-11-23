@@ -18,38 +18,11 @@ public class RotamerLibraryLoader {
     /**
      * Paths to known rotamer libraries.
      */
-    private static final String RPBS_LIB_FILE = "/resources/mutagenesis/lib/rpbs.lib";
     private static final String DUNBRACK_LIB_FILE = "/resources/mutagenesis/lib/dunbrack.lib";    
     /**
      * Currently loaded rotamer library.
      */
     private RotamerLibrary rotamerLibrary = null;
-    
-    /**
-     * Loads RPBS library.
-     * 
-     * @return Loaded BBIND RPBS library
-     */
-    public RotamerLibrary loadRPBSBackboneIndependentRotamerLibrary() {
-        BufferedReader br;
-        rotamerLibrary = new RotamerLibrary("BBInd[RPBS'03]", RotamerLibraryType.BACKBONE_INDEPENDENT);
-        
-        try {
-            InputStream stream = RotamerLibraryLoader.class.getResourceAsStream(RPBS_LIB_FILE);
-            br = new BufferedReader(new InputStreamReader(stream), 4 * 1024);
-            String line;
-            
-            while ((line = br.readLine()) != null) {
-                processRPBSLibraryLine(line);
-            }
-            
-            br.close();
-        } catch (IOException ioex) {
-            System.out.println("IO Exception while loading RPBS Rotamer Library: " + ioex.getMessage()); 
-        }
-        
-        return rotamerLibrary;
-    }
     
     /**
      * Parses line from RPBS library to independent rotamer.

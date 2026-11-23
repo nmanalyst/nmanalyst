@@ -125,11 +125,7 @@ public final class MutagenesisTopComponent extends TopComponent implements Struc
         residueNameLabel.setText(UNKNOWN_RESIDUE);
         setResiueError("", true);
         
-        // init loading of smaller library
-        mutationController.loadRPBSBackboneIndependentLibrary();
-
         // adding rotamer known libraries
-        libraryComboBoxModel.addElement("Backbone Independent - RPBS (2003)");
         libraryComboBoxModel.addElement("Backbone Dependent - Dunbrack (2010)");
 
         // loading available rotamer types

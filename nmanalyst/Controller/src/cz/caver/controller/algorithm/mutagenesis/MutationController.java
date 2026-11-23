@@ -102,13 +102,6 @@ public class MutationController {
         return rotamerLibraries.size() > 0;
     }
 
-    public void loadRPBSBackboneIndependentLibrary() {
-        rotamerLibraries.put(RotamerLibraryType.BACKBONE_INDEPENDENT,
-                rotamerLibraryLoader.loadRPBSBackboneIndependentRotamerLibrary());
-        
-        currentLibraryType = RotamerLibraryType.BACKBONE_INDEPENDENT;
-    }
-
     public void loadDunbrackBackboneDependentLibrary() {
         rotamerLibraries.put(RotamerLibraryType.BACKBONE_DEPENDENT,
                 rotamerLibraryLoader.loadDunbrackBackboneDependentRotamerLibrary());
