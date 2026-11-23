@@ -257,6 +257,11 @@ public final class TierRunner {
      * the monitors and locks it holds and the one it waits for, and its CPU time, is written to a file in
      * NMA_TEST_WATCHDOG_DIR (default the report's folder), and the JVM ends itself with status 97. A JVM whose threads
      * cannot be read (one that never reaches a safepoint) writes nothing: the file's absence says so.
+     * <p>
+     * A check (every 10 s at most) that comes more than 30 s after its time prints one line with the time and how long
+     * the test JVM did not run: a whole-process stop (a paused JVM, a machine short of memory) holds back every
+     * thread, this one too, so the dump written after it cannot name it. The limits, the dump and the status are as
+     * without it.
      */
     static final class Watchdog extends RunListener implements Runnable {
         private final long limit;
@@ -296,11 +301,44 @@ public final class TierRunner {
             lastEnd = System.nanoTime();
         }
 
+        /** A check later than this after its time says how long the JVM did not run. */
+        static final long LATE_NANOS = 30000000000L;
+
+        /**
+         * The line a check prints when it came more than 30 s after its time, else null: its sleep of stepMillis began
+         * at checked and it ran at now (both System.nanoTime). The JVM did not run for at least the lateness and at most
+         * one step more, as the stop may have begun anywhere in the sleep.
+         */
+        static String lateLine(long checked, long now, long stepMillis, java.util.Date at) {
+            long late = now - checked - stepMillis * 1000000L;
+            if (late <= LATE_NANOS) {
+                return null;
+            }
+            long most = (late + stepMillis * 1000000L + 999999999L) / 1000000000L;
+            return "Watchdog " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(at) + ": a check came "
+                    + late / 1000000000L + " s after its time; the test JVM did not run for " + late / 1000000000L
+                    + " to " + most + " s";
+        }
+
         @Override
         public void run() {
-            while (System.nanoTime() - lastEnd < limit) {
+            long step = Math.min(10000L, Math.max(1000L, limit / 6000000L));
+            long checked = 0;
+            boolean slept = false;
+            while (true) {
+                long now = System.nanoTime();
+                boolean due = now - lastEnd >= limit;
+                String late = slept ? lateLine(checked, now, step, new java.util.Date()) : null;
+                if (late != null) {
+                    System.out.println("\n" + late);
+                }
+                if (due) {
+                    break;
+                }
+                checked = System.nanoTime();
+                slept = true;
                 try {
-                    Thread.sleep(Math.min(10000L, Math.max(1000L, limit / 6000000L)));
+                    Thread.sleep(step);
                 } catch (InterruptedException e) {
                     return;
                 }
