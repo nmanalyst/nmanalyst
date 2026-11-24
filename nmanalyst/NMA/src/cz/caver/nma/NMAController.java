@@ -24818,7 +24818,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         LOG_NMA.info("Applying reference-based alignment to " + alignmentOrderedList.size() + " structures");
 
                         // Apply transformations relative to reference
-                        alignVisualizedMolecules(alignmentOrderedList, rotationMatrices, translationMatrices);
+                        alignVisualizedMolecules(alignmentOrderedList, rotationMatrices, translationMatrices, returnAlign);
                         // the stored transforms re-applied: these structures are aligned, whatever the saved view (T53)
                         markAligned(alignmentOrderedList);
 
@@ -25457,7 +25457,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private void alignVisualizedMolecules(List<Structure> orderedStructures,
             Map<Structure, double[][]> rotationMatrices,
-            Map<Structure, double[][]> translationMatrices) throws IOException {
+            Map<Structure, double[][]> translationMatrices, Map<Structure, List<String>> alignment) throws IOException {
         if (orderedStructures.size() < 2) {
             LOG_NMA.warn("Need at least 2 structures for alignment");
             return;
@@ -25514,7 +25514,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 // Apply the transformation using the Mustang-specific method
                 applyStructuralMustangStructuralAlignmentTest(
-                        translationVec, matrix4f, referenceStructure, currentStruct);
+                        translationVec, matrix4f, referenceStructure, currentStruct, alignment);
             } else {
                 LOG_NMA.warn("Missing transformation data for structure: " + currentStruct.getName());
             }
@@ -25871,7 +25871,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             //renderManager.applyAlignment(/*sa.getTranslationA(), sa.getTranslationB(),
             //                sa.getRotationMatrix(), s1, s2*/
             //        vecTransA, vecTransB, matrix4fAB, prevStruct, struct);
-            applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct);
+            applyStructuralMustangStructuralAlignmentTest(vecTransB, matrix4fAB, prevStruct, struct, runAlignment);
 
             structCpt++;
             //prevStruct = struct;
@@ -25955,6 +25955,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return center;
     }
 
+    /** Mustang turns a moving structure about the centroid of its C-alpha atoms in its core (.afasta columns where every structure has a residue). */
+    static Vector3f pairedCAlphaCentre(Map<Structure, List<String>> alignment, Structure s1, Structure s2, Vector3f fallback) {
+        if (alignment == null || alignment.get(s1) == null || alignment.get(s2) == null) return fallback;
+        String a = String.join("", alignment.get(s1)), b = String.join("", alignment.get(s2));
+        List<Atom> ca = new ArrayList<>(); // Mustang's residues: the amino acids with a C-alpha, in order
+        s2.getChains().forEach(c -> c.getResidues().stream().filter(r -> r.isAminoAcid() && r.getAlphaCarbon() != null).forEach(r -> ca.add(r.getAlphaCarbon())));
+        Vector3f sum = new Vector3f();
+        int n = 0;
+        List<String> all = new ArrayList<>(); // Mustang's core: the columns where every structure has a residue
+        alignment.values().forEach(l -> all.add(String.join("", l)));
+        for (int i = 0, k = 0; i < Math.min(a.length(), b.length()) && k < ca.size(); k += b.charAt(i++) != '-' ? 1 : 0) {
+            boolean core = true;
+            for (String x : all) core &= i < x.length() && x.charAt(i) != '-';
+            if (core) { sum.add(ca.get(k).getPosition()); n++; }
+        }
+        if (n == 0 || b.replace("-", "").length() != ca.size()) return fallback;
+        sum.scale(1f / n);
+        return sum;
+    }
+
     public Vector3f calculateCenterOfGeometry(Structure protein) {
         Vector3f centerOfMass = new Vector3f();
         int atomCount = 0;
@@ -25972,7 +25992,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return centerOfMass;
     }
 
-    public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2) throws IOException {
+    public void applyStructuralMustangStructuralAlignmentTest(Vector3f translationB, Matrix4f rotationB, Structure s1, Structure s2,
+            Map<Structure, List<String>> alignment) throws IOException {
         if (translationB == null || rotationB == null) {
             return;
         }
@@ -26010,7 +26031,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Vector3f com1 = calculateCenterOfMass(s1, massValuesMapS1);
         Vector3f com2 = calculateCenterOfMass(s2, massValuesMapS2);*/
         Vector3f com1 = calculateCenterOfGeometry(s1);
-        Vector3f com2 = calculateCenterOfGeometry(s2);
+        Vector3f com2 = pairedCAlphaCentre(alignment, s1, s2, calculateCenterOfGeometry(s2)); // where Mustang turns s2
 
         // Store debug data
         setReferenceStructure(s1);
