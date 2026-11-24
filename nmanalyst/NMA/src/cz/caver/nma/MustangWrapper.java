@@ -565,6 +565,9 @@ public class MustangWrapper {
         }
     }
 
+    private static final List<String> STANDARD_AMINO_ACIDS = Arrays.asList("ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
+            "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL");
+
     public static void fixPdbFileSpacing(String inputFilePath) {
         Path path = Paths.get(inputFilePath);
         List<String> outputLines = new ArrayList<>();
@@ -573,35 +576,24 @@ public class MustangWrapper {
         try {
             List<String> lines = Files.readAllLines(path);
 
-            String atomFormat = "";
             for (String line : lines) {
                 if (line.startsWith("ATOM")) {
-                    atomFormat = line.substring(67, 77);
-
                     Matcher matcher = pattern.matcher(line);
 
                     if (matcher.find()) {
                         // A name of one to three characters of a one-letter element written from column 13 ("CA  ") moves
                         // one place right inside its own field (" CA "), where the format puts it; no other character moves.
-                        // Two-letter elements (FE, calcium's CA), four-character names and lines without an element stay.
-                        if (line.length() >= 78 && line.substring(76, 78).trim().length() == 1 && line.charAt(12) != ' '
-                                && line.charAt(15) == ' ') {
+                        // Two-letter elements (FE, calcium's CA) and four-character names stay. With no element (columns 77
+                        // to 78 blank or missing) a standard amino acid's atom counts as a one-letter element. No line is
+                        // read beyond its end; HETATM records stay as written (Mustang reads none).
+                        String element = line.length() > 76 ? line.substring(76, Math.min(78, line.length())).trim() : "";
+                        boolean oneLetter = element.length() == 1
+                                || element.isEmpty() && line.length() >= 20 && STANDARD_AMINO_ACIDS.contains(line.substring(17, 20));
+                        if (oneLetter && line.charAt(12) != ' ' && line.charAt(15) == ' ') {
                             line = line.substring(0, 12) + " " + line.substring(12, 15) + line.substring(16);
                         }
                     }
 
-                    outputLines.add(line);
-                } else if (line.startsWith("HETATM")) {
-                    String hetatmFormat = line.substring(67, 77);
-                    if (!hetatmFormat.equals(atomFormat)) {
-                        String prefix = line.substring(0, 54);
-                        String occupancy = line.substring(54, 60)/*.trim()*/;
-                        String tempFactor = line.substring(60, 66)/*.trim()*/;
-                        String extraChain = line.substring(72, 73)/*.trim()*/;
-                        String elementSymbol = line.substring(76, 78)/*.trim()*/;
-                        String chargeOnAtom = line.substring(78, 80)/*.trim()*/;
-                        line = String.format("%s%s%s      %s    %s%s", prefix, occupancy, tempFactor, extraChain, elementSymbol, chargeOnAtom);
-                    }
                     outputLines.add(line);
                 } else {
                     outputLines.add(line);

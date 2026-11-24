@@ -107,4 +107,94 @@ public class MustangSpacingTest {
         unchanged("NMA/test/unit/data/structures/1t3r.pdb.gz");
         unchanged("NMA/test/unit/data/structures/1z8o_A.pdb.gz");
     }
+
+    /** The file with every line longer than the length cut to it, as a new file of the test's folder. */
+    private File cut(File f, int length) throws Exception {
+        List<String> out = new ArrayList<>();
+        for (String l : Files.readAllLines(f.toPath(), StandardCharsets.ISO_8859_1)) {
+            out.add(l.length() > length ? l.substring(0, length) : l);
+        }
+        File to = tmp.newFile(f.getName().replace(".pdb", "_cut" + length + ".pdb"));
+        Files.write(to.toPath(), out, StandardCharsets.ISO_8859_1);
+        return to;
+    }
+
+    @Test
+    public void linesCutShortAreLeftByteForByteWithoutAnException() throws Exception {
+        File z8o = copyOf("NMA/test/unit/data/structures/1z8o_A.pdb.gz");
+        for (int length : new int[] {66, 54}) {
+            File f = cut(z8o, length);
+            byte[] before = Files.readAllBytes(f.toPath());
+            MustangWrapper.fixPdbFileSpacing(f.getAbsolutePath());
+            assertArrayEquals("1Z8O with every line cut to " + length + " characters, byte for byte", before, Files.readAllBytes(f.toPath()));
+        }
+    }
+
+    @Test
+    public void hetatmRecordsComeOutAsWritten() throws Exception {
+        File z8o = copyOf("NMA/test/unit/data/structures/1z8o_A.pdb.gz");
+        // the same file with each HETATM record's element in columns 77 to 78, where most files write it
+        List<String> withElements = new ArrayList<>();
+        for (String l : Files.readAllLines(z8o.toPath(), StandardCharsets.ISO_8859_1)) {
+            String name = l.startsWith("HETATM") ? l.substring(12, 16).trim() : "";
+            withElements.add(name.isEmpty() ? l : l.substring(0, 76) + String.format("%2s", name.startsWith("FE") ? "FE" : name.substring(0, 1))
+                    + l.substring(78));
+        }
+        File elements = tmp.newFile("1z8o_hetatm_elements.pdb");
+        Files.write(elements.toPath(), withElements, StandardCharsets.ISO_8859_1);
+        for (File f : new File[] {z8o, elements}) {
+            List<String> before = Files.readAllLines(f.toPath(), StandardCharsets.ISO_8859_1);
+            MustangWrapper.fixPdbFileSpacing(f.getAbsolutePath());
+            List<String> after = Files.readAllLines(f.toPath(), StandardCharsets.ISO_8859_1);
+            assertEquals(f.getName() + ": lines", before.size(), after.size());
+            int records = 0;
+            List<String> changed = new ArrayList<>();
+            for (int i = 0; i < before.size(); i++) {
+                if (before.get(i).startsWith("HETATM")) {
+                    records++;
+                    if (!before.get(i).equals(after.get(i))) {
+                        changed.add("line " + (i + 1) + ": [" + before.get(i) + "] became [" + after.get(i) + "]");
+                    }
+                }
+            }
+            System.out.println("SPACING|" + f.getName() + "|HETATM records " + records + "|changed " + changed.size());
+            assertTrue(f.getName() + ": HETATM records " + records, records > 300);
+            assertTrue(f.getName() + ": " + changed.size() + " HETATM records changed, the first: " + changed.subList(0, Math.min(2, changed.size())),
+                    changed.isEmpty());
+        }
+    }
+
+    @Test
+    public void withNoElementAStandardAminoAcidsNameFromColumn13MovesInsideItsField() throws Exception {
+        File model = copyOf("NMA/test/txte_case_study/data/reference/output(1)_4tpo-2-2.pdb");
+        List<String> lines = Files.readAllLines(model.toPath(), StandardCharsets.ISO_8859_1);
+        List<String> blank = new ArrayList<>();
+        for (String l : lines) {
+            blank.add(record(l) && l.length() >= 78 ? l.substring(0, 76) + "  " + l.substring(78) : l);
+        }
+        File noElement = tmp.newFile("4tpo_model_no_element.pdb");
+        Files.write(noElement.toPath(), blank, StandardCharsets.ISO_8859_1);
+        for (File f : new File[] {noElement, cut(model, 66)}) {
+            List<String> before = Files.readAllLines(f.toPath(), StandardCharsets.ISO_8859_1);
+            MustangWrapper.fixPdbFileSpacing(f.getAbsolutePath());
+            List<String> after = Files.readAllLines(f.toPath(), StandardCharsets.ISO_8859_1);
+            assertEquals(f.getName() + ": lines", before.size(), after.size());
+            int moved = 0;
+            List<String> wrong = new ArrayList<>();
+            for (int i = 0; i < before.size(); i++) {
+                String b = before.get(i);
+                // an amino acid's name of one to three characters from column 13: one place right, nothing else moves
+                boolean move = b.startsWith("ATOM") && b.charAt(12) != ' ' && b.charAt(15) == ' ';
+                String expected = move ? b.substring(0, 12) + " " + b.substring(12, 15) + b.substring(16) : b;
+                moved += move ? 1 : 0;
+                if (!after.get(i).equals(expected)) {
+                    wrong.add("line " + (i + 1) + ": [" + b + "] became [" + after.get(i) + "]");
+                }
+            }
+            System.out.println("SPACING|" + f.getName() + "|names moved " + moved + "|wrong " + wrong.size());
+            assertTrue(f.getName() + ": names from column 13 " + moved, moved > 3000);
+            assertTrue(f.getName() + ": " + wrong.size() + " lines not as the format puts them, the first: " + wrong.subList(0, Math.min(2, wrong.size())),
+                    wrong.isEmpty());
+        }
+    }
 }

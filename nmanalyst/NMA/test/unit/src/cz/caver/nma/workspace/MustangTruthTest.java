@@ -212,4 +212,47 @@ public class MustangTruthTest {
         assertTrue("at least 350 residue pairs: " + (int) x[0], x[0] >= 350);
         assertTrue("Mustang's superposition RMSD below 3.5 A: " + x[1], x[1] < 3.5);
     }
+
+    /** A copy of a structure file: every line cut to the length, or (length -1) its records' columns 77 to 78 blanked. */
+    private static File edited(File from, String name, int length) throws Exception {
+        List<String> out = new ArrayList<>();
+        for (String l : Files.readAllLines(from.toPath(), StandardCharsets.ISO_8859_1)) {
+            if (length < 0) {
+                out.add((l.startsWith("ATOM") || l.startsWith("HETATM")) && l.length() >= 78 ? l.substring(0, 76) + "  " + l.substring(78) : l);
+            } else {
+                out.add(l.length() > length ? l.substring(0, length) : l);
+            }
+        }
+        File f = new File(RoundTrip.folder("truth"), name + ".pdb");
+        Files.write(f.toPath(), out, StandardCharsets.ISO_8859_1);
+        return f;
+    }
+
+    @Test
+    public void aStructureWithShortLinesAlignsAsItsUncutFile() throws Exception {
+        Structure model = open(NetworkFixture.outp(), "short_4tpo_model");
+        Structure z8o = open(NetworkFixture.z8o(), "short_1z8o");
+        double[] whole = align("1Z8O uncut", model, z8o);
+        for (int length : new int[] {66, 54}) {
+            Structure cut = open(edited(NetworkFixture.z8o(), "1z8o_cut" + length, length), "short_1z8o_cut" + length);
+            double[] x = align("1Z8O cut to " + length, model, cut);
+            assertEquals("cut to " + length + ": the uncut file's residue pairs", (int) whole[0], (int) x[0]);
+            assertEquals("cut to " + length + ": the uncut file's printed RMSD", whole[2], x[2], 0.0);
+            assertEquals("cut to " + length + ": the uncut file's superposition RMSD", whole[1], x[1], 0.001);
+        }
+    }
+
+    @Test
+    public void theColumn13ModelWithoutElementsPairsEveryResidue() throws Exception {
+        File model = NetworkFixture.outp();
+        Matrix4f r = new Matrix4f();
+        r.set(new javax.vecmath.AxisAngle4f(1f, 2f, 3f, (float) Math.toRadians(40)));
+        Structure moved = open(movedCopy(model, r, new Vector3f(12.5f, -7.25f, 30f)), "noelement_moved");
+        for (int length : new int[] {-1, 66}) {
+            String what = length < 0 ? "columns 77 to 78 blank" : "every line cut to 66";
+            Structure s = open(edited(model, "4tpo_model_" + (length < 0 ? "no_element" : "cut66"), length), "noelement_" + (length < 0 ? "blank" : "cut66"));
+            double[] x = align("the model, " + what, s, moved);
+            assertEquals(what + ": every residue paired", 407, (int) x[0]);
+        }
+    }
 }
