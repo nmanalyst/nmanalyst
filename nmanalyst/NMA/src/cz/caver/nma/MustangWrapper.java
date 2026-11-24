@@ -537,7 +537,7 @@ public class MustangWrapper {
             return null;
         } else {
             LOG_NMA.info("Mustang alignment completed successfully.");
-            Dialogs.showMessageDialog("<html><body>Mustang alignment completed successfully.</body></html>",
+            Dialogs.showMessageDialog("<html><body>Mustang alignment completed: " + mustangNumbers(outputFile.getAbsolutePath()) + ".</body></html>",
                     "NMA Mustang Computation",
                     NotifyDescriptor.INFORMATION_MESSAGE);
         }
@@ -549,6 +549,20 @@ public class MustangWrapper {
         Map<Structure, List<String>> alignment = readAlignmentFromFile(alignmentFilePath);
 
         return alignment;
+    }
+
+    /** Mustang's own numbers: the .afasta's columns where the first two structures both have a residue, and the .rms_rot's RMSD of the two. */
+    static String mustangNumbers(String base) {
+        try {
+            String[] fa = new String(Files.readAllBytes(Paths.get(base + ".afasta"))).split(">[^\\n]*\\n");
+            String a = fa[1].replaceAll("\\s", ""), b = fa[2].replaceAll("\\s", "");
+            int pairs = 0;
+            for (int c = 0; c < Math.min(a.length(), b.length()); c++) pairs += a.charAt(c) != '-' && b.charAt(c) != '-' ? 1 : 0;
+            Matcher m = Pattern.compile("\\n\\s*1\\|\\s+---\\s+(\\S+)").matcher(new String(Files.readAllBytes(Paths.get(base + ".rms_rot"))));
+            return pairs + " residue pairs, RMSD " + (m.find() ? m.group(1) : "?") + " A" + (fa.length > 3 ? " between the first two structures" : "");
+        } catch (IOException | RuntimeException e) {
+            return "its numbers could not be read";
+        }
     }
 
     public static void fixPdbFileSpacing(String inputFilePath) {
