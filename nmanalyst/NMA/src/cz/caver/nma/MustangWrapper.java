@@ -567,11 +567,12 @@ public class MustangWrapper {
                     Matcher matcher = pattern.matcher(line);
 
                     if (matcher.find()) {
-                        String atomNumber = matcher.group(1);
-                        String atomName = matcher.group(2);
-
-                        if (line.charAt(matcher.start(2) - matcher.end(1)) != ' ' || line.charAt(matcher.start(2) - matcher.end(1) - 1) != ' ') {
-                            line = line.substring(0, matcher.end(1)) + "  " + atomName + line.substring(matcher.end(2));
+                        // A name of one to three characters of a one-letter element written from column 13 ("CA  ") moves
+                        // one place right inside its own field (" CA "), where the format puts it; no other character moves.
+                        // Two-letter elements (FE, calcium's CA), four-character names and lines without an element stay.
+                        if (line.length() >= 78 && line.substring(76, 78).trim().length() == 1 && line.charAt(12) != ' '
+                                && line.charAt(15) == ' ') {
+                            line = line.substring(0, 12) + " " + line.substring(12, 15) + line.substring(16);
                         }
                     }
 
