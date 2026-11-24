@@ -2023,6 +2023,51 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
+     * Jan's report (24 November 2026), the click form of h02: one click with the selection key on a cell of the filtered
+     * matrix while no selection is active. K2: the matrix stays filtered (the flag, the set and the rows the text over
+     * the matrix is drawn from), the click's new selection is the one active selection and holds the cell's two
+     * residues, every control is on, and no correlation is computed.
+     */
+    @Test
+    public void h07_outpFilteredClickWithNoActiveSelection() throws Exception {
+        Fx f = outp();
+        List<Residue> axis = fullAxis(f);
+        List<Residue> set = outpSet(axis);
+        CorrelationTopComponent w = showWindow();
+        List<String> wrong = new ArrayList<>();
+        String kept = "filtered true, set " + set.size() + ", rows " + set.size() + ", dataset kept true";
+        try {
+            filterByButton(f, w, set, wrong);
+            settlePress();
+            deactivateAll();
+            settlePress();
+            drawFiltered(f);
+            List<Residue> labels = new ArrayList<>(f.plot.getFilteredResiduesFiltered(f.s));
+            int before = SelectionController.getDefault().getSelections().size();
+            String press = gestureWith(f, cell(f, labels.size(), 1, 5), cell(f, labels.size(), 1, 5), 0, selectionDown());
+            settlePress();
+            same(wrong, "selected after the click (press left " + press + ")", Arrays.asList(labels.get(1), labels.get(5)), selected(f));
+            if (SelectionController.getDefault().getSelections().size() != before + 1
+                    || SelectionController.getDefault().getActiveSelections().size() != 1) {
+                wrong.add("after the click: " + (SelectionController.getDefault().getSelections().size() - before)
+                        + " new selections, " + SelectionController.getDefault().getActiveSelections().size() + " active, not one and one");
+            }
+            expect(wrong, "h07 after the click", kept, shown(f));
+            expect(wrong, "h07 after the click", ALL, buttons(w));
+            if (NetworkFixture.nma.isCorrelationComputationActive(f.s)) {
+                wrong.add("a correlation computation started after the click");
+            }
+            drawFiltered(f);
+            same(wrong, "the filtered view's labels after the click", set, f.plot.getFilteredResiduesFiltered(f.s));
+        } finally {
+            NetworkFixture.nma.setCorrelationToggleStateForAll(Collections.singleton(f.s), false);
+            hideWindow(w);
+            correlationsBack(f);
+        }
+        verdict("outp: a filtered click with no active selection", wrong);
+    }
+
+    /**
      * P3 (K8): the filtered view keeps the keys it draws while its dataset and the filter's set are the same, so a
      * repaint for a selection does not scan every item again; a new filter (a new set) reads them again; the cells show
      * their labelled pairs either way.
