@@ -100,3 +100,5 @@ cz.caver.nma.workspace.SticksControlsTogetherTest	slow
 cz.caver.nma.workspace.CorrelationsFollowModesTest	slow
 # slow: CaseStudyRankingPinTest computes outp's modes, a Full side-chain Suggest over all of them and the gate ranking of the paper's six (golden data: the stored TxtE rankings).
 cz.caver.nma.workspace.CaseStudyRankingPinTest	slow
+# slow: ShownChartRankTest computes outp's SNMV with two Suggests and a Suggest Modes on two tunnels, about 40 s.
+cz.caver.nma.workspace.ShownChartRankTest	slow

@@ -33,10 +33,11 @@ public class NormalModeRankProperty extends QuantitativeProperty_OLD<NMADataItem
         return 0;
     }
 
+    // the ranking of the chart on screen, its own tunnel's, as its column order and header read it (not the active tunnel's)
     private LinkedHashMap<NMA, Double> getSortedMap() {
         return getNMAController().isSortingByAverageOverlap()
-                ? getNMAController().getReturnSortedMapByStruct(getNMAController().getSelectedStructure())
-                : getNMAController().getReturnSortedMapSingleModeMapByStruct(getNMAController().getSelectedStructure());
+                ? getNMAController().getRankingForShownSnmvChart(getNMAController().getSelectedStructure())
+                : getNMAController().getEnhancementForShownSnmvChart(getNMAController().getSelectedStructure());
     }
 
     private boolean itemHasMode(NMADataItem item, LinkedHashMap<NMA, Double> map) {

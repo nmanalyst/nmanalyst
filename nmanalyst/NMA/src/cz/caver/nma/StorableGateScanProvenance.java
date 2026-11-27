@@ -76,10 +76,12 @@ public class StorableGateScanProvenance {
      * list -- the same numbering as {@code NMADataItem.getSphereId()} and as
      * {@code TRAJ_GATE}'s {@code refIdx}.
      * <p>
-     * The application has no gate-index source of its own outside the
-     * trajectory sweep, so this value is imported rather than derived. It is
-     * cross-checked once at import against
-     * {@code NMAController.resolveGateSphereIndex}, and never again.
+     * The in-application gate ranking ({@code SignScanBatch.computeGateRanking})
+     * sets it from {@code NMAController.resolveGateIndexAndBaseRadius}. At a
+     * workspace's load, {@code NMAController.restoreGateScanTable} only logs a
+     * warning when it is missing, negative or beyond the active tunnel's
+     * reference spheres, and restores the table either way; nothing compares it
+     * with {@code NMAController.resolveGateSphereIndex}, which has no caller.
      */
     @XStreamAlias("gateSphereIndex")
     public Integer gateSphereIndex;
