@@ -98,3 +98,5 @@ cz.caver.nma.workspace.ClosedStructureTunnelSetTest	slow
 cz.caver.nma.workspace.SticksControlsTogetherTest	slow
 # slow: CorrelationsFollowModesTest took 47 s alone and 33.9 s in the fast tier on Zulu 8, over 30 s.
 cz.caver.nma.workspace.CorrelationsFollowModesTest	slow
+# slow: CaseStudyRankingPinTest computes outp's modes, a Full side-chain Suggest over all of them and the gate ranking of the paper's six (golden data: the stored TxtE rankings).
+cz.caver.nma.workspace.CaseStudyRankingPinTest	slow
