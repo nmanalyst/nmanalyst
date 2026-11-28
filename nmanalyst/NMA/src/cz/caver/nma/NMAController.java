@@ -19269,14 +19269,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             reporter.updateProgress(90, "Finalizing correlation data");
             // A structure over 1,000 residues has its lists stored by processCorrelationMatrixInBatches
             if (chainListResidues.size() <= 1000) {
-                synchronized (corrListPosMapByStruct) {
-                    corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
-                    subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
-                }
+                synchronized (structureMapsLock) { // the computation's worker; never during a removal's walk
+                    synchronized (corrListPosMapByStruct) {
+                        corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
+                        subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
+                    }
 
-                synchronized (corrListNegMapByStruct) {
-                    corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
-                    subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
+                    synchronized (corrListNegMapByStruct) {
+                        corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
+                        subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
+                    }
                 }
             }
 
@@ -31411,7 +31413,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.warn("Stack trace: ", new Throwable("Empty chain list setter call"));
         }
 
-        this.activeChainListByStruct.put(struct, activeChainList);
+        synchronized (structureMapsLock) { // a fluctuation worker calls this; never during a removal's walk
+            this.activeChainListByStruct.put(struct, activeChainList);
+        }
 
         LOG_NMA.debug("Set active chain list for structure: " + struct.getName()
                 + ". Chain count: " + activeChainList.size()
@@ -31421,7 +31425,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setActiveChainFluctuationsListByStruct(Structure struct, List<Chain> activeChainList, Boolean isActiveChainFluctsFired) {
-        this.activeChainFluctuationsListByStruct.put(struct, activeChainList);
+        synchronized (structureMapsLock) { // a fluctuation worker calls this; never during a removal's walk
+            this.activeChainFluctuationsListByStruct.put(struct, activeChainList);
+        }
 
         if (isActiveChainFluctsFired) {
             this.fireNMAActiveChainFluctuationsChanged();
