@@ -9101,13 +9101,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     returnSortedMapSingleModeByStruct.put(structure, overlapResult);
                     // its proposals, with its result only: a discarded run leaves none (B2d)
                     if (proposals != null) {
-                        nmaCombinationMapByStruct.put(structure, proposals);
+                        synchronized (structureMapsLock) { // Suggest Modes' worker; never during a removal's walk
+                            nmaCombinationMapByStruct.put(structure, proposals);
+                        }
                     }
                     if (isStructureRemoved(structure)) {
                         // removed while it stored: what it stored goes again
                         clearAllEnhancementResults(structure);
                         returnSortedMapSingleModeByStruct.remove(structure);
-                        nmaCombinationMapByStruct.remove(structure);
+                        synchronized (structureMapsLock) {
+                            nmaCombinationMapByStruct.remove(structure);
+                        }
                     }
 
                     LOG_NMA.info(enhancementResult.getLogSummary());
@@ -13463,7 +13467,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         combinedModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
         activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
-        nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // reached from workers; never during a removal's walk
+            nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
     }
 
     public HashMap<Atom, Vector3f> populateTunnelDataMaps(Structure struct, Tunnel tunnel, ModeExploration modeExpl,
@@ -32879,7 +32885,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         clearAllSuggestionResults(struct);
         clearAllEnhancementResults(struct);
 
-        nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // this walk too keeps apart from the map's writers on workers
+            nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
 
         activeNMAResultStructPromiseSetMap.keySet().removeIf(k -> k.equals(struct));
 
