@@ -18745,6 +18745,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * structure is removed from the application.
      */
     public void cleanupAllCorrelationCachesForStructure(Structure structure) {
+        synchronized (structureMapsLock) { // never during a removal's walk of the same maps
+            cleanupAllCorrelationCachesOf(structure);
+        }
+    }
+
+    private void cleanupAllCorrelationCachesOf(Structure structure) {
         if (structure == null) {
             return;
         }
@@ -32629,6 +32635,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private final RemovedStructures removedStructures = new RemovedStructures();
 
+    /** Held by a removal's walk of the per-structure maps and by the correlation cleanup a stopped computation runs on its worker. */
+    private final Object structureMapsLock = new Object();
+
     /** Whether this structure has been removed; safe to call from any thread. */
     boolean isStructureRemoved(Structure structure) {
         return removedStructures.isRemoved(structure);
@@ -32715,7 +32724,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // every entry of the structure in the map of mode files, active mode or not: a structure loaded again is put
         // in the map only when it holds none of it (Loading)
         activeModeFileStructMap.values().removeIf(owner -> owner == removedStructure);
-        removeFromStructureDataMapsByStruct(removedStructure);
+        synchronized (structureMapsLock) { // a correlation computation it stopped cleans up after this walk, not during it
+            removeFromStructureDataMapsByStruct(removedStructure);
+        }
         clearSliderStateForStructure(removedStructure);
         structureWithShortestResidueSeq = null;
 
