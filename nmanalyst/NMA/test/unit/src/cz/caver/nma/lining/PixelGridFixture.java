@@ -254,7 +254,7 @@ final class PixelGridFixture {
         }
         MacroGridController surfaces = Lookup.getDefault().lookup(MacroGridController.class);
         if (surfaces != null) {
-            surfaces.structureRemoved(new StructureEvent(PixelGridFixture.class, structure));
+            cz.caver.nma.OnScreen.run(() -> surfaces.structureRemoved(new StructureEvent(PixelGridFixture.class, structure)));
         }
         return String.join(",", names);
     }

@@ -87,7 +87,7 @@ public class SiteControllerMissingStructureTest {
         sites.structureAdded(new StructureEvent(this, removed));
         sites.setLastUsedSite(kept, siteOf(kept));
         sites.setCurrentSite(new Site(removed, SiteSource.CUSTOM));
-        sites.structureRemoved(new StructureEvent(this, removed));
+        OnScreen.run(() -> sites.structureRemoved(new StructureEvent(this, removed)));
 
         StorableSites saved = (StorableSites) sites.save(context);
 

@@ -348,7 +348,7 @@ final class CorrelationPairsFixture {
     static void forget(Structure structure) {
         if (structure != null) {
             latestResults().remove(structure);
-            controller.structureRemoved(new StructureEvent(Lookup.getDefault().lookup(StructureController.class), structure));
+            OnScreen.run(() -> controller.structureRemoved(new StructureEvent(Lookup.getDefault().lookup(StructureController.class), structure)));
         }
         controller.setDataset(NMADataType.CORRELATION, null);
     }

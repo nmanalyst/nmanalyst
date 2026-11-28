@@ -281,7 +281,8 @@ final class NetworkFixture {
     /** Takes a structure out of the session, with its heavy results, as the application's removal does. */
     static void close(Structure structure) throws Exception {
         latest().remove(structure);
-        nma.structureRemoved(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, structure));
+        // on the screen's thread, waiting for its end, as StructureController tells its listeners in the application
+        cz.caver.nma.OnScreen.run(() -> nma.structureRemoved(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, structure)));
         RoundTrip.isolate();
         javax.swing.SwingUtilities.invokeAndWait(() -> RoundTrip.structures.removeStructure(structure));
     }
