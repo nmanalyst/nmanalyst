@@ -234,12 +234,6 @@ CAVER's outputs.
 
 More about CAVER: https://www.caver.cz
 
-Chemistry Development Kit, bundle (with the libraries its poms list inside: vecmath 1.5.2, Guava 17, commons-math 2.2 and 3.1.1, log4j 1.2.16, Joda-Time, Jena, JNI-InChI 0.8 with InChI 1.03 natives, FreeHEP, beam, signatures, CMLXOM, Euclid, Jama, java_cup)
-  Files: modules/ext/cdk-2.2.jar
-  Licence: LGPL-2.1-or-later (CDK; the bundled libraries under their own: Apache-2.0, MIT, GPL-2.0 WITH Classpath-exception-2.0, LGPL-3.0 OR GPL-3.0 for JNI-InChI, LGPL-2.1-only for InChI 1.03, Apache-2.0 OR LGPL-2.0 for FreeHEP IO, and others) (licenses/LGPL-2.1.txt, licenses/Apache-2.0.txt, licenses/MIT.txt, licenses/GPL-2.0-with-classpath-exception.txt, licenses/GPL-3.0.txt)
-  Copyright: The Chemistry Development Kit (CDK) project
-  Source: https://github.com/cdk/cdk/tree/cdk-2.2; InChI 1.03: https://github.com/SureChEMBL/jni-inchi/tree/v0.8/src/main/native/inchi-1.03
-
 ClassMate 0.8.0
   Files: modules/ext/classmate-0.8.0.jar
   Licence: Apache-2.0 (licenses/Apache-2.0.txt)
@@ -249,12 +243,6 @@ dt3d, a library of CAVER (Delaunay triangulation and QuickHull 4D; used by CAVER
   Files: modules/ext/dt3d.jar
   Licence: LicenseRef-CAVER-permission (licenses/LicenseRef-CAVER-permission.txt)
   Copyright: Masaryk University (the CAVER notice), as part of CAVER
-
-Eclipse OSGi (Equinox, in the NetBeans Platform) 3.9.1
-  Files: platform/modules/ext/org.eclipse.osgi_3.9.1.nb9.jar
-  Licence: EPL-1.0 (licenses/NetBeans-OSGi.txt)
-  Copyright: not stated in the part
-  Source: https://archive.apache.org/dist/netbeans/netbeans/12.4/netbeans-12.4-source.zip (the Apache NetBeans 12.4 source release)
 
 FindBugs JSR305 annotations 2.0.3
   Files: modules/ext/jsr305-2.0.3.jar
@@ -327,11 +315,6 @@ JAMA 1.0.2
   Files: modules/ext/Jama-1.0.2.jar
   Licence: LicenseRef-Public-Domain (licenses/LicenseRef-Public-Domain.txt)
   Copyright: The MathWorks and NIST (released to the public domain)
-
-Java Servlet API 2.3 (servlet.jar, from Apache Tomcat 4.0.6) 2.3.1
-  Files: modules/ext/servlet.jar
-  Licence: Apache-1.1 (licenses/Apache-1.1.txt)
-  Copyright: Copyright (c) 1999, 2000 The Apache Software Foundation (that release's LICENSE)
 
 JavaBeans Activation Framework 1.2.0
   Files: modules/ext/javax.activation-1.2.0.jar; modules/ext/javax.activation-license.txt

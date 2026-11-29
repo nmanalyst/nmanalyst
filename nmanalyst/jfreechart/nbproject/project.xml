@@ -63,10 +63,6 @@
                 <package>org.jfree.util</package>
             </public-packages>
             <class-path-extension>
-                <runtime-relative-path>ext/servlet.jar</runtime-relative-path>
-                <binary-origin>release/modules/ext/servlet.jar</binary-origin>
-            </class-path-extension>
-            <class-path-extension>
                 <runtime-relative-path>ext/jcommon-1.0.21.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/jcommon-1.0.21.jar</binary-origin>
             </class-path-extension>
