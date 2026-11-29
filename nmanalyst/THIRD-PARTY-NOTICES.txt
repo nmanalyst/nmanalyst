@@ -1,4 +1,4 @@
-NMAnalyst's own code is distributed under the GNU General Public License, version 3 only, with an added permission for the CAVER libraries and for the 20 amino acid files of data/residues copied from MMTK (see LICENSE.txt).
+NMAnalyst's own code is distributed under the GNU General Public License, version 3 only, with an added permission for the CAVER libraries and for amino acid data files from MMTK (see LICENSE.txt).
 A release also contains the third-party components listed below. Each of
 them stays under its own licence. The full licence texts are in the folder
 licenses. Where a licence asks that source code be available, the entry
@@ -10,9 +10,10 @@ that release whose licence asks that its source be made available (the
 GPL, LGPL, EPL, CDDL and MPL components below). Ask through the NMAnalyst
 organisation on GitHub: https://github.com/nmanalyst
 
-AMBER amino acid libraries (amino12.lib, aminoct12.lib, aminont12.lib, inside com-caversoft-structure.jar) AmberTools15
+AMBER residue libraries (amino12.lib, aminoct12.lib, aminont12.lib), from AmberTools. The files carry no
+licence text. AmberTools is distributed mostly under the GNU General Public License, with some parts in the
+public domain.
   Files: modules/com-caversoft-structure.jar (resources/chemistry/amber)
-  Licence: LicenseRef-Public-Domain (licenses/LicenseRef-Public-Domain.txt)
   Copyright: not stated in the part
   Source: https://ambermd.org
 
@@ -224,7 +225,8 @@ NMAnalyst includes these compiled files of CAVER, software for the analysis of t
 channels in protein structures:
 - caver-3.0.2.jar, AverageLinkClustering.jar and caver-3.0-config.jar, in tunnel's
   release/modules/ext folder;
-- caver2-3.0.0.jar, in Caver2's release/modules/ext folder.
+- caver2-3.0.0.jar, in Caver2's release/modules/ext folder;
+- dt3d.jar, in core's release/modules/ext folder.
 
 The copyright holder of CAVER is Masaryk University, Brno, Czech Republic. NMAnalyst
 redistributes these files with the holder's written permission: free of charge, for academic
@@ -533,6 +535,31 @@ Project Lombok 1.18.12
   Files: modules/ext/lombok.jar
   Licence: MIT (licenses/MIT.txt)
   Copyright: Copyright (C) 2009-2015 The Project Lombok Authors.
+
+Range slider (the JDK 8 two-thumb slider copied into NMAnalyst's GUI module)
+  Files: modules/cz-caver-gui.jar (cz/caver/gui/rangeslider_jdk8, compiled from the copied sources)
+  Licence: MIT (licenses/MIT.txt)
+  Copyright: Copyright (c) 2010 Ernest Yu. All rights reserved. - Original range slider
+             Copyright (c) johnchen902 - updated look and feel
+  The licence text, as the copied sources' headers give it:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 RSyntaxTextArea 2.5.1
   Files: modules/ext/rsyntaxtextarea.jar

@@ -197,9 +197,9 @@ LICENCE
 ====================================================================
 
 NMAnalyst is free software under the GNU General Public License, version 3
-only, with an added permission for the CAVER libraries and for the 20 amino
-acid files of data/residues copied from MMTK: see LICENSE.txt, beside this
-file. The components it bundles keep their own licences. They are listed in
+only, with an added permission for the CAVER libraries and for amino acid
+data files from MMTK: see LICENSE.txt, beside this file. The components it
+bundles keep their own licences. They are listed in
 THIRD-PARTY-NOTICES.txt, beside this file, and their licence texts are in
 the folder licenses.
 
