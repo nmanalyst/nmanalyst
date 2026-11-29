@@ -53,7 +53,7 @@ nbjdk.home=<JDK 8 home>
 
 ## 3. How to cite
 
-If you use NMAnalyst in published work, please cite: Bedoucha, P.; Byška, J. NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating. J. Chem. Inf. Model. [year, volume, pages and DOI to be added on publication].
+If you use NMAnalyst in published work, please cite: Bedoucha, P.; Byška, J. NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating. Manuscript submitted to J. Chem. Inf. Model.
 
 ## 4. Contributing
 

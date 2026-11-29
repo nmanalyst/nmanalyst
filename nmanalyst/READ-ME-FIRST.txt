@@ -205,8 +205,7 @@ the folder licenses.
 
 If you use NMAnalyst in published work, please cite: Bedoucha, P.;
 Byška, J. NMAnalyst: Interactive Visual Analysis Linking Protein Normal
-Modes to Tunnel Gating. J. Chem. Inf. Model. [year, volume, pages and
-DOI to be added on publication].
+Modes to Tunnel Gating. Manuscript submitted to J. Chem. Inf. Model.
 
 
 ====================================================================

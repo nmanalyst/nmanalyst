@@ -12,6 +12,7 @@ license: GPL-3.0-only
 repository-code: "https://github.com/nmanalyst/nmanalyst"
 preferred-citation:
   type: article
+  status: submitted
   # PLACEHOLDER: the title as the manuscript gives it today; check it against the published article
   title: "NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating"
   authors:
