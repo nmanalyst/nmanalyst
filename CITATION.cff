@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use NMAnalyst in published work, please cite the article below (preferred-citation)."
+type: software
+title: NMAnalyst
+version: "1.0"
+authors:
+  - family-names: Bedoucha
+    given-names: Pierre
+  - family-names: Byška
+    given-names: Jan
+license: GPL-3.0-only
+repository-code: "https://github.com/nmanalyst/nmanalyst"
+preferred-citation:
+  type: article
+  # PLACEHOLDER: the title as the manuscript gives it today; check it against the published article
+  title: "NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating"
+  authors:
+    # PLACEHOLDER: the article's full author list, in its order, as published
+    - family-names: Bedoucha
+      given-names: Pierre
+    - family-names: Byška
+      given-names: Jan
+  journal: "Journal of Chemical Information and Modeling"
+  # PLACEHOLDER: not known until publication; add these keys then:
+  # year: <year>
+  # volume: <volume>
+  # issue: <issue>
+  # start: <first page>
+  # end: <last page>
+  # doi: <DOI>

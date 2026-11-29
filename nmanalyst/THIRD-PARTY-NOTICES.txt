@@ -1,4 +1,4 @@
-NMAnalyst's own code is distributed under the MIT licence (see LICENSE.txt).
+NMAnalyst's own code is distributed under the GNU General Public License, version 3 only, with an added permission for the CAVER libraries and for the 20 amino acid files of data/residues copied from MMTK (see LICENSE.txt).
 A release also contains the third-party components listed below. Each of
 them stays under its own licence. The full licence texts are in the folder
 licenses. Where a licence asks that source code be available, the entry
@@ -610,7 +610,7 @@ vecmath (javax.vecmath) 1.5.2
 
 Weka (ml.jar: a cut of Weka's classes) 3.6.5
   Files: modules/ext/ml.jar
-  Licence: GPL-2.0-only (licenses/GPL-2.0.txt)
+  Licence: GPL-2.0-or-later (licenses/GPL-2.0.txt)
   Copyright: Copyright (C) 1999-2011 The University of Waikato, Hamilton, New Zealand (its Copyright.props)
   Source: https://sourceforge.net/projects/weka/files/weka-3-6/3.6.5/
 

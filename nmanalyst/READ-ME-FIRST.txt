@@ -196,10 +196,17 @@ Notes
 LICENCE
 ====================================================================
 
-NMAnalyst is open-source software under the MIT licence: see LICENSE.txt,
-beside this file. The components it bundles keep their own licences. They
-are listed in THIRD-PARTY-NOTICES.txt, beside this file, and their licence
-texts are in the folder licenses.
+NMAnalyst is free software under the GNU General Public License, version 3
+only, with an added permission for the CAVER libraries and for the 20 amino
+acid files of data/residues copied from MMTK: see LICENSE.txt, beside this
+file. The components it bundles keep their own licences. They are listed in
+THIRD-PARTY-NOTICES.txt, beside this file, and their licence texts are in
+the folder licenses.
+
+If you use NMAnalyst in published work, please cite: Bedoucha, P.;
+Byška, J. NMAnalyst: Interactive Visual Analysis Linking Protein Normal
+Modes to Tunnel Gating. J. Chem. Inf. Model. [year, volume, pages and
+DOI to be added on publication].
 
 
 ====================================================================

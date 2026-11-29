@@ -51,7 +51,11 @@ nbjdk.home=<JDK 8 home>
 </project>
 ```
 
-## 3. Contributing
+## 3. How to cite
+
+If you use NMAnalyst in published work, please cite: Bedoucha, P.; Byška, J. NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating. J. Chem. Inf. Model. [year, volume, pages and DOI to be added on publication].
+
+## 4. Contributing
 
 ##### Guidelines:
 * Create your own branch from `release3` and name it, e.g., `aj-bugfixing` for Adam Jurčík bugfixing purposes.
