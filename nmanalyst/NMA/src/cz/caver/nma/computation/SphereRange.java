@@ -59,11 +59,6 @@ public final class SphereRange {
         return "spheres " + first + " to " + last;
     }
 
-    /** @return the range as a RANK_DUMP field value, "38-55" */
-    public String dumpField() {
-        return first + "-" + last;
-    }
-
     /** @return the range as a workspace stores it: its first and last sphere */
     public List<Integer> toStored() {
         return Collections.unmodifiableList(Arrays.asList(first, last));

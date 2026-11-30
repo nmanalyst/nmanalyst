@@ -23,7 +23,6 @@ public class SphereRangeTest {
         assertEquals(55, r.getLast());
         assertEquals(18, r.size());
         assertEquals("spheres 38 to 55", r.label());
-        assertEquals("38-55", r.dumpField());
         assertEquals(Arrays.asList(38, 55), r.toStored());
         assertEquals(r, SphereRange.fromStored(Arrays.asList(38, 55)));
         assertEquals(r, SphereRange.of(38, 55));
