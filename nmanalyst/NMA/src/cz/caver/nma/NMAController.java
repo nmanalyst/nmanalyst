@@ -10494,12 +10494,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         rankDumpDirectionalScores.put(structure, directional);
     }
 
-    /** The RANK_DUMP header line, in Locale.ROOT: the scripts read its numbers with a '.' whatever the default locale. */
     /** The RANK_DUMP header's last field, written only for a range: " | sphereRange=38-55" (apply 211). */
     static String rankDumpRangeField(SphereRange range) {
         return range == null ? "" : String.format(java.util.Locale.ROOT, " | sphereRange=%d-%d", range.getFirst(), range.getLast());
     }
 
+    /** The RANK_DUMP header line, in Locale.ROOT: the scripts read its numbers with a '.' whatever the default locale. */
     static String rankDumpHeader(String structureName, String tunnelName, int tunnelId, String tierName, float amplitude,
             int structInitSnapshotId, int tunnelInitSnapshotId, int modes, String scoreRule) {
         return String.format(java.util.Locale.ROOT,
@@ -10598,16 +10598,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return suggestionResults.shown(structure, tunnelInternalId);
     }
 
-    /**
-     * The tunnel's ranking over a sphere range, kept apart from its others (apply 211).
-     *
-     * @param range the spheres, or null for the whole tunnel
-     * @return that ranking, or null when none was computed or it has gone; never one of another range
-     */
-    public SuggestionResult getSuggestionResult(Structure structure, int tunnelInternalId, SphereRange range) {
-        return structure == null ? null : suggestionResults.get(structure, tunnelInternalId, range);
-    }
-
     /** ", spheres 38 to 55" for a range, nothing for the whole tunnel: the log lines that name a ranking (apply 211). */
     static String rangeWords(SphereRange range) {
         return range == null ? "" : ", " + range.label();
@@ -10648,8 +10638,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        // every ranking of the tunnel, whole and ranges (apply 211)
-        if (suggestionResults.clearTunnel(structure, tunnelInternalId) > 0) {
+        // every ranking of the tunnel, whole and ranges (apply 211); the line, as before, only when the tunnel showed a
+        // ranking, not for one the store kept after the tunnel stopped showing it (apply 212)
+        boolean showed;
+        synchronized (suggestionResults) {
+            showed = suggestionResults.shown(structure, tunnelInternalId) != null;
+            suggestionResults.clearTunnel(structure, tunnelInternalId);
+        }
+        if (showed) {
             LOG_NMA.info("Cleared suggestion result for tunnel ID: " + tunnelInternalId);
         }
     }
@@ -46259,7 +46255,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (snapshot == null && rankedTunnel != null) {
                 snapshot = rankedTunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(rankedTunnel));
             }
-            if (snapshot == null || snapshot.getSpheres() == null) {
+            if (rankedTunnel == null) {
+                // checked only against the active tunnel's spheres: the line says why not (apply 212)
+                LOG_NMA.info("Restoring SNMV ranking for " + structure.getName() + words + ": " + (activeTunnel == null
+                        ? "no tunnel is active, so the range is not checked against tunnel " + storable.tunnelName + "'s spheres."
+                        : "tunnel " + storable.tunnelName + " is not the active tunnel (" + activeTunnel.getName()
+                        + " is), so the range is not checked against its spheres."));
+            } else if (snapshot == null || snapshot.getSpheres() == null) {
                 LOG_NMA.info("Restoring SNMV ranking for " + structure.getName() + words
                         + ": tunnel " + storable.tunnelName + "'s spheres are not loaded, so the range is not checked against them.");
             } else if (!range.fits(snapshot.getSpheres().size())) {

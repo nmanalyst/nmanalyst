@@ -16,8 +16,8 @@ import static org.junit.Assert.assertTrue;
 /**
  * The Suggest over a range of spheres in the Full side-chain tier (the default) and the Automatic one, on the case-study
  * structure and tunnel: the whole tunnel given as a range ranks bit for bit as the default in both; in the Full
- * side-chain tier a range's score is the mean of its spheres' own scores. Slow: each Full side-chain ranking takes
- * seconds.
+ * side-chain tier a range's score is the mean of its spheres' own scores. Of Automatic's four outcomes the fixture takes
+ * one, the fallback to Tier 3 when the validation fails, named in its test. In the fast tier (about 18 s): each Full side-chain ranking takes seconds.
  */
 public class SuggestSphereRangeFullTest {
 
@@ -56,14 +56,42 @@ public class SuggestSphereRangeFullTest {
         SuggestSphereRangeTest.assertBitForBit(whole, asRange);
     }
 
+    /**
+     * Automatic has four outcomes: Tier 1 validated, Tier 1 kept when Tier 2 is unavailable, the fallback to Tier 3 when
+     * Tier 1 is not viable, and the fallback to Tier 3 when the validation fails. The case study's fixture takes the
+     * last, named here; the whole tunnel given as a range takes the same one and ranks bit for bit as the default. The
+     * other three are not exercised.
+     */
     @Test
-    public void theWholeTunnelAsARangeRanksAsTheDefaultInTheAutomaticTier() throws Exception {
+    public void theWholeTunnelAsARangeTakesTheSameAutomaticPathAndRanksAsTheDefault() throws Exception {
         ChartContextTest.Prepared p = new ChartContextTest().prepare("range_auto_whole");
+        int from = RoundTrip.log.lines.size();
         SuggestionResult whole = SuggestSphereRangeTest.suggest(p, AUTOMATIC);
+        String path = automaticPath(from);
         int n = SuggestSphereRangeTest.spheres(p.tunnel);
+        from = RoundTrip.log.lines.size();
         SuggestionResult asRange = SuggestSphereRangeTest.suggest(p, SuggestSphereRangeTest.with(AUTOMATIC, SphereRange.of(0, n - 1)));
+        assertEquals("the same path", path, automaticPath(from));
+        assertEquals("the fixture's path", "fallback to Tier 3, validation failed (Full SC)", path + " (" + whole.getComputationTier() + ")");
         assertEquals("the same tier", whole.getComputationTier(), asRange.getComputationTier());
         SuggestSphereRangeTest.assertBitForBit(whole, asRange);
+    }
+
+    /** Which of Automatic's four outcomes the last Suggest took, by the lines it logged since {@code from}. */
+    private static String automaticPath(int from) {
+        String path = "none";
+        for (String line : RoundTrip.log.lines.subList(from, RoundTrip.log.lines.size())) {
+            if (line.contains("Using Tier 1 results (Tier 2 unavailable)")) {
+                path = "Tier 1, Tier 2 unavailable";
+            } else if (line.contains("Using Tier 1 results")) {
+                path = "Tier 1 validated";
+            } else if (line.contains("Tier 1 not viable")) {
+                path = "fallback to Tier 3, Tier 1 not viable";
+            } else if (line.contains("Tier 1 unreliable")) {
+                path = "fallback to Tier 3, validation failed";
+            }
+        }
+        return path;
     }
 
     @Test
