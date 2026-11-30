@@ -35,6 +35,11 @@ import sun.misc.Unsafe;
  * structure's lock (the vector toggle, NMATopComponent.jToggleVectorsActionPerformed) does not wait for the restore;
  * and closing the structure while the restore runs applies no result to the closed structure and leaves nothing
  * locked. A hang test: run alone; a screen thread that does not answer within 2 s is reported with its stack.
+ *
+ * <p>(apply 212) The announcements are recorded by structure, not by name, from the start of the screen-thread step that
+ * closes the structure: every announcement reaches the listeners on the screen thread, so one the load made while the
+ * structure was open is delivered before that step, and one made by the close itself or after it is recorded. Each test ends when its restore has
+ * ended, so no restore of it runs on into the next test.</p>
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class FluctuationRestoreLockTest {
@@ -43,7 +48,7 @@ public class FluctuationRestoreLockTest {
     private static final String POINT = "fluctuations.compute";
     private static File cws;
     private static Unsafe unsafe;
-    private static final List<String> COMPUTED = new CopyOnWriteArrayList<>();
+    private static final List<Structure> COMPUTED = new CopyOnWriteArrayList<>();
     private static ExecutorService loads;
 
     /** The window, its calls into controls this test does not build answered. Never constructed. */
@@ -80,9 +85,7 @@ public class FluctuationRestoreLockTest {
 
         @Override
         public void onFluctuationsComputed(List<Structure> structureList) {
-            for (Structure s : structureList) {
-                COMPUTED.add(s.getName());
-            }
+            COMPUTED.addAll(structureList);
         }
 
         @Override
@@ -176,6 +179,9 @@ public class FluctuationRestoreLockTest {
         hold.release();
         LoadsAtOnce.waitUntil(() -> waited[0] >= 0, 120);
         assertTrue("the reopen", load.get(300, TimeUnit.SECONDS));
+        // the restore let go runs on after the reopen: the test ends when it has ended (apply 212), or the close after
+        // the test stops it midway
+        assertTrue("the restore ends", restoreEnded(s));
         record("vector toggle during the restore: the screen thread answers within 2 s " + answers + "; the toggle's"
                 + " step took " + waited[0] + " ms (the restore was let go after 3000 ms); after the lock it threw "
                 + thrown[0]);
@@ -189,32 +195,50 @@ public class FluctuationRestoreLockTest {
         Future<Boolean> load = heldRestore(hold);
         Structure s = RoundTrip.structure(NAME);
         assertTrue("the reopened structure", s != null);
-        COMPUTED.clear();
-        // the close button's own call, on the screen thread
-        javax.swing.SwingUtilities.invokeAndWait(() -> RoundTrip.structures.removeStructure(s));
+        // the close button's own call, on the screen thread; the record starts at the start of that same step (apply
+        // 212): an announcement the load made while the structure was open is delivered before it; one made by the close
+        // itself, or after it, is recorded
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            COMPUTED.clear();
+            RoundTrip.structures.removeStructure(s);
+        });
         hold.release();
         load.get(300, TimeUnit.SECONDS);
-        // the restore has ended when its in-progress mark is free
-        boolean ended = LoadsAtOnce.waitUntil(() -> {
+        boolean ended = restoreEnded(s);
+        boolean free = LoadsAtOnce.waitUntil(() -> freeForAnotherThread(s), 10);
+        screenAnswers(5000);
+        Map<?, ?> fluctuations = NetworkFixture.nma.getFluctMapRawByMode(s);
+        record("structure closed during the restore: the restore ended " + ended + "; its lock free " + free
+                + "; fluctuations announced for it " + announcedFor(s) + "; its fluctuation entries "
+                + fluctuations.size());
+        assertTrue("the restore ends", ended);
+        assertTrue("nothing locked: the closed structure's lock is free", free);
+        assertFalse("no result announced for the closed structure", announcedFor(s));
+        assertEquals("no fluctuations kept for the closed structure", 0, fluctuations.size());
+    }
+
+    // ---- helpers ----
+
+    /** The restore has ended when its in-progress mark is free; at most 120 s. */
+    private static boolean restoreEnded(Structure s) throws Exception {
+        return LoadsAtOnce.waitUntil(() -> {
             if (NetworkFixture.nma.tryStartFluctuationComputation(s)) {
                 NetworkFixture.nma.endFluctuationComputation(s);
                 return true;
             }
             return false;
         }, 120);
-        boolean free = LoadsAtOnce.waitUntil(() -> freeForAnotherThread(s), 10);
-        screenAnswers(5000);
-        Map<?, ?> fluctuations = NetworkFixture.nma.getFluctMapRawByMode(s);
-        record("structure closed during the restore: the restore ended " + ended + "; its lock free " + free
-                + "; fluctuations announced for it " + COMPUTED.contains(NAME) + "; its fluctuation entries "
-                + fluctuations.size());
-        assertTrue("the restore ends", ended);
-        assertTrue("nothing locked: the closed structure's lock is free", free);
-        assertFalse("no result announced for the closed structure", COMPUTED.contains(NAME));
-        assertEquals("no fluctuations kept for the closed structure", 0, fluctuations.size());
     }
 
-    // ---- helpers ----
+    /** Whether fluctuations were announced for that structure itself (not another of the same name). */
+    private static boolean announcedFor(Structure s) {
+        for (Structure each : COMPUTED) {
+            if (each == s) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static boolean freeForAnotherThread(Structure s) {
         if (RoundTrip.structures.tryLockStructureRead(s)) {
