@@ -102,3 +102,5 @@ cz.caver.nma.workspace.CorrelationsFollowModesTest	slow
 cz.caver.nma.workspace.CaseStudyRankingPinTest	slow
 # slow: ShownChartRankTest computes outp's SNMV with two Suggests and a Suggest Modes on two tunnels, about 40 s.
 cz.caver.nma.workspace.ShownChartRankTest	slow
+# slow: SuggestSphereRangeTest prepares outp with its modes for each of its seven tests and runs up to seven Suggests in one, about 60 s (apply 211).
+cz.caver.nma.workspace.SuggestSphereRangeTest	slow

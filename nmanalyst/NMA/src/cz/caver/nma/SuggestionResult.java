@@ -1,6 +1,7 @@
 package cz.caver.nma;
 
 import com.caversoft.structure.Structure;
+import cz.caver.nma.computation.SphereRange;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.SuggestionSettings.AlgorithmMode;
 import cz.caver.nma.model.NMA;
@@ -153,6 +154,9 @@ public class SuggestionResult {
      */
     private final int sphereCount;
 
+    /** The spheres this ranking was taken over, or null for the whole tunnel. */
+    private final SphereRange sphereRange;
+
     // ==================== Constructor ====================
     private SuggestionResult(Builder builder) {
         this.structure = Objects.requireNonNull(builder.structure, "structure");
@@ -177,11 +181,17 @@ public class SuggestionResult {
         this.tier1Reliable = builder.tier1Reliable;
         this.algorithmPathReason = builder.algorithmPathReason;
         this.sphereCount = builder.sphereCount;
+        this.sphereRange = builder.sphereRange;
     }
 
     // ==================== Core Accessors ====================
     public int getSphereCount() {
         return sphereCount;
+    }
+
+    /** @return the spheres this ranking was taken over, or null for the whole tunnel */
+    public SphereRange getSphereRange() {
+        return sphereRange;
     }
 
     /**
@@ -299,8 +309,9 @@ public class SuggestionResult {
     public String getLogSummary() {
         StringBuilder sb = new StringBuilder();
         sb.append("\n═══ Mode Combination Suggestion Complete ═══\n");
-        sb.append(String.format("Structure: %s | Tunnel: %s (%d spheres)\n",
-                structure.getName(), tunnelName, sphereCount));  // ← Use sphereCount instead of snapshotId
+        sb.append(String.format("Structure: %s | Tunnel: %s (%d spheres)%s\n",
+                structure.getName(), tunnelName, sphereCount,
+                sphereRange == null ? "" : " | Spheres: " + sphereRange.getFirst() + " to " + sphereRange.getLast()));  // ← Use sphereCount instead of snapshotId
         sb.append(String.format("Algorithm: %s | Total modes: %d\n",
                 algorithmMode != null ? algorithmMode.getDisplayName() : "Unknown",
                 totalModesScanned));
@@ -374,6 +385,13 @@ public class SuggestionResult {
         private Boolean tier1Reliable;
         private String algorithmPathReason;
         private int sphereCount = 0;
+        private SphereRange sphereRange = null;
+
+        /** @param range the spheres the ranking was taken over, or null for the whole tunnel */
+        public Builder sphereRange(SphereRange range) {
+            this.sphereRange = range;
+            return this;
+        }
 
         public Builder sphereCount(int count) {
             this.sphereCount = count;

@@ -132,4 +132,18 @@ public final class SuggestRangeNotice {
                 + (hiddenModeNumbers.size() == 1 ? "it" : "them") + ", set Mode range to " + smallestRange
                 + " and recompute the Single Mode Chart.";
     }
+
+    /**
+     * @param range the spheres the ranking was taken over, or null for the whole tunnel
+     * @return {@link #text()}, naming the range when there is one: "Ranked among the first 6 over spheres 38 to 55 but
+     * not displayed: ..." (apply 211)
+     */
+    public String text(cz.caver.nma.computation.SphereRange range) {
+        String text = text();
+        if (range == null || text.isEmpty()) {
+            return text;
+        }
+        String head = "Ranked among the first " + placesLookedAt;
+        return head + " over " + range.label() + text.substring(head.length());
+    }
 }

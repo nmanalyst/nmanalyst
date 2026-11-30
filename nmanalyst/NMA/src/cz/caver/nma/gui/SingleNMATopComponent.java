@@ -257,6 +257,65 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 SingleNMATopComponent.class, "SingleNMATopComponent." + componentName + ".toolTipText");
     }
 
+    // ==================== The texts that name the ranking's sphere range (apply 211) ====================
+
+    /**
+     * A Column order or Header color item as the combo shows it: "Avg overlap" names the range of the ranking it would
+     * use; every other item, and "Avg overlap" with the whole tunnel, read as before.
+     */
+    public static String rankingItemText(String item, cz.caver.nma.computation.SphereRange range) {
+        return range != null && (ORDER_AVG_OVERLAP.equals(item) || COLOR_AVG_OVERLAP.equals(item))
+                ? item + ", " + range.label() : item;
+    }
+
+    /** The Column order (order true) or Header color tooltip: the Bundle's text, or its range variant. */
+    public static String rankingTooltip(boolean order, cz.caver.nma.computation.SphereRange range) {
+        String key = order ? "columnOrderComboBox" : "headerColorComboBox";
+        return range == null ? tip(key) : org.openide.util.NbBundle.getMessage(SingleNMATopComponent.class,
+                "SingleNMATopComponent." + key + ".toolTipText.range", range.label());
+    }
+
+    /** The Computed for label: the shown chart's tunnel, and on a second line the range its order was taken over. */
+    public static String computedForText(String tunnelName, cz.caver.nma.computation.SphereRange range) {
+        if (tunnelName == null || tunnelName.trim().isEmpty()) {
+            return "<html><font color='#707070'>Computed for:</font> \u2014</html>";
+        }
+        String safe = tunnelName
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+        return "<html><font color='#707070'>Computed for:</font> <b>" + safe + "</b>"
+                + (range == null ? "" : "<br><font color='#707070'>ordered over</font> " + range.label()) + "</html>";
+    }
+
+    /** The status line after a Suggest: its tier, the range of its own ranking, and the beyond-range notice. */
+    public static String suggestStatusText(String structureName, String tierInfo, cz.caver.nma.computation.SphereRange range,
+            String rangeNotice) {
+        return "Composition suggestions completed for " + structureName + tierInfo
+                + (range == null ? "" : " over " + range.label())
+                + (rangeNotice == null || rangeNotice.isEmpty() ? "" : ". " + rangeNotice);
+    }
+
+    /** The range of the ranking the chart on screen uses, or null (the whole tunnel, or none). */
+    private cz.caver.nma.computation.SphereRange shownRankingRange() {
+        Structure structure = nmaController == null ? null : getSelectedStructure();
+        return structure == null ? null : nmaController.getRankingRangeForShownSnmvChart(structure);
+    }
+
+    /** The texts that name the shown ranking's range: the Computed for label and the two combos' tooltips. */
+    private void refreshRankingTexts() {
+        if (computedForLabel != null) {
+            updateComputedForLabel();
+        }
+        cz.caver.nma.computation.SphereRange range = shownRankingRange();
+        if (columnOrderComboBox != null) {
+            columnOrderComboBox.setToolTipText(rankingTooltip(true, range));
+        }
+        if (headerColorComboBox != null) {
+            headerColorComboBox.setToolTipText(rankingTooltip(false, range));
+        }
+    }
+
     /**
      * Installs the static tooltips that are not already wired through the form, reading
      * each string from {@code Bundle.properties} so all fixed tooltip text lives in one
@@ -560,6 +619,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             StatusDisplayer.getDefault().setStatusText(
                     type.substring(0, 1).toUpperCase() + type.substring(1)
                     + " suggestion cancelled for " + structure.getName());
+            return;
+        }
+
+        // a refused sphere range: its message on the status line and at WARN, no dialog (apply 211)
+        cz.caver.nma.computation.SphereRangeRefusedException refused
+                = cz.caver.nma.computation.SphereRangeRefusedException.in(throwable);
+        if (refused != null) {
+            LOG_NMA.warn(refused.getMessage());
+            StatusDisplayer.getDefault().setStatusText(refused.getMessage());
             return;
         }
 
@@ -941,7 +1009,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Show dialog
         Frame parentFrame = WindowManager.getDefault().getMainWindow();
-        SuggestionSettingsDialog dialog = new SuggestionSettingsDialog(parentFrame, initialSettings);
+        // the tunnel the Suggest ranks and its spheres, the numbers the chart gives its rows (apply 211)
+        com.caversoft.tunnel.model.TunnelSnapshot reference = activeTunnel.getTunnelSnapshotById(
+                nmaController.getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel));
+        int sphereCount = reference == null || reference.getSpheres() == null ? -1 : reference.getSpheres().size();
+        SuggestionSettingsDialog dialog = new SuggestionSettingsDialog(parentFrame, initialSettings, activeTunnel.getName(), sphereCount);
 
         SuggestionSettings settings = dialog.showDialog();
 
@@ -974,7 +1046,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Create progress handle
         final ProgressHandle progressHandle = ProgressHandleFactory.createHandle(
-                "Computing composition suggestions for " + selectedStructure.getName(),
+                "Computing composition suggestions for " + selectedStructure.getName()
+                + (settings.getSphereRange() == null ? "" : " over " + settings.getSphereRange().label()),
                 new Cancellable() {
             @Override
             public boolean cancel() {
@@ -993,6 +1066,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         nmaController.getSuggestionManager().addProgressListener(progressListener);
 
         // Execute computation WITH SETTINGS
+        final long runStart = System.currentTimeMillis();
         nmaController.suggestCompositionChartTunnelSecure(
                 nmaResult.get(),
                 activeTunnel,
@@ -1022,14 +1096,19 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
                     // The first ranked modes the chart does not display, if any: named in the
                     // status text and in the log, with the Mode range value that shows them.
-                    String rangeNotice = suggestRangeNotice(suggestionResult, dataset).text();
+                    String rangeNotice = suggestRangeNotice(suggestionResult, dataset).text(
+                            suggestionResult != null && suggestionResult.getComputationTimestamp() >= runStart
+                            ? suggestionResult.getSphereRange() : null);
                     if (!rangeNotice.isEmpty()) {
                         LOG_NMA.info(rangeNotice);
                     }
 
+                    // the range of this run's own ranking: an older one, still shown after a stop, names none (apply 211)
+                    cz.caver.nma.computation.SphereRange ownRange = suggestionResult != null
+                            && suggestionResult.getComputationTimestamp() >= runStart ? suggestionResult.getSphereRange() : null;
                     StatusDisplayer.getDefault().setStatusText(
-                            "Composition suggestions completed for " + selectedStructure.getName()
-                            + tierInfo + (rangeNotice.isEmpty() ? "" : ". " + rangeNotice));
+                            suggestStatusText(selectedStructure.getName(), tierInfo, ownRange, rangeNotice));
+                    refreshRankingTexts();
                 }
             });
         });
@@ -1787,6 +1866,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         }
         columnOrderComboBox.repaint();
         headerColorComboBox.repaint();
+        refreshRankingTexts();
     }
 
     private boolean isAvgOverlapAvailable() {
@@ -1812,6 +1892,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 Object value, int index, boolean isSelected, boolean cellHasFocus) {
             java.awt.Component c = super.getListCellRendererComponent(
                     list, value, index, isSelected, cellHasFocus);
+            // "Avg overlap" names the sphere range of the ranking it uses (apply 211)
+            if (c instanceof javax.swing.JLabel && value instanceof String) {
+                ((javax.swing.JLabel) c).setText(rankingItemText((String) value, shownRankingRange()));
+            }
             boolean available = isOptionAvailable(value);
             c.setEnabled(available);
             if (!available) {
@@ -1862,6 +1946,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         columnOrderComboBox.repaint();
         headerColorComboBox.repaint();
+        refreshRankingTexts();
 
         LOG_NMA.debug("SNMV mode-option combos synced from controller: order=" + order
                 + ", header colour=" + color);
@@ -1983,23 +2068,15 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 tunnelName = shown.getTunnel().getName();
             }
         }
-
-        if (tunnelName == null || tunnelName.trim().isEmpty()) {
-            computedForLabel.setText("<html><font color='#707070'>Computed for:</font> \u2014</html>");
-        } else {
-            String safe = tunnelName
-                    .replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;");
-            computedForLabel.setText("<html><font color='#707070'>Computed for:</font> <b>"
-                    + safe + "</b></html>");
-        }
+        // the range the chart's order was taken over, on a second line (apply 211)
+        computedForLabel.setText(computedForText(tunnelName,
+                structure == null ? null : nmaController.getRankingRangeForShownSnmvChart(structure)));
     }
 
     public void refresh() {
         refreshGUI();
 
-        updateComputedForLabel();
+        refreshRankingTexts();
 
         Structure structure = getSelectedStructure();
         if (structure == null) {

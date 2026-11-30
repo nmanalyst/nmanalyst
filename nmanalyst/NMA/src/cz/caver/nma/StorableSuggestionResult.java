@@ -3,6 +3,7 @@ package cz.caver.nma;
 import com.thoughtworks.xstream.annotations.XStreamAlias;
 import cz.caver.workspace.annotation.WorkspaceType;
 import java.util.LinkedHashMap;
+import java.util.List;
 
 /**
  * The SNMV average-overlap ranking, as it goes into a workspace.
@@ -33,7 +34,7 @@ import java.util.LinkedHashMap;
  */
 @WorkspaceType(uuid = StorableSuggestionResult.UUID,
         fieldOrder = {"tunnelInternalId", "tunnelName", "snapshotId",
-            "totalModesScanned", "computationTimestamp", "rankedModeNumbers"})
+            "totalModesScanned", "computationTimestamp", "rankedModeNumbers", "sphereRange"})
 public class StorableSuggestionResult {
 
     public static final String UUID = "46434da3-1aed-4e15-86c4-9bfe11b53ac8";
@@ -61,4 +62,12 @@ public class StorableSuggestionResult {
      */
     @XStreamAlias("rankedModeNumbers")
     public LinkedHashMap<Integer, Double> rankedModeNumbers = new LinkedHashMap<>();
+
+    /**
+     * The spheres the ranking was taken over: its first and last sphere, in the Single Mode Chart's row numbers. Null,
+     * and so not written, for the whole tunnel: a workspace saved before the field reopens as the whole tunnel, and a
+     * whole-tunnel ranking's data are as before. Older builds cannot open a workspace whose ranking carries it.
+     */
+    @XStreamAlias("sphereRange")
+    public List<Integer> sphereRange;
 }

@@ -23,6 +23,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
@@ -326,12 +327,12 @@ public class WorkspaceOpensTest {
 
     @Test
     public void figure1Opens() throws Exception {
-        assertOpens(siFile("Figure-1_"), "outp", 3173);
+        assertOpens(siFile("Figure-1_"), "outp", 3173, false, WorkspaceOpensTest::wholeTunnelRanking);
     }
 
     @Test
     public void figure2Opens() throws Exception {
-        assertOpens(siFile("Figure-2_"), "outp", 3173, true);
+        assertOpens(siFile("Figure-2_"), "outp", 3173, true, WorkspaceOpensTest::wholeTunnelRanking);
     }
 
     /**
@@ -476,6 +477,24 @@ public class WorkspaceOpensTest {
             assertTrue(absent, present);
         }
         assumeTrue(absent, present);
-        assertOpens(file, "outp", 3173);
+        assertOpens(file, "outp", 3173, false, WorkspaceOpensTest::wholeTunnelRanking);
+    }
+
+    /**
+     * (apply 211) A ranking stored before the sphere range existed reopens as the whole tunnel: no range on the
+     * restored ranking, and no ranking line of the load names one.
+     */
+    private static void wholeTunnelRanking(Structure s, int from) {
+        cz.caver.nma.SuggestionResult r = NetworkFixture.nma.getSuggestionResult(s);
+        System.out.println("WorkspaceOpensTest: the stored ranking restored " + (r != null)
+                + (r == null ? "" : ", " + r.getRankedModes().size() + " modes, range " + r.getSphereRange()));
+        if (r != null) {
+            assertNull("a ranking saved before the range reopens as the whole tunnel", r.getSphereRange());
+        }
+        int named = 0;
+        for (String line : logFrom(from)) {
+            named += line.contains("SuggestionResult") && line.contains(", spheres ") ? 1 : 0;
+        }
+        assertEquals("ranking lines that name a sphere range", 0, named);
     }
 }

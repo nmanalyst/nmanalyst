@@ -100,6 +100,9 @@ public class SuggestionSettings {
     private final double suspiciousThreshold;
     private final double reliabilityThreshold;
 
+    /** The spheres ranked over, or null for the whole tunnel (the default, the ranking as it always was). */
+    private final SphereRange sphereRange;
+
     // ==================== Constructor ====================
     private SuggestionSettings(Builder builder) {
         this.algorithmMode = builder.algorithmMode;
@@ -108,6 +111,7 @@ public class SuggestionSettings {
         this.suspiciousThreshold = builder.suspiciousThreshold;
         this.reliabilityThreshold = builder.reliabilityThreshold;
         this.neighborSpan = builder.neighborSpan;
+        this.sphereRange = builder.sphereRange;
     }
 
     // ==================== Accessors ====================
@@ -155,6 +159,11 @@ public class SuggestionSettings {
      */
     public double getReliabilityThreshold() {
         return reliabilityThreshold;
+    }
+
+    /** @return the spheres the ranking is taken over, or null for the whole tunnel */
+    public SphereRange getSphereRange() {
+        return sphereRange;
     }
 
     // ==================== Convenience Methods ====================
@@ -210,6 +219,7 @@ public class SuggestionSettings {
         private double suspiciousThreshold = DEFAULT_SUSPICIOUS_THRESHOLD;
         private double reliabilityThreshold = DEFAULT_RELIABILITY_THRESHOLD;
         private int neighborSpan = DEFAULT_NEIGHBOR_SPAN;
+        private SphereRange sphereRange = null;
 
         public Builder algorithmMode(AlgorithmMode mode) {
             this.algorithmMode = mode != null ? mode : DEFAULT_ALGORITHM_MODE;
@@ -242,6 +252,12 @@ public class SuggestionSettings {
             return this;
         }
 
+        /** @param range the spheres to rank over, or null for the whole tunnel */
+        public Builder sphereRange(SphereRange range) {
+            this.sphereRange = range;
+            return this;
+        }
+
         public SuggestionSettings build() {
             return new SuggestionSettings(this);
         }
@@ -254,6 +270,13 @@ public class SuggestionSettings {
     // ==================== Object Methods ====================
     @Override
     public String toString() {
+        String text = wholeTunnelText();
+        return sphereRange == null ? text
+                : text.substring(0, text.length() - 1) + ", spheres=" + sphereRange.getFirst() + " to " + sphereRange.getLast() + "]";
+    }
+
+    /** The settings' text as it always read, the sphere range left out. */
+    private String wholeTunnelText() {
         if (algorithmMode == AlgorithmMode.CALPHA_ONLY) {
             return "SuggestionSettings[mode=CALPHA_ONLY]";
         } else if (algorithmMode == AlgorithmMode.FULL_SIDECHAIN) {

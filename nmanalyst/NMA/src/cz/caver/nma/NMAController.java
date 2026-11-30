@@ -300,6 +300,8 @@ import cz.caver.nma.computation.OverlapComputationContext;
 import cz.caver.nma.computation.ParallelModeComputation;
 import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.computation.SpatialAtomGrid;
+import cz.caver.nma.computation.SphereRange;
+import cz.caver.nma.computation.SphereRangeRefusedException;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.Tier1Result;
 import cz.caver.nma.computation.TunnelActivationPolicy;
@@ -644,6 +646,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private final Map<Structure, Map<Integer, SuggestionResult>> suggestionResultsByStructAndTunnel
             = new ConcurrentHashMap<>();
+
+    /**
+     * Every Suggest ranking of the session by structure, tunnel and sphere range; each tunnel's shown one is
+     * {@link #suggestionResultsByStructAndTunnel}'s (apply 211).
+     */
+    private final SuggestionResultStore suggestionResults = new SuggestionResultStore(suggestionResultsByStructAndTunnel);
 
     /**
      * Maximum number of cached results per structure. Prevents unbounded memory
@@ -9279,7 +9287,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             lastLoggedSuggestionTunnelId = suggestionResult.getTunnelInternalId();
             lastLoggedSuggestionTimestamp = suggestionResult.getComputationTimestamp();
             LOG_NMA.debug("Displaying suggestion results for tunnel: " + suggestionResult.getTunnelName()
-                    + " (computed " + (System.currentTimeMillis() - suggestionResult.getComputationTimestamp()) + "ms ago)");
+                    + rangeWords(suggestionResult.getSphereRange()) + " (computed " + (System.currentTimeMillis() - suggestionResult.getComputationTimestamp()) + "ms ago)");
         }
 
         return suggestionResult.getRankedModesAsLinkedHashMap();
@@ -9387,6 +9395,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             @NonNull SuggestionSettings settings) {
         Structure structure = nmaRes.getStructure();
 
+        // a sphere range the tunnel's reference snapshot does not hold is refused before anything starts; it is checked
+        // again on the snapshot the run reads (apply 211)
+        final SphereRange sphereRange = settings.getSphereRange();
+        if (sphereRange != null && tunnel != null) {
+            TunnelSnapshot reference = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
+            int known = reference == null || reference.getSpheres() == null ? 0 : reference.getSpheres().size();
+            if (!sphereRange.fits(known)) {
+                SphereRangeRefusedException refused = rangeDoesNotFit(structure, tunnel, sphereRange, known);
+                LOG_NMA.warn(refused.getMessage());
+                return Promises.failure(refused);
+            }
+        }
+
         // ============ NEW: Create ComputationHandle via SuggestionManager ============
         final ComputationHandle handle = suggestionManager.startComputation(
                 structure, SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION);
@@ -9409,6 +9430,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final RunningWork work = new RunningWork(handle);
         final RunningWork previous = supersedeChart(compositionSuggestWorkByStruct, structure, work, "Suggest Combination");
         final AtomicBoolean started = new AtomicBoolean(false);
+        // a sphere range refused inside the run: given to the caller by the returned promise, not thrown out of the run,
+        // whose task runner would report it as a failed task (apply 211)
+        final AtomicReference<SphereRangeRefusedException> rangeRefusal = new AtomicReference<>();
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
 
@@ -9578,6 +9602,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 computationFuture.complete(null);
                                 return;
                             }
+                            if (sphereRange != null && !sphereRange.fits(spheres.size())) {
+                                throw rangeDoesNotFit(structure, tunnel, sphereRange, spheres.size());
+                            }
 
                             int sphereCount = spheres.size();
                             int sphereIndex = 0;
@@ -9630,6 +9657,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int totalPairs = sphereAtomMap.values().stream().mapToInt(List::size).sum();
                             LOG_NMA.info("Sphere-atom detection: " + totalPairs + " pairs across "
                                     + spheres.size() + " spheres");
+                            // the range's own spheres: a refusal leaves the shared maps as a finished run does (apply 211)
+                            if (sphereRange != null) {
+                                refuseRangeWithoutWallAtoms(structure, tunnel, sphereRange, spheres, newSphereAtomMap, modeTraj.getChains());
+                                LOG_NMA.info("Suggest ranking over " + sphereRange.label() + " of the " + spheres.size()
+                                        + " spheres of " + tunnel.getName());
+                            }
 
                             if (checkCancellation()) {
                                 return;
@@ -9682,6 +9715,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             Double sphereCoverageRatioForResult = null;
                             double calphaFraction = 0;
 
+                            // the spheres scored: the whole tunnel, or the range's; the protected Full side-chain path takes
+                            // the range as a sphere-atom map holding only the range's spheres (apply 211)
+                            final List<Vector4f> rankSpheres = sphereRange == null ? spheres
+                                    : spheres.subList(sphereRange.getFirst(), sphereRange.getLast() + 1);
+                            final Map<Vector4f, List<Atom>> rankSphereAtoms = sphereRange == null ? null
+                                    : rangeSphereAtoms(newSphereAtomMap, rankSpheres);
+
                             // Branch based on algorithm mode
                             switch (settings.getAlgorithmMode()) {
 
@@ -9695,7 +9735,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                                     OverlapComputationContext calphaContextOnly = buildCalphaOnlyComputationContext(
                                             getSphereAtomMap(),
-                                            spheres,
+                                            rankSpheres,
                                             modeTraj.getChains(),
                                             tunnelSnapshotId,
                                             token);
@@ -9736,13 +9776,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
                                             55, "Computing full side-chain overlap");
 
-                                    sortedOverlapMap = computeSuggestOverlapTunnel(
-                                            extractModeList,
-                                            calphaInitTunnelList,
-                                            coeffArrayInit,
-                                            modeTraj,
-                                            tunnel,
-                                            token);
+                                    sortedOverlapMap = sphereRange == null
+                                            ? computeSuggestOverlapTunnel(
+                                                    extractModeList,
+                                                    calphaInitTunnelList,
+                                                    coeffArrayInit,
+                                                    modeTraj,
+                                                    tunnel,
+                                                    token)
+                                            : computeSuggestOverlapTunnel(extractModeList, calphaInitTunnelList, coeffArrayInit,
+                                                    modeTraj, tunnel, token, rankSphereAtoms);
                                     computationTier = SuggestionResult.Tier.FULL_SC;
 
                                     if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
@@ -9764,7 +9807,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     // Build Cα-only context
                                     OverlapComputationContext calphaContext = buildCalphaOnlyComputationContext(
                                             getSphereAtomMap(),
-                                            spheres,
+                                            rankSpheres,
                                             modeTraj.getChains(),
                                             tunnelSnapshotId,
                                             token);
@@ -9831,7 +9874,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                 modeTraj,
                                                 tunnel,
                                                 token,
-                                                newSphereAtomMap);
+                                                sphereRange == null ? newSphereAtomMap : rankSphereAtoms);
                                         computationTier = SuggestionResult.Tier.FULL_SC;
 
                                         if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
@@ -9932,7 +9975,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                                         OverlapComputationContext fullContext = buildOverlapComputationContext(
                                                 newSphereAtomMap,
-                                                spheres,
+                                                rankSpheres,
                                                 modeTraj.getChains(),
                                                 tunnelSnapshotId,
                                                 token);
@@ -10021,7 +10064,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                         modeTraj,
                                                         tunnel,
                                                         token,
-                                                        newSphereAtomMap);
+                                                        sphereRange == null ? newSphereAtomMap : rankSphereAtoms);
                                                 computationTier = SuggestionResult.Tier.FULL_SC;
 
                                                 if (sortedOverlapMap == null || (sortedOverlapMap.isEmpty() && token.isCancelled())) {
@@ -10051,6 +10094,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 computationFuture.complete(null);
                                 return;
                             }
+                            // a range whose spheres the tier found nothing in is refused, not stored as an empty
+                            // ranking (apply 211)
+                            if (sphereRange != null && sortedOverlapMap.isEmpty()) {
+                                throw new SphereRangeRefusedException("Suggest refused for " + structure.getName() + ": "
+                                        + sphereRange.label() + " of tunnel " + tunnel.getName() + " hold no wall atom the "
+                                        + (computationTier != null ? computationTier.getDisplayName() : "chosen") + " tier reads, so they cannot be ranked.");
+                            }
 
                             suggestionManager.notifyProgress(structure,
                                     SuggestionComputationManager.ComputationType.COMPOSITION_SUGGESTION,
@@ -10070,7 +10120,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     .computationDurationMs(System.currentTimeMillis() - computationStartTime)
                                     // Extended metadata
                                     .algorithmMode(settings.getAlgorithmMode())
-                                    .settingsUsed(settings);
+                                    .settingsUsed(settings)
+                                    .sphereRange(sphereRange);
 
                             // Add context-specific metadata based on algorithm path
                             if (calphaFraction > 0) {
@@ -10116,7 +10167,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Benchmark instrumentation (throwaway): dump the ranked scores.
                             logRankedScoreDump(sortedOverlapMap, computationTier, structure,
-                                    tunnel, amplitude, tunnelSnapshotId);
+                                    tunnel, amplitude, tunnelSnapshotId, sphereRange);
 
                             storeSuggestionResult(suggestionResult);
                             if (isStructureRemoved(structure)) {
@@ -10185,6 +10236,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     computationFuture.complete(null);
 
                 } catch (Exception e) {
+                    // a refused sphere range: the user's message, at WARN, nothing stored, given to the caller as itself
+                    // (apply 211)
+                    SphereRangeRefusedException refused = SphereRangeRefusedException.in(e);
+                    if (refused != null && !token.isCancelled()) {
+                        LOG_NMA.warn(refused.getMessage());
+                        rangeRefusal.set(refused);
+                        computationFuture.completeExceptionally(refused);
+                        return;
+                    }
                     // ============ MODIFIED: Check if exception is due to cancellation ============
                     // a stop thrown inside it (a failed mass preload's) is a stop, not a failure (B2c-4, finding E)
                     stopReason = stopReasonOf(e);
@@ -10243,12 +10303,73 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ============ MODIFIED: Set promise on handle ============
         // its own controller: its bar's Cancel cancels this request alone (B2d)
         Promise<Void> resultPromise = new SuggestController().runComputation("Computing composition suggestions", runnable)
-                .thenApply(r -> null);
+                .thenApply(r -> {
+                    // a refused sphere range fails the request with its own message (apply 211); otherwise as before
+                    SphereRangeRefusedException refused = rangeRefusal.get();
+                    if (refused != null) {
+                        throw refused;
+                    }
+                    return null;
+                });
 
         handle.setPromise(resultPromise);
         whenSuggestCancelled(resultPromise, compositionSuggestWorkByStruct, structure, work, started, "Suggest Combination");
 
         return resultPromise;
+    }
+
+    /** The refusal of a sphere range the tunnel does not hold (apply 211). */
+    private static SphereRangeRefusedException rangeDoesNotFit(Structure structure, Tunnel tunnel, SphereRange range, int sphereCount) {
+        return new SphereRangeRefusedException("Suggest refused for " + structure.getName() + ": " + range.label()
+                + " do not fit tunnel " + tunnel.getName() + ", whose spheres are "
+                + (sphereCount > 0 ? "0 to " + (sphereCount - 1) : "not loaded") + ".");
+    }
+
+    /**
+     * Refuses a range none of whose spheres holds a wall atom of the computed chains, and a range that meets a sphere
+     * repeated outside it: the Full side-chain path looks spheres up by value, so the outside copy would be scored too
+     * (apply 211).
+     */
+    private static void refuseRangeWithoutWallAtoms(Structure structure, Tunnel tunnel, SphereRange range, List<Vector4f> spheres,
+            Map<Vector4f, ? extends List<Atom>> sphereAtoms, List<Chain> chains) {
+        List<Vector4f> inside = spheres.subList(range.getFirst(), range.getLast() + 1);
+        Set<Vector4f> insideSet = new HashSet<>(inside);
+        for (int i = 0; i < spheres.size(); i++) {
+            if ((i < range.getFirst() || i > range.getLast()) && insideSet.contains(spheres.get(i))) {
+                int j = range.getFirst() + inside.indexOf(spheres.get(i));
+                throw new SphereRangeRefusedException("Suggest refused for " + structure.getName() + ": tunnel "
+                        + tunnel.getName() + " holds the same sphere at places " + j + " and " + i + ", one inside "
+                        + range.label() + " and one outside, so the range cannot be scored apart.");
+            }
+        }
+        for (Vector4f sphere : inside) {
+            List<Atom> atoms = sphereAtoms.get(sphere);
+            if (atoms == null) {
+                continue;
+            }
+            for (Atom atom : atoms) {
+                if (atom.getResidue().isAminoAcid() && chains.contains(atom.getChain())) {
+                    return;
+                }
+            }
+        }
+        throw new SphereRangeRefusedException("Suggest refused for " + structure.getName() + ": " + range.label()
+                + " of tunnel " + tunnel.getName() + " hold no wall atom of the computed chains, so they cannot be ranked.");
+    }
+
+    /**
+     * The run's sphere-atom map cut to the range's spheres: the protected Full side-chain path finds every other sphere
+     * empty and skips it, so its score is the mean over the range's non-empty spheres (apply 211).
+     */
+    static Map<Vector4f, List<Atom>> rangeSphereAtoms(Map<Vector4f, ? extends List<Atom>> sphereAtoms, List<Vector4f> rangeSpheres) {
+        Map<Vector4f, List<Atom>> cut = new LinkedHashMap<>();
+        for (Vector4f sphere : rangeSpheres) {
+            List<Atom> atoms = sphereAtoms.get(sphere);
+            if (atoms != null) {
+                cut.put(sphere, atoms);
+            }
+        }
+        return cut;
     }
 
     /**
@@ -10296,7 +10417,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Structure structure,
             Tunnel tunnel,
             float amplitude,
-            int tunnelSnapshotId) {
+            int tunnelSnapshotId,
+            SphereRange sphereRange) {
         announceBenchmarkTaps();
         if (!BENCHMARK_TAPS_ENABLED) {
             return;
@@ -10316,7 +10438,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     structure != null ? getActiveInitialStructureSnapshotIdByStruct(structure) : -1,
                     tunnelSnapshotId,
                     sortedOverlapMap.size(),
-                    rankDumpScoreRule(tier)));
+                    rankDumpScoreRule(tier)) + rankDumpRangeField(sphereRange));
 
             // The two directional scores of a Full side-chain ranking, taken once: a
             // C-alpha ranking is not scored in two directions and prints none.
@@ -10362,6 +10484,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /** The RANK_DUMP header line, in Locale.ROOT: the scripts read its numbers with a '.' whatever the default locale. */
+    /** The RANK_DUMP header's last field, written only for a range: " | sphereRange=38-55" (apply 211). */
+    static String rankDumpRangeField(SphereRange range) {
+        return range == null ? "" : String.format(java.util.Locale.ROOT, " | sphereRange=%d-%d", range.getFirst(), range.getLast());
+    }
+
     static String rankDumpHeader(String structureName, String tunnelName, int tunnelId, String tierName, float amplitude,
             int structInitSnapshotId, int tunnelInitSnapshotId, int modes, String scoreRule) {
         return String.format(java.util.Locale.ROOT,
@@ -10419,19 +10546,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure structure = result.getStructure();
         int tunnelId = result.getTunnelInternalId();
 
-        Map<Integer, SuggestionResult> tunnelResults
-                = suggestionResultsByStructAndTunnel.computeIfAbsent(
-                        structure, k -> new ConcurrentHashMap<>());
-
-        // Evict oldest entries if we exceed the limit
-        if (tunnelResults.size() >= MAX_CACHED_RESULTS_PER_STRUCTURE) {
-            evictOldestResult(tunnelResults);
-        }
-
-        tunnelResults.put(tunnelId, result);
+        // under its tunnel and range, each kept apart; the one its tunnel shows (apply 211)
+        suggestionResults.store(result, MAX_CACHED_RESULTS_PER_STRUCTURE);
 
         LOG_NMA.info("Stored suggestion result for " + structure.getName()
-                + ", tunnel " + result.getTunnelName() + " (ID: " + tunnelId + ")");
+                + ", tunnel " + result.getTunnelName() + " (ID: " + tunnelId + ")" + rangeWords(result.getSphereRange()));
     }
 
     /**
@@ -10464,13 +10583,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (structure == null) {
             return null;
         }
+        // the ranking the tunnel shows, whole tunnel or a range: its labels read its own range (apply 211)
+        return suggestionResults.shown(structure, tunnelInternalId);
+    }
 
-        Map<Integer, SuggestionResult> tunnelResults = suggestionResultsByStructAndTunnel.get(structure);
-        if (tunnelResults == null) {
-            return null;
-        }
+    /**
+     * The tunnel's ranking over a sphere range, kept apart from its others (apply 211).
+     *
+     * @param range the spheres, or null for the whole tunnel
+     * @return that ranking, or null when none was computed or it has gone; never one of another range
+     */
+    public SuggestionResult getSuggestionResult(Structure structure, int tunnelInternalId, SphereRange range) {
+        return structure == null ? null : suggestionResults.get(structure, tunnelInternalId, range);
+    }
 
-        return tunnelResults.get(tunnelInternalId);
+    /** ", spheres 38 to 55" for a range, nothing for the whole tunnel: the log lines that name a ranking (apply 211). */
+    static String rangeWords(SphereRange range) {
+        return range == null ? "" : ", " + range.label();
     }
 
     /**
@@ -10494,12 +10623,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return Collections.emptySet();
         }
 
-        Map<Integer, SuggestionResult> tunnelResults = suggestionResultsByStructAndTunnel.get(structure);
-        if (tunnelResults == null) {
-            return Collections.emptySet();
-        }
-
-        return new HashSet<>(tunnelResults.keySet());
+        return suggestionResults.tunnelIds(structure);
     }
 
     /**
@@ -10513,12 +10637,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        Map<Integer, SuggestionResult> tunnelResults = suggestionResultsByStructAndTunnel.get(structure);
-        if (tunnelResults != null) {
-            SuggestionResult removed = tunnelResults.remove(tunnelInternalId);
-            if (removed != null) {
-                LOG_NMA.info("Cleared suggestion result for tunnel ID: " + tunnelInternalId);
-            }
+        // every ranking of the tunnel, whole and ranges (apply 211)
+        if (suggestionResults.clearTunnel(structure, tunnelInternalId) > 0) {
+            LOG_NMA.info("Cleared suggestion result for tunnel ID: " + tunnelInternalId);
         }
     }
 
@@ -10532,33 +10653,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        Map<Integer, SuggestionResult> removed = suggestionResultsByStructAndTunnel.remove(structure);
-        if (removed != null && !removed.isEmpty()) {
-            LOG_NMA.info("Cleared " + removed.size() + " suggestion results for " + structure.getName());
+        int removed = suggestionResults.clearAll(structure);
+        if (removed > 0) {
+            LOG_NMA.info("Cleared " + removed + " suggestion results for " + structure.getName());
         }
     }
 
-    /**
-     * Evicts the oldest result from a tunnel results map.
-     */
-    private void evictOldestResult(Map<Integer, SuggestionResult> tunnelResults) {
-        if (tunnelResults.isEmpty()) {
-            return;
-        }
-
-        // Find the oldest entry by computation timestamp
-        Map.Entry<Integer, SuggestionResult> oldest = null;
-        for (Map.Entry<Integer, SuggestionResult> entry : tunnelResults.entrySet()) {
-            if (oldest == null || entry.getValue().getComputationTimestamp() < oldest.getValue().getComputationTimestamp()) {
-                oldest = entry;
-            }
-        }
-
-        if (oldest != null) {
-            tunnelResults.remove(oldest.getKey());
-            LOG_NMA.debug("Evicted oldest suggestion result for tunnel: " + oldest.getValue().getTunnelName());
-        }
-    }
 
     /**
      * Legacy method for backward compatibility. Returns the result for the
@@ -22894,7 +22994,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (cachedSuggestion != null) {
                 long ageMs = System.currentTimeMillis() - cachedSuggestion.getComputationTimestamp();
                 LOG_NMA.info("Found cached suggestion results for tunnel '" + newTunnel.getName()
-                        + "' (computed " + formatDurationForLog(ageMs) + " ago, tier: "
+                        + "'" + rangeWords(cachedSuggestion.getSphereRange()) + " (computed " + formatDurationForLog(ageMs) + " ago, tier: "
                         + cachedSuggestion.getComputationTier().getDisplayName() + ")");
             } else {
                 // Check if other tunnels have cached results (for user awareness)
@@ -22978,7 +23078,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ========== SUGGESTION RESULT HANDLING ==========
         SuggestionResult cachedSuggestion = getSuggestionResult(structure, tunnel.getInternalId());
         if (cachedSuggestion != null) {
-            LOG_NMA.debug("Using cached suggestion results for tunnel: " + tunnel.getName());
+            LOG_NMA.debug("Using cached suggestion results for tunnel: " + tunnel.getName()
+                    + rangeWords(cachedSuggestion.getSphereRange()));
         }
 
         // ========== ENHANCEMENT RESULT HANDLING ==========
@@ -30279,6 +30380,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
         SuggestionResult result = tunnel == null ? null : getSuggestionResult(structure, tunnel.getInternalId());
         return result == null ? null : result.getRankedModesAsLinkedHashMap();
+    }
+
+    /**
+     * The sphere range of the ranking {@link #getRankingForShownSnmvChart} serves, the one its labels must name; null for
+     * the whole tunnel or when there is no ranking (apply 211).
+     */
+    public SphereRange getRankingRangeForShownSnmvChart(Structure structure) {
+        Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
+        SuggestionResult result = tunnel == null ? null : getSuggestionResult(structure, tunnel.getInternalId());
+        return result == null ? null : result.getSphereRange();
     }
 
     /**
@@ -46034,6 +46145,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         storable.snapshotId = result.getSnapshotId();
         storable.totalModesScanned = result.getTotalModesScanned();
         storable.computationTimestamp = result.getComputationTimestamp();
+        // written only for a range: a whole-tunnel ranking is saved as before (apply 211)
+        storable.sphereRange = result.getSphereRange() == null ? null : new ArrayList<>(result.getSphereRange().toStored());
         for (Map.Entry<NMA, Double> entry : ranked.entrySet()) {
             if (entry.getKey() != null) {
                 storable.rankedModeNumbers.put(entry.getKey().getNumber(), entry.getValue());
@@ -46042,7 +46155,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         LOG_NMA.info("Saved SuggestionResult for structure " + structure.getName()
                 + ": " + storable.rankedModeNumbers.size() + " ranked modes for tunnel "
-                + storable.tunnelName);
+                + storable.tunnelName + rangeWords(result.getSphereRange()));
         return storable;
     }
 
@@ -46067,10 +46180,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " - the ranking flags stay off so the chart does not claim a ranking it lacks.");
             return false;
         }
+        // the spheres it was ranked over: none stored is the whole tunnel; a malformed one is not restored (apply 211)
+        SphereRange range;
+        try {
+            range = SphereRange.fromStored(storable.sphereRange);
+        } catch (IllegalArgumentException malformed) {
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + " - " + malformed.getMessage()
+                    + " The ranking flags stay off.");
+            return false;
+        }
+        String words = rangeWords(range);
 
         Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
         if (!nmaResult.isPresent() || nmaResult.get().getNMAs() == null) {
-            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName()
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words
                     + " - no NMA result to bind the ranked mode numbers to.");
             return false;
         }
@@ -46094,13 +46217,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         if (ranked.isEmpty()) {
-            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName()
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words
                     + " - none of the " + storable.rankedModeNumbers.size()
                     + " ranked mode numbers matched a restored mode.");
             return false;
         }
         if (missing > 0) {
-            LOG_NMA.warn("Restoring SNMV ranking for " + structure.getName() + " without "
+            LOG_NMA.warn("Restoring SNMV ranking for " + structure.getName() + words + " without "
                     + missing + " of " + storable.rankedModeNumbers.size()
                     + " ranked modes - they are not in the restored mode list.");
         }
@@ -46112,12 +46235,29 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (activeTunnel != null && storable.tunnelName != null
                 && storable.tunnelName.equals(activeTunnel.getName())
                 && activeTunnel.getInternalId() != tunnelId) {
-            LOG_NMA.info("Saved SNMV ranking names tunnel " + storable.tunnelName
+            LOG_NMA.info("Saved SNMV ranking names tunnel " + storable.tunnelName + words
                     + " with id " + tunnelId + ", but the restored tunnel carries id "
                     + activeTunnel.getInternalId() + " - filing the ranking under the restored id.");
             tunnelId = activeTunnel.getInternalId();
         }
 
+        // a range the reopened tunnel does not hold is not restored, never cut to fit (apply 211)
+        if (range != null) {
+            Tunnel rankedTunnel = activeTunnel != null && activeTunnel.getInternalId() == tunnelId ? activeTunnel : null;
+            TunnelSnapshot snapshot = rankedTunnel == null ? null : rankedTunnel.getTunnelSnapshotById(storable.snapshotId);
+            if (snapshot == null && rankedTunnel != null) {
+                snapshot = rankedTunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(rankedTunnel));
+            }
+            if (snapshot == null || snapshot.getSpheres() == null) {
+                LOG_NMA.info("Restoring SNMV ranking for " + structure.getName() + words
+                        + ": tunnel " + storable.tunnelName + "'s spheres are not loaded, so the range is not checked against them.");
+            } else if (!range.fits(snapshot.getSpheres().size())) {
+                LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words + " (stored as "
+                        + storable.sphereRange + ") - tunnel " + storable.tunnelName + " has spheres 0 to "
+                        + (snapshot.getSpheres().size() - 1) + ". The ranking flags stay off.");
+                return false;
+            }
+        }
         storeSuggestionResult(new SuggestionResult.Builder()
                 .structure(structure)
                 .tunnelInternalId(tunnelId)
@@ -46126,10 +46266,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 .rankedModes(ranked)
                 .totalModesScanned(storable.totalModesScanned)
                 .computationTimestamp(storable.computationTimestamp)
+                .sphereRange(range)
                 .build());
 
         LOG_NMA.info("Restored SuggestionResult for structure " + structure.getName()
-                + ": " + ranked.size() + " ranked modes for tunnel " + storable.tunnelName);
+                + ": " + ranked.size() + " ranked modes for tunnel " + storable.tunnelName + words);
         return true;
     }
 

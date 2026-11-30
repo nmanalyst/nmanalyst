@@ -1,5 +1,7 @@
 package cz.caver.nma.gui;
 
+import com.caversoft.log.Log;
+import cz.caver.nma.computation.SphereRange;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.computation.SuggestionSettings.AlgorithmMode;
 import cz.caver.nma.model.ModeTrajectory;
@@ -61,6 +63,19 @@ public class SuggestionSettingsDialog extends JDialog {
     private JSpinner spinnerKabschNeighbors;
     private JLabel labelKabschNeighbors;
 
+    // ==================== Tunnel spheres (apply 211) ====================
+    private static final Log LOG_NMA = new Log(SuggestionSettingsDialog.class);
+    /** The tunnel the Suggest will rank, and its spheres; -1 when not known (then only the whole tunnel). */
+    private final String tunnelName;
+    private final int sphereCount;
+    private JCheckBox checkWholeTunnel;
+    private JLabel labelFromSphere;
+    private JTextField fieldFromSphere;
+    private JLabel labelToSphere;
+    private JTextField fieldToSphere;
+    private JLabel labelSphereRangeInfo;
+    private JLabel labelSphereRangeRefusal;
+
     // ==================== Constructor ====================
     /**
      * Creates a new settings dialog.
@@ -69,7 +84,18 @@ public class SuggestionSettingsDialog extends JDialog {
      * @param initialSettings Initial settings to populate the dialog
      */
     public SuggestionSettingsDialog(Frame parent, SuggestionSettings initialSettings) {
+        this(parent, initialSettings, null, -1);
+    }
+
+    /**
+     * @param tunnelName the tunnel the Suggest ranks, named beside its spheres; null when not known
+     * @param sphereCount its reference snapshot's spheres, the Single Mode Chart's rows; 0 or less when not known, and
+     * then only the whole tunnel is offered (apply 211)
+     */
+    public SuggestionSettingsDialog(Frame parent, SuggestionSettings initialSettings, String tunnelName, int sphereCount) {
         super(parent, "Suggest Mode Combination: Settings", true);  // Modal dialog
+        this.tunnelName = tunnelName;
+        this.sphereCount = sphereCount;
 
         if (initialSettings == null) {
             initialSettings = SuggestionSettings.defaults();
@@ -85,6 +111,7 @@ public class SuggestionSettingsDialog extends JDialog {
         setLocationRelativeTo(parent);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
     }
+
 
     // ==================== Public Methods ====================
     /**
@@ -164,6 +191,24 @@ public class SuggestionSettingsDialog extends JDialog {
 
         // Make Run the default button
         getRootPane().setDefaultButton(buttonRun);
+
+        // the spheres to rank over (apply 211): the whole tunnel unless the box is unchecked
+        checkWholeTunnel = new JCheckBox("Whole tunnel");
+        checkWholeTunnel.setToolTipText("<html>Rank over every sphere of the tunnel (the default).<br>"
+                + "Uncheck to rank over the spheres From to To, both included,<br>"
+                + "numbered as the Single Mode Chart numbers its rows.</html>");
+        labelFromSphere = new JLabel("From sphere");
+        fieldFromSphere = new JTextField(4);
+        labelToSphere = new JLabel("to");
+        fieldToSphere = new JTextField(4);
+        labelSphereRangeInfo = new JLabel(sphereCount > 0
+                ? (tunnelName != null ? "Tunnel " + tunnelName : "This tunnel") + ": spheres 0 to " + (sphereCount - 1)
+                + ", as the chart's rows number them."
+                : "The tunnel's spheres are not known: the whole tunnel is ranked.");
+        labelSphereRangeInfo.setFont(labelSphereRangeInfo.getFont().deriveFont(Font.ITALIC, 11f));
+        labelSphereRangeInfo.setForeground(Color.GRAY);
+        labelSphereRangeRefusal = new JLabel("");
+        labelSphereRangeRefusal.setForeground(new Color(180, 0, 0));
     }
 
     private void layoutComponents() {
@@ -193,6 +238,28 @@ public class SuggestionSettingsDialog extends JDialog {
         algorithmPanel.add(radioFullSidechain);
 
         contentPanel.add(algorithmPanel);
+        contentPanel.add(Box.createVerticalStrut(10));
+
+        // ========== TUNNEL SPHERES PANEL (apply 211) ==========
+        JPanel spheresPanel = new JPanel();
+        spheresPanel.setLayout(new BoxLayout(spheresPanel, BoxLayout.Y_AXIS));
+        spheresPanel.setBorder(BorderFactory.createTitledBorder("Tunnel spheres"));
+        spheresPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        checkWholeTunnel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JPanel rangeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
+        rangeRow.add(labelFromSphere);
+        rangeRow.add(fieldFromSphere);
+        rangeRow.add(labelToSphere);
+        rangeRow.add(fieldToSphere);
+        rangeRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        rangeRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, rangeRow.getPreferredSize().height));
+        labelSphereRangeInfo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        labelSphereRangeRefusal.setAlignmentX(Component.LEFT_ALIGNMENT);
+        spheresPanel.add(checkWholeTunnel);
+        spheresPanel.add(rangeRow);
+        spheresPanel.add(labelSphereRangeInfo);
+        spheresPanel.add(labelSphereRangeRefusal);
+        contentPanel.add(spheresPanel);
         contentPanel.add(Box.createVerticalStrut(10));
 
         // Advanced options panel (Automatic-only). Built here so the spinners
@@ -397,10 +464,21 @@ public class SuggestionSettingsDialog extends JDialog {
 
         // Run button
         buttonRun.addActionListener(e -> {
+            // a range outside the tunnel or out of order is refused here, with its message: nothing is confirmed and
+            // nothing computed, and no value is changed to fit (apply 211)
+            String refused = sphereRangeRefusal();
+            if (refused != null) {
+                labelSphereRangeRefusal.setText(refused);
+                LOG_NMA.info("Suggest settings refused: " + refused);
+                pack();
+                return;
+            }
+            labelSphereRangeRefusal.setText("");
             result = buildSettingsFromUI();
             confirmed = true;
             dispose();
         });
+        checkWholeTunnel.addActionListener(e -> updateSphereRangeEnabled());
 
         // Cancel button
         buttonCancel.addActionListener(e -> {
@@ -447,6 +525,12 @@ public class SuggestionSettingsDialog extends JDialog {
 
         // ========== Sync Kabsch controls ==========
         spinnerKabschNeighbors.setValue(settings.getNeighborSpan());
+        SphereRange range = settings.getSphereRange();
+        checkWholeTunnel.setSelected(range == null || sphereCount <= 0);
+        fieldFromSphere.setText(range == null ? "" : String.valueOf(range.getFirst()));
+        fieldToSphere.setText(range == null ? "" : String.valueOf(range.getLast()));
+        labelSphereRangeRefusal.setText("");
+        updateSphereRangeEnabled();
         updateSpanControlEnabled();
 
         updateAdvancedPanelVisibility();
@@ -472,7 +556,26 @@ public class SuggestionSettingsDialog extends JDialog {
                 .sphereCoverageThreshold(((Integer) spinnerSphereCoverage.getValue()) / 100.0)
                 .suspiciousThreshold((Double) spinnerTangentiality.getValue())
                 .neighborSpan((Integer) spinnerKabschNeighbors.getValue())
+                .sphereRange(checkWholeTunnel.isSelected() ? null
+                        : SphereRange.parse(fieldFromSphere.getText(), fieldToSphere.getText(), sphereCount))
                 .build();
+    }
+
+    /** @return why the sphere range cannot be used, or null: the whole tunnel, or a range this tunnel holds (apply 211) */
+    private String sphereRangeRefusal() {
+        return checkWholeTunnel.isSelected() ? null
+                : SphereRange.refusal(fieldFromSphere.getText(), fieldToSphere.getText(), sphereCount);
+    }
+
+    /** From and To only when the box is unchecked; the box only when the tunnel's spheres are known (apply 211). */
+    private void updateSphereRangeEnabled() {
+        boolean known = sphereCount > 0;
+        checkWholeTunnel.setEnabled(known);
+        boolean range = known && !checkWholeTunnel.isSelected();
+        labelFromSphere.setEnabled(range);
+        fieldFromSphere.setEnabled(range);
+        labelToSphere.setEnabled(range);
+        fieldToSphere.setEnabled(range);
     }
 
     /**
