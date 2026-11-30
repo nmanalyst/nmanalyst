@@ -227,7 +227,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         columnOrderComboBoxModel.addElement(ORDER_AVG_OVERLAP);
         columnOrderComboBoxModel.addElement(ORDER_ENHANCE);
         columnOrderComboBoxModel.setSelectedItem(ORDER_MODE_NUMBER);
-        columnOrderComboBox.setRenderer(new ModeOptionRenderer());
+        columnOrderComboBox.setRenderer(new ModeOptionRenderer(this::shownRankingRange, this::isOptionAvailable));
+        remeasureListOnOpen(columnOrderComboBox);
         lastValidColumnOrder = ORDER_MODE_NUMBER;
 
         headerColorComboBoxModel.removeAllElements();
@@ -235,7 +236,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         headerColorComboBoxModel.addElement(COLOR_AVG_OVERLAP);
         headerColorComboBoxModel.addElement(COLOR_ENHANCE);
         headerColorComboBoxModel.setSelectedItem(COLOR_DEFAULT);
-        headerColorComboBox.setRenderer(new ModeOptionRenderer());
+        headerColorComboBox.setRenderer(new ModeOptionRenderer(this::shownRankingRange, this::isOptionAvailable));
+        remeasureListOnOpen(headerColorComboBox);
         lastValidHeaderColor = COLOR_DEFAULT;
 
         nmaController.setSorting(false);
@@ -261,11 +263,61 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     /**
      * A Column order or Header color item as the combo shows it: "Avg overlap" names the range of the ranking it would
-     * use; every other item, and "Avg overlap" with the whole tunnel, read as before.
+     * use, on one line in the closed box ("Avg overlap, spheres 38 to 55") and on two in the open list, "Avg overlap" and
+     * "spheres 38 to 55" under it (apply 212); every other item, and "Avg overlap" with the whole tunnel, read as before.
      */
-    public static String rankingItemText(String item, cz.caver.nma.computation.SphereRange range) {
-        return range != null && (ORDER_AVG_OVERLAP.equals(item) || COLOR_AVG_OVERLAP.equals(item))
-                ? item + ", " + range.label() : item;
+    public static String rankingItemText(String item, cz.caver.nma.computation.SphereRange range, boolean openList) {
+        if (range == null || !(ORDER_AVG_OVERLAP.equals(item) || COLOR_AVG_OVERLAP.equals(item))) {
+            return item;
+        }
+        return openList ? "<html>" + item + "<br>" + range.label() + "</html>" : item + ", " + range.label();
+    }
+
+    /**
+     * The combo's open list measures its rows again each time it opens after the shown ranking's range changed (apply
+     * 212). A list keeps its rows' heights until its model, renderer or font changes, and a range changes none of them,
+     * so the two-line entry would be drawn in a one-line row: the combo is handed a new renderer, which makes the list
+     * measure its rows again. With the whole tunnel throughout nothing is handed over, and the list is as before.
+     */
+    public static void remeasureListOnOpen(javax.swing.JComboBox<?> box) {
+        box.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                remeasureList(box);
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) {
+            }
+
+            @Override
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) {
+            }
+        });
+    }
+
+    /**
+     * A new renderer for the combo when the shown ranking's range is not the one its list's rows were measured for: on
+     * the screen thread (a change met on another thread is measured there), and never while the list shows, since a new
+     * renderer closes an open list (it is measured when it next opens).
+     */
+    private static void remeasureList(javax.swing.JComboBox<?> box) {
+        if (box == null || !(box.getRenderer() instanceof ModeOptionRenderer)) {
+            return;
+        }
+        ModeOptionRenderer r = (ModeOptionRenderer) box.getRenderer();
+        cz.caver.nma.computation.SphereRange now = r.range.get();
+        if (java.util.Objects.equals(now, r.measuredFor)) {
+            return;
+        }
+        if (!javax.swing.SwingUtilities.isEventDispatchThread()) {
+            javax.swing.SwingUtilities.invokeLater(() -> remeasureList(box));
+            return;
+        }
+        if (box.isPopupVisible()) {
+            return;
+        }
+        box.setRenderer(new ModeOptionRenderer(r.range, r.usable, now));
     }
 
     /** The Column order (order true) or Header color tooltip: the Bundle's text, or its range variant. */
@@ -315,11 +367,16 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         return structure == null ? null : nmaController.getRankingRangeForShownSnmvChart(structure);
     }
 
-    /** The texts that name the shown ranking's range: the Computed for label and the two combos' tooltips. */
+    /**
+     * The texts that name the shown ranking's range: the Computed for label, the two combos' tooltips, and their open
+     * lists' rows, measured again when the range changed (apply 212).
+     */
     private void refreshRankingTexts() {
         if (computedForLabel != null) {
             updateComputedForLabel();
         }
+        remeasureList(columnOrderComboBox);
+        remeasureList(headerColorComboBox);
         cz.caver.nma.computation.SphereRange range = shownRankingRange();
         if (columnOrderComboBox != null) {
             columnOrderComboBox.setToolTipText(rankingTooltip(true, range));
@@ -635,11 +692,11 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             return;
         }
 
-        // a refused sphere range: its message on the status line and at WARN, no dialog (apply 211)
+        // a refused sphere range: its message on the status line, no dialog (apply 211); the controller that refused it
+        // has logged it, once (apply 212)
         cz.caver.nma.computation.SphereRangeRefusedException refused
                 = cz.caver.nma.computation.SphereRangeRefusedException.in(throwable);
         if (refused != null) {
-            LOG_NMA.warn(refused.getMessage());
             StatusDisplayer.getDefault().setStatusText(refused.getMessage());
             return;
         }
@@ -1901,7 +1958,33 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         return nmaController.getEnhancementForShownSnmvChart(structure) != null;
     }
 
-    private class ModeOptionRenderer extends javax.swing.DefaultListCellRenderer {
+    /**
+     * The two combos' renderer (apply 211; a static class since apply 212, so a test can build it): "Avg overlap" names
+     * the sphere range of the ranking the chart shows, on one line in the closed box (index -1) and on two in the open
+     * list; every other item, and every item with the whole tunnel, as before. An item the chart cannot use is muted.
+     */
+    public static final class ModeOptionRenderer extends javax.swing.DefaultListCellRenderer {
+
+        private final java.util.function.Supplier<cz.caver.nma.computation.SphereRange> range;
+        private final java.util.function.Predicate<Object> usable;
+        /** The range the open list's rows were measured for (null: the whole tunnel, as at the start). */
+        private final cz.caver.nma.computation.SphereRange measuredFor;
+
+        /**
+         * @param range the range of the ranking the chart shows, read at each drawing (null: the whole tunnel)
+         * @param usable whether the chart can use an item now
+         */
+        public ModeOptionRenderer(java.util.function.Supplier<cz.caver.nma.computation.SphereRange> range,
+                java.util.function.Predicate<Object> usable) {
+            this(range, usable, null);
+        }
+
+        private ModeOptionRenderer(java.util.function.Supplier<cz.caver.nma.computation.SphereRange> range,
+                java.util.function.Predicate<Object> usable, cz.caver.nma.computation.SphereRange measuredFor) {
+            this.range = range;
+            this.usable = usable;
+            this.measuredFor = measuredFor;
+        }
 
         @Override
         public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list,
@@ -1910,9 +1993,9 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                     list, value, index, isSelected, cellHasFocus);
             // "Avg overlap" names the sphere range of the ranking it uses (apply 211)
             if (c instanceof javax.swing.JLabel && value instanceof String) {
-                ((javax.swing.JLabel) c).setText(rankingItemText((String) value, shownRankingRange()));
+                ((javax.swing.JLabel) c).setText(rankingItemText((String) value, range.get(), index >= 0));
             }
-            boolean available = isOptionAvailable(value);
+            boolean available = usable.test(value);
             c.setEnabled(available);
             if (!available) {
                 // muted text for the disabled rows, regardless of selection highlight

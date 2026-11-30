@@ -9,11 +9,20 @@ import cz.caver.nma.computation.SafePoints;
 import cz.caver.nma.computation.SphereRange;
 import cz.caver.nma.computation.SuggestionSettings;
 import cz.caver.nma.gui.SingleNMATopComponent;
+import cz.caver.nma.computation.SphereRangeRefusedException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.SwingUtilities;
+import javax.swing.plaf.basic.ComboPopup;
 import javax.vecmath.Vector4f;
 import org.junit.After;
 import org.junit.AfterClass;
@@ -21,14 +30,20 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
  * Wherever a range ranking's order is named, the text names the range; with the whole tunnel every text is as before.
- * The window's texts (the two combos' items and tooltips, the Computed for label, the status line, the beyond-range
- * notice), the RANK_DUMP header in Locale.ROOT, and the log lines that name the ranking (settings, the range's own
- * line, the summary, store, display, the tunnel switch). The save's and reopen's lines are in
- * {@link SphereRangeSaveReopenTest}.
+ * The texts the window builds, by its text helpers (the two combos' tooltips, the Computed for label, the status line,
+ * the beyond-range notice) and by the two combos' own renderer, open and closed, with the open list measured again when
+ * the range changed; the window's handling of a refused range (its log line); the RANK_DUMP header and its range field
+ * in Locale.ROOT; and the log lines that name the ranking (settings, the range's own line, the summary, store, display,
+ * the tunnel switch, a tunnel's clear). Not exercised here: when the window refreshes its tooltips, and the RANK_DUMP
+ * line as logRankedScoreDump joins it. The save's and reopen's lines are in {@link SphereRangeSaveReopenTest}.
  */
 public class RankingRangeLabelsTest {
 
@@ -56,11 +71,18 @@ public class RankingRangeLabelsTest {
 
     @Test
     public void theWindowsTextsNameTheRangeAndTheWholeTunnelsReadAsBefore() throws Exception {
-        assertEquals("Avg overlap", SingleNMATopComponent.rankingItemText("Avg overlap", null));
-        assertEquals("Avg overlap, spheres 38 to 55", SingleNMATopComponent.rankingItemText("Avg overlap", OUTER));
-        assertEquals("Mode number", SingleNMATopComponent.rankingItemText("Mode number", OUTER));
-        assertEquals("Enhance", SingleNMATopComponent.rankingItemText("Enhance", OUTER));
-        assertEquals("Default", SingleNMATopComponent.rankingItemText("Default", OUTER));
+        // the two combos' items: the closed box (open false) keeps one line; the open list shows a range's entry on two
+        // lines (apply 212); with the whole tunnel every item reads as before, open or closed
+        for (boolean open : new boolean[]{false, true}) {
+            for (String item : Arrays.asList("Mode number", "Avg overlap", "Enhance", "Default")) {
+                assertEquals("whole tunnel, open " + open, item, SingleNMATopComponent.rankingItemText(item, null, open));
+            }
+            for (String item : Arrays.asList("Mode number", "Enhance", "Default")) {
+                assertEquals("a range, open " + open, item, SingleNMATopComponent.rankingItemText(item, OUTER, open));
+            }
+        }
+        assertEquals("Avg overlap, spheres 38 to 55", SingleNMATopComponent.rankingItemText("Avg overlap", OUTER, false));
+        assertEquals("<html>Avg overlap<br>spheres 38 to 55</html>", SingleNMATopComponent.rankingItemText("Avg overlap", OUTER, true));
 
         assertEquals("Order the chart columns by mode number, average overlap, or enhancement.",
                 SingleNMATopComponent.rankingTooltip(true, null));
@@ -131,8 +153,255 @@ public class RankingRangeLabelsTest {
         assertEquals(notice.text(), SingleNMATopComponent.suggestNoticeText(notice, null));
     }
 
+    /**
+     * (apply 212) The combos' own renderer, built as the window builds it (here with its own range and usable inputs):
+     * the closed box (index -1) keeps one line, "Avg
+     * overlap, spheres 38 to 55"; the open list (index 0 and up) shows a range ranking's entry on two lines, "Avg
+     * overlap" and "spheres 38 to 55" under it, about twice a one-line row's height; every other item, and every item
+     * with the whole tunnel, reads and measures as before, open or closed.
+     */
     @Test
-    public void theRankDumpHeaderNamesTheRangeInLocaleRoot() throws Exception {
+    public void theOpenListShowsTheRangeOnASecondLineAndTheClosedBoxKeepsOneLine() throws Exception {
+        AtomicReference<SphereRange> range = new AtomicReference<>();
+        SingleNMATopComponent.ModeOptionRenderer renderer = new SingleNMATopComponent.ModeOptionRenderer(range::get, v -> true);
+        List<String> problems = new ArrayList<>();
+        SwingUtilities.invokeAndWait(() -> {
+            JList<String> list = new JList<>(new String[]{"Mode number", "Avg overlap", "Enhance"});
+            int oneLine = row(renderer, list, "Mode number", 0).getPreferredSize().height;
+            for (int index : new int[]{-1, 0, 1, 2}) {
+                for (String item : Arrays.asList("Mode number", "Avg overlap", "Enhance")) {
+                    JLabel l = row(renderer, list, item, index);
+                    if (!item.equals(l.getText()) || l.getPreferredSize().height != oneLine) {
+                        problems.add("whole tunnel, index " + index + ": " + l.getText() + ", " + l.getPreferredSize().height);
+                    }
+                }
+            }
+            range.set(OUTER);
+            JLabel closed = row(renderer, list, "Avg overlap", -1);
+            if (!"Avg overlap, spheres 38 to 55".equals(closed.getText()) || closed.getPreferredSize().height != oneLine) {
+                problems.add("closed: " + closed.getText() + ", " + closed.getPreferredSize().height + " against " + oneLine);
+            }
+            JLabel open = row(renderer, list, "Avg overlap", 1);
+            int two = open.getPreferredSize().height;
+            if (!"<html>Avg overlap<br>spheres 38 to 55</html>".equals(open.getText()) || two < 1.6 * oneLine || two > 2.6 * oneLine) {
+                problems.add("open: " + open.getText() + ", " + two + " against one line " + oneLine);
+            }
+            for (String item : Arrays.asList("Mode number", "Enhance")) {
+                JLabel l = row(renderer, list, item, 0);
+                if (!item.equals(l.getText()) || l.getPreferredSize().height != oneLine) {
+                    problems.add("a range, " + item + ": " + l.getText() + ", " + l.getPreferredSize().height);
+                }
+            }
+        });
+        assertEquals(new ArrayList<String>(), problems);
+    }
+
+    /**
+     * (apply 212) The open list measures its rows again when it opens after the shown ranking's range changed. A list
+     * keeps its rows' heights until its model, renderer or font changes, and the range changes none of them: without
+     * this the list opened after a range ranking would draw the two-line entry in a one-line row, cut. So: measured with
+     * the whole tunnel, every row one line, and opened twice with it, the renderer never replaced; opened with a range,
+     * "Avg overlap" two lines and the others one; opened with the whole tunnel again, one line. The opening is the
+     * combo's own event (fired here, no window on the screen); the window's other way in, its refresh of the ranking's
+     * texts, calls the same step and is not exercised here.
+     */
+    @Test
+    public void theOpenListMeasuresItsRowsAgainWhenTheRangeChanged() throws Exception {
+        AtomicReference<SphereRange> range = new AtomicReference<>();
+        int[] h = new int[7];
+        Object[] kept = new Object[2];
+        SwingUtilities.invokeAndWait(() -> {
+            JComboBox<String> box = new JComboBox<>(new String[]{"Mode number", "Avg overlap", "Enhance"});
+            box.setRenderer(new SingleNMATopComponent.ModeOptionRenderer(range::get, v -> true));
+            SingleNMATopComponent.remeasureListOnOpen(box);
+            JList<?> list = ((ComboPopup) box.getUI().getAccessibleChild(box, 0)).getList();
+            h[0] = list.getCellBounds(0, 0).height;
+            h[1] = list.getCellBounds(1, 1).height;
+            kept[0] = box.getRenderer();
+            box.firePopupMenuWillBecomeVisible();
+            box.firePopupMenuWillBecomeVisible();
+            kept[1] = box.getRenderer();
+            range.set(OUTER);
+            box.firePopupMenuWillBecomeVisible();
+            h[2] = list.getCellBounds(0, 0).height;
+            h[3] = list.getCellBounds(1, 1).height;
+            h[4] = list.getCellBounds(2, 2).height;
+            range.set(null);
+            box.firePopupMenuWillBecomeVisible();
+            h[5] = list.getCellBounds(1, 1).height;
+            h[6] = list.getCellBounds(0, 0).height;
+        });
+        String all = Arrays.toString(h);
+        assertSame("the whole tunnel throughout: the renderer never replaced", kept[0], kept[1]);
+        assertEquals("whole tunnel, one line each: " + all, h[0], h[1]);
+        assertTrue("a range: Avg overlap on two lines: " + all, h[3] > 1.6 * h[0] && h[3] < 2.6 * h[0]);
+        assertEquals("a range: the other rows one line: " + all, h[0], h[2]);
+        assertEquals("a range: the other rows one line: " + all, h[0], h[4]);
+        assertEquals("the whole tunnel again: one line: " + all, h[0], h[5]);
+        assertEquals("the whole tunnel again: one line: " + all, h[0], h[6]);
+    }
+
+    /**
+     * (apply 212, from the review) An open list stays open: a new renderer closes an open list, so while the list shows,
+     * a change of the range replaces nothing; the list is measured again when it next opens. The list's showing is the
+     * combo's own question to its look and feel, answered here by a stand-in (no window on the screen).
+     */
+    @Test
+    public void anOpenListIsNotReplacedWhileItShows() throws Exception {
+        AtomicReference<SphereRange> range = new AtomicReference<>();
+        boolean[] open = {false};
+        Object[] r = new Object[3];
+        Method remeasure = SingleNMATopComponent.class.getDeclaredMethod("remeasureList", JComboBox.class);
+        remeasure.setAccessible(true);
+        Exception[] thrown = {null};
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                JComboBox<String> box = new JComboBox<>(new String[]{"Mode number", "Avg overlap", "Enhance"});
+                box.setUI(new javax.swing.plaf.basic.BasicComboBoxUI() {
+                    @Override
+                    @SuppressWarnings("rawtypes")
+                    public boolean isPopupVisible(JComboBox c) {
+                        return open[0];
+                    }
+                });
+                box.setRenderer(new SingleNMATopComponent.ModeOptionRenderer(range::get, v -> true));
+                SingleNMATopComponent.remeasureListOnOpen(box);
+                r[0] = box.getRenderer();
+                range.set(OUTER);
+                open[0] = true;
+                remeasure.invoke(null, box);
+                r[1] = box.getRenderer();
+                open[0] = false;
+                box.firePopupMenuWillBecomeVisible();
+                r[2] = box.getRenderer();
+            } catch (Exception e) {
+                thrown[0] = e;
+            }
+        });
+        assertNull(String.valueOf(thrown[0]), thrown[0]);
+        assertSame("not replaced while the list shows", r[0], r[1]);
+        assertNotSame("replaced when the list next opens", r[1], r[2]);
+    }
+
+    /**
+     * (apply 212, from the review) A range change met off the screen thread (the window's refresh can be called from a
+     * listener on another thread) replaces the renderer on the screen thread: while the screen thread is held, the
+     * renderer is the old one; once it runs, the new one.
+     */
+    @Test
+    public void aRangeChangeMetOffTheScreenThreadIsMeasuredOnIt() throws Exception {
+        AtomicReference<SphereRange> range = new AtomicReference<>();
+        @SuppressWarnings("unchecked")
+        JComboBox<String>[] box = new JComboBox[1];
+        SwingUtilities.invokeAndWait(() -> {
+            box[0] = new JComboBox<>(new String[]{"Mode number", "Avg overlap", "Enhance"});
+            box[0].setRenderer(new SingleNMATopComponent.ModeOptionRenderer(range::get, v -> true));
+        });
+        Object before = box[0].getRenderer();
+        range.set(OUTER);
+        Method remeasure = SingleNMATopComponent.class.getDeclaredMethod("remeasureList", JComboBox.class);
+        remeasure.setAccessible(true);
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        SwingUtilities.invokeLater(() -> {
+            held.countDown();
+            try {
+                release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue("the screen thread held", held.await(30, TimeUnit.SECONDS));
+        Object whileHeld;
+        try {
+            remeasure.invoke(null, box[0]);
+            whileHeld = box[0].getRenderer();
+        } finally {
+            release.countDown();
+        }
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        assertSame("not replaced off the screen thread", before, whileHeld);
+        assertNotSame("replaced on the screen thread", before, box[0].getRenderer());
+    }
+
+    /**
+     * (apply 212, F4) "Cleared suggestion result for tunnel ID" is logged only for a tunnel that shows a ranking, as
+     * before the range option: with ten tunnels ranked over the whole tunnel and one of them ranked again, the oldest
+     * tunnel's ranking is no longer shown (the limit of ten), and removing that tunnel logs no such line.
+     */
+    @Test
+    public void aClearIsLoggedOnlyForATunnelThatShowsARanking() throws Exception {
+        Structure s = (Structure) unsafe().allocateInstance(Structure.class);
+        Method store = NMAController.class.getDeclaredMethod("storeSuggestionResult", SuggestionResult.class);
+        store.setAccessible(true);
+        try {
+            for (int t = 1; t <= 10; t++) {
+                store.invoke(NetworkFixture.nma, ranking(s, t, t, null));
+            }
+            // tunnel 2 ranked again: at the limit the oldest ranking, tunnel 1's, is no longer shown
+            store.invoke(NetworkFixture.nma, ranking(s, 2, 11, null));
+            assertNull("tunnel 1 shows no ranking", NetworkFixture.nma.getSuggestionResult(s, 1));
+            int from = RoundTrip.log.lines.size();
+            NetworkFixture.nma.clearSuggestionResult(s, 1);
+            NetworkFixture.nma.clearSuggestionResult(s, 2);
+            List<String> lines = new ArrayList<>(RoundTrip.log.lines.subList(from, RoundTrip.log.lines.size()));
+            assertFalse("no line for tunnel 1, which showed none: " + lines, endsWith(lines, "Cleared suggestion result for tunnel ID: 1"));
+            assertTrue("tunnel 2's line: " + lines, endsWith(lines, "Cleared suggestion result for tunnel ID: 2"));
+        } finally {
+            NetworkFixture.nma.clearAllSuggestionResults(s);
+        }
+    }
+
+    /**
+     * (apply 212, F9) A refused range is logged once, at WARN, where it is refused: the controller's line. The window,
+     * which shows the refusal on the status line, logs it no more. Here the refusal before the run (a range beyond the
+     * tunnel), then the window's own handling of the failed request, as the window's completion step calls it.
+     */
+    @Test
+    public void aRefusedRangeIsLoggedOnce() throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest().prepare("labels_refused");
+        int from = RoundTrip.log.lines.size();
+        Throwable failure = null;
+        try {
+            NetworkFixture.nma.suggestCompositionChartTunnelSecure(p.result, p.tunnel,
+                    SuggestSphereRangeTest.with(SuggestSphereRangeTest.CALPHA, SphereRange.of(50, 56))).get(60, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            failure = e.getCause() == null ? e : e.getCause();
+        }
+        assertNotNull("refused", failure);
+        SphereRangeRefusedException refused = SphereRangeRefusedException.in(failure);
+        assertNotNull("the refusal: " + failure, refused);
+        SingleNMATopComponent window = (SingleNMATopComponent) unsafe().allocateInstance(SingleNMATopComponent.class);
+        Method handle = SingleNMATopComponent.class.getDeclaredMethod("handleSuggestionError", Throwable.class,
+                Structure.class, String.class);
+        handle.setAccessible(true);
+        final Throwable given = failure;
+        Exception[] thrown = {null};
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                handle.invoke(window, given, p.structure, "composition");
+            } catch (Exception e) {
+                thrown[0] = e;
+            }
+        });
+        assertNull("the window's handling: " + thrown[0], thrown[0]);
+        List<String> withIt = new ArrayList<>();
+        for (String line : RoundTrip.log.lines.subList(from, RoundTrip.log.lines.size())) {
+            if (line.contains(refused.getMessage())) {
+                withIt.add(line);
+            }
+        }
+        assertEquals("logged once: " + withIt, 1, withIt.size());
+        assertTrue(withIt.get(0), withIt.get(0).startsWith("WARN|"));
+    }
+
+    /**
+     * The RANK_DUMP header (rankDumpHeader) and its range field (rankDumpRangeField), each in Locale.ROOT under a
+     * default locale that writes a decimal comma; the line logRankedScoreDump joins from them is not exercised here.
+     */
+    @Test
+    public void theRankDumpHeaderAndItsRangeFieldAreWrittenInLocaleRoot() throws Exception {
         Locale was = Locale.getDefault();
         try {
             Locale.setDefault(new Locale("nb", "NO"));
@@ -201,6 +470,31 @@ public class RankingRangeLabelsTest {
         }
         assertTrue(other.getName(), other.getInternalId() != p.tunnel.getInternalId());
         assertEquals(new ArrayList<String>(), missing);
+    }
+
+    private static JLabel row(SingleNMATopComponent.ModeOptionRenderer renderer, JList<String> list, String item, int index) {
+        return (JLabel) renderer.getListCellRendererComponent(list, item, index, false, false);
+    }
+
+    private static SuggestionResult ranking(Structure s, int tunnel, long timestamp, SphereRange range) {
+        return new SuggestionResult.Builder().structure(s).tunnelInternalId(tunnel).tunnelName("t" + tunnel)
+                .rankedModes(new java.util.LinkedHashMap<cz.caver.nma.model.NMA, Double>()).computationTimestamp(timestamp)
+                .sphereRange(range).build();
+    }
+
+    private static sun.misc.Unsafe unsafe() throws Exception {
+        java.lang.reflect.Field u = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        u.setAccessible(true);
+        return (sun.misc.Unsafe) u.get(null);
+    }
+
+    private static boolean endsWith(List<String> lines, String end) {
+        for (String line : lines) {
+            if (line.endsWith(end)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean has(List<String> lines, String fragment) {
