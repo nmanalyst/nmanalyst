@@ -104,3 +104,5 @@ cz.caver.nma.workspace.CaseStudyRankingPinTest	slow
 cz.caver.nma.workspace.ShownChartRankTest	slow
 # slow: SuggestSphereRangeTest prepares outp with its modes for each of its seven tests and runs up to seven Suggests in one, about 60 s (apply 211).
 cz.caver.nma.workspace.SuggestSphereRangeTest	slow
+# slow: CaseStudyRangePinTest computes outp's modes and a Full side-chain Suggest over spheres 38 to 55 of all of them (golden data, apply 211).
+cz.caver.nma.workspace.CaseStudyRangePinTest	slow
