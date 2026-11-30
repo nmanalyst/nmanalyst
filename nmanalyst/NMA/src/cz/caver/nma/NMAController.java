@@ -9570,6 +9570,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Sphere atom detection
                             List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
+                            // a test may hold the Suggest here, before its first step on the shared maps (apply 211)
+                            SafePoints.pass("suggest.maps", structure.getName());
+                            // the range against the snapshot this run reads, before the shared maps are touched, so a
+                            // refusal leaves them as they were (apply 211)
+                            if (sphereRange != null) {
+                                TunnelSnapshot readNow = tunnel.getTunnelSnapshotById(tunnelSnapshotId);
+                                int known = readNow == null || readNow.getSpheres() == null ? 0 : readNow.getSpheres().size();
+                                if (!sphereRange.fits(known)) {
+                                    throw rangeDoesNotFit(structure, tunnel, sphereRange, known);
+                                }
+                            }
                             // the first clear is one step on the shared maps; the grid below is built on the side
                             if (!lockSphereMaps(token)) {
                                 exitedDueToCancellation = true;

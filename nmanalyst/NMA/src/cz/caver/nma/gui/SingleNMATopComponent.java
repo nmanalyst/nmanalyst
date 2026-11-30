@@ -285,7 +285,20 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 .replace("<", "&lt;")
                 .replace(">", "&gt;");
         return "<html><font color='#707070'>Computed for:</font> <b>" + safe + "</b>"
-                + (range == null ? "" : "<br><font color='#707070'>ordered over</font> " + range.label()) + "</html>";
+                + (range == null ? "" : "<br><font color='#707070'>ranked over</font> " + range.label()) + "</html>";
+    }
+
+    /**
+     * Whether the chart on screen shows the Suggest ranking: its columns ordered by it (Column order "Avg overlap") or
+     * their headers coloured by it (Header color "Avg overlap"); only then does the Computed for label name its range.
+     */
+    public static boolean rankingInUse(boolean sorting, boolean sortingByAverageOverlap, NMAController.HeaderColorMode colour) {
+        return (sorting && sortingByAverageOverlap) || colour == NMAController.HeaderColorMode.AVG_OVERLAP;
+    }
+
+    /** The beyond-range notice about the ranking on screen: it names that ranking's own range, whatever its age. */
+    public static String suggestNoticeText(SuggestRangeNotice notice, cz.caver.nma.SuggestionResult shown) {
+        return notice.text(shown == null ? null : shown.getSphereRange());
     }
 
     /** The status line after a Suggest: its tier, the range of its own ranking, and the beyond-range notice. */
@@ -1096,9 +1109,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
                     // The first ranked modes the chart does not display, if any: named in the
                     // status text and in the log, with the Mode range value that shows them.
-                    String rangeNotice = suggestRangeNotice(suggestionResult, dataset).text(
-                            suggestionResult != null && suggestionResult.getComputationTimestamp() >= runStart
-                            ? suggestionResult.getSphereRange() : null);
+                    // the notice speaks of the ranking on screen: its own range, whatever its age (S5, F1)
+                    String rangeNotice = suggestNoticeText(suggestRangeNotice(suggestionResult, dataset), suggestionResult);
                     if (!rangeNotice.isEmpty()) {
                         LOG_NMA.info(rangeNotice);
                     }
@@ -1279,6 +1291,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             nmaController.setSorting(false);
             nmaController.setSortingByAverageOverlap(false);
         }
+        // the Computed for label names the range only while the ranking orders the columns (S5, F2)
+        refreshRankingTexts();
     }
 
     private void headerColorComboBoxActionPerformed(java.awt.event.ActionEvent evt) {
@@ -1312,6 +1326,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         } else {
             nmaController.setHeaderColorMode(NMAController.HeaderColorMode.NONE);
         }
+        // the Computed for label names the range only while the ranking colours the headers (S5, F2)
+        refreshRankingTexts();
     }
 
     private void chartComboBoxActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chartComboBoxActionPerformed
@@ -2069,8 +2085,10 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             }
         }
         // the range the chart's order was taken over, on a second line (apply 211)
+        boolean inUse = rankingInUse(nmaController.getSorting(), nmaController.getSortingByAverageOverlap(),
+                nmaController.getHeaderColorMode());
         computedForLabel.setText(computedForText(tunnelName,
-                structure == null ? null : nmaController.getRankingRangeForShownSnmvChart(structure)));
+                structure == null || !inUse ? null : nmaController.getRankingRangeForShownSnmvChart(structure)));
     }
 
     public void refresh() {

@@ -74,7 +74,7 @@ public class RankingRangeLabelsTest {
         assertEquals("<html><font color='#707070'>Computed for:</font> <b>tun_cl_025_1</b></html>",
                 SingleNMATopComponent.computedForText("tun_cl_025_1", null));
         assertEquals("<html><font color='#707070'>Computed for:</font> <b>tun_cl_025_1</b><br>"
-                + "<font color='#707070'>ordered over</font> spheres 38 to 55</html>",
+                + "<font color='#707070'>ranked over</font> spheres 38 to 55</html>",
                 SingleNMATopComponent.computedForText("tun_cl_025_1", OUTER));
         assertEquals("<html><font color='#707070'>Computed for:</font> —</html>", SingleNMATopComponent.computedForText(null, OUTER));
 
@@ -92,6 +92,43 @@ public class RankingRangeLabelsTest {
         assertEquals(notice.text().replace("Ranked among the first 6 but", "Ranked among the first 6 over spheres 38 to 55 but"),
                 notice.text(OUTER));
         assertEquals("", SuggestRangeNotice.of(ranked, 6, 300).text(OUTER));
+    }
+
+    /**
+     * (S5, F2) The Computed for label names the range only while the ranking orders the columns (Column order "Avg
+     * overlap") or colours their headers (Header color "Avg overlap"): with Mode number and the default colours, or with
+     * Enhance, no range is named, since the chart's order is not the ranking's.
+     */
+    @Test
+    public void theComputedForLabelNamesTheRangeOnlyWhileTheRankingOrdersOrColoursTheChart() {
+        assertTrue(SingleNMATopComponent.rankingInUse(true, true, NMAController.HeaderColorMode.NONE));
+        assertTrue(SingleNMATopComponent.rankingInUse(false, false, NMAController.HeaderColorMode.AVG_OVERLAP));
+        assertTrue(SingleNMATopComponent.rankingInUse(true, false, NMAController.HeaderColorMode.AVG_OVERLAP));
+        assertFalse("Mode number, default colours", SingleNMATopComponent.rankingInUse(false, false, NMAController.HeaderColorMode.NONE));
+        assertFalse("Enhance order", SingleNMATopComponent.rankingInUse(true, false, NMAController.HeaderColorMode.NONE));
+        assertFalse("Enhance colours", SingleNMATopComponent.rankingInUse(false, false, NMAController.HeaderColorMode.ENHANCE));
+        assertFalse("the avg-overlap flag without sorting", SingleNMATopComponent.rankingInUse(false, true, NMAController.HeaderColorMode.NONE));
+    }
+
+    /**
+     * (S5, F1) The beyond-range notice speaks of the ranking on screen, so it names that ranking's own range whatever its
+     * age: a run that stored nothing leaves an older range ranking shown, and the notice about its order names it.
+     */
+    @Test
+    public void theNoticeNamesTheShownRankingsOwnRangeWhateverItsAge() throws Exception {
+        java.lang.reflect.Field u = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        u.setAccessible(true);
+        Structure s = (Structure) ((sun.misc.Unsafe) u.get(null)).allocateInstance(Structure.class);
+        SuggestionResult older = new SuggestionResult.Builder().structure(s).tunnelInternalId(1).tunnelName("t")
+                .rankedModes(new java.util.LinkedHashMap<cz.caver.nma.model.NMA, Double>()).computationTimestamp(1L)
+                .sphereRange(OUTER).build();
+        SuggestRangeNotice notice = SuggestRangeNotice.of(Arrays.asList(61, 64, 134, 199, 217, 21), 6, 130);
+        assertEquals(notice.text(OUTER), SingleNMATopComponent.suggestNoticeText(notice, older));
+        assertTrue(SingleNMATopComponent.suggestNoticeText(notice, older).contains("over spheres 38 to 55"));
+        SuggestionResult whole = new SuggestionResult.Builder().structure(s).tunnelInternalId(1).tunnelName("t")
+                .rankedModes(new java.util.LinkedHashMap<cz.caver.nma.model.NMA, Double>()).computationTimestamp(1L).build();
+        assertEquals(notice.text(), SingleNMATopComponent.suggestNoticeText(notice, whole));
+        assertEquals(notice.text(), SingleNMATopComponent.suggestNoticeText(notice, null));
     }
 
     @Test

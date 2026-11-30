@@ -184,6 +184,41 @@ public class SuggestSphereRangeTest {
         assertSame(whole, NetworkFixture.nma.getSuggestionResult(p.structure, t, null));
     }
 
+    /**
+     * (S5, F3) A range refused inside the run, the tunnel's reference snapshot shortened while the run waits before the
+     * shared maps, leaves the shared sphere-atom map as the run before it left it: the run's fit check comes before its
+     * first clear of the maps.
+     */
+    @Test
+    public void aRangeRefusedInTheRunLeavesTheSphereMapsAsTheyWere() throws Exception {
+        ChartContextTest.Prepared p = new ChartContextTest().prepare("range_maps");
+        suggest(p, CALPHA);
+        int before = NetworkFixture.nma.getSphereAtomMap().size();
+        assertTrue("the whole tunnel's run left its sphere map", before > 0);
+        List<Vector4f> spheres = p.tunnel.getTunnelSnapshotById(0).getSpheres();
+        SafePoints.Hold hold = SafePoints.hold("suggest.maps", p.structure.getName());
+        prime(p);
+        net.tascalate.concurrent.Promise<Void> run = NetworkFixture.nma.suggestCompositionChartTunnelSecure(p.result, p.tunnel,
+                with(CALPHA, SphereRange.of(50, 55)));
+        assertTrue("the run reached its safe point", hold.awaitReached(120));
+        // the reference snapshot shortened to 50 spheres while the run waits: spheres 50 to 55 no longer fit
+        List<Vector4f> cut = new ArrayList<>(spheres.subList(50, spheres.size()));
+        spheres.subList(50, spheres.size()).clear();
+        String message = null;
+        try {
+            hold.release();
+            run.get(120, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            SphereRangeRefusedException r = SphereRangeRefusedException.in(e);
+            message = r == null ? String.valueOf(e) : r.getMessage();
+        } finally {
+            spheres.addAll(cut);
+        }
+        drain();
+        assertTrue("refused: " + message, message != null && message.contains("do not fit"));
+        assertEquals("the shared sphere map as the run before left it", before, NetworkFixture.nma.getSphereAtomMap().size());
+    }
+
     // ---------------------------------------------------------------- the fixture
 
     static SuggestionSettings with(SuggestionSettings base, SphereRange range) {
