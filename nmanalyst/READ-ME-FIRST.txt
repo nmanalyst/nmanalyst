@@ -41,8 +41,9 @@ actually used.
   * macOS and Linux: the launcher looks for an installed Java 8 by itself and
     starts on it, even when a newer Java is the default. On macOS it asks the
     system for a Java 8, this Mac's own architecture first. On Linux it takes
-    JAVA_HOME when that is a Java 8, else a Java 8 under /usr/lib/jvm. If it
-    finds none, it says so in a message and does not start.
+    JAVA_HOME when that is a Java 8, else a Java 8 under /usr/lib/jvm, else the
+    java on the PATH when that is a Java 8. If it finds none, it says so in a
+    message and does not start.
   * Windows: the launcher takes a Java from the registry, and a newer one can
     win. Point it at your Java 8 as below.
 
@@ -77,7 +78,7 @@ Read the header at the top. Two lines matter:
 If "Java version" shows anything but 1.8, jdkhome did not take (the '#' is still
 there, wrong path, wrong file edited, or the app was not fully restarted). Fix it
 and relaunch. This header is the ONLY reliable proof of which Java was actually
-used - do not trust "Java 8 is installed" or a JAVA_HOME setting.
+used - do not trust "Java 8 is installed" alone.
 
 On Apple Silicon, "Architecture" also tells you whether you are running natively
 (aarch64) or under Rosetta translation (x86_64). Both work; see STEP 3.

@@ -201,6 +201,84 @@ public class LauncherJava8Test {
         assertTrue(some.toString(), some.quiet());
     }
 
+    /** (review T2-1) A full copy of the conf in the user folder does not run the search again after the arguments are read. */
+    @Test
+    public void aFullCopyOfTheConfInTheUserFolderLeavesTheCommandLinesJdkhome() throws Exception {
+        File newer = jdk(JDK17, "17.0.2", true);
+        File userConf = new File(home, "Library/Application Support/nmanalyst/dev/etc/nmanalyst.conf");
+        userConf.getParentFile().mkdirs();
+        Files.copy(new File(app, "etc/nmanalyst.conf").toPath(), userConf.toPath());
+        Run r = mac("arm64", "--jdkhome", newer.getPath());
+        assertEquals("no Java 8 installed, a Java named on the command line: " + r, newer.getPath(), r.jdkhome());
+        assertTrue(r.toString(), r.quiet());
+    }
+
+    /** (review T2-2) A --jdkhome in default_options names a Java too, in the conf or in the user folder's copy. */
+    @Test
+    public void aJdkhomeInDefaultOptionsWins() throws Exception {
+        File newer = jdk(JDK17, "17.0.2", true);
+        File conf = new File(app, "etc/nmanalyst.conf");
+        String text = new String(Files.readAllBytes(conf.toPath()), StandardCharsets.UTF_8);
+        String options = "default_options=\"--bootclass cz/caver/Main";
+        assertTrue(text.contains(options));
+        write(conf, text.replace(options, options + " --jdkhome " + newer.getPath()));
+        Run inConf = mac("arm64");
+        assertEquals("in the conf's default_options: " + inConf, newer.getPath(), inConf.jdkhome());
+        assertTrue(inConf.toString(), inConf.quiet());
+        write(conf, text);
+        File userConf = new File(home, "Library/Application Support/nmanalyst/dev/etc/nmanalyst.conf");
+        userConf.getParentFile().mkdirs();
+        write(userConf, "default_options=\"--bootclass cz/caver/Main --branding nmanalyst --jdkhome " + newer.getPath() + "\"\n");
+        Run inUserConf = mac("arm64");
+        assertEquals("in the user folder's default_options: " + inUserConf, newer.getPath(), inUserConf.jdkhome());
+        assertTrue(inUserConf.toString(), inUserConf.quiet());
+    }
+
+    /** (review T2-2, its edge) export jdkhome=... in the user folder's conf names a Java. */
+    @Test
+    public void anExportedJdkhomeInTheUserFolderConfigurationWins() throws Exception {
+        File newer = jdk(JDK17, "17.0.2", true);
+        File userConf = new File(home, "Library/Application Support/nmanalyst/dev/etc/nmanalyst.conf");
+        userConf.getParentFile().mkdirs();
+        write(userConf, "export jdkhome=\"" + newer.getPath() + "\"\n");
+        Run r = mac("arm64");
+        assertEquals(r.toString(), newer.getPath(), r.jdkhome());
+        assertTrue(r.toString(), r.quiet());
+    }
+
+    /** (review T2-4) A Java 8 of the other architecture that cannot run here is not taken: the message, not a silent stop. */
+    @Test
+    public void macRefusesAJava8OfTheOtherArchitectureThatCannotRun() throws Exception {
+        File temurin = jdk(TEMURIN8, "1.8.0_492", true);
+        script(new File(temurin, "bin/java"), "exit 126\n");   // as an x86_64 Java on an arm64 Mac without Rosetta
+        onMac(temurin, "1.8.0_492", "x86_64");
+        Run r = mac("arm64");
+        assertStopped(r, "osascript");
+    }
+
+    /**
+     * The Settings heap dialog writes a copy of the conf into the user folder with every line commented but the
+     * default_options ones (GUI GeneralPanel): that copy must stay a shell file that runs, so no line of the block may
+     * hold the text default_options.
+     */
+    @Test
+    public void theSettingsHeapCopyOfTheConfStaysAShellFileThatRuns() throws Exception {
+        File zulu = jdk(ZULU8, "1.8.0_502", true);
+        onMac(zulu, "1.8.0_502", "arm64");
+        File userConf = new File(home, "Library/Application Support/nmanalyst/dev/etc/nmanalyst.conf");
+        userConf.getParentFile().mkdirs();
+        StringBuilder copy = new StringBuilder();
+        for (String l : Files.readAllLines(new File(app, "etc/nmanalyst.conf").toPath(), StandardCharsets.US_ASCII)) {
+            boolean kept = l.startsWith("#") || l.trim().isEmpty() || l.contains("default_options");
+            copy.append(kept ? l : "#" + l).append("\n");
+        }
+        write(userConf, copy.toString().replace("-J-Xmx4096m", "-J-Xmx2048m"));
+        Run r = mac("arm64");
+        assertEquals(r.toString(), zulu.getPath(), r.jdkhome());
+        assertTrue("the copy's heap reaches nbexec: " + r, r.nbexec.contains("-J-Xmx2048m"));
+        assertTrue(r.toString(), r.quiet());
+    }
+
     // ---------------------------------------------------------------- Linux
 
     @Test
@@ -255,6 +333,24 @@ public class LauncherJava8Test {
                 "--jdkhome", seventeen.getPath());
         assertEquals(r.toString(), seventeen.getPath(), r.jdkhome());
         assertTrue(r.toString(), r.quiet());
+    }
+
+    /** (review T2-3) Linux, last: the java on the PATH when it is a Java 8 (what the launcher took before), through its links. */
+    @Test
+    public void linuxTakesTheJava8OnThePathLast() throws Exception {
+        File onPath = jdk("unpacked-jdk8", "1.8.0_432", false);
+        Files.createSymbolicLink(new File(stubs, "java").toPath(), new File(onPath, "bin/java").toPath());
+        Run r = linux(jdk("temurin-17", "17.0.13", true), true, "NMA_JVM_DIR", new File(tmp.getRoot(), "none").getPath());
+        assertEquals("the Java 8 on the PATH: " + r, onPath.getPath(), r.jdkhome());
+        assertTrue(r.toString(), r.quiet());
+    }
+
+    @Test
+    public void linuxWithOnlyANewerJavaOnThePathSaysSoAndStops() throws Exception {
+        File onPath = jdk("unpacked-jdk17", "17.0.13", false);
+        Files.createSymbolicLink(new File(stubs, "java").toPath(), new File(onPath, "bin/java").toPath());
+        Run r = linux(null, true, "NMA_JVM_DIR", new File(tmp.getRoot(), "none").getPath());
+        assertStopped(r, "zenity");
     }
 
     // ---------------------------------------------------------------- Windows
