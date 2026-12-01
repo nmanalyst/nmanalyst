@@ -43826,6 +43826,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + " - skipping NMA chart processing");
                 return Promises.success(null);
             }
+            // the tunnel the load bound the saved chart's active tunnel to, whose ranking was saved; null when it bound
+            // none (apply 220 review F3)
+            final Tunnel boundActiveTunnel = storableNMAChart.activeTunnel.isPresent() && loadContext != null
+                    ? loadContext.getObject(storableNMAChart.activeTunnel.get(), Tunnel.class) : null;
 
             if (getActiveTunnelByStruct(structure) == null) {
                 LOG_NMA.info("processNMAChart: Pre-populating activeTunnelByStruct from workspace data: "
@@ -44019,7 +44023,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 loadPromises.add(loadAndProcessSingleNMAFileMultiTunnel(
                         snmvFile, structure, targetTunnel, modeExpl,
-                        storableNMAChart, storedActiveTunnel, tunnelChartResult, isDisplayTunnel, capturedGeneration));
+                        storableNMAChart, boundActiveTunnel, tunnelChartResult, isDisplayTunnel, capturedGeneration));
             }
 
             LOG_NMA.info("Initiated loading of " + loadPromises.size()
@@ -44203,7 +44207,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Apply chart configuration only for displayed dataset
-                        configureChartProperties(structure, loadedDataset, storableNMAChart, boundTunnel);
+                        // the saved ranking only on the displayed tunnel when it is the bound one (apply 220 review F6)
+                        configureChartProperties(structure, loadedDataset, storableNMAChart, boundTunnel == tunnel ? boundTunnel : null);
                         ensureChartRendering(structure);
                         addRangeValidationBeforeRendering(loadedDataset, structure);
                         forceChartDisplayRefresh(structure, NMADataType.NMA);
@@ -46171,19 +46176,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * case the caller must not turn the ranking flags on
      */
     private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable) {
-        return restoreSuggestionResult(structure, storable, null);
+        return restoreSuggestionResult(structure, storable, null, false);
     }
 
     /**
-     * As {@link #restoreSuggestionResult(Structure, StorableSuggestionResult)}, with the tunnel the load bound the
-     * saved chart's active tunnel to: the saved ranking was that tunnel's. Null when the load gave none.
+     * The load's restore: boundTunnel is the tunnel the load bound the saved chart's active tunnel to, when it is the
+     * tunnel displayed; the saved ranking was that tunnel's. Null (nothing bound, or not the displayed tunnel): no
+     * ranking is restored (apply 220 review F3, F6).
      */
     private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable, Tunnel boundTunnel) {
+        return restoreSuggestionResult(structure, storable, boundTunnel, true);
+    }
+
+    private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable, Tunnel boundTunnel,
+            boolean fromLoad) {
         if (storable == null || storable.rankedModeNumbers == null
                 || storable.rankedModeNumbers.isEmpty()) {
             LOG_NMA.debug("No saved SNMV ranking for structure "
                     + (structure == null ? "<null>" : structure.getName())
                     + " - the ranking flags stay off so the chart does not claim a ranking it lacks.");
+            return false;
+        }
+        if (fromLoad && boundTunnel == null) {
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + " - the load bound the saved chart's"
+                    + " active tunnel " + storable.tunnelName + " to no tunnel, or not to the tunnel displayed."
+                    + " The ranking flags stay off.");
             return false;
         }
         // the spheres it was ranked over: none stored is the whole tunnel; a malformed one is not restored (apply 211)
@@ -46388,13 +46405,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             List<TunnelResult> own = structure == null ? null : tunnelController.getTunnelResults(structure);
             StorableTunnel saved = activeTunnel.get();
             Tunnel match = null;
+            Tunnel firstById = null;
             int matches = 0;
+            int byId = 0;
             for (TunnelResult tunnelResult : tunnelResults) {
                 if (own == null || !own.contains(tunnelResult)) {
                     continue;
                 }
                 for (Tunnel tunnel : tunnelResult.getTunnels()) {
-                    if (tunnel.getId() == saved.id && (saved.name == null || saved.name.equals(tunnel.getName()))) {
+                    if (tunnel.getId() != saved.id) {
+                        continue;
+                    }
+                    byId++;
+                    if (firstById == null) {
+                        firstById = tunnel;
+                    }
+                    if (saved.name == null || saved.name.equals(tunnel.getName())) {
                         match = tunnel;
                         matches++;
                     }
@@ -46403,9 +46429,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (matches == 1) {
                 return match;
             }
-            if (matches > 1) {
+            if (firstById != null) {
+                // the charts still load, each on its own bound tunnel; no ranking is restored (apply 220 review F5)
                 LOG_NMA.warn("The stored active tunnel " + saved.name + " (CAVER id " + saved.id + ") of " + structure.getName()
-                        + " matches " + matches + " tunnels of its sets and the load bound none of them: none is taken.");
+                        + " was bound by the load to none of its tunnels and matches " + matches + " of the " + byId
+                        + " with that id: " + firstById.getName() + " is taken, and no saved ranking is restored.");
+                return firstById;
             }
         }
         return null;

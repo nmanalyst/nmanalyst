@@ -164,8 +164,41 @@ public class LoadedTunnelIdentityTest {
         assertSame("the CAVER id and the name", wanted, find(s, stored(60, "tun_cl_025_1"), new LoadContext()));
         register(s, 3, "SET#3", tunnel(s, 60, "tun_cl_025_1"));
         int from = RoundTrip.log.lines.size();
-        assertNull("two match: none is taken", find(s, stored(60, "tun_cl_025_1"), new LoadContext()));
-        assertTrue("a WARN says so: " + RoundTrip.linesWith("stored active tunnel"), !warningsWith(from, "stored active tunnel").isEmpty());
+        Tunnel taken = find(s, stored(60, "tun_cl_025_1"), new LoadContext());
+        assertNotNull("two match: the structure's charts still load (review F5), on one of its own tunnels with the id", taken);
+        assertEquals(60, taken.getId());
+        assertEquals("one WARN says so: " + RoundTrip.linesWith("stored active tunnel"), 1, warningsWith(from, "stored active tunnel").size());
+    }
+
+    /** (review F5) A saved tunnel renamed since: no name matches, its own tunnel with the CAVER id is taken, with one WARN. */
+    @Test
+    public void aRenamedSavedActiveTunnelIsFoundInItsOwnSetsByItsId() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "ident_renamed");
+        Tunnel own = tunnel(s, 60, "tun_cl_025_1_renamed");
+        register(s, 1, "SET#1", own);
+        int from = RoundTrip.log.lines.size();
+        assertSame(own, find(s, stored(60, "tun_cl_025_1"), new LoadContext()));
+        assertEquals(1, warningsWith(from, "stored active tunnel").size());
+    }
+
+    /**
+     * (review F3, F6) Called from the load with no bound tunnel (the load bound the saved chart's active tunnel to none,
+     * or the bound tunnel is not the one displayed): no ranking is restored, even on a tunnel that carries the saved
+     * name and id, and one WARN says why.
+     */
+    @Test
+    public void aRankingIsNotRestoredFromTheLoadWithoutItsBoundTunnel() throws Exception {
+        Sets t = sets("ident_unbound");
+        StorableSuggestionResult saved = t.saved;
+        NetworkFixture.nma.setActiveTunnel(t.a, true);
+        SuggestSphereRangeTest.drain();
+        saved.tunnelInternalId = t.a.getInternalId();
+        NetworkFixture.nma.clearAllSuggestionResults(t.p.structure);
+        int from = RoundTrip.log.lines.size();
+        boolean restored = restore(t.p.structure, saved, null);
+        assertNull("nothing on A", NetworkFixture.nma.getSuggestionResult(t.p.structure, t.a.getInternalId()));
+        assertFalse("not restored", restored);
+        assertEquals("one WARN: " + warnings(from), 1, warnings(from).size());
     }
 
     /** The control: the load's binding wins, whatever the sets hold. */
