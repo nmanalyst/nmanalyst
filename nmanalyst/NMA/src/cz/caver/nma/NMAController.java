@@ -43820,7 +43820,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ── Resolve stored active tunnel (the one to display after load) ────
             Tunnel storedActiveTunnel = findStoredActiveTunnel(
-                    storableNMAChart, tunnelController.getTunnelResults(), loadContext);
+                    storableNMAChart, structure, tunnelController.getTunnelResults(), loadContext);
             if (storedActiveTunnel == null) {
                 LOG_NMA.warn("No stored active tunnel found for structure: " + structure.getName()
                         + " - skipping NMA chart processing");
@@ -44019,7 +44019,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 loadPromises.add(loadAndProcessSingleNMAFileMultiTunnel(
                         snmvFile, structure, targetTunnel, modeExpl,
-                        storableNMAChart, tunnelChartResult, isDisplayTunnel, capturedGeneration));
+                        storableNMAChart, storedActiveTunnel, tunnelChartResult, isDisplayTunnel, capturedGeneration));
             }
 
             LOG_NMA.info("Initiated loading of " + loadPromises.size()
@@ -44081,14 +44081,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * structure's computation directory.
      *
      * The save-side filename convention is encoded by SingleNMAChartExport at
-     * save time. We try both candidates corresponding to the two integers a
-     * Tunnel exposes — CAVER 3 id (Tunnel.getId(), stable across save/load by
-     * design) and runtime internal id (Tunnel.getInternalId(), volatile). The
-     * CAVER-id candidate is tried first because that's what StorableTunnel
-     * persists; the internal-id candidate is a guard for the case where the
-     * save side was using getInternalId() (which would be a save-side bug, but
-     * we tolerate it here so a workspace saved with that bug can still load
-     * after the bug is fixed).
+     * save time. The file of the tunnel's own set is tried first, then the
+     * name with the CAVER 3 id (Tunnel.getId(), stable across save/load by
+     * design, what StorableTunnel persists). The runtime internal id
+     * (Tunnel.getInternalId()) is never used: it changes from run to run, and
+     * another tunnel's file can carry that number as its CAVER id.
      *
      * Returns null if no candidate exists on disk; the caller logs.
      */
@@ -44108,13 +44105,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (caverIdCandidate.isFile()) {
             return caverIdCandidate;
         }
-        File internalIdCandidate = new File(computationDirectory, prefix + tunnel.getInternalId() + suffix);
-        if (internalIdCandidate.isFile()) {
-            LOG_NMA.warn("SNMV file found via internalId fallback for tunnel '" + tunnel.getName()
-                    + "' — this suggests the save side used getInternalId() instead of getId(); "
-                    + "a re-save of this workspace would migrate it to the stable convention");
-            return internalIdCandidate;
-        }
+        // never by this run's internal id: it changes from run to run, and another tunnel's file can carry that number
+        // as its CAVER id (apply 219 review T1-2)
         return null;
     }
 
@@ -44162,6 +44154,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Tunnel tunnel,
             ModeExploration modeExpl,
             StorableNMAChart storableNMAChart,
+            Tunnel boundTunnel,
             TunnelChartResult tunnelChartResult,
             boolean isDisplayTunnel,
             long capturedGeneration) {
@@ -44210,7 +44203,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Apply chart configuration only for displayed dataset
-                        configureChartProperties(structure, loadedDataset, storableNMAChart);
+                        configureChartProperties(structure, loadedDataset, storableNMAChart, boundTunnel);
                         ensureChartRendering(structure);
                         addRangeValidationBeforeRendering(loadedDataset, structure);
                         forceChartDisplayRefresh(structure, NMADataType.NMA);
@@ -44322,7 +44315,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // ── Resolve stored active tunnel (the one to display after load) ────
             Tunnel storedActiveTunnel = findStoredActiveTunnel(
-                    storableCombineNMAChart, tunnelController.getTunnelResults(), loadContext);
+                    storableCombineNMAChart, structure, tunnelController.getTunnelResults(), loadContext);
             if (storedActiveTunnel == null) {
                 LOG_NMA.warn("No stored active tunnel found for CNMV in structure: "
                         + structure.getName() + " - skipping");
@@ -44559,9 +44552,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * CNMV counterpart of {@link #locateSnmvFileForTunnel}. See that method's
-     * Javadoc for the rationale on the two-candidate lookup (CAVER-id primary,
-     * internal-id fallback with a save-side-bug warning).
+     * CNMV counterpart of {@link #locateSnmvFileForTunnel}: the file of the
+     * tunnel's own set, then the CAVER id; never the internal id.
      */
     private File locateCnmvFileForTunnel(Structure structure, Tunnel tunnel, File computationDirectory) {
         if (tunnel == null || computationDirectory == null || !computationDirectory.isDirectory()) {
@@ -44579,12 +44571,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (caverIdCandidate.isFile()) {
             return caverIdCandidate;
         }
-        File internalIdCandidate = new File(computationDirectory, prefix + tunnel.getInternalId() + suffix);
-        if (internalIdCandidate.isFile()) {
-            LOG_NMA.warn("CNMV file found via internalId fallback for tunnel '" + tunnel.getName()
-                    + "' — see locateSnmvFileForTunnel javadoc on save-side identifier convention");
-            return internalIdCandidate;
-        }
+        // never by this run's internal id, as locateSnmvFileForTunnel (apply 219 review T1-2)
         return null;
     }
 
@@ -45295,7 +45282,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     // Make sure this method ensures the property is correctly set on the dataset
-    private void configureChartProperties(Structure structure, NMADataset dataset, StorableNMAChart storableNMAChart) {
+    private void configureChartProperties(Structure structure, NMADataset dataset, StorableNMAChart storableNMAChart,
+            Tunnel boundTunnel) {
         LOG_NMA.info("Configuring chart properties for structure: " + structure.getName());
 
         // Ensure we have a selected property
@@ -45340,7 +45328,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Restore the ranking BEFORE the flags that select it, so that no draw
         // provoked by a flag setter can land in the window where the flag says
         // "ranked" and the map is still absent.
-        boolean rankingRestored = restoreSuggestionResult(structure, storableNMAChart.suggestionResult);
+        boolean rankingRestored = restoreSuggestionResult(structure, storableNMAChart.suggestionResult, boundTunnel);
 
         // Set other chart settings
         setColoringByAverageOverlap(rankingRestored && storableNMAChart.colorByAverageOverlapCheckBoxState);
@@ -46183,6 +46171,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * case the caller must not turn the ranking flags on
      */
     private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable) {
+        return restoreSuggestionResult(structure, storable, null);
+    }
+
+    /**
+     * As {@link #restoreSuggestionResult(Structure, StorableSuggestionResult)}, with the tunnel the load bound the
+     * saved chart's active tunnel to: the saved ranking was that tunnel's. Null when the load gave none.
+     */
+    private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable, Tunnel boundTunnel) {
         if (storable == null || storable.rankedModeNumbers == null
                 || storable.rankedModeNumbers.isEmpty()) {
             LOG_NMA.debug("No saved SNMV ranking for structure "
@@ -46258,6 +46254,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + storable.tunnelName + " with id " + tunnelId + ", but " + (carrier == null
                     ? "no tunnel of " + structure.getName() + " has that id"
                     : "the tunnel with that id is " + carrier.getName()) + ". The ranking flags stay off.");
+            return false;
+        }
+        // the load bound the saved chart's active tunnel, whose ranking this is: only that tunnel may carry it, not a
+        // tunnel of another set with the same name (apply 219 review T1-1)
+        if (boundTunnel != null && carrier != boundTunnel) {
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words + " - it was saved for tunnel "
+                    + boundTunnel.getName() + " of set " + (boundTunnel.getTunnelResult() == null ? "none"
+                    : boundTunnel.getTunnelResult().getName()) + ", but the tunnel with id " + tunnelId + " is "
+                    + carrier.getName() + " of set " + (carrier.getTunnelResult() == null ? "none"
+                    : carrier.getTunnelResult().getName()) + ". The ranking flags stay off.");
             return false;
         }
 
@@ -46359,30 +46365,47 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return null;
     }
 
-    private Tunnel findStoredActiveTunnel(StorableNMAChart storableNMAChart, Set<TunnelResult> tunnelResults,
-            LoadContext loadContext) {
-        return findStoredActiveTunnelImpl(storableNMAChart.activeTunnel, tunnelResults, loadContext);
+    private Tunnel findStoredActiveTunnel(StorableNMAChart storableNMAChart, Structure structure,
+            Set<TunnelResult> tunnelResults, LoadContext loadContext) {
+        return findStoredActiveTunnelImpl(storableNMAChart.activeTunnel, structure, tunnelResults, loadContext);
     }
 
-    private Tunnel findStoredActiveTunnel(StorableCombineNMAChart storableCombineNMAChart, Set<TunnelResult> tunnelResults,
-            LoadContext loadContext) {
-        return findStoredActiveTunnelImpl(storableCombineNMAChart.activeTunnel, tunnelResults, loadContext);
+    private Tunnel findStoredActiveTunnel(StorableCombineNMAChart storableCombineNMAChart, Structure structure,
+            Set<TunnelResult> tunnelResults, LoadContext loadContext) {
+        return findStoredActiveTunnelImpl(storableCombineNMAChart.activeTunnel, structure, tunnelResults, loadContext);
     }
 
-    private Tunnel findStoredActiveTunnelImpl(Optional<StorableTunnel> activeTunnel, Set<TunnelResult> tunnelResults,
-            LoadContext loadContext) {
+    private Tunnel findStoredActiveTunnelImpl(Optional<StorableTunnel> activeTunnel, Structure structure,
+            Set<TunnelResult> tunnelResults, LoadContext loadContext) {
         if (activeTunnel.isPresent()) {
             // the tunnel the saved graph binds it to, of its own set: a CAVER id repeats across a structure's sets
             Tunnel bound = loadContext != null ? loadContext.getObject(activeTunnel.get(), Tunnel.class) : null;
             if (bound != null) {
                 return bound;
             }
+            // without the load's binding: only the structure's own sets, by the saved CAVER id and name, and only when
+            // one tunnel matches; a CAVER id repeats across sets and structures (apply 219 review T1-3)
+            List<TunnelResult> own = structure == null ? null : tunnelController.getTunnelResults(structure);
+            StorableTunnel saved = activeTunnel.get();
+            Tunnel match = null;
+            int matches = 0;
             for (TunnelResult tunnelResult : tunnelResults) {
+                if (own == null || !own.contains(tunnelResult)) {
+                    continue;
+                }
                 for (Tunnel tunnel : tunnelResult.getTunnels()) {
-                    if (tunnel.getId() == activeTunnel.get().id) {
-                        return tunnel;
+                    if (tunnel.getId() == saved.id && (saved.name == null || saved.name.equals(tunnel.getName()))) {
+                        match = tunnel;
+                        matches++;
                     }
                 }
+            }
+            if (matches == 1) {
+                return match;
+            }
+            if (matches > 1) {
+                LOG_NMA.warn("The stored active tunnel " + saved.name + " (CAVER id " + saved.id + ") of " + structure.getName()
+                        + " matches " + matches + " tunnels of its sets and the load bound none of them: none is taken.");
             }
         }
         return null;
