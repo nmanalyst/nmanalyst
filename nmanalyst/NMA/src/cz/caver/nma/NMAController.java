@@ -46173,7 +46173,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * the result at the tunnel id the chart will look up. The stored id is
      * preferred, but if the live tunnel of the same NAME carries a different id
      * — the load renumbered it — the live id wins, since that is the one
-     * {@code getSuggestionResultForActiveTunnel} will ask for.
+     * {@code getSuggestionResultForActiveTunnel} will ask for. The ranking is
+     * then restored only when the structure's tunnel that carries that id
+     * carries the saved name: ids come from one counter of the whole run, so
+     * after a reopen another tunnel can carry the saved id (T2-4).
      *
      * @return true when a ranking is now available for this structure; false
      * when there was nothing to restore or it could not be re-bound, in which
@@ -46248,6 +46251,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             tunnelId = activeTunnel.getInternalId();
         }
 
+        // only on the tunnel it was computed for: the one that carries the id must carry the saved name (T2-4)
+        Tunnel carrier = findStructureTunnelByInternalId(structure, tunnelId, activeTunnel);
+        if (carrier == null || storable.tunnelName == null || !storable.tunnelName.equals(carrier.getName())) {
+            LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words + " - it names tunnel "
+                    + storable.tunnelName + " with id " + tunnelId + ", but " + (carrier == null
+                    ? "no tunnel of " + structure.getName() + " has that id"
+                    : "the tunnel with that id is " + carrier.getName()) + ". The ranking flags stay off.");
+            return false;
+        }
+
         // a range the reopened tunnel does not hold is not restored, never cut to fit (apply 211)
         if (range != null) {
             Tunnel rankedTunnel = activeTunnel != null && activeTunnel.getInternalId() == tunnelId ? activeTunnel : null;
@@ -46285,6 +46298,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Restored SuggestionResult for structure " + structure.getName()
                 + ": " + ranked.size() + " ranked modes for tunnel " + storable.tunnelName + words);
         return true;
+    }
+
+    /**
+     * The structure's tunnel that carries this internal id now: the active
+     * tunnel, or one of the structure's tunnel sets'; null when none does.
+     */
+    private Tunnel findStructureTunnelByInternalId(Structure structure, int internalId, Tunnel activeTunnel) {
+        if (activeTunnel != null && activeTunnel.getInternalId() == internalId) {
+            return activeTunnel;
+        }
+        List<TunnelResult> sets = tunnelController.getTunnelResults(structure);
+        if (sets != null) {
+            for (TunnelResult set : new ArrayList<>(sets)) {
+                for (Tunnel tunnel : set.getTunnels()) {
+                    if (tunnel.getInternalId() == internalId) {
+                        return tunnel;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /**
