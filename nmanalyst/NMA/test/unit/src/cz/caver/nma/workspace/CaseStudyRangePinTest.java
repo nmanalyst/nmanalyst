@@ -29,7 +29,9 @@ import static org.junit.Assert.assertTrue;
  * scores within 1.51e-4 of the offline score by size (check 195's per-sphere half-difference scores, averaged over the 18
  * spheres; S5.2's tolerance). Places 3 to 5 lie within 2e-5 of each other offline, so their order is not pinned.
  * <p>
- * The data live in NMA/test/txte_case_study, which the public copy leaves out: without them the class skips.
+ * The data live in NMA/test/txte_case_study. The public copy keeps the two files this class reads (the structure
+ * data/reference/output(1)_4tpo-2-2.pdb and the frozen tunnel_profiles.csv), so the class runs there too; without them
+ * it skips.
  */
 public class CaseStudyRangePinTest {
 

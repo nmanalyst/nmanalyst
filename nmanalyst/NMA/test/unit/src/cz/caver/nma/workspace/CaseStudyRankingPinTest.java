@@ -49,8 +49,8 @@ import static org.junit.Assert.assertTrue;
  * its stored score points the other way, so its sign in the row is turned; the row is then folded as the table folds
  * (mode 11 positive) and named by the table's own key, {@link GateScanTable#canonicalKey(int[], float[])}.
  * <p>
- * The data live in NMA/test/txte_case_study, which the public copy leaves out: without them the class skips, with one
- * line saying so.
+ * The data live in NMA/test/txte_case_study. The public copy keeps the structure and the frozen tunnel_profiles.csv
+ * but not s5_mode_ranking.csv, so the class skips there, with one line saying so, as it does without any of the three.
  *
  * @author Pierre Bedoucha
  */
