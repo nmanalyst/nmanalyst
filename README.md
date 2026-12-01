@@ -83,3 +83,10 @@ Modules are versioned using `x.y.z` pattern where `x` is release, `y` is API cha
 or feature and `z` is patch. When chaning a module version, it will be probably
 necessary to update also the dependency version of the module which depends on
 the changed module.
+
+## 5. Licence
+
+NMAnalyst is free software under the GNU General Public License, version 3 only.
+- `LICENSE`, at the top of this repository, is the text of the GNU General Public License, version 3.
+- `caver_analyst/LICENSE.txt` holds NMAnalyst's copyright line and licence notice, then the added permission under section 7 of that licence (for the CAVER libraries and for the 20 amino acid files from MMTK), then the same licence text.
+- The third-party parts keep their own licences: `caver_analyst/THIRD-PARTY-NOTICES.txt` lists them, and `caver_analyst/licenses/` holds their texts.
