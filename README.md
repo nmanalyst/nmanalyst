@@ -15,6 +15,21 @@ The `caver_analyst` suite builds NMAnalyst, currently version 1.6.2, as a macOS 
 - Apache NetBeans 12.4 Platform and its build harness - for building.
 - Apache NetBeans 12.4 IDE - for development.
 
+##### Building from the command line:
+1. Install a Java 8 JDK and Apache NetBeans 12.4. The build uses the NetBeans 12.4 harness and the Ant that comes with NetBeans. It needs nothing else, and no network connection.
+2. Open a terminal in the `caver_analyst` folder. On Windows, use Git Bash.
+3. Run `bash build-nma.sh`. It finds the Java 8 JDK and the NetBeans 12.4 harness by itself. If it does not, name them before the command: `JAVA8_HOME=<JDK 8 home> NB_HARNESS=<NetBeans 12.4 folder>/harness bash build-nma.sh`.
+4. Run the NMA tests with `MODULE=NMA bash build-nma.sh test`.
+5. Make the macOS application as a zip with these three commands:
+   ```
+   bash build-nma.sh clean build-mac
+   (cd dist && zip -yrq NMAnalyst-mac.zip nmanalyst.app)
+   zip -yrq dist/NMAnalyst-mac.zip READ-ME-FIRST.txt LICENSE.txt THIRD-PARTY-NOTICES.txt licenses
+   ```
+   Make the zip for Windows and Linux with `bash build-nma.sh clean build-zip`. It is `dist/nmanalyst.zip`.
+6. Copy a zip out of `dist/` before the next build: `clean` empties that folder.
+7. The file `nbproject/private/platform-private.properties` is needed only to build in the IDE, as below.
+
 ##### Git:
 - Clone the repository and checkout the `release3` branch.
 
