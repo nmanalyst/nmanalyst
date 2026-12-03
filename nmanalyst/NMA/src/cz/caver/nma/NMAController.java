@@ -44193,10 +44193,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * were named by set) only when exactly one of these tunnels takes it; otherwise none of them gets it, one WARN for
      * each, and the user computes its chart again;</li>
      * <li>(apply 223, review R2) a tunnel in withoutData, whose saved dataset holds no items, had no chart when the
-     * workspace was saved: it takes no file named without a set, so that it keeps no other tunnel from its own file and
-     * never shows another tunnel's chart; it takes one only when the file has its own name (the first set's) and no
-     * tunnel with data reaches it, since a tunnel's other saved variant may have written it. A file named for its set
-     * is its own, as before.</li>
+     * workspace was saved, as far as the saved map says: it takes no file named without a set that a tunnel with data
+     * takes, so that it keeps no other tunnel from its own file and never shows another tunnel's chart. The map keeps
+     * one variant per tunnel, so such a tunnel's file may have been written from another of its variants: when no
+     * tunnel with data takes the file, the one tunnel without data that reaches it under its own name (the first set's)
+     * gets it; two or more, or one reaching another tunnel's name, cannot be told apart: none gets it, one WARN each.
+     * A file named for its set is its own, as before.</li>
      * </ul>
      */
     private Map<Tunnel, File> chartFilesOfBoundTunnels(Structure structure, List<Tunnel> bound, Set<Tunnel> withoutData,
@@ -44205,7 +44207,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         String withoutSet = structure.getName() + (combined ? "_combine-nma" : "_single-nma") + "_tunnel_";
         Map<Tunnel, File> located = new LinkedHashMap<>();
         Map<File, List<Tunnel>> takers = new HashMap<>();
-        Map<File, List<Tunnel>> ownNameWithoutData = new HashMap<>();
+        Map<File, List<Tunnel>> withoutDataReaching = new LinkedHashMap<>();
         for (Tunnel resolved : bound) {
             if (!isTunnelOfStructure(structure, resolved)) {
                 LOG_NMA.info("The saved " + chart + " dataset of " + tunnelAndSet(resolved) + " (CAVER id="
@@ -44222,13 +44224,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 continue;
             }
             if (file.getName().startsWith(withoutSet) && withoutData.contains(resolved)) {
-                boolean itsOwnName = tunnelFileSuffix(structure, resolved).startsWith("_tunnel_");
-                LOG_NMA.info("The saved " + chart + " dataset of " + tunnelAndSet(resolved) + " holds no data: it had no"
-                        + " chart when the workspace was saved, so the file " + file.getName() + " is "
-                        + (itsOwnName ? "given to it only if no tunnel with data takes it." : "not given to it."));
-                if (itsOwnName) {
-                    ownNameWithoutData.computeIfAbsent(file, f -> new ArrayList<>()).add(resolved);
-                }
+                // no chart when saved, as the saved map says: a taker only if no tunnel with data takes the file
+                withoutDataReaching.computeIfAbsent(file, f -> new ArrayList<>()).add(resolved);
                 continue;
             }
             located.put(resolved, file);
@@ -44236,10 +44233,29 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 takers.computeIfAbsent(file, f -> new ArrayList<>()).add(resolved);
             }
         }
-        for (Map.Entry<File, List<Tunnel>> e : ownNameWithoutData.entrySet()) {
-            if (!takers.containsKey(e.getKey()) && e.getValue().size() == 1) {
-                located.put(e.getValue().get(0), e.getKey());
-                takers.computeIfAbsent(e.getKey(), f -> new ArrayList<>()).add(e.getValue().get(0));
+        for (Map.Entry<File, List<Tunnel>> e : withoutDataReaching.entrySet()) {
+            File file = e.getKey();
+            List<Tunnel> without = e.getValue();
+            if (takers.containsKey(file)) {
+                for (Tunnel t : without) {
+                    LOG_NMA.info("The saved " + chart + " dataset of " + tunnelAndSet(t) + " holds no data: it had no"
+                            + " chart when the workspace was saved; " + file.getName() + " goes to a tunnel whose saved"
+                            + " dataset holds data.");
+                }
+                continue;
+            }
+            Tunnel only = without.size() == 1 ? without.get(0) : null;
+            if (only != null && tunnelFileSuffix(structure, only).startsWith("_tunnel_")) {
+                // its own name, reached by no other tunnel: another of its saved variants wrote the file
+                located.put(only, file);
+                takers.computeIfAbsent(file, f -> new ArrayList<>()).add(only);
+                continue;
+            }
+            for (Tunnel t : without) {
+                LOG_NMA.warn("The " + chart + " chart file " + file.getName() + " of " + structure.getName()
+                        + " is named without a tunnel set, and no tunnel whose saved dataset holds data takes it ("
+                        + tunnelsAndSets(without) + " saved none): " + tunnelAndSet(t) + " gets no chart from it;"
+                        + " compute its chart again.");
             }
         }
         Map<Tunnel, File> files = new LinkedHashMap<>();

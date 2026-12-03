@@ -308,13 +308,51 @@ public class LoadedTunnelIdentityTest {
             assertEquals("combined " + combined + ": the first set's tunnel keeps its own file: " + files, name,
                     files.get(first) == null ? null : files.get(first).getName());
             assertEquals("the later set's tunnel without data takes nothing: " + files, 1, files.size());
-            Map<Tunnel, File> alone = bound(s, Arrays.asList(second), Collections.singleton(second), dir, combined);
-            assertTrue("alone, the later set's tunnel without data takes nothing: " + alone, alone.isEmpty());
             Map<Tunnel, File> former = bound(s, Arrays.asList(first, second), Collections.singleton(first), dir, combined);
             assertEquals("a former save's file goes to the one tunnel with data: " + former, name,
                     former.get(second) == null ? null : former.get(second).getName());
             assertEquals(1, former.size());
             assertEquals("no WARN", new ArrayList<String>(), warningsWith(from, "named without a tunnel set"));
+            // (apply 223's review, R1) alone, the later set's tunnel without data takes nothing, and the user is told
+            int fromAlone = RoundTrip.log.lines.size();
+            Map<Tunnel, File> alone = bound(s, Arrays.asList(second), Collections.singleton(second), dir, combined);
+            assertTrue("alone, the later set's tunnel without data takes nothing: " + alone, alone.isEmpty());
+            List<String> warns = warningsWith(fromAlone, "named without a tunnel set");
+            assertEquals("one WARN names the file it does not get: " + warns, 1, warns.size());
+            assertTrue(warns.get(0), warns.get(0).contains(name) && warns.get(0).contains("tun_cl_025_1 of SET#2 gets no chart"));
+        }
+    }
+
+    /**
+     * (apply 223's review, R1) A saved chart map keeps one dataset per tunnel, whichever variant the save met last: a
+     * tunnel with an empty variant beside one with data can be saved without data while its file was written. So two
+     * tunnels without saved data that reach one file named without a set cannot be told apart: neither gets it, one WARN
+     * each. One such tunnel alone keeps the file when it has its own name (the first set's).
+     */
+    @Test
+    public void aFileThatTwoTunnelsWithoutSavedDataReachGoesToNeither() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "r1");
+        Tunnel first = tunnel(s, 60, "tun_cl_004_1");
+        Tunnel eighth = tunnel(s, 60, "tun_cl_025_1");
+        register(s, 1, "SET#1", first);
+        register(s, 2, "SET#8", eighth);
+        File dir = tmp.newFolder("r1");
+        for (String kind : KINDS) {
+            assertTrue(new File(dir, s.getName() + "_" + kind + "_tunnel_60.dat").createNewFile());
+        }
+        Set<Tunnel> neither = new HashSet<>(Arrays.asList(first, eighth));
+        for (boolean combined : new boolean[]{false, true}) {
+            String name = s.getName() + "_" + (combined ? "combine-nma" : "single-nma") + "_tunnel_60.dat";
+            int from = RoundTrip.log.lines.size();
+            Map<Tunnel, File> files = bound(s, Arrays.asList(first, eighth), neither, dir, combined);
+            assertTrue("combined " + combined + ": neither takes it: " + files, files.isEmpty());
+            List<String> warns = warningsWith(from, "named without a tunnel set");
+            assertEquals("one WARN for each: " + warns, 2, warns.size());
+            String all = String.join(" | ", warns);
+            assertTrue(all, all.contains("tun_cl_004_1 of SET#1 gets no chart") && all.contains("tun_cl_025_1 of SET#8 gets no chart"));
+            Map<Tunnel, File> own = bound(s, Arrays.asList(first), Collections.singleton(first), dir, combined);
+            assertEquals("the first set's tunnel alone keeps its own file: " + own, name,
+                    own.get(first) == null ? null : own.get(first).getName());
         }
     }
 
