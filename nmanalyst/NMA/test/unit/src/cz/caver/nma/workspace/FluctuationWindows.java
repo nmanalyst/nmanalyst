@@ -51,6 +51,11 @@ public final class FluctuationWindows {
 
     /** Closes the window and takes it and its fluctuation panel off the controllers, on the screen's thread. */
     public static void close(Object window) throws Exception {
+        close(window, 30_000);
+    }
+
+    /** As {@link #close(Object)}, waiting for the screen's thread at most limitMillis. */
+    static void close(Object window, long limitMillis) throws Exception {
         if (window == null) {
             return;
         }
@@ -65,7 +70,19 @@ public final class FluctuationWindows {
         if (SwingUtilities.isEventDispatchThread()) {
             now.run();
         } else {
-            SwingUtilities.invokeAndWait(now);
+            // a blocked screen's thread fails the close instead of hanging the class's clean-up (apply 223's review)
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            SwingUtilities.invokeLater(() -> {
+                try {
+                    now.run();
+                } finally {
+                    done.countDown();
+                }
+            });
+            if (!done.await(limitMillis, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                throw new IllegalStateException("the screen's thread did not close the fluctuation window within "
+                        + limitMillis + " ms: it is blocked");
+            }
         }
         if (failed[0] != null) {
             throw failed[0];
