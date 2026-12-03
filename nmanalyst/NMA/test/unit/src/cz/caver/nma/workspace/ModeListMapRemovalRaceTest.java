@@ -51,15 +51,40 @@ public class ModeListMapRemovalRaceTest {
 
     @Test
     public void aWriterDuringTheRemovalsWalkWaitsForTheWalksEnd() throws Exception {
-        Structure removed = structure(912_001);
-        Structure written = structure(912_002);
+        walkAndWrite(false);
+    }
+
+    /**
+     * (apply 223's review, R3) The same for the sibling map of the structures' mode combinations, which the removal
+     * walks too and the CNMV's load and computation write (setNMACombinationListByStruct).
+     */
+    @Test
+    public void aCombinationListWriterDuringTheRemovalsWalkWaitsForTheWalksEnd() throws Exception {
+        walkAndWrite(true);
+    }
+
+    private static void put(Structure s, boolean combinations) {
+        if (combinations) {
+            nma.setNMACombinationListByStruct(s, new ArrayList<cz.caver.nma.model.NMACombination>());
+        } else {
+            nma.setNmaListByStruct(s, new ArrayList<NMA>());
+        }
+    }
+
+    private static Object got(Structure s, boolean combinations) {
+        return combinations ? NMAController.getNMACombinationListByStruct(s) : NMAController.getNmaListByStruct(s);
+    }
+
+    private static void walkAndWrite(boolean combinations) throws Exception {
+        Structure removed = structure(combinations ? 912_201 : 912_001);
+        Structure written = structure(combinations ? 912_202 : 912_002);
         CountDownLatch walking = new CountDownLatch(1);
         CountDownLatch writerDone = new CountDownLatch(1);
         AtomicBoolean hooked = new AtomicBoolean();
         AtomicBoolean writerDoneDuringTheWalk = new AtomicBoolean();
         List<Structure> keys = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            final int id = 912_100 + i;
+            final int id = (combinations ? 912_300 : 912_100) + i;
             keys.add(new Structure() {
                 {
                     setId(id);
@@ -89,7 +114,7 @@ public class ModeListMapRemovalRaceTest {
         Thread writer = new Thread(() -> {
             try {
                 if (walking.await(30, TimeUnit.SECONDS)) {
-                    nma.setNmaListByStruct(written, new ArrayList<NMA>());
+                    put(written, combinations);
                 }
             } catch (Throwable t) {
                 writerFailed.set(t);
@@ -98,9 +123,9 @@ public class ModeListMapRemovalRaceTest {
             }
         }, "mode-list-writer");
         try {
-            nma.setNmaListByStruct(removed, new ArrayList<NMA>());
+            put(removed, combinations);
             for (Structure k : keys) {
-                nma.setNmaListByStruct(k, new ArrayList<NMA>());
+                put(k, combinations);
             }
             writer.start();
             nma.removeFromModeDataMapsByStruct(removed);
@@ -109,8 +134,8 @@ public class ModeListMapRemovalRaceTest {
             assertNull("the writer failed: " + writerFailed.get(), writerFailed.get());
             assertEquals("the writer is done", 0, writerDone.getCount());
             assertFalse("the writer wrote during the removal's walk", writerDoneDuringTheWalk.get());
-            assertNull("the removed structure's mode list is gone", NMAController.getNmaListByStruct(removed));
-            assertNotNull("the list written during the removal is there", NMAController.getNmaListByStruct(written));
+            assertNull("the removed structure's list is gone", got(removed, combinations));
+            assertNotNull("the list written during the removal is there", got(written, combinations));
         } finally {
             writer.join(30_000);
             nma.removeFromModeDataMapsByStruct(written);

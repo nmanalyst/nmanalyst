@@ -13572,7 +13572,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // TODO With memoization: removeFirstActiveModeExplorationByStruct(struct)
         singleModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
         combinedModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
-        nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // reached from workers; apart from the removal's walk (apply 223)
+            nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
         activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
         synchronized (structureMapsLock) { // reached from workers; never during a removal's walk
             nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -30846,7 +30848,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setNMACombinationListByStruct(Structure struct, List<NMACombination> nmaList) {
-        nmaCombinationsMapByStruct.put(struct, nmaList.stream().collect(Collectors.toList()));
+        List<NMACombination> copy = nmaList.stream().collect(Collectors.toList());
+        synchronized (structureMapsLock) { // the CNMV's load and computation write it; never during a removal's walk
+            nmaCombinationsMapByStruct.put(struct, copy);
+        }
     }
 
     /**
@@ -32992,7 +32997,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
             nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
-        nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // apart from the CNMV's writers on workers (apply 223)
+            nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
 
         // Same lifecycle as nmaCombinationsMapByStruct on the line above: the
         // imported gate-scan table describes THIS structure's tunnel and mode
@@ -33027,7 +33034,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
             nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
-        nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // apart from the CNMV's writers on workers (apply 223)
+            nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
 
         fluctuationComputationsByStruct.keySet().removeIf(k -> k.equals(struct));
         fluctuationComputationStates.keySet().removeIf(k -> k.equals(struct));
