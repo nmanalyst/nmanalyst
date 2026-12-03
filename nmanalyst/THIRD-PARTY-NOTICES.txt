@@ -13,7 +13,7 @@ organisation on GitHub: https://github.com/nmanalyst
 AMBER residue libraries (amino12.lib, aminoct12.lib, aminont12.lib), from AmberTools. The files carry no
 licence text. AmberTools is distributed mostly under the GNU General Public License, with some parts in the
 public domain.
-  Files: modules/com-caversoft-structure.jar (resources/chemistry/amber)
+  Files: modules/com-caversoft-structure.jar (com/caversoft/structure/resources/chemistry/amber)
   Copyright: not stated in the part
   Source: https://ambermd.org
 
@@ -223,10 +223,11 @@ CAVER binaries in NMAnalyst
 
 NMAnalyst includes these compiled files of CAVER, software for the analysis of tunnels and
 channels in protein structures:
-- caver-3.0.2.jar, AverageLinkClustering.jar and caver-3.0-config.jar, in tunnel's
-  release/modules/ext folder;
-- caver2-3.0.0.jar, in Caver2's release/modules/ext folder;
-- dt3d.jar, in core's release/modules/ext folder.
+- caver-3.0.2.jar and AverageLinkClustering.jar, in tunnel's release/modules/ext folder;
+- dt3d.jar, in core's release/modules/ext folder;
+- in the builds made from NMAnalyst's public source repository only: caver-3.0-config.jar, in
+  tunnel's release/modules/ext folder, and caver2-3.0.0.jar, in Caver2's release/modules/ext
+  folder.
 
 The copyright holder of CAVER is Masaryk University, Brno, Czech Republic. NMAnalyst
 redistributes these files with the holder's written permission: free of charge, for academic
