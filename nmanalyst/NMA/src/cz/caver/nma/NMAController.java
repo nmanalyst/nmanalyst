@@ -19382,15 +19382,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             reporter.updateProgress(90, "Finalizing correlation data");
             // A structure over 1,000 residues has its lists stored by processCorrelationMatrixInBatches
             if (chainListResidues.size() <= 1000) {
+                // sorted before the lock, which the screen's thread takes too: the lists are this computation's own
+                // until they are put, and the lock is held for map work only (apply 223)
+                SafePoints.pass("correlations.lists-sort", struct.getName());
+                subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
+                subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
                 synchronized (structureMapsLock) { // the computation's worker; never during a removal's walk
                     synchronized (corrListPosMapByStruct) {
                         corrListPosMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesPos);
-                        subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
                     }
 
                     synchronized (corrListNegMapByStruct) {
                         corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
-                        subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
                     }
                 }
             }
