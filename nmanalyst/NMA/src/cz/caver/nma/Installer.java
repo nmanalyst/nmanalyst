@@ -27,6 +27,10 @@ public class Installer extends ModuleInstall {
 
     @Override
     public void restored() {
+        // NMAnalyst runs only on Java 8: on another Java one message says so and the application stops
+        if (!JavaCheck.check()) {
+            return;
+        }
         // the default locale pinned to en_US first: the numbers the case study's scripts read (the log markers, the
         // charts' debug files) and the correlation spinners' text keep their '.'. Until now only CAVER Analyst's
         // SettingsController set it, as a side effect of its first lookup (B2c-2)

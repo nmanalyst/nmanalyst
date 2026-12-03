@@ -65,23 +65,8 @@ actually used.
 
 --- CONFIRM IT WORKED (the make-or-break check) ---------------------
 
-After launching, open the application's own log:
-
-      <your home>/nmanalyst/log/log_<date-time>.txt
-      (Windows e.g. C:\Users\<you>\nmanalyst\log\ ; macOS e.g. ~/nmanalyst/log/)
-
-Read the header at the top. Two lines matter:
-
-      Java version:   1.8.x          <- MUST say 1.8, not 9 / 11 / 17 / 21
-      Architecture:   x86_64 or aarch64
-
-If "Java version" shows anything but 1.8, jdkhome did not take (the '#' is still
-there, wrong path, wrong file edited, or the app was not fully restarted). Fix it
-and relaunch. This header is the ONLY reliable proof of which Java was actually
-used - do not trust "Java 8 is installed" alone.
-
-On Apple Silicon, "Architecture" also tells you whether you are running natively
-(aarch64) or under Rosetta translation (x86_64). Both work; see STEP 3.
+NMAnalyst checks its Java at start: on any Java but 8 it says so in a message,
+names the Java it found and its folder, and closes. No message means Java 8.
 
 
 ====================================================================
