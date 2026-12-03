@@ -20485,7 +20485,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void forgetNormalModesWrites(Structure structure) {
         tempComputedForChainListByStruct.remove(structure);
         myMassValuesMapByStruct.remove(structure);
-        nmasMapByStruct.remove(structure);
+        synchronized (structureMapsLock) { // never during a removal's walk of the map
+            nmasMapByStruct.remove(structure);
+        }
         guiStateMapByStruct.remove(structure);
     }
 
@@ -20628,7 +20630,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
                 // the parse writes the structure's mode list as it goes, after a removal's clearing too
                 if (token.isCancelled() && isStructureRemoved(finalStructure)) {
-                    nmasMapByStruct.remove(finalStructure);
+                    synchronized (structureMapsLock) { // the worker's clean-up; never during a removal's walk
+                        nmasMapByStruct.remove(finalStructure);
+                    }
                 }
                 synchronized (activeNMAResultStructPromiseSetMap) {
                     loadEnded.set(true);
@@ -30828,7 +30832,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setNmaListByStruct(Structure struct, List<NMA> nmaList) {
-        nmasMapByStruct.put(struct, nmaList.stream().collect(Collectors.toList()));
+        List<NMA> copy = nmaList.stream().collect(Collectors.toList());
+        synchronized (structureMapsLock) { // the mode load's worker writes it; never during a removal's walk
+            nmasMapByStruct.put(struct, copy);
+        }
     }
 
     public static List<NMACombination> getNMACombinationListByStruct(Structure struct) {
@@ -32979,7 +32986,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         selTunnelChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
-        nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
+            nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         // Same lifecycle as nmaCombinationsMapByStruct on the line above: the
@@ -33012,7 +33021,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         guiStateMapByStruct.keySet().removeIf(k -> k.equals(struct));
         previousGuiStateMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
-        nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
+            nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        }
         nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         fluctuationComputationsByStruct.keySet().removeIf(k -> k.equals(struct));
