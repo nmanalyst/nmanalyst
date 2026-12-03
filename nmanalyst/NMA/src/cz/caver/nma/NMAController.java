@@ -38876,6 +38876,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 } catch (NumberFormatException e) {
                     LOG_NMA.warn("Could not parse tunnel ID from filename: " + fileName);
                 }
+            } else if (fileNameLower.matches(".*_" + baseType.toLowerCase() + "_set[0-9]+_tunnel_[0-9]+\\.dat")) {
+                // a file named for a tunnel set (from the second set on): this scan matches files to tunnels by CAVER
+                // id alone, which cannot tell sets apart, so it does not read it (apply 222 review R6)
+                LOG_NMA.warn("The directory scan does not read " + fileName + ", a chart file named for a tunnel set:"
+                        + " its chart is not restored; compute it again.");
             } // Check for legacy format (single file without tunnel suffix) - case-insensitive
             else if (fileNameLower.endsWith(legacyPatternLower) && !fileNameLower.contains("_tunnel_")) {
                 // Legacy format - will be associated with stored active tunnel

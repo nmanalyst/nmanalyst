@@ -386,6 +386,11 @@ public class TunnelSetsSharingCaverIdTest {
             toOpen = new File(cws.getParentFile(), tag + "-former-names.cws");
             int renamed = renameInZips(cws, toOpen, n -> n.replace("_set2_tunnel_", "_tunnel_"));
             record(tag + "|chart files given their former names: " + renamed);
+        } else if (renameAfterSave != null) {
+            // apply 222 (review R3): chart files given other names after the save, as the case asks
+            toOpen = new File(cws.getParentFile(), tag + "-renamed.cws");
+            int renamed = renameInZips(cws, toOpen, renameAfterSave);
+            record(tag + "|chart files renamed after the save: " + renamed);
         }
         String keep = System.getenv("NMA_SETS_KEEP_DIR");
         if (keep != null) {
@@ -482,6 +487,22 @@ public class TunnelSetsSharingCaverIdTest {
         }
         record(tag + "|gate table after reopen " + tableTo);
 
+        if (noChartExpected) {
+            // apply 222 (review R3): the file named without a set could be either tunnel's: neither gets a chart from
+            // it, the load says so for each tunnel and kind, and the directory scan after it for each kind
+            int perTunnel = linesSince(logAtLoad, "could take it").size();
+            int perFile = linesSince(logAtLoad, "none of them gets a chart").size();
+            record(tag + "|WARNs: for each tunnel and kind " + perTunnel + ", from the directory scan " + perFile);
+            if (perTunnel != 4) {
+                FAULTS.add("the load's WARNs for each tunnel and kind: " + perTunnel + ", not 4");
+            }
+            if (perFile != 2) {
+                FAULTS.add("the directory scan's WARNs: " + perFile + ", not 2");
+            }
+            if (!snmvAfter.isEmpty() || !cnmvAfter.isEmpty()) {
+                FAULTS.add("charts after the reopen, none expected: SNMV " + snmvAfter + ", CNMV " + cnmvAfter);
+            }
+        }
         // the promise: each chart on its own set's tunnel, with the values it had
         if (chartedBack == null) {
             FAULTS.add("the charted set's tunnel did not come back");
@@ -493,7 +514,7 @@ public class TunnelSetsSharingCaverIdTest {
             List<String> before = combined ? cnmvBefore : snmvBefore;
             List<String> after = combined ? cnmvAfter : snmvAfter;
             String kind = combined ? "CNMV" : "SNMV";
-            for (String b : before) {
+            for (String b : noChartExpected ? Collections.<String>emptyList() : before) {
                 String tunnelPart = b.substring(b.indexOf(" id "), b.indexOf(" -> "));
                 String values = b.substring(b.indexOf(" -> "));
                 boolean found = false;
@@ -575,6 +596,31 @@ public class TunnelSetsSharingCaverIdTest {
 
     /** Set by the cases g and h: the gate table is ranked for the other set's tunnel, not the charted one. */
     static boolean tableForOther;
+
+    /** Set by the case i: the chart files' names changed after the save, before the reopen. */
+    static java.util.function.UnaryOperator<String> renameAfterSave;
+
+    /** Set by the case i: no chart is to come back (the file named without a set could be either tunnel's). */
+    static boolean noChartExpected;
+
+    /**
+     * (apply 222, review R3) Through the load itself: charts on both sets' tunnels (CAVER id 60), the second set's own
+     * files moved to another name after the save, so that its tunnel can take only the file named without a set, which
+     * is the first set's. Neither tunnel gets a chart from it (the load cannot tell a former save's file from the first
+     * set's own), one WARN for each tunnel and kind, one for each kind from the directory scan that follows, and no
+     * chart is shown under a tunnel it was not made for.
+     */
+    @Test
+    public void i_aLaterSetsTunnelWithoutItsFilesTakesNoChartOfTheFirstSet() throws Exception {
+        renameAfterSave = n -> n.replace("_set2_tunnel_", "_set2_gone_tunnel_");
+        noChartExpected = true;
+        try {
+            reopen("i", false, true, false, false);
+        } finally {
+            renameAfterSave = null;
+            noChartExpected = false;
+        }
+    }
 
     @Test
     public void g_tableOfAnotherTunnelOfTheSameNameAndId() throws Exception {

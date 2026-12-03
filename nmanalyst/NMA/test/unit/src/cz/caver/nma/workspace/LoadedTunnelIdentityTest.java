@@ -341,6 +341,25 @@ public class LoadedTunnelIdentityTest {
         }
     }
 
+    /**
+     * (apply 222's review, R6) The directory scan reads only files named without a set: a file named for a tunnel set
+     * (from the second set on) is given to no tunnel there, and one WARN names it.
+     */
+    @Test
+    public void theScanNamesTheSetFilesItDoesNotRead() throws Exception {
+        File dir = tmp.newFolder("r6");
+        for (String kind : KINDS) {
+            assertTrue(new File(dir, "r6_" + kind + "_set2_tunnel_7.dat").createNewFile());
+            assertTrue(new File(dir, "r6_" + kind + "_tunnel_7.dat").createNewFile());
+            int from = RoundTrip.log.lines.size();
+            Map<Integer, File> found = scan(kind, dir);
+            assertEquals("the file named without a set only: " + found, 1, found.size());
+            assertEquals("r6_" + kind + "_tunnel_7.dat", found.get(7).getName());
+            List<String> warns = warningsWith(from, "r6_" + kind + "_set2_tunnel_7.dat");
+            assertEquals("one WARN names the set's file: " + warns, 1, warns.size());
+        }
+    }
+
     // ---------------------------------------------------------------- the sets
 
     private static final class Sets {
@@ -460,6 +479,13 @@ public class LoadedTunnelIdentityTest {
                 boolean.class);
         m.setAccessible(true);
         return (Map<Tunnel, File>) m.invoke(NetworkFixture.nma, s, bySuffix, new HashSet<Tunnel>(), combined);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Integer, File> scan(String kind, File dir) throws Exception {
+        Method m = NMAController.class.getDeclaredMethod("findAllTunnelSpecificFiles", String.class, File.class);
+        m.setAccessible(true);
+        return (Map<Integer, File>) m.invoke(NetworkFixture.nma, kind, dir);
     }
 
     private static Tunnel find(Structure s, StorableTunnel st, LoadContext context) throws Exception {
