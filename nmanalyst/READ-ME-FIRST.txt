@@ -123,8 +123,9 @@ for macOS is Intel-only, so the app itself runs translated if you picked it.
 That works, and it is separate from the alignment binary, which is native
 either way. If you want the whole thing native, use Zulu or Liberica 8 aarch64.
 
-To see which one you are running, check the "Architecture" line described in
-STEP 1: aarch64 means native, x86_64 means translated. Both are supported.
+Which one you are running is the Java 8 you installed: on any other Java,
+NMAnalyst shows a message at start and closes (STEP 1). An aarch64 Java 8
+runs natively, an x86_64 one translated. Both are supported.
 
 
 ====================================================================
@@ -163,8 +164,8 @@ The key thing to validate is loading a workspace saved on a DIFFERENT machine:
 
 If the import fails ("Cannot construct type ... no-args constructor"), or the app
 won't launch or shows empty/broken windows, Java 8 was not the runtime that got
-used - re-check STEP 1 and the log-header confirmation. Report any other problem
-(with the log) back to the developer.
+used - re-check STEP 1 and the message NMAnalyst shows at start on any Java
+but 8. Report any other problem (with the log) back to the developer.
 
 
 ====================================================================
