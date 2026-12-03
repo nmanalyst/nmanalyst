@@ -2,16 +2,18 @@ package cz.caver.nma;
 
 import java.awt.GraphicsEnvironment;
 import java.lang.reflect.InvocationTargetException;
+import java.util.function.Consumer;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import org.openide.LifecycleManager;
+import org.openide.windows.WindowManager;
 
 /**
  * NMAnalyst runs only on Java 8: the NetBeans 12.4 platform it is built on needs reflection that Java 9 and later
  * refuse, and on them the application opens an empty window and says nothing. At start, on any other Java, one message
  * says that NMAnalyst needs Java 8, names the Java found (its version and its folder) and points to READ-ME-FIRST.txt;
- * then the application stops. On Java 8 nothing happens. The running Java and what the check does on another one are
- * seams, so that a test never shows a window or stops anything.
+ * then the application stops, once its main window shows. On Java 8 nothing happens. The running Java, what the check
+ * does on another one, the exit and when it runs are seams, so that a test never shows a window or stops anything.
  */
 final class JavaCheck {
 
@@ -75,14 +77,26 @@ final class JavaCheck {
             }
         }
 
+        /**
+         * The check runs on the thread that starts the modules and holds the module system's lock; the platform's exit
+         * waits for that lock on the screen's thread, so it is asked for only once the start is over.
+         */
         @Override
         public void stop() {
-            LifecycleManager.getDefault().exit(1);
+            afterTheStart.accept(exit);
         }
     };
 
+    /** The application's exit, through the platform, so that the modules close as on any exit. */
+    static final Runnable LIFECYCLE_EXIT = () -> LifecycleManager.getDefault().exit(1);
+
+    /** Runs a task on the screen's thread once the main window shows, when the start of the modules is over. */
+    static final Consumer<Runnable> WHEN_THE_WINDOW_SHOWS = task -> WindowManager.getDefault().invokeWhenUIReady(task);
+
     static volatile RunningJava java = SYSTEM_JAVA;
     static volatile Refusal refusal = DIALOG_THEN_EXIT;
+    static volatile Runnable exit = LIFECYCLE_EXIT;
+    static volatile Consumer<Runnable> afterTheStart = WHEN_THE_WINDOW_SHOWS;
 
     static final String TITLE = "NMAnalyst needs Java 8";
 

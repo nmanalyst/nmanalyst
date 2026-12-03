@@ -30,6 +30,25 @@ public class JavaCheckTest {
     public void putTheSeamsBack() {
         JavaCheck.java = JavaCheck.SYSTEM_JAVA;
         JavaCheck.refusal = JavaCheck.DIALOG_THEN_EXIT;
+        JavaCheck.exit = JavaCheck.LIFECYCLE_EXIT;
+        JavaCheck.afterTheStart = JavaCheck.WHEN_THE_WINDOW_SHOWS;
+    }
+
+    /**
+     * The check runs in the module's restored(), on the thread that starts the modules and holds the module system's
+     * lock; the platform's exit waits for that lock on the screen's thread, so an exit asked for there never ends (the
+     * application hung on Java 17 after the message). The stop only hands the exit on, to run once the start is over.
+     */
+    @Test
+    public void theStopLeavesTheExitUntilTheStartIsOver() {
+        List<Runnable> afterTheStart = new ArrayList<>();
+        JavaCheck.afterTheStart = afterTheStart::add;
+        JavaCheck.exit = () -> calls.add("exit");
+        JavaCheck.DIALOG_THEN_EXIT.stop();
+        assertEquals("no exit while the modules start", new ArrayList<String>(), calls);
+        assertEquals("the exit handed on once", 1, afterTheStart.size());
+        afterTheStart.get(0).run();
+        assertEquals(Arrays.asList("exit"), calls);
     }
 
     private void runningOn(String spec, String version, String home) {
