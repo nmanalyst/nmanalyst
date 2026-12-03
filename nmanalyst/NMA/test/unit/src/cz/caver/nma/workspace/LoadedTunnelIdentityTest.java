@@ -17,6 +17,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -283,6 +284,41 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
+     * (apply 223, review R2) A tunnel whose saved dataset holds no items had no chart when the workspace was saved: it
+     * takes no file named without a set unless it is its own and no tunnel with data reaches it, and it keeps no other
+     * tunnel from its own. The first set's tunnel keeps its file beside a later set's tunnel without data; that later
+     * tunnel alone takes nothing; a former save's file goes to the one tunnel with data, not to the first set's tunnel
+     * without data whose name it has. No WARN in these cases.
+     */
+    @Test
+    public void aTunnelWithoutSavedDataTakesNoOtherTunnelsFile() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "r2");
+        Tunnel first = tunnel(s, 60, "tun_cl_004_1");
+        Tunnel second = tunnel(s, 60, "tun_cl_025_1");
+        register(s, 1, "SET#1", first);
+        register(s, 2, "SET#2", second);
+        File dir = tmp.newFolder("r2");
+        for (String kind : KINDS) {
+            assertTrue(new File(dir, s.getName() + "_" + kind + "_tunnel_60.dat").createNewFile());
+        }
+        for (boolean combined : new boolean[]{false, true}) {
+            String name = s.getName() + "_" + (combined ? "combine-nma" : "single-nma") + "_tunnel_60.dat";
+            int from = RoundTrip.log.lines.size();
+            Map<Tunnel, File> files = bound(s, Arrays.asList(first, second), Collections.singleton(second), dir, combined);
+            assertEquals("combined " + combined + ": the first set's tunnel keeps its own file: " + files, name,
+                    files.get(first) == null ? null : files.get(first).getName());
+            assertEquals("the later set's tunnel without data takes nothing: " + files, 1, files.size());
+            Map<Tunnel, File> alone = bound(s, Arrays.asList(second), Collections.singleton(second), dir, combined);
+            assertTrue("alone, the later set's tunnel without data takes nothing: " + alone, alone.isEmpty());
+            Map<Tunnel, File> former = bound(s, Arrays.asList(first, second), Collections.singleton(first), dir, combined);
+            assertEquals("a former save's file goes to the one tunnel with data: " + former, name,
+                    former.get(second) == null ? null : former.get(second).getName());
+            assertEquals(1, former.size());
+            assertEquals("no WARN", new ArrayList<String>(), warningsWith(from, "named without a tunnel set"));
+        }
+    }
+
+    /**
      * (review F2) The directory scan (a workspace with no saved datasets map, or none of whose entries bound): a file
      * named by a CAVER id two of the structure's tunnels share goes to neither, with one WARN naming the file and both
      * tunnels; a file of a CAVER id one tunnel has goes to it.
@@ -465,12 +501,18 @@ public class LoadedTunnelIdentityTest {
         return (File) m.invoke(NetworkFixture.nma, s, t, dir);
     }
 
-    @SuppressWarnings("unchecked")
     private static Map<Tunnel, File> bound(Structure s, List<Tunnel> bound, File dir, boolean combined) throws Exception {
+        return bound(s, bound, Collections.<Tunnel>emptySet(), dir, combined);
+    }
+
+    /** The load's binding step; withoutData: the bound tunnels whose saved dataset holds no items. */
+    @SuppressWarnings("unchecked")
+    private static Map<Tunnel, File> bound(Structure s, List<Tunnel> bound, Set<Tunnel> withoutData, File dir,
+            boolean combined) throws Exception {
         Method m = NMAController.class.getDeclaredMethod("chartFilesOfBoundTunnels", Structure.class, List.class,
-                File.class, boolean.class);
+                Set.class, File.class, boolean.class);
         m.setAccessible(true);
-        return (Map<Tunnel, File>) m.invoke(NetworkFixture.nma, s, bound, dir, combined);
+        return (Map<Tunnel, File>) m.invoke(NetworkFixture.nma, s, bound, withoutData, dir, combined);
     }
 
     @SuppressWarnings("unchecked")

@@ -43876,6 +43876,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             if (storableNMAChart.datasets != null && !storableNMAChart.datasets.isEmpty()) {
                 List<Tunnel> boundTunnels = new ArrayList<>();
+                Set<Tunnel> withoutData = new HashSet<>();
                 for (StorableTunnel storableTunnel : storableNMAChart.datasets.keySet()) {
                     if (storableTunnel == null) {
                         continue;
@@ -43888,9 +43889,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         continue;
                     }
                     boundTunnels.add(resolved);
+                    if (!savedDatasetHoldsData(storableNMAChart.datasets.get(storableTunnel))) {
+                        withoutData.add(resolved);
+                    }
                 }
                 for (Map.Entry<Tunnel, File> bound
-                        : chartFilesOfBoundTunnels(structure, boundTunnels, computationDirectory, false).entrySet()) {
+                        : chartFilesOfBoundTunnels(structure, boundTunnels, withoutData, computationDirectory, false).entrySet()) {
                     Tunnel resolved = bound.getKey();
                     tunnelToSnmvFile.put(resolved, bound.getValue());
                     contextResolvedTunnels.add(resolved);
@@ -44146,6 +44150,28 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * Whether a saved chart dataset holds data. The save writes every cached chart of a tunnel into the chart's map, an
+     * empty one too (a computation that gave no data), and the export writes no file for an empty one: an entry without
+     * items says that its tunnel had no chart when the workspace was saved (apply 223, review R2). The items are
+     * StorableDataset's own field, which has no getter: read by reflection; if that fails, the dataset counts as holding
+     * data, as before this rule.
+     */
+    static boolean savedDatasetHoldsData(StorableDataset saved) {
+        if (saved == null) {
+            return false;
+        }
+        try {
+            java.lang.reflect.Field items = StorableDataset.class.getDeclaredField("items");
+            items.setAccessible(true);
+            Object value = items.get(saved);
+            return !(value instanceof Collection) || !((Collection<?>) value).isEmpty();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOG_NMA.debug("A saved dataset's items could not be read: " + e);
+            return true;
+        }
+    }
+
+    /**
      * The chart files of the tunnels the load bound a saved chart's datasets to (apply 220 review F1, F4):
      * <ul>
      * <li>only the structure's own tunnels: a saved chart's datasets map holds every structure's tunnels, and another
@@ -44154,15 +44180,21 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * with no file on disk gets none, with a WARN;</li>
      * <li>a file named without a tunnel set (the first set's name, and every file of a workspace saved before files
      * were named by set) only when exactly one of these tunnels takes it; otherwise none of them gets it, one WARN for
-     * each, and the user computes its chart again.</li>
+     * each, and the user computes its chart again;</li>
+     * <li>(apply 223, review R2) a tunnel in withoutData, whose saved dataset holds no items, had no chart when the
+     * workspace was saved: it takes no file named without a set, so that it keeps no other tunnel from its own file and
+     * never shows another tunnel's chart; it takes one only when the file has its own name (the first set's) and no
+     * tunnel with data reaches it, since a tunnel's other saved variant may have written it. A file named for its set
+     * is its own, as before.</li>
      * </ul>
      */
-    private Map<Tunnel, File> chartFilesOfBoundTunnels(Structure structure, List<Tunnel> bound, File computationDirectory,
-            boolean combined) {
+    private Map<Tunnel, File> chartFilesOfBoundTunnels(Structure structure, List<Tunnel> bound, Set<Tunnel> withoutData,
+            File computationDirectory, boolean combined) {
         String chart = combined ? "CNMV" : "SNMV";
         String withoutSet = structure.getName() + (combined ? "_combine-nma" : "_single-nma") + "_tunnel_";
         Map<Tunnel, File> located = new LinkedHashMap<>();
         Map<File, List<Tunnel>> takers = new HashMap<>();
+        Map<File, List<Tunnel>> ownNameWithoutData = new HashMap<>();
         for (Tunnel resolved : bound) {
             if (!isTunnelOfStructure(structure, resolved)) {
                 LOG_NMA.info("The saved " + chart + " dataset of " + tunnelAndSet(resolved) + " (CAVER id="
@@ -44178,9 +44210,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         + ") in directory " + computationDirectory.getAbsolutePath());
                 continue;
             }
+            if (file.getName().startsWith(withoutSet) && withoutData.contains(resolved)) {
+                boolean itsOwnName = tunnelFileSuffix(structure, resolved).startsWith("_tunnel_");
+                LOG_NMA.info("The saved " + chart + " dataset of " + tunnelAndSet(resolved) + " holds no data: it had no"
+                        + " chart when the workspace was saved, so the file " + file.getName() + " is "
+                        + (itsOwnName ? "given to it only if no tunnel with data takes it." : "not given to it."));
+                if (itsOwnName) {
+                    ownNameWithoutData.computeIfAbsent(file, f -> new ArrayList<>()).add(resolved);
+                }
+                continue;
+            }
             located.put(resolved, file);
             if (file.getName().startsWith(withoutSet)) {
                 takers.computeIfAbsent(file, f -> new ArrayList<>()).add(resolved);
+            }
+        }
+        for (Map.Entry<File, List<Tunnel>> e : ownNameWithoutData.entrySet()) {
+            if (!takers.containsKey(e.getKey()) && e.getValue().size() == 1) {
+                located.put(e.getValue().get(0), e.getKey());
+                takers.computeIfAbsent(e.getKey(), f -> new ArrayList<>()).add(e.getValue().get(0));
             }
         }
         Map<Tunnel, File> files = new LinkedHashMap<>();
@@ -44472,6 +44520,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             if (storableCombineNMAChart.datasets != null && !storableCombineNMAChart.datasets.isEmpty()) {
                 List<Tunnel> boundTunnels = new ArrayList<>();
+                Set<Tunnel> withoutData = new HashSet<>();
                 for (StorableTunnel storableTunnel : storableCombineNMAChart.datasets.keySet()) {
                     if (storableTunnel == null) {
                         continue;
@@ -44484,9 +44533,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         continue;
                     }
                     boundTunnels.add(resolved);
+                    if (!savedDatasetHoldsData(storableCombineNMAChart.datasets.get(storableTunnel))) {
+                        withoutData.add(resolved);
+                    }
                 }
                 for (Map.Entry<Tunnel, File> bound
-                        : chartFilesOfBoundTunnels(structure, boundTunnels, computationDirectory, true).entrySet()) {
+                        : chartFilesOfBoundTunnels(structure, boundTunnels, withoutData, computationDirectory, true).entrySet()) {
                     Tunnel resolved = bound.getKey();
                     tunnelToCnmvFile.put(resolved, bound.getValue());
                     contextResolvedTunnels.add(resolved);

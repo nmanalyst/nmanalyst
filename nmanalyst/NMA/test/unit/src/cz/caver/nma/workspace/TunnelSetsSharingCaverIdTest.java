@@ -191,6 +191,10 @@ public class TunnelSetsSharingCaverIdTest {
             for (Object i : ((cz.caver.nma.NMADataset) e.getValue()).getDataItems()) {
                 items.add((NMADataItem) i);
             }
+            if (items.isEmpty()) {
+                // (apply 223) an empty dataset is no chart: what a computation that gave no data leaves in the cache
+                continue;
+            }
             out.add(describe(e.getKey().getTunnel()) + " -> " + ChartStopTest.fingerprint(items));
         }
         Collections.sort(out);
@@ -215,6 +219,28 @@ public class TunnelSetsSharingCaverIdTest {
         nma.setModeSliderValue(ChartStopTest.MODE_RANGE);
         nma.testModeExploration(s, true);
         ChartStopTest.settle(nma.computeCompositionChart_2(result, t));
+    }
+
+    /**
+     * (apply 223) The tunnel's SNMV over the six rigid-body modes only (a mode range of 6): the computation gives no data
+     * and leaves an empty dataset in the cache, as the application does, so that the save puts the tunnel into its SNMV
+     * map with no items and writes no chart file for it. No CNMV is made for it.
+     */
+    static void computeWithoutData(Structure s, NMAResult result, Tunnel t) throws Exception {
+        nma.setActiveTunnel(t, true);
+        nma.setAmplitude2SliderValue(ChartStopTest.SNMV_AMPLITUDE);
+        nma.setModeSliderValue(6);
+        nma.testModeExploration(s, false);
+        ChartStopTest.settle(nma.computeLocalSpheresChart(result, t, false, false, false, false, false));
+        int empty = 0;
+        for (Map.Entry<TunnelChartResult, Object> e : cache(false).entrySet()) {
+            if (e.getKey().getTunnel() == t && e.getValue() != null
+                    && ((cz.caver.nma.NMADataset) e.getValue()).getDataItems().isEmpty()) {
+                empty++;
+            }
+        }
+        record("an empty SNMV dataset in the cache for " + describe(t) + ": " + empty);
+        assertTrue("the computation over the rigid-body modes leaves one empty dataset for " + describe(t), empty == 1);
     }
 
     static GateScanTable table(Structure s, Tunnel t) {
@@ -344,6 +370,8 @@ public class TunnelSetsSharingCaverIdTest {
 
         if (bothCharted) {
             compute(s, result, other);
+        } else if (otherWithoutData) {
+            computeWithoutData(s, result, other);
         }
         compute(s, result, charted);
         tunnels.addActiveTunnel(charted);
@@ -619,6 +647,53 @@ public class TunnelSetsSharingCaverIdTest {
         } finally {
             renameAfterSave = null;
             noChartExpected = false;
+        }
+    }
+
+    /** Set by the cases j, k and l: the other set's tunnel has an empty saved SNMV dataset and no chart file. */
+    static boolean otherWithoutData;
+
+    /**
+     * (apply 223, review R2) A chart on the first set's tunnel only; the later set's tunnel (CAVER id 60 too) has an
+     * empty saved dataset, its computation having given no data, and so no file of its own. After the reopen the first
+     * set's tunnel keeps its own chart and the later set's tunnel has none.
+     */
+    @Test
+    public void j_theFirstSetsTunnelKeepsItsChartBesideALaterTunnelWithoutData() throws Exception {
+        otherWithoutData = true;
+        try {
+            reopen("j", false, false, false, false);
+        } finally {
+            otherWithoutData = false;
+        }
+    }
+
+    /**
+     * (apply 223) The same with the chart on the later set's tunnel only: it keeps its own chart, and the first set's
+     * tunnel, with an empty saved dataset, has none.
+     */
+    @Test
+    public void k_theLaterSetsTunnelKeepsItsChartBesideAFirstTunnelWithoutData() throws Exception {
+        otherWithoutData = true;
+        try {
+            reopen("k", true, false, false, false);
+        } finally {
+            otherWithoutData = false;
+        }
+    }
+
+    /**
+     * (apply 223) k as a former save (its chart files named without a set): the file named without a set is the later
+     * set's tunnel's, the one tunnel whose saved dataset holds data; the first set's tunnel, whose saved dataset is
+     * empty, takes nothing although the file has its name.
+     */
+    @Test
+    public void l_aFormerSavesFileGoesToTheOneTunnelWhoseSavedDatasetHoldsData() throws Exception {
+        otherWithoutData = true;
+        try {
+            reopen("l", true, false, false, true);
+        } finally {
+            otherWithoutData = false;
         }
     }
 
