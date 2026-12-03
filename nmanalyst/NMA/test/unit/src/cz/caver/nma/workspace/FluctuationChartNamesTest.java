@@ -37,6 +37,8 @@ public class FluctuationChartNamesTest {
 
     @AfterClass
     public static void uninstall() throws Exception {
+        // the fluctuation windows this class built, closed and off the shared controllers (apply 223, A15)
+        FluctuationWindows.closeAll();
         NetworkFixture.nma.isComparativeModeFlucts = false;
         NetworkFixture.uninstall();
     }
@@ -178,7 +180,7 @@ public class FluctuationChartNamesTest {
             NetworkFixture.nma.isComparativeModeFlucts = false;
             NetworkFixture.nma.setPreviousStructure(null);
             AtomicReference<Object> window = new AtomicReference<>();
-            SwingUtilities.invokeAndWait(() -> window.set(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent()));
+            SwingUtilities.invokeAndWait(() -> window.set(FluctuationWindows.track(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent())));
             Object panel = field(window.get(), "fluctuationPanel1");
             Structure a = three.get(0);
             Structure b = three.get(1);

@@ -225,6 +225,8 @@ public class ChartStopTest {
         if (out != null) {
             out.close();
         }
+        // the fluctuation windows this class built, closed and off the shared controllers (apply 223, A15)
+        FluctuationWindows.closeAll();
         NetworkFixture.nma.setDataset(NMADataType.NMA, null);
         NetworkFixture.nma.setDataset(NMADataType.COMBINE, null);
         NetworkFixture.uninstall();
@@ -2382,7 +2384,7 @@ public class ChartStopTest {
         }
         java.util.concurrent.atomic.AtomicReference<cz.caver.nma.gui.fluctuation.FluctuationTopComponent> w
                 = new java.util.concurrent.atomic.AtomicReference<>();
-        SwingUtilities.invokeAndWait(() -> w.set(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent()));
+        SwingUtilities.invokeAndWait(() -> w.set(FluctuationWindows.track(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent())));
         flushScreen();
         return w.get();
     }
@@ -3385,7 +3387,7 @@ public class ChartStopTest {
         boolean before = aligned(pair[0]) || aligned(pair[1]);
         java.util.concurrent.atomic.AtomicReference<cz.caver.nma.gui.fluctuation.FluctuationTopComponent> window
                 = new java.util.concurrent.atomic.AtomicReference<>();
-        SwingUtilities.invokeAndWait(() -> window.set(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent()));
+        SwingUtilities.invokeAndWait(() -> window.set(FluctuationWindows.track(new cz.caver.nma.gui.fluctuation.FluctuationTopComponent())));
         try {
             flushScreen();
             javax.swing.JButton align = (javax.swing.JButton) field(window.get(), "alignStructuresJButton");
