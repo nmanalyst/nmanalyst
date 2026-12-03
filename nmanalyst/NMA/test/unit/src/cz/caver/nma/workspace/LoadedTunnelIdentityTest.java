@@ -16,7 +16,9 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -46,6 +48,9 @@ import static org.junit.Assert.assertTrue;
  * CAVER id;</li>
  * <li>T1-3: without the load's binding, the saved active tunnel is looked for only in its own structure's tunnel sets,
  * by its CAVER id and its saved name, and only when one tunnel matches.</li>
+ * <li>(apply 220's review, F1, F2 and F4) a chart file named without a tunnel set goes to a tunnel only when exactly
+ * one of the structure's tunnels can take it, in the load's binding and in the directory scan; a tunnel of another
+ * structure takes no chart file of this one.</li>
  * </ul>
  * The class removes its structures and tunnel sets at the end of each test.
  */
@@ -214,6 +219,128 @@ public class LoadedTunnelIdentityTest {
         assertSame(bound, find(s, st, context));
     }
 
+    // ---------------------------------------------------------------- apply 220's review, F1, F2 and F4
+
+    private static final String[] KINDS = {"single-nma", "combine-nma"};
+
+    /**
+     * (review F1) A chart file named without a tunnel set (the first set's name, and every file of a workspace saved
+     * before files were named by set) that two of the structure's bound tunnels could take goes to neither: the second
+     * set's tunnel, whose own file is missing, does not take the first set's file, and the first set's tunnel, which
+     * cannot be told from a former save's, does not keep it either. One WARN for each, naming it.
+     */
+    @Test
+    public void aChartFileNamedWithoutASetThatTwoTunnelsCouldTakeGoesToNeither() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "f1_two");
+        Tunnel first = tunnel(s, 60, "tun_cl_004_1");
+        Tunnel second = tunnel(s, 60, "tun_cl_025_1");
+        register(s, 1, "SET#1", first);
+        register(s, 2, "SET#2", second);
+        File dir = tmp.newFolder("f1_two");
+        for (String kind : KINDS) {
+            assertTrue(new File(dir, s.getName() + "_" + kind + "_tunnel_60.dat").createNewFile());
+        }
+        for (boolean combined : new boolean[]{false, true}) {
+            int from = RoundTrip.log.lines.size();
+            Map<Tunnel, File> files = bound(s, Arrays.asList(first, second), dir, combined);
+            assertTrue("combined " + combined + ": neither takes it: " + files, files.isEmpty());
+            List<String> warns = warningsWith(from, "named without a tunnel set");
+            assertEquals("one WARN for each: " + warns, 2, warns.size());
+            String all = String.join(" | ", warns);
+            assertTrue(all, all.contains("tun_cl_004_1 of SET#1 gets no chart") && all.contains("tun_cl_025_1 of SET#2 gets no chart"));
+        }
+    }
+
+    /**
+     * (review F1, the control) Each tunnel takes its own set's file; a former save's file, named without a set, goes to
+     * the one bound tunnel that can take it (the saved map holds only the tunnels whose charts were saved).
+     */
+    @Test
+    public void eachTunnelTakesItsOwnSetsFileAndAFormerFileGoesToItsOneTaker() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "f1_own");
+        Tunnel first = tunnel(s, 60, "tun_cl_004_1");
+        Tunnel second = tunnel(s, 60, "tun_cl_025_1");
+        register(s, 1, "SET#1", first);
+        register(s, 2, "SET#2", second);
+        File both = tmp.newFolder("f1_own");
+        File former = tmp.newFolder("f1_former");
+        for (String kind : KINDS) {
+            assertTrue(new File(both, s.getName() + "_" + kind + "_tunnel_60.dat").createNewFile());
+            assertTrue(new File(both, s.getName() + "_" + kind + "_set2_tunnel_60.dat").createNewFile());
+            assertTrue(new File(former, s.getName() + "_" + kind + "_tunnel_60.dat").createNewFile());
+        }
+        for (boolean combined : new boolean[]{false, true}) {
+            String kind = combined ? "combine-nma" : "single-nma";
+            int from = RoundTrip.log.lines.size();
+            Map<Tunnel, File> files = bound(s, Arrays.asList(first, second), both, combined);
+            assertEquals(s.getName() + "_" + kind + "_tunnel_60.dat", files.get(first).getName());
+            assertEquals(s.getName() + "_" + kind + "_set2_tunnel_60.dat", files.get(second).getName());
+            Map<Tunnel, File> one = bound(s, Arrays.asList(second), former, combined);
+            assertEquals("the former save's file goes to its one taker", s.getName() + "_" + kind + "_tunnel_60.dat",
+                    one.get(second).getName());
+            assertEquals("no WARN", new ArrayList<String>(), warningsWith(from, "named without a tunnel set"));
+        }
+    }
+
+    /**
+     * (review F2) The directory scan (a workspace with no saved datasets map, or none of whose entries bound): a file
+     * named by a CAVER id two of the structure's tunnels share goes to neither, with one WARN naming the file and both
+     * tunnels; a file of a CAVER id one tunnel has goes to it.
+     */
+    @Test
+    public void theScansFileOfACaverIdTwoTunnelsShareGoesToNeither() throws Exception {
+        Structure s = NetworkFixture.open(NetworkFixture.outp(), "f2_two");
+        Tunnel first = tunnel(s, 60, "tun_cl_004_1");
+        Tunnel second = tunnel(s, 60, "tun_cl_025_1");
+        Tunnel alone = tunnel(s, 7, "tun_cl_007_1");
+        register(s, 1, "SET#1", first);
+        register(s, 2, "SET#2", second);
+        register(s, 3, "SET#3", alone);
+        File dir = tmp.newFolder("f2_two");
+        for (boolean combined : new boolean[]{false, true}) {
+            String kind = combined ? "combine-nma" : "single-nma";
+            File shared = new File(dir, s.getName() + "_" + kind + "_tunnel_60.dat");
+            File own = new File(dir, s.getName() + "_" + kind + "_tunnel_7.dat");
+            assertTrue(shared.createNewFile() && own.createNewFile());
+            Map<Integer, File> bySuffix = new LinkedHashMap<>();
+            bySuffix.put(60, shared);
+            bySuffix.put(7, own);
+            int from = RoundTrip.log.lines.size();
+            Map<Tunnel, File> files = scanned(s, bySuffix, combined);
+            assertEquals("combined " + combined + ": only the CAVER id one tunnel has: " + files, 1, files.size());
+            assertEquals(own, files.get(alone));
+            List<String> warns = warningsWith(from, "named without a tunnel set");
+            assertEquals("one WARN: " + warns, 1, warns.size());
+            assertTrue(warns.get(0), warns.get(0).contains(shared.getName()) && warns.get(0).contains("tun_cl_004_1 of SET#1")
+                    && warns.get(0).contains("tun_cl_025_1 of SET#2") && warns.get(0).contains("none of them gets"));
+        }
+    }
+
+    /**
+     * (review F4) A saved chart's datasets map holds the datasets of every structure's tunnels: a tunnel of another
+     * structure takes no chart file of this one, even one named by its CAVER id; this structure's own tunnel keeps it.
+     */
+    @Test
+    public void aTunnelOfAnotherStructureTakesNoChartFileOfThisOne() throws Exception {
+        Structure mine = NetworkFixture.open(NetworkFixture.outp(), "f4_mine");
+        Structure other = NetworkFixture.open(NetworkFixture.outp(), "f4_other");
+        Tunnel own = tunnel(mine, 4, "tun_cl_004_1");
+        register(mine, 1, "SET#MINE", own);
+        Tunnel theirs = tunnel(other, 4, "tun_cl_004_1");
+        register(other, 2, "SET#OTHER", theirs);
+        File dir = tmp.newFolder("f4");
+        for (String kind : KINDS) {
+            assertTrue(new File(dir, mine.getName() + "_" + kind + "_tunnel_4.dat").createNewFile());
+        }
+        for (boolean combined : new boolean[]{false, true}) {
+            String kind = combined ? "combine-nma" : "single-nma";
+            Map<Tunnel, File> files = bound(mine, Arrays.asList(theirs, own), dir, combined);
+            assertNull("combined " + combined + ": the other structure's tunnel takes nothing: " + files, files.get(theirs));
+            assertEquals(mine.getName() + "_" + kind + "_tunnel_4.dat", files.get(own).getName());
+            assertEquals(1, files.size());
+        }
+    }
+
     // ---------------------------------------------------------------- the sets
 
     private static final class Sets {
@@ -317,6 +444,22 @@ public class LoadedTunnelIdentityTest {
         Method m = NMAController.class.getDeclaredMethod(method, Structure.class, Tunnel.class, File.class);
         m.setAccessible(true);
         return (File) m.invoke(NetworkFixture.nma, s, t, dir);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Tunnel, File> bound(Structure s, List<Tunnel> bound, File dir, boolean combined) throws Exception {
+        Method m = NMAController.class.getDeclaredMethod("chartFilesOfBoundTunnels", Structure.class, List.class,
+                File.class, boolean.class);
+        m.setAccessible(true);
+        return (Map<Tunnel, File>) m.invoke(NetworkFixture.nma, s, bound, dir, combined);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Tunnel, File> scanned(Structure s, Map<Integer, File> bySuffix, boolean combined) throws Exception {
+        Method m = NMAController.class.getDeclaredMethod("chartFilesByCaverId", Structure.class, Map.class, Set.class,
+                boolean.class);
+        m.setAccessible(true);
+        return (Map<Tunnel, File>) m.invoke(NetworkFixture.nma, s, bySuffix, new HashSet<Tunnel>(), combined);
     }
 
     private static Tunnel find(Structure s, StorableTunnel st, LoadContext context) throws Exception {

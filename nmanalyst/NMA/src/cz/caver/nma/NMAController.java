@@ -43870,6 +43870,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Set<Tunnel> contextResolvedTunnels = new HashSet<>();
 
             if (storableNMAChart.datasets != null && !storableNMAChart.datasets.isEmpty()) {
+                List<Tunnel> boundTunnels = new ArrayList<>();
                 for (StorableTunnel storableTunnel : storableNMAChart.datasets.keySet()) {
                     if (storableTunnel == null) {
                         continue;
@@ -43881,17 +43882,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 + ") to a loaded Tunnel — saved SNMV dataset will be skipped");
                         continue;
                     }
-                    File snmvFile = locateSnmvFileForTunnel(structure, resolved, computationDirectory);
-                    if (snmvFile == null || !snmvFile.exists()) {
-                        LOG_NMA.warn("SNMV binary file not found on disk for resolved tunnel "
-                                + resolved.getName() + " (CAVER id=" + resolved.getId()
-                                + ") in directory " + computationDirectory.getAbsolutePath());
-                        continue;
-                    }
-                    tunnelToSnmvFile.put(resolved, snmvFile);
+                    boundTunnels.add(resolved);
+                }
+                for (Map.Entry<Tunnel, File> bound
+                        : chartFilesOfBoundTunnels(structure, boundTunnels, computationDirectory, false).entrySet()) {
+                    Tunnel resolved = bound.getKey();
+                    tunnelToSnmvFile.put(resolved, bound.getValue());
                     contextResolvedTunnels.add(resolved);
                     LOG_NMA.info("Context-resolved SNMV: tunnel '" + resolved.getName()
-                            + "' (CAVER id=" + resolved.getId() + ") -> " + snmvFile.getName());
+                            + "' (CAVER id=" + resolved.getId() + ") -> " + bound.getValue().getName());
                 }
             } else {
                 LOG_NMA.info("StorableNMAChart.datasets is null or empty — falling through to "
@@ -43943,31 +43942,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + storedActiveTunnel.getName() + "': " + legacyFile.getName());
                 }
 
-                // Suffixed files: build a CAVER-id keyed tunnel index for matching
-                if (!snmvFilesBySuffix.isEmpty()) {
-                    Map<Integer, Tunnel> tunnelsByCaverId = buildTunnelsByCaverIdIndex(structure);
-                    LOG_NMA.info("Fallback indexed " + tunnelsByCaverId.size()
-                            + " tunnel(s) by CAVER 3 id for structure " + structure.getName());
-
-                    for (Map.Entry<Integer, File> entry : snmvFilesBySuffix.entrySet()) {
-                        int suffixId = entry.getKey();
-                        File snmvFile = entry.getValue();
-                        Tunnel match = tunnelsByCaverId.get(suffixId);
-                        if (match == null) {
-                            LOG_NMA.warn("Fallback: no tunnel with CAVER id " + suffixId
-                                    + " found for structure " + structure.getName()
-                                    + " — skipping orphan SNMV file " + snmvFile.getName());
-                            continue;
-                        }
-                        // Don't double-bind if the primary path already resolved this tunnel.
-                        if (contextResolvedTunnels.contains(match)) {
-                            continue;
-                        }
-                        tunnelToSnmvFile.put(match, snmvFile);
-                        LOG_NMA.info("Fallback-resolved SNMV: tunnel '" + match.getName()
-                                + "' (CAVER id=" + suffixId + ") -> " + snmvFile.getName());
-                    }
-                }
+                // Suffixed files: matched to the structure's tunnels by CAVER id
+                tunnelToSnmvFile.putAll(chartFilesByCaverId(structure, snmvFilesBySuffix, contextResolvedTunnels, false));
             }
 
             LOG_NMA.info("SNMV resolution complete for " + structure.getName()
@@ -44115,26 +44091,150 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Builds a CAVER-3-id → Tunnel index for the given structure. Used by the
-     * directory-scan fallback path to resolve filename suffixes to tunnels
-     * without going through internalId (which drifts across loads).
+     * The structure's tunnels by CAVER 3 id, every tunnel of every set of the structure under its id. Used by the
+     * directory-scan fallback path to match file names to tunnels without going through internalId (which drifts
+     * across loads); a CAVER id repeats across a structure's sets (apply 220 review F2).
      */
-    private Map<Integer, Tunnel> buildTunnelsByCaverIdIndex(Structure structure) {
-        Map<Integer, Tunnel> byCaverId = new HashMap<>();
+    private Map<Integer, List<Tunnel>> tunnelsOfStructureByCaverId(Structure structure) {
+        Map<Integer, List<Tunnel>> byCaverId = new HashMap<>();
         for (TunnelResult tr : tunnelController.getTunnelResults()) {
             if (tr.getStructure() != null && tr.getStructure().equals(structure)) {
                 for (Tunnel t : tr.getTunnels()) {
-                    Tunnel existing = byCaverId.put(t.getId(), t);
-                    if (existing != null && existing != t) {
-                        // CAVER ids should be unique per structure; warn if not.
-                        LOG_NMA.warn("Multiple tunnels share CAVER id " + t.getId()
-                                + " for structure " + structure.getName()
-                                + " — fallback resolution may be ambiguous");
+                    List<Tunnel> withId = byCaverId.computeIfAbsent(t.getId(), id -> new ArrayList<>());
+                    boolean listed = false;
+                    for (Tunnel u : withId) {
+                        listed |= u == t;
+                    }
+                    if (!listed) {
+                        withId.add(t);
                     }
                 }
             }
         }
         return byCaverId;
+    }
+
+    /** A tunnel and its set, as the load's warnings name them. */
+    private static String tunnelAndSet(Tunnel tunnel) {
+        return tunnel.getName() + " of " + (tunnel.getTunnelResult() != null ? tunnel.getTunnelResult().getName() : "no set");
+    }
+
+    private static String tunnelsAndSets(List<Tunnel> tunnels) {
+        StringBuilder text = new StringBuilder();
+        for (Tunnel t : tunnels) {
+            text.append(text.length() > 0 ? ", " : "").append(tunnelAndSet(t));
+        }
+        return text.toString();
+    }
+
+    /** Whether the tunnel is one of the structure's: in one of its sets, or its own structure's. */
+    private boolean isTunnelOfStructure(Structure structure, Tunnel tunnel) {
+        List<TunnelResult> sets = tunnelController.getTunnelResults(structure);
+        if (sets != null && tunnel.getTunnelResult() != null) {
+            for (TunnelResult set : sets) {
+                if (set == tunnel.getTunnelResult()) {
+                    return true;
+                }
+            }
+        }
+        return structure != null && tunnel.getStructure() == structure;
+    }
+
+    /**
+     * The chart files of the tunnels the load bound a saved chart's datasets to (apply 220 review F1, F4):
+     * <ul>
+     * <li>only the structure's own tunnels: a saved chart's datasets map holds every structure's tunnels, and another
+     * structure's tunnel would take this structure's file of its CAVER id;</li>
+     * <li>each tunnel's file as {@link #locateSnmvFileForTunnel} or {@link #locateCnmvFileForTunnel} finds it; a tunnel
+     * with no file on disk gets none, with a WARN;</li>
+     * <li>a file named without a tunnel set (the first set's name, and every file of a workspace saved before files
+     * were named by set) only when exactly one of these tunnels takes it; otherwise none of them gets it, one WARN for
+     * each, and the user computes its chart again.</li>
+     * </ul>
+     */
+    private Map<Tunnel, File> chartFilesOfBoundTunnels(Structure structure, List<Tunnel> bound, File computationDirectory,
+            boolean combined) {
+        String chart = combined ? "CNMV" : "SNMV";
+        String withoutSet = structure.getName() + (combined ? "_combine-nma" : "_single-nma") + "_tunnel_";
+        Map<Tunnel, File> located = new LinkedHashMap<>();
+        Map<File, List<Tunnel>> takers = new HashMap<>();
+        for (Tunnel resolved : bound) {
+            if (!isTunnelOfStructure(structure, resolved)) {
+                LOG_NMA.info("The saved " + chart + " dataset of " + tunnelAndSet(resolved) + " (CAVER id="
+                        + resolved.getId() + ") is not one of " + structure.getName()
+                        + "'s tunnels: no chart file of this structure is read for it.");
+                continue;
+            }
+            File file = combined ? locateCnmvFileForTunnel(structure, resolved, computationDirectory)
+                    : locateSnmvFileForTunnel(structure, resolved, computationDirectory);
+            if (file == null || !file.exists()) {
+                LOG_NMA.warn(chart + " binary file not found on disk for resolved tunnel "
+                        + resolved.getName() + " (CAVER id=" + resolved.getId()
+                        + ") in directory " + computationDirectory.getAbsolutePath());
+                continue;
+            }
+            located.put(resolved, file);
+            if (file.getName().startsWith(withoutSet)) {
+                takers.computeIfAbsent(file, f -> new ArrayList<>()).add(resolved);
+            }
+        }
+        Map<Tunnel, File> files = new LinkedHashMap<>();
+        for (Map.Entry<Tunnel, File> e : located.entrySet()) {
+            List<Tunnel> same = takers.get(e.getValue());
+            if (same != null && same.size() > 1) {
+                LOG_NMA.warn("The " + chart + " chart file " + e.getValue().getName() + " of " + structure.getName()
+                        + " is named without a tunnel set and " + same.size() + " of its tunnels could take it ("
+                        + tunnelsAndSets(same) + "): " + tunnelAndSet(e.getKey()) + " gets no chart from it;"
+                        + " compute its chart again.");
+                continue;
+            }
+            files.put(e.getKey(), e.getValue());
+        }
+        return files;
+    }
+
+    /**
+     * The directory scan's chart files (keyed by the CAVER id in their names, named without a tunnel set) matched to the
+     * structure's tunnels by CAVER id, only when exactly one of its tunnels has that id; otherwise none, with one WARN
+     * naming the file and the tunnels (apply 220 review F2). A tunnel the load already bound keeps its own file.
+     */
+    private Map<Tunnel, File> chartFilesByCaverId(Structure structure, Map<Integer, File> filesBySuffix,
+            Set<Tunnel> alreadyBound, boolean combined) {
+        String chart = combined ? "CNMV" : "SNMV";
+        Map<Tunnel, File> files = new LinkedHashMap<>();
+        if (filesBySuffix.isEmpty()) {
+            return files;
+        }
+        Map<Integer, List<Tunnel>> tunnelsByCaverId = tunnelsOfStructureByCaverId(structure);
+        LOG_NMA.info("Fallback indexed " + tunnelsByCaverId.size()
+                + " CAVER 3 id(s) of the tunnels of structure " + structure.getName());
+        for (Map.Entry<Integer, File> entry : filesBySuffix.entrySet()) {
+            int suffixId = entry.getKey();
+            File file = entry.getValue();
+            List<Tunnel> withId = tunnelsByCaverId.get(suffixId);
+            if (withId != null && withId.size() > 1) {
+                LOG_NMA.warn("The " + chart + " chart file " + file.getName() + " of " + structure.getName()
+                        + " is named without a tunnel set, and " + withId.size() + " of its tunnels have CAVER id "
+                        + suffixId + " (" + tunnelsAndSets(withId) + "): none of them gets a chart from it; compute"
+                        + " their charts again.");
+                continue;
+            }
+            Tunnel match = withId == null ? null : withId.get(0);
+            if (match == null) {
+                LOG_NMA.warn("Fallback: no tunnel with CAVER id " + suffixId
+                        + " found for structure " + structure.getName()
+                        + " — skipping orphan " + chart + " file " + file.getName());
+                continue;
+            }
+            // Don't double-bind if the primary path already resolved this tunnel.
+            if (alreadyBound.contains(match)) {
+                continue;
+            }
+            files.put(match, file);
+            LOG_NMA.info("Fallback-resolved " + chart + ": tunnel '" + match.getName()
+                    + "' (CAVER id=" + suffixId + ") -> " + file.getName());
+        }
+        return files;
     }
 
     /**
@@ -44366,6 +44466,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             Set<Tunnel> contextResolvedTunnels = new HashSet<>();
 
             if (storableCombineNMAChart.datasets != null && !storableCombineNMAChart.datasets.isEmpty()) {
+                List<Tunnel> boundTunnels = new ArrayList<>();
                 for (StorableTunnel storableTunnel : storableCombineNMAChart.datasets.keySet()) {
                     if (storableTunnel == null) {
                         continue;
@@ -44377,17 +44478,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 + ") to a loaded Tunnel — saved CNMV dataset will be skipped");
                         continue;
                     }
-                    File cnmvFile = locateCnmvFileForTunnel(structure, resolved, computationDirectory);
-                    if (cnmvFile == null || !cnmvFile.exists()) {
-                        LOG_NMA.warn("CNMV binary file not found on disk for resolved tunnel "
-                                + resolved.getName() + " (CAVER id=" + resolved.getId()
-                                + ") in directory " + computationDirectory.getAbsolutePath());
-                        continue;
-                    }
-                    tunnelToCnmvFile.put(resolved, cnmvFile);
+                    boundTunnels.add(resolved);
+                }
+                for (Map.Entry<Tunnel, File> bound
+                        : chartFilesOfBoundTunnels(structure, boundTunnels, computationDirectory, true).entrySet()) {
+                    Tunnel resolved = bound.getKey();
+                    tunnelToCnmvFile.put(resolved, bound.getValue());
                     contextResolvedTunnels.add(resolved);
                     LOG_NMA.info("Context-resolved CNMV: tunnel '" + resolved.getName()
-                            + "' (CAVER id=" + resolved.getId() + ") -> " + cnmvFile.getName());
+                            + "' (CAVER id=" + resolved.getId() + ") -> " + bound.getValue().getName());
                 }
             } else {
                 LOG_NMA.info("StorableCombineNMAChart.datasets is null or empty — falling through to "
@@ -44423,29 +44522,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + storedActiveTunnel.getName() + "': " + legacyFile.getName());
                 }
 
-                if (!cnmvFilesBySuffix.isEmpty()) {
-                    Map<Integer, Tunnel> tunnelsByCaverId = buildTunnelsByCaverIdIndex(structure);
-                    LOG_NMA.info("Fallback indexed " + tunnelsByCaverId.size()
-                            + " tunnel(s) by CAVER 3 id for structure " + structure.getName());
-
-                    for (Map.Entry<Integer, File> entry : cnmvFilesBySuffix.entrySet()) {
-                        int suffixId = entry.getKey();
-                        File cnmvFile = entry.getValue();
-                        Tunnel match = tunnelsByCaverId.get(suffixId);
-                        if (match == null) {
-                            LOG_NMA.warn("Fallback: no tunnel with CAVER id " + suffixId
-                                    + " found for structure " + structure.getName()
-                                    + " — skipping orphan CNMV file " + cnmvFile.getName());
-                            continue;
-                        }
-                        if (contextResolvedTunnels.contains(match)) {
-                            continue;
-                        }
-                        tunnelToCnmvFile.put(match, cnmvFile);
-                        LOG_NMA.info("Fallback-resolved CNMV: tunnel '" + match.getName()
-                                + "' (CAVER id=" + suffixId + ") -> " + cnmvFile.getName());
-                    }
-                }
+                tunnelToCnmvFile.putAll(chartFilesByCaverId(structure, cnmvFilesBySuffix, contextResolvedTunnels, true));
             }
 
             LOG_NMA.info("CNMV resolution complete for " + structure.getName()
