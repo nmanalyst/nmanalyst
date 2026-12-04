@@ -209,6 +209,9 @@ public class RemovalWalkWritersTest {
                     }
                 });
                 assertEquals(field + ": the removal ran to its end", "null", outcome.split(";")[0]);
+                // a concurrent map's walk throws nothing when a writer comes in, so the lock is seen by the wait itself
+                // (apply 227's review, R1)
+                assertTrue(field + ": the writer waited for the walk (" + outcome + ")", outcome.endsWith("waited for the walk: true"));
                 assertTrue(field + ": the other structure's lists are kept", m.containsKey(other));
             } finally {
                 m.remove(held);
