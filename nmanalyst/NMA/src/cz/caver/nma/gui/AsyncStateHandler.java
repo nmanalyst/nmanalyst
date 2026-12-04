@@ -32,6 +32,25 @@ public class AsyncStateHandler {
         stable.complete(null);
     }
 
+    /**
+     * Starts a change as {@link #signalStateChange()} does and returns that change's own future, set together with it,
+     * for {@link #signalStateStable(CompletableFuture)} (apply 230).
+     */
+    public CompletableFuture<Void> beginStateChange() {
+        synchronized (lock) {
+            signalStateChange();
+            return stateChangeFuture;
+        }
+    }
+
+    /**
+     * Ends the change {@link #beginStateChange()} returned (apply 230): its own waiters run, on this thread, even when
+     * another change began in between; that change's waiters wait for its own end.
+     */
+    public void signalStateStable(CompletableFuture<Void> change) {
+        change.complete(null);
+    }
+
     public CompletableFuture<Void> waitForState() {
         synchronized (lock) {
             return stateChangeFuture;

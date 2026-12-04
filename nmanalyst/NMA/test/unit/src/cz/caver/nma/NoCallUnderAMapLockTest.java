@@ -58,6 +58,12 @@ import org.openide.util.Lookup;
  * threads waited for each other: the test fails on its time limit. Fresh maps and a handler of the test's own stand in
  * the controller's fields for that test, so threads that cannot end hold none of the controller's own locks.
  * <p>
+ * (g) The handler keeps one current future for the whole application. With the stable state signalled after the map's
+ * lock, another change can begin between a setter's change and its stable state (apply 230's review, T2-1): each
+ * setter must then end its own change, so the waiters registered during it run and the other change's waiters wait for
+ * that change's own end. The test runs the other change in between on the same thread, from the setter's second request
+ * for the state handler (the one for its stable state), through a hook of the class's controller.
+ * <p>
  * The class builds its own controller, as EmptiedListOption2Test does, with a render manager that draws nothing
  * ({@link NoRenderManager}); each test takes off the listeners, datasets and structures it put in.
  */
@@ -76,9 +82,23 @@ public class NoCallUnderAMapLockTest {
                 DynamicsController.class, TunnelController.class, WorkspaceControllerImpl.class);
         Lookup.getDefault().lookup(Configuration.class).setParameter(Configuration.PARAM_CAVER_HOME_DIR,
                 Files.createTempDirectory("nma-no-call-under-a-map-lock").toString());
-        controller = new NMAController();
+        controller = new NMAController() {
+            @Override
+            public AsyncStateHandler getAsyncStateHandler() {
+                // test g's hook: runs once, at the armed thread's second request (a setter's stable state)
+                Runnable hook = onSecondHandlerRequest;
+                if (hook != null && ++handlerRequests.get()[0] == 2) {
+                    onSecondHandlerRequest = null;
+                    hook.run();
+                }
+                return super.getAsyncStateHandler();
+            }
+        };
         NoRenderManager.installOn(controller);
     }
+
+    private static volatile Runnable onSecondHandlerRequest;
+    private static final ThreadLocal<int[]> handlerRequests = ThreadLocal.withInitial(() -> new int[1]);
 
     @After
     public void forgetTheStructures() throws ReflectiveOperationException {
@@ -349,5 +369,51 @@ public class NoCallUnderAMapLockTest {
                 + TIME_LIMIT_MS + " ms)", ended);
         assertEquals("the callback set the chain list", Arrays.asList("A", "B"), list.get(s));
         assertEquals("the indices were set", new HashSet<>(Arrays.asList(0)), indices.get(s));
+    }
+
+    /**
+     * Runs the first setter; between its change and its stable state (at its second request for the state handler) a
+     * waiter registers on the current future, as a window does, and the second setter runs whole. Answers how many
+     * times the waiter ran.
+     */
+    private static int waitersOfTheFirstChangeReleased(Runnable first, Runnable between) {
+        int[] ran = {0};
+        handlerRequests.get()[0] = 0;
+        onSecondHandlerRequest = () -> {
+            controller.getAsyncStateHandler().waitForState().thenRun(() -> ran[0]++);
+            between.run();
+        };
+        try {
+            first.run();
+        } finally {
+            onSecondHandlerRequest = null;
+        }
+        return ran[0];
+    }
+
+    private static Set<Integer> indices(Integer... values) {
+        return new HashSet<>(Arrays.asList(values));
+    }
+
+    @Test
+    public void g_aChangeBetweenAnotherChangeAndItsStableStateLeavesNoWaiterBehind() throws Exception {
+        Structure s1 = structure();
+        Structure s2 = structure();
+        Structure s3 = structure();
+        Structure s4 = structure();
+
+        assertEquals("waiters of a mode-list change that another came between, released", 1,
+                waitersOfTheFirstChangeReleased(
+                        () -> controller.setTestListSelIndexMapByStruct(s1, indices(1)),
+                        () -> controller.setTestListSelIndexMapByStruct(s2, indices(2))));
+        assertEquals("waiters of a mode-list removal that another change came between, released", 1,
+                waitersOfTheFirstChangeReleased(
+                        () -> controller.removeStructInTestListSelIndexMapByStruct(s1),
+                        () -> controller.setTestListSelIndexMapByStruct(s2, indices(3))));
+        assertEquals("waiters of a chain-component change that another came between, released", 1,
+                waitersOfTheFirstChangeReleased(
+                        () -> controller.setActiveSelectedChainCompSelListIndicesByStruct(s3, indices(0), true),
+                        () -> controller.setActiveSelectedChainCompSelListIndicesByStruct(s4, indices(1), true)));
+        assertTrue("the hook ran each time", onSecondHandlerRequest == null);
     }
 }

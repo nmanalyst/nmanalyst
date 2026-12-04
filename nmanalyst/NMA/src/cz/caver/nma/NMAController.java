@@ -31630,7 +31630,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setActiveSelectedChainCompSelListIndicesByStruct(Structure structure, Set<Integer> selectedChainCompSelListIndicies, Boolean isGUIStateUpdated) {
-        boolean stateChanging = false;
+        CompletableFuture<Void> change = null;
         synchronized (this.activeSelectedChainCompSelListIndicesByStruct) {
             Set<Integer> currentIndices = this.activeSelectedChainCompSelListIndicesByStruct.get(structure);
             boolean shouldPut = currentIndices == null
@@ -31641,8 +31641,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 // The GUIState is about to change
                 if (isGUIStateUpdated) {
-                    getAsyncStateHandler().signalStateChange();
-                    stateChanging = true;
+                    change = getAsyncStateHandler().beginStateChange();
 
                     GUIState guiStateStruct = getGuiStateByStruct(structure); // The state is about to get updated
                     if (guiStateStruct != null) {
@@ -31653,9 +31652,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
         // After the lock (apply 230): the stable state runs the waiters' callbacks, which take other map locks (the
-        // chain list's among them) and do Swing work.
-        if (stateChanging) {
-            getAsyncStateHandler().signalStateStable(); // The state is stable
+        // chain list's among them) and do Swing work. This change's own end, whatever change began meanwhile.
+        if (change != null) {
+            getAsyncStateHandler().signalStateStable(change); // The state is stable
         }
     }
 
@@ -31944,9 +31943,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void removeStructInTestListSelIndexMapByStruct(Structure struct) {
+        CompletableFuture<Void> change;
         synchronized (testListSelIndexMapByStruct) {
 
-            getAsyncStateHandler().signalStateChange();
+            change = getAsyncStateHandler().beginStateChange();
 
             testListSelIndexMapByStruct.remove(struct);
 
@@ -31957,17 +31957,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
         // After the lock (apply 230): the stable state runs the waiters' callbacks, which take map locks
-        getAsyncStateHandler().signalStateStable();
+        getAsyncStateHandler().signalStateStable(change);
     }
 
     public void setTestListSelIndexMapByStruct(Structure struct, Set<Integer> testListSelIndexSet) {
-        boolean shouldPut;
+        CompletableFuture<Void> change = null;
         synchronized (testListSelIndexMapByStruct) {
             Set<Integer> currentIndices = testListSelIndexMapByStruct.get(struct);
-            shouldPut = currentIndices == null || !currentIndices.equals(testListSelIndexSet);
+            boolean shouldPut = currentIndices == null || !currentIndices.equals(testListSelIndexSet);
 
             if (shouldPut) {
-                getAsyncStateHandler().signalStateChange();
+                change = getAsyncStateHandler().beginStateChange();
                 testListSelIndexMapByStruct.put(struct, testListSelIndexSet);
 
                 // Update GUI state
@@ -31979,8 +31979,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
         // After the lock (apply 230): the stable state runs the waiters' callbacks, which take map locks
-        if (shouldPut) {
-            getAsyncStateHandler().signalStateStable();
+        if (change != null) {
+            getAsyncStateHandler().signalStateStable(change);
         }
     }
 
