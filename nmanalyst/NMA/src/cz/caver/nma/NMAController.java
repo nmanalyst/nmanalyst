@@ -32781,7 +32781,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final RemovedStructures removedStructures = new RemovedStructures();
 
     /** Held by a removal's walk of the per-structure maps and by the correlation cleanup a stopped computation runs on its worker. */
-    private final Object structureMapsLock = new Object();
+    // static like the two maps of mode lists it guards: one lock for every controller (tests build several)
+    private static final Object structureMapsLock = new Object();
 
     /** Whether this structure has been removed; safe to call from any thread. */
     boolean isStructureRemoved(Structure structure) {

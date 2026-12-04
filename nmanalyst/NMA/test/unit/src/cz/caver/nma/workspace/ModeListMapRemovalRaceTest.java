@@ -3,6 +3,8 @@ package cz.caver.nma.workspace;
 import com.caversoft.structure.Structure;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMA;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -51,7 +53,33 @@ public class ModeListMapRemovalRaceTest {
 
     @Test
     public void aWriterDuringTheRemovalsWalkWaitsForTheWalksEnd() throws Exception {
-        walkAndWrite(false);
+        walkAndWrite(false, nma);
+    }
+
+    /**
+     * (apply 225, card R227; apply 223's review, R9) The maps are static, held by the class, and the lock was one per
+     * controller. The application builds one controller (the platform's lookup keeps one instance of a class), but
+     * some thirty test classes build their own beside the lookup's: a writer through a second controller took another
+     * lock than the removal's walk through the first, and the walk threw. With one lock for the class, the second
+     * controller's writer waits for the walk's end. The second controller is made without its constructor, which would
+     * register it with every controller of the session and empty the static maps; while the lock is a field of each
+     * controller, the test gives it its own, as the constructor's field initializer does.
+     */
+    @Test
+    public void aSecondControllersWriterDuringTheRemovalsWalkWaitsForTheWalksEnd() throws Exception {
+        walkAndWrite(false, secondController());
+    }
+
+    private static NMAController secondController() throws Exception {
+        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        theUnsafe.setAccessible(true);
+        NMAController other = (NMAController) ((sun.misc.Unsafe) theUnsafe.get(null)).allocateInstance(NMAController.class);
+        Field lock = NMAController.class.getDeclaredField("structureMapsLock");
+        if (!Modifier.isStatic(lock.getModifiers())) {
+            lock.setAccessible(true);
+            lock.set(other, new Object());
+        }
+        return other;
     }
 
     /**
@@ -60,14 +88,14 @@ public class ModeListMapRemovalRaceTest {
      */
     @Test
     public void aCombinationListWriterDuringTheRemovalsWalkWaitsForTheWalksEnd() throws Exception {
-        walkAndWrite(true);
+        walkAndWrite(true, nma);
     }
 
-    private static void put(Structure s, boolean combinations) {
+    private static void put(NMAController through, Structure s, boolean combinations) {
         if (combinations) {
-            nma.setNMACombinationListByStruct(s, new ArrayList<cz.caver.nma.model.NMACombination>());
+            through.setNMACombinationListByStruct(s, new ArrayList<cz.caver.nma.model.NMACombination>());
         } else {
-            nma.setNmaListByStruct(s, new ArrayList<NMA>());
+            through.setNmaListByStruct(s, new ArrayList<NMA>());
         }
     }
 
@@ -75,16 +103,18 @@ public class ModeListMapRemovalRaceTest {
         return combinations ? NMAController.getNMACombinationListByStruct(s) : NMAController.getNmaListByStruct(s);
     }
 
-    private static void walkAndWrite(boolean combinations) throws Exception {
-        Structure removed = structure(combinations ? 912_201 : 912_001);
-        Structure written = structure(combinations ? 912_202 : 912_002);
+    /** The removal walks through the lookup's controller; the writer writes through {@code writerSide}. */
+    private static void walkAndWrite(boolean combinations, NMAController writerSide) throws Exception {
+        int base = writerSide != nma ? 912_400 : combinations ? 912_200 : 912_000;
+        Structure removed = structure(base + 1);
+        Structure written = structure(base + 2);
         CountDownLatch walking = new CountDownLatch(1);
         CountDownLatch writerDone = new CountDownLatch(1);
         AtomicBoolean hooked = new AtomicBoolean();
         AtomicBoolean writerDoneDuringTheWalk = new AtomicBoolean();
         List<Structure> keys = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            final int id = (combinations ? 912_300 : 912_100) + i;
+            final int id = base + 100 + i;
             keys.add(new Structure() {
                 {
                     setId(id);
@@ -114,7 +144,7 @@ public class ModeListMapRemovalRaceTest {
         Thread writer = new Thread(() -> {
             try {
                 if (walking.await(30, TimeUnit.SECONDS)) {
-                    put(written, combinations);
+                    put(writerSide, written, combinations);
                 }
             } catch (Throwable t) {
                 writerFailed.set(t);
@@ -123,9 +153,9 @@ public class ModeListMapRemovalRaceTest {
             }
         }, "mode-list-writer");
         try {
-            put(removed, combinations);
+            put(nma, removed, combinations);
             for (Structure k : keys) {
-                put(k, combinations);
+                put(nma, k, combinations);
             }
             writer.start();
             nma.removeFromModeDataMapsByStruct(removed);
