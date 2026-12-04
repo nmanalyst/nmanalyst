@@ -676,8 +676,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
     private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
-    final private Map<Structure, List<Chain>> activeChainListByStruct = new HashMap<>();
-    final private Map<Structure, List<Chain>> activeChainFluctuationsListByStruct = new HashMap<>();
+    // concurrent: a one-structure read, taken without a lock, never misses a list while another structure's is put
+    final private Map<Structure, List<Chain>> activeChainListByStruct = new ConcurrentHashMap<>();
+    final private Map<Structure, List<Chain>> activeChainFluctuationsListByStruct = new ConcurrentHashMap<>();
     final private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
     final private Map<Structure, Set<Integer>> activeSelectedChainCompSelListIndicesByStruct = new HashMap<>();
 
@@ -31553,11 +31554,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public List<Chain> getActiveChainListByStruct(Structure struct) {
-        return activeChainListByStruct.get(struct);
+        return struct == null ? null : activeChainListByStruct.get(struct); // a concurrent map takes no null key
     }
 
     public List<Chain> getActiveChainFluctuationsListByStruct(Structure struct) {
-        return activeChainFluctuationsListByStruct.get(struct);
+        return struct == null ? null : activeChainFluctuationsListByStruct.get(struct); // a concurrent map takes no null key
     }
 
     public void setActiveChainListByStruct(Structure struct, List<Chain> activeChainList) {
@@ -33693,7 +33694,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             tempComputedForChainListByStruct.remove(structure);
         }
 
-        if (activeChainFluctuationsListByStruct != null) {
+        if (activeChainFluctuationsListByStruct != null && structure != null) { // a concurrent map takes no null key
             activeChainFluctuationsListByStruct.remove(structure);
         }
 
