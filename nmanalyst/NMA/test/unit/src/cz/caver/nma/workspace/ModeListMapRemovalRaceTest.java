@@ -3,6 +3,8 @@ package cz.caver.nma.workspace;
 import com.caversoft.structure.Structure;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMA;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -26,8 +28,9 @@ import static org.junit.Assert.assertTrue;
  * writes it. Both ran outside the controller's lock of the per-structure maps, and the walk threw a
  * ConcurrentModificationException (StopWorkTest#s3SweepModeLoadStructureRemoved in apply 222's gate). The test forces
  * that interleaving: the map holds keys whose equals, called by the walk, lets a writer thread put a new structure's mode
- * list and waits for it, at most two seconds, before the walk goes on. With the walk and the writers under the lock, the
- * writer waits for the walk's end: no exception, the removed structure's list is gone and the new one's is there. The
+ * list and waits, at most two seconds, until the writer has written or stands at the map lock, before the walk goes on.
+ * With the walk and the writers under the lock, the writer waits at the lock for the walk's end: no exception, the
+ * removed structure's list is gone and the new one's is there; a writer that never met the walk fails the test. The
  * class removes what it put.
  */
 public class ModeListMapRemovalRaceTest {
@@ -103,15 +106,35 @@ public class ModeListMapRemovalRaceTest {
         return combinations ? NMAController.getNMACombinationListByStruct(s) : NMAController.getNmaListByStruct(s);
     }
 
+    /** The lock a writer through {@code through} takes: the class's, or, while it is a field of each controller, its own. */
+    private static Object mapLock(NMAController through) throws Exception {
+        Field f = NMAController.class.getDeclaredField("structureMapsLock");
+        f.setAccessible(true);
+        return f.get(Modifier.isStatic(f.getModifiers()) ? null : through);
+    }
+
+    /** Whether the thread is blocked entering a synchronized block on that very object. */
+    private static boolean waitsAt(Thread t, Object lock) {
+        if (t == null) {
+            return false;
+        }
+        ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(t.getId());
+        return info != null && info.getThreadState() == Thread.State.BLOCKED && info.getLockInfo() != null
+                && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(lock);
+    }
+
     /** The removal walks through the lookup's controller; the writer writes through {@code writerSide}. */
     private static void walkAndWrite(boolean combinations, NMAController writerSide) throws Exception {
         int base = writerSide != nma ? 912_400 : combinations ? 912_200 : 912_000;
         Structure removed = structure(base + 1);
         Structure written = structure(base + 2);
+        Object lock = mapLock(writerSide);
         CountDownLatch walking = new CountDownLatch(1);
         CountDownLatch writerDone = new CountDownLatch(1);
         AtomicBoolean hooked = new AtomicBoolean();
         AtomicBoolean writerDoneDuringTheWalk = new AtomicBoolean();
+        AtomicBoolean writerAtTheLockDuringTheWalk = new AtomicBoolean();
+        AtomicReference<Thread> writerThread = new AtomicReference<>();
         List<Structure> keys = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
             final int id = base + 100 + i;
@@ -126,7 +149,15 @@ public class ModeListMapRemovalRaceTest {
                     if (other == removed && hooked.compareAndSet(false, true)) {
                         walking.countDown();
                         try {
-                            writerDoneDuringTheWalk.set(writerDone.await(2, TimeUnit.SECONDS));
+                            // until the writer has written or stands at the map lock, at most 2 s (apply 225's review,
+                            // R2): a writer scheduled late is then one that never met the walk, not one that waited
+                            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                            while (writerDone.getCount() > 0 && !waitsAt(writerThread.get(), lock)
+                                    && System.nanoTime() < end) {
+                                Thread.sleep(5);
+                            }
+                            writerAtTheLockDuringTheWalk.set(waitsAt(writerThread.get(), lock));
+                            writerDoneDuringTheWalk.set(writerDone.getCount() == 0);
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
@@ -152,6 +183,7 @@ public class ModeListMapRemovalRaceTest {
                 writerDone.countDown();
             }
         }, "mode-list-writer");
+        writerThread.set(writer);
         try {
             put(nma, removed, combinations);
             for (Structure k : keys) {
@@ -164,6 +196,7 @@ public class ModeListMapRemovalRaceTest {
             assertNull("the writer failed: " + writerFailed.get(), writerFailed.get());
             assertEquals("the writer is done", 0, writerDone.getCount());
             assertFalse("the writer wrote during the removal's walk", writerDoneDuringTheWalk.get());
+            assertTrue("the writer waited at the map lock during the removal's walk", writerAtTheLockDuringTheWalk.get());
             assertNull("the removed structure's list is gone", got(removed, combinations));
             assertNotNull("the list written during the removal is there", got(written, combinations));
         } finally {
