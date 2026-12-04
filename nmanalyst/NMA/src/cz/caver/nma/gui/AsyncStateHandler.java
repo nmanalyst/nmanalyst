@@ -23,9 +23,13 @@ public class AsyncStateHandler {
     }
 
     public void signalStateStable() {
+        CompletableFuture<Void> stable;
         synchronized (lock) {
-            stateChangeFuture.complete(null);
+            stable = stateChangeFuture;
         }
+        // Completed after the lock (apply 230): completing runs the waiters' callbacks on this thread, and they take the
+        // controller's map locks and do Swing work, which must not run while this lock is held.
+        stable.complete(null);
     }
 
     public CompletableFuture<Void> waitForState() {

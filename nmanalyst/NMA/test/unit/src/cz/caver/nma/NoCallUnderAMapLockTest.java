@@ -6,6 +6,7 @@ import com.caversoft.structure.Structure;
 import com.caversoft.structure.controller.StructureController;
 import com.caversoft.structure.dynamics.DynamicsController;
 import com.caversoft.tunnel.controller.TunnelController;
+import cz.caver.nma.gui.AsyncStateHandler;
 import cz.caver.nma.gui.GUIState;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
@@ -35,6 +36,10 @@ import org.openide.util.Lookup;
  * <p>
  * (a) Removing the active combination: the combination event reaches its listeners, and the NMA chart is repainted,
  * after activeCombinationStructMap's lock is released (the clearing of the CNMV column selection runs there too).
+ * <p>
+ * (e) The state handler the selection setters signal: completing its future runs, on the completing thread, every
+ * callback a window registered with waitForState().thenRun (Swing work, the controller's setters and their map locks);
+ * they run after the handler's own lock is released, so that lock is only ever held for a field write.
  * <p>
  * The class builds its own controller, as EmptiedListOption2Test does, with a render manager that draws nothing
  * ({@link NoRenderManager}); each test takes off the listeners, datasets and structures it put in.
@@ -172,5 +177,23 @@ public class NoCallUnderAMapLockTest {
         assertTrue("the removal repainted the NMA chart", repaints.calls > 0);
         assertEquals("events sent under the active combination map's lock", 0, events.underTheLock);
         assertEquals("NMA chart repaints asked under the active combination map's lock", 0, repaints.underTheLock);
+    }
+
+    private static Object lockOf(AsyncStateHandler handler) throws ReflectiveOperationException {
+        Field lock = AsyncStateHandler.class.getDeclaredField("lock");
+        lock.setAccessible(true);
+        return lock.get(handler);
+    }
+
+    @Test
+    public void e_theStateHandlerRunsAWaitersCallbackWithoutItsOwnLock() throws Exception {
+        AsyncStateHandler handler = new AsyncStateHandler();
+        Heard callbacks = new Heard(lockOf(handler));
+        handler.signalStateChange();
+        handler.waitForState().thenRun(callbacks::heard); // a window waiting while the state changes
+        handler.signalStateStable();
+
+        assertEquals("the waiter's callback ran once", 1, callbacks.calls);
+        assertEquals("callbacks run under the state handler's own lock", 0, callbacks.underTheLock);
     }
 }
