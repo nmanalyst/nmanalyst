@@ -104,15 +104,19 @@ public class ModeMapReadWhileGrowingTest {
                         }
                     }
                 }, "mode-map-reader");
+                reader.setDaemon(true);
                 reader.start();
-                assertTrue("the reader started", reading.await(10, TimeUnit.SECONDS));
-                putting.set(true);
-                for (Structure s : others) {
-                    put(s, combinations);
+                try {
+                    assertTrue("the reader started", reading.await(10, TimeUnit.SECONDS));
+                    putting.set(true);
+                    for (Structure s : others) {
+                        put(s, combinations);
+                    }
+                    putting.set(false);
+                } finally {
+                    done.set(true); // a round that fails stops its reader too (apply 226's review, R5)
+                    reader.join(10_000);
                 }
-                putting.set(false);
-                done.set(true);
-                reader.join(10_000);
                 assertTrue("the reader ended", !reader.isAlive());
             }
         } finally {
