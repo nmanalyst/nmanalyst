@@ -571,4 +571,68 @@ public class KeptMatrixPictureTest {
         same("g3 no render after the first", 1, renders("kmp_g"));
         close(s);
     }
+
+    /**
+     * h (apply 226, card R233): two render requests back to back, the second while the first render's task has ended
+     * but its end has not yet reached the screen's thread, its state still RENDERING. The request's own check let the
+     * second one through, started its task and only then was refused by the state; that task overwrote the first
+     * render's progress, and the first render ended cancelled, its matrix not kept (apply 225, case b3). Both requests
+     * are sent from one task of the screen's thread, which holds the first render's end back until both are sent. The
+     * first render must end COMPLETED, with its matrix kept, and no second render may begin.
+     */
+    @Test
+    public void h_aSecondRequestAsTheFirstRenderEndsLeavesTheFirstMatrixDrawn() throws Exception {
+        Structure s = open(NetworkFixture.t3r(), "kmp_h", "A");
+        NetworkFixture.modes(s);
+        press(s);
+        settled(s); // the press's own render ended: nothing of it still works
+        forgetPlotStates(); // a fresh state: the requests below render (a request does not read the disk)
+        CorrelationDataset dataset = present(s);
+        assertNotNull("the present dataset", dataset);
+        CorrelationRenderingManager manager = plot().getRenderingManager();
+        StructureRenderingState state = manager.getState(s);
+        state.setComputedChains(NetworkFixture.nma.getComputedChainsForStructure(s));
+        int linesBefore = LINES.size(), rendersBefore = renders("kmp_h");
+        AtomicReference<String> between = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            NetworkFixture.nma.requestCorrelationRender(s, dataset, manager);
+            long end = System.currentTimeMillis() + 120_000L;
+            while (state.isRendering() && System.currentTimeMillis() < end) {
+                pause(5);
+            }
+            between.set(state.getStatus() + " " + state.getCompletionPercentage() + " %");
+            NetworkFixture.nma.requestCorrelationRender(s, dataset, manager);
+            long until = System.currentTimeMillis() + 2_000L;
+            while (state.getCompletionPercentage() == 100 && System.currentTimeMillis() < until) {
+                pause(5); // a second task, if one was started, sets its first progress here
+            }
+        });
+        drain();
+        waitQuiet(s);
+        String firstEnd = null;
+        synchronized (LINES) {
+            for (String l : LINES.subList(linesBefore, LINES.size())) {
+                if (l.startsWith("State for kmp_h transitioned to ") && !l.contains("RENDERING")) {
+                    firstEnd = l;
+                    break;
+                }
+            }
+        }
+        System.out.println("KEPT|h|between the requests " + between.get() + "|first end " + firstEnd + "|renders "
+                + (renders("kmp_h") - rendersBefore));
+        assertEquals("between the requests, the first render's task had ended and its state was still RENDERING",
+                "RENDERING 100 %", between.get());
+        assertEquals("the first render's end", "State for kmp_h transitioned to COMPLETED.", firstEnd);
+        assertTrue("the first render's matrix is kept", state.hasCompletedBuffer());
+        assertEquals("renders begun by the two requests", 1, renders("kmp_h") - rendersBefore);
+        close(s);
+    }
+
+    private static void pause(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 }

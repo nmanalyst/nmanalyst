@@ -4190,6 +4190,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
+        boolean reserved = false, launched = false;
         state.getLock().lock();
         try {
             if (state.isRendering()) {
@@ -4209,6 +4210,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }));
                 return;
             }
+            // the state refuses a second render by its own rule (RENDERING until the last render's end reaches the
+            // screen's thread, its task ended or not) before anything is started, in one step under its lock (apply 226)
+            if (!state.beginRendering(null)) {
+                LOG_NMA.info("Render request for " + structure.getName() + " ignored; the last render has not ended yet.");
+                return;
+            }
+            reserved = true;
 
             // CRITICAL: Set chains before any rendering/caching operations
             List<String> chains = getComputedChainsForStructure(structure);
@@ -4239,15 +4247,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             state.setCancelHook(() -> drawHandle.cancel("its drawing was cancelled"));
             Promise<Void> renderTask = renderCorrelationChart(context, renderingManager, drawWork, chains);
 
-            // 3. Atomically transition the state to RENDERING and register the task
-            if (state.beginRendering(renderTask)) {
-                LOG_NMA.info("Successfully launched new rendering task for: " + structure.getName()
-                        + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
-                renderingManager.getProgressManager().createProgressHandle(structure, () -> state.cancelRendering());
-            } else {
-                LOG_NMA.warn("Render task for " + structure.getName() + " was created but not launched due to a state conflict.");
-            }
+            // 3. The task handed to the state, which began rendering above
+            state.setRenderingTask(renderTask);
+            launched = true;
+            LOG_NMA.info("Successfully launched new rendering task for: " + structure.getName()
+                    + " with chains: " + ChainKeyHelper.getSortedChainKey(chains));
+            renderingManager.getProgressManager().createProgressHandle(structure, () -> state.cancelRendering());
         } finally {
+            if (reserved && !launched) {
+                state.endRendering(false); // nothing was started: the state is free for a later request
+            }
             state.getLock().unlock();
         }
     }
