@@ -593,8 +593,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * PRIVATE STATIC STRUCTURE MAPS Variables
      */
-    private static HashMap<Structure, List<NMA>> nmasMapByStruct;
-    private static HashMap<Structure, List<NMACombination>> nmaCombinationsMapByStruct;
+    // concurrent: a one-structure read, taken without the lock, never misses a list while another structure's is put
+    private static ConcurrentHashMap<Structure, List<NMA>> nmasMapByStruct;
+    private static ConcurrentHashMap<Structure, List<NMACombination>> nmaCombinationsMapByStruct;
 
     /**
      * PRIVATE STRUCTURE MAPS Variables
@@ -2007,8 +2008,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         structureController = Lookup.getDefault().lookup(StructureController.class);
         dynamicsController = Lookup.getDefault().lookup(DynamicsController.class);
         nmaResultIdCounter = MIN_NMA_RESULT_ID;
-        nmasMapByStruct = new HashMap<>();
-        nmaCombinationsMapByStruct = new HashMap<>();
+        nmasMapByStruct = new ConcurrentHashMap<>();
+        nmaCombinationsMapByStruct = new ConcurrentHashMap<>();
         selectionController = Lookup.getDefault().lookup(SelectionController.class);
         tunnelController = Lookup.getDefault().lookup(TunnelController.class);
         tunnelColorController = Lookup.getDefault().lookup(TunnelColorController.class);
@@ -30829,7 +30830,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public static List<NMA> getNmaListByStruct(Structure struct) {
-        return nmasMapByStruct.get(struct);
+        return struct == null ? null : nmasMapByStruct.get(struct); // a concurrent map takes no null key
     }
 
     public NMA getNMAbyNameByStruct(Structure struct, String name) {
@@ -30844,7 +30845,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public static List<NMACombination> getNMACombinationListByStruct(Structure struct) {
-        return nmaCombinationsMapByStruct.get(struct);
+        return struct == null ? null : nmaCombinationsMapByStruct.get(struct); // a concurrent map takes no null key
     }
 
     public void setNMACombinationListByStruct(Structure struct, List<NMACombination> nmaList) {
