@@ -628,6 +628,67 @@ public class KeptMatrixPictureTest {
         close(s);
     }
 
+    /**
+     * i (apply 226's review, R2): a request whose task cannot be started (here the controller's pool refuses it) frees
+     * the rendering state and ends the drawing work it registered, so that the next request renders. The work stayed
+     * registered and never ended, and every later request waited for that drawing's end: the structure never rendered
+     * again.
+     */
+    @Test
+    public void i_aRequestWhoseTaskCannotStartLeavesTheNextOneToRender() throws Exception {
+        Structure s = open(NetworkFixture.t3r(), "kmp_i", "A");
+        NetworkFixture.modes(s);
+        press(s);
+        settled(s);
+        forgetPlotStates();
+        CorrelationDataset dataset = present(s);
+        assertNotNull("the present dataset", dataset);
+        CorrelationRenderingManager manager = plot().getRenderingManager();
+        StructureRenderingState state = manager.getState(s);
+        state.setComputedChains(NetworkFixture.nma.getComputedChainsForStructure(s));
+        Field pool = null;
+        for (Class<?> c = NMAController.class; c != null && pool == null; c = c.getSuperclass()) {
+            try {
+                pool = c.getDeclaredField("executorService");
+            } catch (NoSuchFieldException e) {
+                // the field is the core controller's
+            }
+        }
+        assertNotNull("the controller's pool", pool);
+        pool.setAccessible(true);
+        Object own = pool.get(NetworkFixture.nma);
+        java.util.concurrent.ExecutorService refusing = java.util.concurrent.Executors.newSingleThreadExecutor();
+        refusing.shutdown();
+        AtomicReference<Throwable> first = new AtomicReference<>();
+        try {
+            pool.set(NetworkFixture.nma, refusing);
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    NetworkFixture.nma.requestCorrelationRender(s, dataset, manager);
+                } catch (RuntimeException e) {
+                    first.set(e);
+                }
+            });
+        } finally {
+            pool.set(NetworkFixture.nma, own);
+        }
+        int rendersBefore = renders("kmp_i");
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.requestCorrelationRender(s, dataset, manager));
+        long end = System.currentTimeMillis() + 30_000L;
+        while (state.getStatus() != StructureRenderingState.RenderingStatus.COMPLETED && System.currentTimeMillis() < end) {
+            Thread.sleep(100);
+        }
+        drain();
+        System.out.println("KEPT|i|first request " + first.get() + "|then " + state.getStatus() + "|renders "
+                + (renders("kmp_i") - rendersBefore));
+        assertTrue("the first request's task could not start: " + first.get(),
+                first.get() instanceof java.util.concurrent.RejectedExecutionException);
+        assertEquals("renders begun by the next request", 1, renders("kmp_i") - rendersBefore);
+        assertEquals("the next request's render", StructureRenderingState.RenderingStatus.COMPLETED, state.getStatus());
+        assertTrue("its matrix is kept", state.hasCompletedBuffer());
+        close(s);
+    }
+
     private static void pause(long ms) {
         try {
             Thread.sleep(ms);

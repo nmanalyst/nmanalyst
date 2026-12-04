@@ -4191,6 +4191,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         boolean reserved = false, launched = false;
+        RunningWork registered = null;
         state.getLock().lock();
         try {
             if (state.isRendering()) {
@@ -4244,6 +4245,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final ComputationHandle drawHandle = computationRegistry.startComputation("Rendering", structure).stopOnEveryTrigger();
             final RunningWork drawWork = new RunningWork(drawHandle);
             renderWorkByStruct.put(structure, drawWork);
+            registered = drawWork;
             state.setCancelHook(() -> drawHandle.cancel("its drawing was cancelled"));
             Promise<Void> renderTask = renderCorrelationChart(context, renderingManager, drawWork, chains);
 
@@ -4255,7 +4257,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             renderingManager.getProgressManager().createProgressHandle(structure, () -> state.cancelRendering());
         } finally {
             if (reserved && !launched) {
-                state.endRendering(false); // nothing was started: the state is free for a later request
+                if (registered != null) {
+                    endWork(renderWorkByStruct, structure, registered); // its task never started: no request waits for it
+                }
+                state.endRendering(false); // no task was launched: the state is free for a later request
             }
             state.getLock().unlock();
         }
