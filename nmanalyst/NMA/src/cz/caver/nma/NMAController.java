@@ -27754,19 +27754,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Remove the active combination
                 activeCombinationStructMap.remove(struct);
                 removed = true;
+            }
+        }
+        // After the lock (apply 230): the clearing, the event and the repaint reach the windows, the charts and the
+        // renderer, which must not run while this map's lock is held.
+        if (removed) {
+            // Fire event if required
+            if (isActiveNmaCombinationChangedFired) {
+                // Added overlay possibility on tunnelColoringStrategy
+                clearActiveCnmvPhaseSelection(struct);  // This also calls invalidateComboOverlay() internally
 
-                // Fire event if required
-                if (isActiveNmaCombinationChangedFired) {
-                    // Added overlay possibility on tunnelColoringStrategy
-                    clearActiveCnmvPhaseSelection(struct);  // This also calls invalidateComboOverlay() internally
+                fireActiveNMACombinationsChangedEvent(struct, null, false); // Pass null to indicate no active combination
+            }
 
-                    fireActiveNMACombinationsChangedEvent(struct, null, false); // Pass null to indicate no active combination
-                }
-
-                // Repaint chart if necessary
-                if (getDataset(NMADataType.NMA) != null) {
-                    getDataset(NMADataType.NMA).repaintJFreeChart();
-                }
+            // Repaint chart if necessary
+            if (getDataset(NMADataType.NMA) != null) {
+                getDataset(NMADataType.NMA).repaintJFreeChart();
             }
         }
         // Outside the monitor: the flag writes fire selection events. The active set changed, so
