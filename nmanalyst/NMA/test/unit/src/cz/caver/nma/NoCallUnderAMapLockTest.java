@@ -18,9 +18,15 @@ import java.awt.Color;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
@@ -40,6 +46,17 @@ import org.openide.util.Lookup;
  * (e) The state handler the selection setters signal: completing its future runs, on the completing thread, every
  * callback a window registered with waitForState().thenRun (Swing work, the controller's setters and their map locks);
  * they run after the handler's own lock is released, so that lock is only ever held for a field write.
+ * <p>
+ * (b, c, d) Setting the chain-component indices, setting and removing a structure's mode-list indices: each signals the
+ * state handler; a callback registered on its future while the change runs (as a window registers one on the screen's
+ * thread while a worker sets) runs after the map's lock is released.
+ * <p>
+ * (f) The chain-component pair on two threads, with a time limit: one thread holds the chain list's lock and then reads
+ * the selection, which takes the indices' lock inside it (getActiveChainCompSelectionByStruct's order); the other sets
+ * the indices, and a callback registered meanwhile sets the chain list (the chain list's value-changed callback does
+ * so), which takes the chain list's lock. While the indices' setter ran its callbacks inside its own lock, the two
+ * threads waited for each other: the test fails on its time limit. Fresh maps and a handler of the test's own stand in
+ * the controller's fields for that test, so threads that cannot end hold none of the controller's own locks.
  * <p>
  * The class builds its own controller, as EmptiedListOption2Test does, with a render manager that draws nothing
  * ({@link NoRenderManager}); each test takes off the listeners, datasets and structures it put in.
@@ -68,12 +85,23 @@ public class NoCallUnderAMapLockTest {
         Field modes = NMAController.class.getDeclaredField("nmasMapByStruct"); // static: every controller's
         modes.setAccessible(true);
         Map<?, ?> modeLists = (Map<?, ?>) modes.get(null);
+        Map<?, ?> chainLists = (Map<?, ?>) field("activeChainCompSelListByStruct");
+        Map<?, ?> chainIndices = (Map<?, ?>) field("activeSelectedChainCompSelListIndicesByStruct");
         for (Structure s : made) {
             controller.getActiveCombinationStructMap().remove(s);
             controller.getGuiSateMapByStruct().remove(s);
             modeLists.remove(s);
+            controller.getTestListSelIndexMapByStructObject().remove(s);
+            chainLists.remove(s);
+            chainIndices.remove(s);
         }
         made.clear();
+    }
+
+    private static Object field(String name) throws ReflectiveOperationException {
+        Field f = NMAController.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(controller);
     }
 
     private Structure structure() throws Exception {
@@ -195,5 +223,131 @@ public class NoCallUnderAMapLockTest {
 
         assertEquals("the waiter's callback ran once", 1, callbacks.calls);
         assertEquals("callbacks run under the state handler's own lock", 0, callbacks.underTheLock);
+    }
+
+    /** A state handler that registers a waiter's callback each time a change begins, as a window does meanwhile. */
+    private static final class WaiterDuringTheChange extends AsyncStateHandler {
+
+        private final Runnable callback;
+
+        WaiterDuringTheChange(Runnable callback) {
+            this.callback = callback;
+        }
+
+        @Override
+        public void signalStateChange() {
+            super.signalStateChange();
+            waitForState().thenRun(callback);
+        }
+    }
+
+    private static void withAWaiter(Runnable callback, Runnable change) {
+        AsyncStateHandler own = controller.getAsyncStateHandler();
+        controller.setAsyncStateHandler(new WaiterDuringTheChange(callback));
+        try {
+            change.run();
+        } finally {
+            controller.setAsyncStateHandler(own);
+        }
+    }
+
+    @Test
+    public void b_settingTheChainComponentIndicesRunsAWaitersCallbackAfterTheMapLock() throws Exception {
+        Structure s = structure();
+        Heard callbacks = new Heard(field("activeSelectedChainCompSelListIndicesByStruct"));
+        withAWaiter(callbacks::heard, () -> controller.setActiveSelectedChainCompSelListIndicesByStruct(
+                s, new HashSet<>(Arrays.asList(0, 2)), true));
+
+        assertEquals("the indices were set", new HashSet<>(Arrays.asList(0, 2)),
+                controller.getActiveSelectedChainCompSelListIndicesByStruct(s));
+        assertEquals("the waiter's callback ran once", 1, callbacks.calls);
+        assertEquals("callbacks run under the chain-component indices map's lock", 0, callbacks.underTheLock);
+    }
+
+    @Test
+    public void c_settingTheModeListIndicesRunsAWaitersCallbackAfterTheMapLock() throws Exception {
+        Structure s = structure();
+        Heard callbacks = new Heard(controller.getTestListSelIndexMapByStructObject());
+        withAWaiter(callbacks::heard,
+                () -> controller.setTestListSelIndexMapByStruct(s, new HashSet<>(Arrays.asList(1, 3))));
+
+        assertEquals("the indices were set", new HashSet<>(Arrays.asList(1, 3)),
+                controller.getTestListSelIndexSetByStruct(s));
+        assertEquals("the waiter's callback ran once", 1, callbacks.calls);
+        assertEquals("callbacks run under the mode-list indices map's lock", 0, callbacks.underTheLock);
+    }
+
+    @Test
+    public void d_removingTheModeListIndicesRunsAWaitersCallbackAfterTheMapLock() throws Exception {
+        Structure s = structure();
+        controller.setTestListSelIndexMapByStruct(s, new HashSet<>(Arrays.asList(1, 3)));
+        Heard callbacks = new Heard(controller.getTestListSelIndexMapByStructObject());
+        withAWaiter(callbacks::heard, () -> controller.removeStructInTestListSelIndexMapByStruct(s));
+
+        assertTrue("the indices were removed", controller.getTestListSelIndexSetByStruct(s) == null);
+        assertEquals("the waiter's callback ran once", 1, callbacks.calls);
+        assertEquals("callbacks run under the mode-list indices map's lock", 0, callbacks.underTheLock);
+    }
+
+    private static final long TIME_LIMIT_MS = 10_000;
+
+    private static void awaitBriefly(CountDownLatch latch) {
+        try {
+            latch.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    public void f_theChainComponentPairIsTakenInOneOrderOnTwoThreads() throws Exception {
+        Structure s = structure();
+        Field listField = NMAController.class.getDeclaredField("activeChainCompSelListByStruct");
+        Field indicesField = NMAController.class.getDeclaredField("activeSelectedChainCompSelListIndicesByStruct");
+        listField.setAccessible(true);
+        indicesField.setAccessible(true);
+        Object ownList = listField.get(controller);
+        Object ownIndices = indicesField.get(controller);
+        AsyncStateHandler ownHandler = controller.getAsyncStateHandler();
+        Map<Structure, List<String>> list = new HashMap<>();
+        Map<Structure, Set<Integer>> indices = new HashMap<>();
+        CountDownLatch listHeld = new CountDownLatch(1);
+        CountDownLatch inTheCallback = new CountDownLatch(1);
+        Thread listThenIndices = new Thread(() -> {
+            synchronized (list) {
+                listHeld.countDown();
+                awaitBriefly(inTheCallback);
+                controller.getActiveChainCompSelectionByStruct(s); // takes the indices' lock inside the chain list's
+            }
+        }, "chain list, then indices");
+        Thread indicesThenList = new Thread(() -> controller.setActiveSelectedChainCompSelListIndicesByStruct(
+                s, new HashSet<>(Arrays.asList(0)), true), "indices, then chain list");
+        listThenIndices.setDaemon(true);
+        indicesThenList.setDaemon(true);
+        boolean ended;
+        listField.set(controller, list);
+        indicesField.set(controller, indices);
+        try {
+            controller.setAsyncStateHandler(new WaiterDuringTheChange(() -> {
+                // the chain list's value-changed callback: it sets the chain list
+                inTheCallback.countDown();
+                awaitBriefly(listHeld);
+                controller.setActiveChainComplSelListByStruct(s, Arrays.asList("A", "B"));
+            }));
+            listThenIndices.start();
+            indicesThenList.start();
+            listThenIndices.join(TIME_LIMIT_MS);
+            indicesThenList.join(TIME_LIMIT_MS);
+            ended = !listThenIndices.isAlive() && !indicesThenList.isAlive();
+        } finally {
+            listField.set(controller, ownList);
+            indicesField.set(controller, ownIndices);
+            controller.setAsyncStateHandler(ownHandler);
+        }
+
+        assertTrue("the two orders of the chain-component pair waited for each other past the time limit ("
+                + TIME_LIMIT_MS + " ms)", ended);
+        assertEquals("the callback set the chain list", Arrays.asList("A", "B"), list.get(s));
+        assertEquals("the indices were set", new HashSet<>(Arrays.asList(0)), indices.get(s));
     }
 }

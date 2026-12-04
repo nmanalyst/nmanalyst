@@ -31630,6 +31630,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setActiveSelectedChainCompSelListIndicesByStruct(Structure structure, Set<Integer> selectedChainCompSelListIndicies, Boolean isGUIStateUpdated) {
+        boolean stateChanging = false;
         synchronized (this.activeSelectedChainCompSelListIndicesByStruct) {
             Set<Integer> currentIndices = this.activeSelectedChainCompSelListIndicesByStruct.get(structure);
             boolean shouldPut = currentIndices == null
@@ -31641,16 +31642,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // The GUIState is about to change
                 if (isGUIStateUpdated) {
                     getAsyncStateHandler().signalStateChange();
+                    stateChanging = true;
 
                     GUIState guiStateStruct = getGuiStateByStruct(structure); // The state is about to get updated
                     if (guiStateStruct != null) {
                         GUIState updatedState = guiStateStruct.withSelectedChainCompSelListIndices(selectedChainCompSelListIndicies);
                         setGuiStateByStruct(updatedState, structure);
                     }
-
-                    getAsyncStateHandler().signalStateStable(); // The state is stable
                 }
             }
+        }
+        // After the lock (apply 230): the stable state runs the waiters' callbacks, which take other map locks (the
+        // chain list's among them) and do Swing work.
+        if (stateChanging) {
+            getAsyncStateHandler().signalStateStable(); // The state is stable
         }
     }
 
@@ -31950,15 +31955,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 GUIState updatedState = getGuiStateByStruct(struct).withSelectedTestListSelIndices(new HashSet<>());
                 setGuiStateByStruct(updatedState, struct);
             }
-
-            getAsyncStateHandler().signalStateStable();
         }
+        // After the lock (apply 230): the stable state runs the waiters' callbacks, which take map locks
+        getAsyncStateHandler().signalStateStable();
     }
 
     public void setTestListSelIndexMapByStruct(Structure struct, Set<Integer> testListSelIndexSet) {
+        boolean shouldPut;
         synchronized (testListSelIndexMapByStruct) {
             Set<Integer> currentIndices = testListSelIndexMapByStruct.get(struct);
-            boolean shouldPut = currentIndices == null || !currentIndices.equals(testListSelIndexSet);
+            shouldPut = currentIndices == null || !currentIndices.equals(testListSelIndexSet);
 
             if (shouldPut) {
                 getAsyncStateHandler().signalStateChange();
@@ -31970,8 +31976,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     GUIState updatedState = guiState.withSelectedTestListSelIndices(testListSelIndexSet);
                     setGuiStateByStruct(updatedState, struct);
                 }
-                getAsyncStateHandler().signalStateStable();
             }
+        }
+        // After the lock (apply 230): the stable state runs the waiters' callbacks, which take map locks
+        if (shouldPut) {
+            getAsyncStateHandler().signalStateStable();
         }
     }
 
