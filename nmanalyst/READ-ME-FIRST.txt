@@ -126,6 +126,7 @@ either way. If you want the whole thing native, use Zulu or Liberica 8 aarch64.
 Which one you are running is the Java 8 you installed: on any other Java,
 NMAnalyst shows a message at start and closes (STEP 1). An aarch64 Java 8
 runs natively, an x86_64 one translated. Both are supported.
+The log's "Architecture:" line (see Notes) shows which one runs.
 
 
 ====================================================================
