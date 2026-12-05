@@ -271,7 +271,20 @@ public class StoppedCorrelationKeepsNewerResultsTest {
      */
     @Test
     public void aStoppedComputationKeepsACorrelationMapItFoundUnderItsKey() throws Exception {
-        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(150), NONE);
+        keepsACorrelationMapItFound(150);
+    }
+
+    /**
+     * (apply 236's review R1) The same on the batch path (1,001 residues), which fills the map since apply 236: stopped
+     * at its first check once it wrote into the found map (after its first batch), it keeps the map and the lists.
+     */
+    @Test
+    public void aStoppedBatchComputationKeepsACorrelationMapItFoundUnderItsKey() throws Exception {
+        keepsACorrelationMapItFound(1001);
+    }
+
+    private void keepsACorrelationMapItFound(int residues) throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(residues), NONE);
         NMAResult result = CorrelationPairsFixture.modes(structure);
         NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
         Map<Residue, Map<Residue, Double>> found = new HashMap<>();
@@ -301,7 +314,20 @@ public class StoppedCorrelationKeepsNewerResultsTest {
      */
     @Test
     public void aStoppedComputationWritesNoRowIntoANewerLoadsMap() throws Exception {
-        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(150), NONE);
+        writesNoRowIntoANewerMap(150);
+    }
+
+    /**
+     * (apply 236's review R1) The same on the batch path (1,001 residues): a newer map published at the batch method's
+     * first check gets none of the rows of its first batch, and stays after the stop at the next check.
+     */
+    @Test
+    public void aStoppedBatchComputationWritesNoRowIntoANewerLoadsMap() throws Exception {
+        writesNoRowIntoANewerMap(1001);
+    }
+
+    private void writesNoRowIntoANewerMap(int residues) throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(residues), NONE);
         NMAResult result = CorrelationPairsFixture.modes(structure);
         NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
         newerMap = new HashMap<>();
