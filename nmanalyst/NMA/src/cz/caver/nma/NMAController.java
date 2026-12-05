@@ -19544,13 +19544,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Update global collections
         stopIfCancelled(token);
+        // each list sorted before its map's lock, which every reader takes too (a synchronized map): the lists are this
+        // computation's own until they are put, and the lock is held for the put only
+        SafePoints.pass("correlations.batch-sort-positive", structure.getName());
+        positiveValues.sort(Comparator.comparingDouble(Math::abs));
         synchronized (corrListPosMapByStruct) {
-            positiveValues.sort(Comparator.comparingDouble(Math::abs));
             corrListPosMapByStruct.put(chartResult, positiveValues);
         }
 
+        SafePoints.pass("correlations.batch-sort-negative", structure.getName());
+        negativeValues.sort(Comparator.comparingDouble(Math::abs));
         synchronized (corrListNegMapByStruct) {
-            negativeValues.sort(Comparator.comparingDouble(Math::abs));
             corrListNegMapByStruct.put(chartResult, negativeValues);
         }
     }

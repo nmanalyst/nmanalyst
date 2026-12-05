@@ -1,0 +1,153 @@
+package cz.caver.nma.workspace;
+
+import com.caversoft.structure.Structure;
+import com.caversoft.structure.primary.Residue;
+import cz.caver.nma.NMAController;
+import cz.caver.nma.computation.CancellationToken;
+import cz.caver.nma.computation.SafePoints;
+import cz.caver.nma.model.NMAsCorrelationChartResult;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.After;
+import org.junit.AfterClass;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import org.netbeans.api.progress.ProgressHandleFactory;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * (apply 233, card R244; apply 232's review, R6) A structure over 1,000 residues has its two correlation value lists
+ * stored by the batch path, which sorted each list by absolute value while holding that list map's lock. Since the maps
+ * are synchronized maps (apply 232), every read of them, the screen's thread's included, takes that lock, so a read
+ * waited for the sort of a list of millions of values. Each list is now sorted before its lock is taken, and only the
+ * put happens under it. The test runs the batch path on an ordinary structure (the size test is its caller's), holds
+ * it where each list is about to be sorted (the safe points correlations.batch-sort-positive and
+ * correlations.batch-sort-negative) and reads that list's map from another thread meanwhile: the read must end within
+ * two seconds. The stored lists hold the positive and the negative values, each sorted by absolute value. The class
+ * removes what it put in the maps and the structure it opened.
+ */
+public class CorrelationBatchSortOutsideTheLockTest {
+
+    @BeforeClass
+    public static void install() throws Exception {
+        NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
+    }
+
+    @AfterClass
+    public static void uninstall() throws Exception {
+        NetworkFixture.uninstall();
+    }
+
+    @After
+    public void close() throws Exception {
+        SafePoints.clear();
+    }
+
+    /** Whether the read, from a thread of its own, ends within two seconds. */
+    private static boolean readEnds(Runnable read) throws InterruptedException {
+        CountDownLatch done = new CountDownLatch(1);
+        Thread reader = new Thread(() -> {
+            read.run();
+            done.countDown();
+        }, "list-map-reader");
+        reader.setDaemon(true);
+        reader.start();
+        return done.await(2, TimeUnit.SECONDS);
+    }
+
+    private static void assertSortedByAbsoluteValue(String what, List<Float> list, boolean positive) {
+        for (int i = 0; i < list.size(); i++) {
+            assertTrue(what + " holds only " + (positive ? "positive" : "negative") + " values",
+                    positive ? list.get(i) > 0 : list.get(i) < 0);
+            if (i > 0) {
+                assertTrue(what + " is sorted by absolute value at " + i,
+                        Math.abs(list.get(i - 1)) <= Math.abs(list.get(i)));
+            }
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aReadOfTheListMapsEndsWhileTheBatchPathSortsItsLists() throws Exception {
+        NMAController nma = NetworkFixture.nma;
+        Structure s = NetworkFixture.open(NetworkFixture.cqw(), "batch_sort");
+        List<String> chains = NetworkFixture.chosenChains(s);
+        NMAsCorrelationChartResult key = new NMAsCorrelationChartResult(null, s, chains);
+        NMAsCorrelationChartResult other = new NMAsCorrelationChartResult(null, s, Collections.singletonList("other"));
+        try {
+            Method residuesOf = NMAController.class.getDeclaredMethod("getChainListResidues", Structure.class, List.class);
+            residuesOf.setAccessible(true);
+            List<Residue> residues = (List<Residue>) residuesOf.invoke(nma, s, chains);
+            int n = residues.size();
+            assertTrue("the structure has residues", n > 10);
+            // a correlation for every pair, positive and negative in turn, of varied sizes
+            double[][] correlations = new double[n][n];
+            for (int i = 0; i < n; i++) {
+                for (int j = 0; j < n; j++) {
+                    double size = 0.05 + ((i * 31 + j * 17) % 90) / 100.0;
+                    correlations[i][j] = (i + j) % 2 == 0 ? size : -size;
+                }
+            }
+            // the batch path's progress reporter, a bar that is not the structure's current one: it reports nothing
+            Class<?> reporterType = Class.forName(NMAController.class.getName() + "$CorrelationProgressReporter");
+            Field managerField = NMAController.class.getDeclaredField("correlationManager");
+            managerField.setAccessible(true);
+            Constructor<?> make = reporterType.getDeclaredConstructors()[0];
+            make.setAccessible(true);
+            Object reporter = make.newInstance(s, ProgressHandleFactory.createHandle("batch sort test"), managerField.get(nma));
+            Method batch = NMAController.class.getDeclaredMethod("processCorrelationMatrixInBatches", double[][].class,
+                    List.class, NMAsCorrelationChartResult.class, Structure.class, HashSet.class, Map.class, reporterType,
+                    CancellationToken.class);
+            batch.setAccessible(true);
+
+            SafePoints.Hold positive = SafePoints.hold("correlations.batch-sort-positive", s.getName());
+            SafePoints.Hold negative = SafePoints.hold("correlations.batch-sort-negative", s.getName());
+            AtomicReference<Throwable> failed = new AtomicReference<>();
+            Thread worker = new Thread(() -> {
+                try {
+                    batch.invoke(nma, correlations, residues, key, s, new HashSet<>(), new HashMap<>(), reporter, null);
+                } catch (Throwable t) {
+                    failed.set(t);
+                }
+            }, "batch-correlation-worker");
+            worker.start();
+            boolean reachedPositive = positive.awaitReached(120);
+            boolean positiveFree = readEnds(() -> nma.getCorrListPosMap().get(other));
+            positive.release();
+            boolean reachedNegative = negative.awaitReached(120);
+            boolean negativeFree = readEnds(() -> nma.getCorrListNegMap().get(other));
+            negative.release();
+            worker.join(120_000);
+
+            assertNull("the batch path failed: " + failed.get(), failed.get());
+            assertTrue("the batch path reached the sort of its positive list", reachedPositive);
+            assertTrue("the batch path reached the sort of its negative list", reachedNegative);
+            assertTrue("a read of the positive list map ends while the positive list is sorted", positiveFree);
+            assertTrue("a read of the negative list map ends while the negative list is sorted", negativeFree);
+            List<Float> pos = nma.getCorrListPosMap().get(key);
+            List<Float> neg = nma.getCorrListNegMap().get(key);
+            assertTrue("the positive list is stored and not empty", pos != null && !pos.isEmpty());
+            assertTrue("the negative list is stored and not empty", neg != null && !neg.isEmpty());
+            assertSortedByAbsoluteValue("the positive list", pos, true);
+            assertSortedByAbsoluteValue("the negative list", neg, false);
+            assertEquals("the reads asked for another key, which holds nothing", null, nma.getCorrListPosMap().get(other));
+        } finally {
+            SafePoints.clear();
+            nma.getCorrListPosMap().remove(key);
+            nma.getCorrListNegMap().remove(key);
+            NetworkFixture.close(s);
+        }
+    }
+}
