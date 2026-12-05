@@ -81,6 +81,156 @@ public class StoppedCorrelationKeepsNewerResultsTest {
         CorrelationPairsFixture.forget(structure);
     }
 
+    /**
+     * (apply 234's review R3) A stop at the last check, the one before the dataset is stored, leaves none of the
+     * computation's objects: neither its map nor its two lists (before, the whole map and both lists stayed).
+     */
+    @Test
+    public void aStopAtTheLastCheckLeavesNoneOfTheComputationsObjects() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(12), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        boolean[] armed = {false};
+        runStopped(result, () -> {
+            if (stopped) {
+                return 1;
+            }
+            if (armed[0]) {
+                stopped = true; // the next check: the last one, before the dataset is stored
+                return 1;
+            }
+            if (controller.getCorrListNegMap().get(key) != null) {
+                armed[0] = true; // the first check once both lists are stored passes
+            }
+            return 0;
+        });
+        assertTrue("the stop came at the check after the lists' one", stopped);
+        assertNothingUnder("after a stop at the last check", key);
+    }
+
+    /**
+     * (apply 234's review R4) A stop inside the batch method (a structure over 1,000 residues, at its first batch's
+     * check) leaves no correlation map the computation made (before, the empty map it made stayed).
+     */
+    @Test
+    public void aStopInsideTheBatchMethodLeavesNoMapItMade() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(1001), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        runStopped(result, () -> {
+            if (controller.getCorrMap().get(key) != null) {
+                stopped = true; // the first check once the map is made: the batch method's first
+            }
+            return stopped ? 1 : 0;
+        });
+        assertTrue("the stop came once the map was made", stopped);
+        assertNothingUnder("after a stop inside the batch method", key);
+    }
+
+    /**
+     * (apply 234's review R5) An exception inside the loop (thrown here by the progress reporter's manager at row 21 of
+     * 150, the test's own code) leaves no map the computation made, and reaches the caller as before: the very exception.
+     */
+    @Test
+    public void anExceptionInsideTheLoopLeavesNoMapItMadeAndReachesTheCaller() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(150), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        IllegalStateException failure = new IllegalStateException("a failure inside the correlation loop (test)");
+        boolean[] thrown = {false};
+        CorrelationComputationManager manager = new CorrelationComputationManager() {
+            @Override
+            public boolean isCurrentProgressHandle(Structure s, ProgressHandle h) {
+                return true;
+            }
+
+            @Override
+            public void updateProgress(Structure s, int percentage, String message) {
+                if (!thrown[0] && message != null && message.startsWith("Processing residue 21/")) {
+                    thrown[0] = true;
+                    throw failure;
+                }
+            }
+        };
+        Throwable ended = runToItsEnd(result, () -> 0, manager);
+        assertTrue("the failure was thrown inside the loop", thrown[0]);
+        assertTrue("the caller gets the very exception: " + ended, ended == failure);
+        assertNothingUnder("after an exception inside the loop", key);
+    }
+
+    /**
+     * (review R2) A map and two lists found under the key (no dataset beside them: a dataset-only removal leaves them) are
+     * not the computation's: stopped at its last check, after its own lists replaced the found ones, the computation
+     * puts the found lists back, and keeps the found map.
+     */
+    @Test
+    public void aStopAtTheLastCheckPutsBackTheListsItsOwnReplaced() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(12), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        Map<Residue, Map<Residue, Double>> found = new HashMap<>();
+        List<Float> foundPositive = new ArrayList<>(Collections.singletonList(0.5f));
+        List<Float> foundNegative = new ArrayList<>(Collections.singletonList(-0.5f));
+        controller.getCorrMap().put(key, found);
+        controller.getCorrListPosMap().put(key, foundPositive);
+        controller.getCorrListNegMap().put(key, foundNegative);
+        boolean[] armed = {false};
+        runStopped(result, () -> {
+            if (stopped) {
+                return 1;
+            }
+            if (armed[0]) {
+                stopped = true; // the next check: the last one, before the dataset is stored
+                return 1;
+            }
+            if (controller.getCorrListNegMap().get(key) != foundNegative) {
+                armed[0] = true; // the first check once the computation's own lists replaced the found ones passes
+            }
+            return 0;
+        });
+        assertTrue("the stop came after the computation's own lists were put", stopped);
+        assertHolds("the found correlation map stays", found, controller.getCorrMap().get(key));
+        assertHolds("the found positive list is put back", foundPositive, controller.getCorrListPosMap().get(key));
+        assertHolds("the found negative list is put back", foundNegative, controller.getCorrListNegMap().get(key));
+        assertTrue("a stopped computation leaves no dataset",
+                controller.getPrecomputedCorrelationDatasetMap().get(key) == null);
+    }
+
+    /**
+     * (review R1) Once the dataset is stored the computation's result is whole: a failure after that (thrown here by the
+     * reporter's manager at the last progress message, the test's own code) still reaches the caller, and the result
+     * stays as on c0e876014, dataset, map and both lists, beside the sticks' flag the computation set.
+     */
+    @Test
+    public void aFailureAfterTheResultIsStoredKeepsTheWholeResult() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(12), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        IllegalStateException failure = new IllegalStateException("a failure after the dataset is stored (test)");
+        boolean[] thrown = {false};
+        CorrelationComputationManager manager = new CorrelationComputationManager() {
+            @Override
+            public boolean isCurrentProgressHandle(Structure s, ProgressHandle h) {
+                return true;
+            }
+
+            @Override
+            public void updateProgress(Structure s, int percentage, String message) {
+                if (!thrown[0] && "Correlation computation complete".equals(message)) {
+                    thrown[0] = true;
+                    throw failure;
+                }
+            }
+        };
+        Throwable ended = runToItsEnd(result, () -> 0, manager);
+        assertTrue("the failure was thrown after the dataset was stored", thrown[0]);
+        assertTrue("the caller gets the very exception: " + ended, ended == failure);
+        assertTrue("the dataset stays", controller.getPrecomputedCorrelationDatasetMap().get(key) != null);
+        assertTrue("the correlation map stays", controller.getCorrMap().get(key) != null);
+        assertTrue("the positive list stays", controller.getCorrListPosMap().get(key) != null);
+        assertTrue("the negative list stays", controller.getCorrListNegMap().get(key) != null);
+    }
+
     @Test
     public void aSmallStructuresStoppedComputationKeepsANewerLoadsListsMapAndDataset() throws Exception {
         NMAsCorrelationChartResult key = stopAfterTheLists(12, true);
@@ -245,6 +395,16 @@ public class StoppedCorrelationKeepsNewerResultsTest {
 
     /** Runs compCorrs with a token whose generation supplier is the given one; the computation must end stopped. */
     private void runStopped(NMAResult result, LongSupplier generation) throws Exception {
+        Throwable ended = runToItsEnd(result, generation, new CorrelationComputationManager());
+        assertTrue("the computation ends stopped: " + ended, ended instanceof CancellationException);
+    }
+
+    /**
+     * Runs compCorrs with a token whose generation supplier is the given one and a reporter reporting to the given
+     * manager; returns what compCorrs threw to its caller, or fails when it returned.
+     */
+    private Throwable runToItsEnd(NMAResult result, LongSupplier generation, CorrelationComputationManager manager)
+            throws Exception {
         Constructor<CancellationToken> newToken = CancellationToken.class.getDeclaredConstructor(
                 long.class, LongSupplier.class, String.class);
         newToken.setAccessible(true);
@@ -256,16 +416,25 @@ public class StoppedCorrelationKeepsNewerResultsTest {
         newReporter.setAccessible(true);
         ProgressHandle handle = ProgressHandleFactory.createHandle("correlations of " + structure.getName());
         handle.start(100);
-        Object reporter = newReporter.newInstance(structure, handle, new CorrelationComputationManager());
+        Object reporter = newReporter.newInstance(structure, handle, manager);
         Method compCorrs = NMAController.class.getMethod("compCorrs", NMAResult.class, List.class, reporterClass,
                 CancellationToken.class);
         try {
             compCorrs.invoke(controller, result, CHAINS, reporter, token);
-            fail("the computation was not stopped");
+            fail("the computation ended normally");
+            return null;
         } catch (InvocationTargetException e) {
-            assertTrue("the computation ends stopped: " + e.getCause(), e.getCause() instanceof CancellationException);
+            return e.getCause();
         } finally {
             handle.finish();
         }
+    }
+
+    /** Nothing of the computation is left under the key: no map, no list, no dataset (none was there before it). */
+    private static void assertNothingUnder(String when, NMAsCorrelationChartResult key) {
+        assertTrue(when + ": no correlation map is left", controller.getCorrMap().get(key) == null);
+        assertTrue(when + ": no positive list is left", controller.getCorrListPosMap().get(key) == null);
+        assertTrue(when + ": no negative list is left", controller.getCorrListNegMap().get(key) == null);
+        assertTrue(when + ": no dataset is left", controller.getPrecomputedCorrelationDatasetMap().get(key) == null);
     }
 }
