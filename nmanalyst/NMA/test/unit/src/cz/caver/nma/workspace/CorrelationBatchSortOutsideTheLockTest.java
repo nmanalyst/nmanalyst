@@ -35,8 +35,10 @@ import static org.junit.Assert.assertTrue;
  * put happens under it. The test runs the batch path on an ordinary structure (the size test is its caller's), holds
  * it where each list is about to be sorted (the safe points correlations.batch-sort-positive and
  * correlations.batch-sort-negative) and reads that list's map from another thread meanwhile: the read must end within
- * two seconds. The stored lists hold the positive and the negative values, each sorted by absolute value. The class
- * removes what it put in the maps and the structure it opened.
+ * two seconds. The safe points are passed inside the sort's own helper, so they move with the sort (apply 233's review,
+ * R2). While a list is sorted neither list is stored yet: both are sorted first and put one after the other (R1). The
+ * stored lists hold the positive and the negative values, each sorted by absolute value. The class removes what it put
+ * in the maps and the structure it opened.
  */
 public class CorrelationBatchSortOutsideTheLockTest {
 
@@ -122,12 +124,17 @@ public class CorrelationBatchSortOutsideTheLockTest {
                     failed.set(t);
                 }
             }, "batch-correlation-worker");
+            worker.setDaemon(true); // a worker the test leaves held cannot outlive the class's JVM
             worker.start();
             boolean reachedPositive = positive.awaitReached(120);
             boolean positiveFree = readEnds(() -> nma.getCorrListPosMap().get(other));
             positive.release();
             boolean reachedNegative = negative.awaitReached(120);
             boolean negativeFree = readEnds(() -> nma.getCorrListNegMap().get(other));
+            // (review R1) while a list is sorted neither is stored yet: a reader never finds the new positive list
+            // without its negative one for longer than the two puts take
+            boolean positiveStored = nma.getCorrListPosMap().get(key) != null;
+            boolean negativeStored = nma.getCorrListNegMap().get(key) != null;
             negative.release();
             worker.join(120_000);
 
@@ -136,6 +143,8 @@ public class CorrelationBatchSortOutsideTheLockTest {
             assertTrue("the batch path reached the sort of its negative list", reachedNegative);
             assertTrue("a read of the positive list map ends while the positive list is sorted", positiveFree);
             assertTrue("a read of the negative list map ends while the negative list is sorted", negativeFree);
+            assertEquals("while the negative list is sorted, the positive list is stored only with the negative one",
+                    negativeStored, positiveStored);
             List<Float> pos = nma.getCorrListPosMap().get(key);
             List<Float> neg = nma.getCorrListNegMap().get(key);
             assertTrue("the positive list is stored and not empty", pos != null && !pos.isEmpty());
