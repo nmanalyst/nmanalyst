@@ -97,7 +97,7 @@ public class CorrelationLoader extends AbstractController {
     private StructureController structureController = Lookup.getDefault().lookup(StructureController.class);
     private NMAController nmaController = Lookup.getDefault().lookup(NMAController.class);
 
-    private final Map<Structure, Map<Residue, ResidueDataItem>> structureResidueItemsMap = new HashMap<>();
+    private final Map<Structure, Map<Residue, ResidueDataItem>> structureResidueItemsMap = Collections.synchronizedMap(new HashMap<>());
 
     /** What a load built, whole and checked, for the controller to publish. Nobody else holds any of it. */
     public static final class Loaded {

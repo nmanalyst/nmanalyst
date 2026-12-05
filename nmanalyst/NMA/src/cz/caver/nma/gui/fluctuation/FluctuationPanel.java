@@ -39,6 +39,7 @@ import cz.caver.nma.NMAController;
 import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMAEvent;
 import cz.caver.nma.NMAListener;
+import cz.caver.nma.SharedMaps;
 import cz.caver.nma.gui.NMATopComponent;
 import static cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue;
 import cz.caver.nma.model.FluctuationMath;
@@ -148,7 +149,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
     private final Object mappingLock = new Object();
 
-    HashMap<Structure, ArrayList<Map.Entry<Long, XYSeries>>> seriesByStruct = new HashMap<>();
+    Map<Structure, ArrayList<Map.Entry<Long, XYSeries>>> seriesByStruct = Collections.synchronizedMap(new HashMap<>());
 
     Map<Structure, List<Map.Entry<Integer, Residue>>> mappingResidueSequResidueIndexComparativeByStruct = new ConcurrentHashMap<>();
     //HashMap<Structure, List<Map.Entry<Integer, Residue>>> mappingResidueSequResidueIndexComparativeByStruct = new HashMap<>();
@@ -159,7 +160,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     // Cache for chain-to-series-key mapping (for color restoration during cache reuse)
     private final Map<Structure, Map<Long, Chain>> cachedSeriesKeyToChainByStruct = new HashMap<>();
 
-    private final Map<Structure, SeriesCacheKey> currentSeriesCacheKeyByStruct = new HashMap<>();
+    private final Map<Structure, SeriesCacheKey> currentSeriesCacheKeyByStruct = Collections.synchronizedMap(new HashMap<>());
 
     private static final Log LOG_FLUCTS = new Log(FluctuationPanel.class);
 
@@ -172,10 +173,10 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         ShapeUtilities.createRegularCross(1.5f, 1.5f), ShapeUtilities.createUpTriangle(3f), ShapeUtilities.createDiagonalCross(2f, 2f)
     };
 
-    private static Map<Structure, Boolean> comparativeHasBeenChangedByStruct = new HashMap<>();
-    private static Map<Structure, Boolean> alignmentToggleHasBeenChangedByStruct = new HashMap<>();
-    private static Map<Structure, Boolean> chainFluctuationsHasBeenChangedByStruct = new HashMap<>();
-    private static Map<Residue, Integer> alignedResdiuesByAlignmentIndex = new HashMap<>();
+    private static Map<Structure, Boolean> comparativeHasBeenChangedByStruct = Collections.synchronizedMap(new HashMap<>());
+    private static Map<Structure, Boolean> alignmentToggleHasBeenChangedByStruct = Collections.synchronizedMap(new HashMap<>());
+    private static Map<Structure, Boolean> chainFluctuationsHasBeenChangedByStruct = Collections.synchronizedMap(new HashMap<>());
+    private static Map<Residue, Integer> alignedResdiuesByAlignmentIndex = Collections.synchronizedMap(new HashMap<>());
 
     private AtomicLong seriesKeyGenerator = new AtomicLong(-1l);
 
@@ -195,7 +196,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private volatile boolean isRecomputingDataset = false;
 
     // track chain for each series
-    private Map<Long, Chain> seriesKeyToChain = new HashMap<>();
+    private Map<Long, Chain> seriesKeyToChain = Collections.synchronizedMap(new HashMap<>());
 
     //private volatile boolean recomputeScheduled = false;
     //private final Object recomputeLock = new Object();
@@ -3854,8 +3855,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
             if (structure == null) {
                 this.displayedChains = Collections.emptyList();
-                this.chainOffsets = Collections.emptyMap();
-                this.chainEnds = Collections.emptyMap();
+                this.chainOffsets = Collections.synchronizedMap(Collections.emptyMap());
+                this.chainEnds = Collections.synchronizedMap(Collections.emptyMap());
                 this.isMultiChain = false;
                 return;
             }
@@ -3873,8 +3874,8 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         }
 
         private void calculateChainBoundaries() {
-            chainOffsets = new LinkedHashMap<>();
-            chainEnds = new LinkedHashMap<>();
+            chainOffsets = Collections.synchronizedMap(new LinkedHashMap<>());
+            chainEnds = Collections.synchronizedMap(new LinkedHashMap<>());
             int currentOffset = 0;
 
             if (displayedChains != null) {
@@ -4669,7 +4670,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
         return mainCollection;
     }
 
-    public HashMap<Structure, ArrayList<Map.Entry<Long, XYSeries>>> getSeriesByStruct() {
+    public Map<Structure, ArrayList<Map.Entry<Long, XYSeries>>> getSeriesByStruct() {
         return seriesByStruct;
     }
 
@@ -5099,7 +5100,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             cachedSeriesKeyToChainByStruct.remove(struct);
 
             // Remove residue entries for this structure
-            alignedResdiuesByAlignmentIndex.entrySet().removeIf(
+            SharedMaps.removeEntriesIf(alignedResdiuesByAlignmentIndex,
                     entry -> entry.getKey().getStructure().equals(struct));
             cachedAlignedResiduesByAlignmentIndex.entrySet().removeIf(
                     entry -> entry.getKey().getStructure().equals(struct));
@@ -5107,7 +5108,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
         // Clean up seriesKeyToChain entries for this structure
         if (seriesKeyToChain != null) {
-            seriesKeyToChain.entrySet().removeIf(
+            SharedMaps.removeEntriesIf(seriesKeyToChain,
                     entry -> entry.getValue() != null
                     && entry.getValue().getStructure() != null
                     && entry.getValue().getStructure().equals(struct));

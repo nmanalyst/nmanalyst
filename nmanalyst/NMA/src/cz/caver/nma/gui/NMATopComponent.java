@@ -6793,7 +6793,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
     public void nmaResultRemoved(NMAEvent e) {
         SwingUtilities.invokeLater(() -> {
             this.refresh(false);
-            HashMap<Structure, Set<Integer>> nmaListSelIndexMapByStruct = nmaController.getTestListSelIndexMapByStructObject();
+            Map<Structure, Set<Integer>> nmaListSelIndexMapByStruct = nmaController.getTestListSelIndexMapByStructObject();
             synchronized (nmaListSelIndexMapByStruct) {
                 nmaListSelIndexMapByStruct.keySet().removeIf(k -> k.equals(nmaController.getSelectedStructure()));
             }

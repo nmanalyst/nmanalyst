@@ -370,7 +370,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private static final double SPHERE_SHELL_THICKNESS = 3.0;
 
     static {
-        ATOMIC_MASSES = new HashMap<>();
+        ATOMIC_MASSES = Collections.synchronizedMap(new HashMap<>());
         ATOMIC_MASSES.put("C", 12.011f);
         ATOMIC_MASSES.put("H", 1.00784f);
         ATOMIC_MASSES.put("N", 14.0067f);
@@ -492,11 +492,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private int NMAIdCounter;
     private int NMACombinationIdCounter;
     // -------------------------
-    private final Map<Structure, Map.Entry<Integer, Integer>> modeSliderValuesByStruct = new HashMap();
+    private final Map<Structure, Map.Entry<Integer, Integer>> modeSliderValuesByStruct = Collections.synchronizedMap(new HashMap<>());
     private final Map<Structure, Map.Entry<Integer, Integer>> modeSliderComparativeFluctsValuesByStruct = new HashMap();
     private int correlationFilterDistanceSelectionSlider = 0;
     private NMA highlightMode = null;
-    private Map<Map.Entry<Integer, File>, Structure> activeModeFileStructMap = new HashMap<>();
+    private Map<Map.Entry<Integer, File>, Structure> activeModeFileStructMap = Collections.synchronizedMap(new HashMap<>());
     private boolean sorting = false;
     private boolean sortingByAverageOverlap = true;
     private boolean coloringByAverageOveralp = true;
@@ -540,7 +540,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** The structures an applied alignment includes, by a press or a load's re-apply; each until removed (T53). */
     private final Set<Structure> alignedStructures = ConcurrentHashMap.newKeySet();
 
-    private Map<Integer, Structure> selectedStructuresForAlignmentMapByIndex = new HashMap<>();
+    private Map<Integer, Structure> selectedStructuresForAlignmentMapByIndex = Collections.synchronizedMap(new HashMap<>());
 
     private MustangWrapper mustangWrapper = null;
     /**
@@ -568,15 +568,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * PUBLIC STRUCTURE MAPS Variables
      */
-    public Map<Structure, File> files = new HashMap<>();
-    public Map<Structure, NMADataset> precomputedDatasets = new HashMap();
-    public HashMap<Structure, Map<NMACombination, Double>> nmaCombinationMapByStruct = new HashMap<>();
+    public Map<Structure, File> files = Collections.synchronizedMap(new HashMap<>());
+    public Map<Structure, NMADataset> precomputedDatasets = Collections.synchronizedMap(new HashMap<>());
+    public Map<Structure, Map<NMACombination, Double>> nmaCombinationMapByStruct = Collections.synchronizedMap(new HashMap<>());
     /**
      * PUBLIC TUNNEL MAPS Variables
      */
     //public Map<TunnelChartResult, NMADataset> tunnelPrecomputedDatasets = new HashMap();
-    public Map<TunnelChartResult, NMACombinationDataset> combinationPrecomputedDatasets = new HashMap<>();
-    public Map<Tunnel, List<Residue>> precomputedTunnelLiningResidues = new HashMap();
+    public Map<TunnelChartResult, NMACombinationDataset> combinationPrecomputedDatasets = Collections.synchronizedMap(new HashMap<>());
+    public Map<Tunnel, List<Residue>> precomputedTunnelLiningResidues = Collections.synchronizedMap(new HashMap<>());
     /**
      * PUBLIC NMA MAPS Variables
      */
@@ -600,12 +600,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * PRIVATE STRUCTURE MAPS Variables
      */
-    private Map<Structure, NMA> activeModeStructMap = new HashMap<>();
-    final private Map<Structure, NMACombination> activeCombinationStructMap = new HashMap<>();
+    private Map<Structure, NMA> activeModeStructMap = Collections.synchronizedMap(new HashMap<>());
+    final private Map<Structure, NMACombination> activeCombinationStructMap = Collections.synchronizedMap(new HashMap<>());
 
-    private Map<Structure, String> activeTrajectoryModes = new HashMap<>();
-    private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = new HashMap<>();
-    private Map<Structure, Tunnel> selTunnelChartMapByStruct = new HashMap<>();
+    private Map<Structure, String> activeTrajectoryModes = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, LinkedHashSet<ModeTrajectory>> activeModeTrajectoryStructSetMap = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, Tunnel> selTunnelChartMapByStruct = Collections.synchronizedMap(new HashMap<>());
 
     // These specific maps are accessed by async trajectory code and were involved in the NPE
     private final Map<Structure, Tunnel> activeTunnelByStruct
@@ -626,7 +626,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // written by the charts', the Suggest's and the overlay's steps on their own threads and read by others: a
     // concurrent map (B2c-2 CONTINUE, finding 3), which holds no null structure
     private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new ConcurrentHashMap<>();
-    private HashMap<Structure, List<Integer>> listMissingMap = new HashMap<>();
+    private Map<Structure, List<Integer>> listMissingMap = Collections.synchronizedMap(new HashMap<>());
 
     private final ConcurrentHashMap<Structure, Boolean> isStructAlternateMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, Integer> activeInitialStructureSnapshotIdMapByStruct = new ConcurrentHashMap<>();
@@ -637,7 +637,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private final ConcurrentHashMap<Structure, List<String>> tempComputedForChainListByStruct
             = new ConcurrentHashMap<>();
-    private HashMap<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = new HashMap<>();
+    private Map<Structure, LinkedHashMap<NMA, Double>> returnSortedMapSingleModeByStruct = Collections.synchronizedMap(new HashMap<>());
 
     /**
      * Suggestion results memoized by (Structure, Tunnel) pair. Outer map:
@@ -674,27 +674,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private static final int MAX_CACHED_ENHANCEMENT_RESULTS = 50;
 
-    private HashMap<Structure, GenericProperty> selPropChartMapByStruct = new HashMap<>();
-    private HashMap<Structure, GenericProperty> selPropChartCombinedMapByStruct = new HashMap<>();
+    private Map<Structure, GenericProperty> selPropChartMapByStruct = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, GenericProperty> selPropChartCombinedMapByStruct = Collections.synchronizedMap(new HashMap<>());
     // concurrent: a one-structure read, taken without a lock, never misses a list while another structure's is put
     final private Map<Structure, List<Chain>> activeChainListByStruct = new ConcurrentHashMap<>();
     final private Map<Structure, List<Chain>> activeChainFluctuationsListByStruct = new ConcurrentHashMap<>();
-    final private Map<Structure, List<String>> activeChainCompSelListByStruct = new HashMap<>();
-    final private Map<Structure, Set<Integer>> activeSelectedChainCompSelListIndicesByStruct = new HashMap<>();
+    final private Map<Structure, List<String>> activeChainCompSelListByStruct = Collections.synchronizedMap(new HashMap<>());
+    final private Map<Structure, Set<Integer>> activeSelectedChainCompSelListIndicesByStruct = Collections.synchronizedMap(new HashMap<>());
 
-    private HashMap<Structure, Boolean> isFluctuationEnabledStructMap = new HashMap<>();
-    private Map<Structure, Boolean> correlationStickBooleanStructMap = new HashMap<>();
-    private Map<Structure, Boolean> fluctuationBooleanStructMap = new HashMap<>();
-    private Map<Structure, Boolean> vectorFieldBooleanStructMap = new HashMap<>();
+    private Map<Structure, Boolean> isFluctuationEnabledStructMap = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, Boolean> correlationStickBooleanStructMap = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, Boolean> fluctuationBooleanStructMap = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, Boolean> vectorFieldBooleanStructMap = Collections.synchronizedMap(new HashMap<>());
 
-    private final HashMap<Structure, Set<Integer>> testListSelIndexMapByStruct = new HashMap<>();
+    private final Map<Structure, Set<Integer>> testListSelIndexMapByStruct = Collections.synchronizedMap(new HashMap<>());
     private final ConcurrentHashMap<Structure, Map<Chain, List<Integer>>> sequenceIdComputedForChainMapByStruct
             = new ConcurrentHashMap<>();
-    private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = new HashMap<>();
-    private Map<Structure, Boolean> isCorrelationResetMapByStruct = new HashMap<>();
-    private Map<Structure, LinkedHashSet<Residue>> filteredResiduesCorrMatrixByStructMap = new HashMap<>();
-    private final HashMap<Structure, GUIState> guiStateMapByStruct = new HashMap<>();
-    private final HashMap<Structure, GUIState> previousGuiStateMapByStruct = new HashMap<>();
+    private Map<Structure, Boolean> isCorrelationFilteredMapByStruct = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, Boolean> isCorrelationResetMapByStruct = Collections.synchronizedMap(new HashMap<>());
+    private Map<Structure, LinkedHashSet<Residue>> filteredResiduesCorrMatrixByStructMap = Collections.synchronizedMap(new HashMap<>());
+    private final Map<Structure, GUIState> guiStateMapByStruct = Collections.synchronizedMap(new HashMap<>());
+    private final Map<Structure, GUIState> previousGuiStateMapByStruct = Collections.synchronizedMap(new HashMap<>());
     private Map.Entry<List<Structure>, MustangWrapper> mustangWrapperMapByStructList = null;
 
     // PRIVATE FINAL THREAD COMPUTATION Variables
@@ -1289,7 +1289,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public boolean isComparativeModeFlucts = false;
     public boolean isStructuralAlignmentToggle = false;
 
-    private HashMap<Entry<NMA, Double>, List<Vector3f>> snapMap = new HashMap<>();
+    private Map<Entry<NMA, Double>, List<Vector3f>> snapMap = Collections.synchronizedMap(new HashMap<>());
 
     public final Map<NMAsCorrelationChartResult, CorrelationDataset> precomputedCorrelationDatasetByStruct = new ConcurrentHashMap();
 
@@ -1302,8 +1302,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<String, NMAsCorrelationChartResult> activeCorrelationChartResults = new ConcurrentHashMap<>();
 
     private ConcurrentHashMap<NMAsCorrelationChartResult, Map<Residue, Map<Residue, Double>>> corrMapByStruct = new ConcurrentHashMap<>();
-    private HashMap<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = new HashMap<>();
-    private final HashMap<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = new HashMap<>();
+    private Map<NMAsCorrelationChartResult, List<Float>> corrListPosMapByStruct = Collections.synchronizedMap(new HashMap<>());
+    private final Map<NMAsCorrelationChartResult, List<Float>> corrListNegMapByStruct = Collections.synchronizedMap(new HashMap<>());
 
     /**
      * Each structure's correlation generation, raised by every correlation load and computation started for it: a
@@ -1362,16 +1362,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private int firstSnapshot = 0;
     private int secondSnapshot = 0;
 
-    Map<Tunnel, Map<Atom, Vector3f>> posInitTunnelMapByTunnel = new HashMap<>();
+    Map<Tunnel, Map<Atom, Vector3f>> posInitTunnelMapByTunnel = Collections.synchronizedMap(new HashMap<>());
 
     List<List<Integer>> nodeTunnels = new ArrayList<List<Integer>>();
 
-    private HashMap<File, List<String>> computedForChainFileListMap = new HashMap<>();
+    private Map<File, List<String>> computedForChainFileListMap = Collections.synchronizedMap(new HashMap<>());
 
     private float amplitude2SliderValue = 0f;
     private int modeSliderValue = 0;
 
-    private Map<Structure, List<String>> returnAlignment = new HashMap<>();
+    private Map<Structure, List<String>> returnAlignment = Collections.synchronizedMap(new HashMap<>());
 
     /**
      * Tracks the provenance of a tunnel's current snapshot state. Used to
@@ -1400,7 +1400,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private final Map<CorrelationDataset, NMAResult> datasetCorrelationNMAResultMap = new ConcurrentHashMap<>();
 
-    private final Map<Integer, Structure> structureIndicesFromWorkspace = new HashMap<>();
+    private final Map<Integer, Structure> structureIndicesFromWorkspace = Collections.synchronizedMap(new HashMap<>());
 
     private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
     private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
@@ -1569,12 +1569,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private static final long MAX_STRUCTURE_LOCK_DURATION = 10 * 60 * 1000; // 10 minutes max lock
     private final ChartCacheManager chartCacheManager = new ChartCacheManager(new MemoryMonitor(0.75f));
 
-    private final Map<Structure, ColoringStrategy> originalColoringBeforeFluctuations = new HashMap<>();
-    private final Map<Structure, Boolean> shouldPreserveOriginalColoring = new HashMap<>();
-    private final Map<Structure, Boolean> structureShouldUseFluctuationColoring = new HashMap<>();
-    private final Map<Structure, ColoringStrategy> preservedColoringStrategies = new HashMap<>();
+    private final Map<Structure, ColoringStrategy> originalColoringBeforeFluctuations = Collections.synchronizedMap(new HashMap<>());
+    private final Map<Structure, Boolean> shouldPreserveOriginalColoring = Collections.synchronizedMap(new HashMap<>());
+    private final Map<Structure, Boolean> structureShouldUseFluctuationColoring = Collections.synchronizedMap(new HashMap<>());
+    private final Map<Structure, ColoringStrategy> preservedColoringStrategies = Collections.synchronizedMap(new HashMap<>());
     private volatile boolean isInWorkspaceLoadingContext = false;
-    private final Map<Structure, Boolean> deferredColoringDecisions = new HashMap<>();
+    private final Map<Structure, Boolean> deferredColoringDecisions = Collections.synchronizedMap(new HashMap<>());
 
     private final SynchronizationManager syncManager = new SynchronizationManager();
     private ComparativeRangeManager comparativeRangeManager = new ComparativeRangeManager();
@@ -13593,7 +13593,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
         synchronized (structureMapsLock) { // reached from workers; never during a removal's walk
-            nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+            SharedMaps.removeKeysIf(nmaCombinationMapByStruct, k -> k.equals(struct));
         }
     }
 
@@ -17880,7 +17880,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
 
     public boolean isAnyStructureCorrelationStickActive() {
-        return correlationStickBooleanStructMap.values().stream().anyMatch(Boolean::booleanValue);
+        return SharedMaps.values(correlationStickBooleanStructMap).stream().anyMatch(Boolean::booleanValue);
     }
 
     public CorrelationDataset setCorrelationDataset(CorrelationDataset dataset) {
@@ -24909,7 +24909,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         return;
                     }
 
-                    returnAlignment = returnAlign;
+                    returnAlignment = Collections.synchronizedMap(returnAlign);
                     LOG_NMA.info("Read alignment data for " + returnAlignment.size() + " structures");
 
                     // STEP 6: Parse transformations with the ORDERED list (including nulls)
@@ -26029,7 +26029,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // the applied alignment is the one kept for a save and drawn from by the aligned view; a request that ends
         // before its apply leaves the previous one as it was (T56 A, B, apply 123)
         setMustangWrapperMapByStructList(inputStructList, ownWrapper);
-        returnAlignment = runAlignment;
+        returnAlignment = runAlignment == null ? null : Collections.synchronizedMap(runAlignment);
         // applied: each structure of the alignment is aligned from now on, not before (B2g, T53)
         markAligned(inputStructList);
         } finally {
@@ -26307,7 +26307,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return returnAlignment;
     }
 
-    public HashMap<Structure, List<Integer>> getListMissingMap() {
+    public Map<Structure, List<Integer>> getListMissingMap() {
         return listMissingMap;
     }
 
@@ -26713,7 +26713,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Applying deferred coloring decisions for " + deferredColoringDecisions.size() + " structures");
 
         SwingUtilities.invokeLater(() -> {
-            for (Map.Entry<Structure, Boolean> entry : deferredColoringDecisions.entrySet()) {
+            for (Map.Entry<Structure, Boolean> entry : SharedMaps.entries(deferredColoringDecisions)) {
                 Structure struct = entry.getKey();
 
                 if (shouldUseFluctuationColoring(struct)) {
@@ -29789,7 +29789,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ============ FALLBACK: loose scan of combinationPrecomputedDatasets ============
         if (!foundCombinedModeDataset) {
             List<TunnelChartResult> looseCombinedCandidates = new ArrayList<>();
-            for (TunnelChartResult key : combinationPrecomputedDatasets.keySet()) {
+            for (TunnelChartResult key : SharedMaps.keys(combinationPrecomputedDatasets)) {
                 if (key.getStructure() != null && key.getStructure().equals(structure)
                         && key.getTunnel() != null
                         && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
@@ -30836,7 +30836,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param e
      */
     public void setActiveModeFileStructMap(Map<Map.Entry<Integer, File>, Structure> modeFileStructMap) {
-        activeModeFileStructMap = modeFileStructMap;
+        activeModeFileStructMap = modeFileStructMap == null ? null : Collections.synchronizedMap(modeFileStructMap);
     }
 
     public boolean isActive(Map<File, Structure> modeFileStructMap) {
@@ -31791,7 +31791,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.isNmVecNormalized = isNmVecNormalized;
     }
 
-    public HashMap<Structure, Boolean> getIsFluctuationEnabledStructMap() {
+    public Map<Structure, Boolean> getIsFluctuationEnabledStructMap() {
         return isFluctuationEnabledStructMap;
     }
 
@@ -31888,7 +31888,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         vectorFieldBooleanStructMap.put(struct, bool);
     }
 
-    public HashMap<Structure, GUIState> getGuiSateMapByStruct() {
+    public Map<Structure, GUIState> getGuiSateMapByStruct() {
         return guiStateMapByStruct;
     }
 
@@ -31932,7 +31932,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.asyncStateHandler = asyncStateHandler;
     }
 
-    public HashMap<Structure, Set<Integer>> getTestListSelIndexMapByStructObject() {
+    public Map<Structure, Set<Integer>> getTestListSelIndexMapByStructObject() {
         return testListSelIndexMapByStruct;
     }
 
@@ -32833,7 +32833,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * bounds and the selection indices.
      */
     void clearSliderStateForStructure(Structure struct) {
-        modeSliderValuesByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(modeSliderValuesByStruct, k -> k.equals(struct));
         modeSliderComparativeFluctsValuesByStruct.keySet().removeIf(k -> k.equals(struct));
         clearMemoizationForStructure(struct);
     }
@@ -32897,7 +32897,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         removeFromModeDataMapsByStruct(removedStructure);
         // every entry of the structure in the map of mode files, active mode or not: a structure loaded again is put
         // in the map only when it holds none of it (Loading)
-        activeModeFileStructMap.values().removeIf(owner -> owner == removedStructure);
+        SharedMaps.removeValuesIf(activeModeFileStructMap, owner -> owner == removedStructure);
         synchronized (structureMapsLock) { // a correlation computation it stopped cleans up after this walk, not during it
             removeFromStructureDataMapsByStruct(removedStructure);
         }
@@ -32927,12 +32927,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void removeFromStructureDataMapsByStruct(Structure struct) {
         activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
-        listMissingMap.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(listMissingMap, k -> k.equals(struct));
         isStructAlternateMap.keySet().removeIf(k -> k.equals(struct));
-        isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
-        isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(isCorrelationFilteredMapByStruct, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(isCorrelationResetMapByStruct, k -> k.equals(struct));
         activeTunnelResultStructSetMap.keySet().removeIf(k -> k.equals(struct));
-        posInitTunnelMapByTunnel.keySet().removeIf(k -> k.equals(getActiveTunnelByStruct(struct)));
+        SharedMaps.removeKeysIf(posInitTunnelMapByTunnel, k -> k.equals(getActiveTunnelByStruct(struct)));
         posInitMapByStruct.keySet().removeIf(k -> k.equals(struct));
         shownTrajectoryByStruct.keySet().removeIf(k -> k.equals(struct));
         lastShownModeTrajectoryByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -32942,23 +32942,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return k.getStructure().equals(struct);
         });
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
-        corrListNegMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
-        corrListPosMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
+        SharedMaps.removeKeysIf(corrListNegMapByStruct, k -> k.getStructure().equals(struct));
+        SharedMaps.removeKeysIf(corrListPosMapByStruct, k -> k.getStructure().equals(struct));
 
         activeTunnelByStruct.keySet().removeIf(k -> k.equals(struct));
-        filteredResiduesCorrMatrixByStructMap.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(filteredResiduesCorrMatrixByStructMap, k -> k.equals(struct));
 
         datasetCorrelationNMAResultMap.values().removeIf(v -> v.getStructure().equals(struct));
 
-        correlationStickBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(correlationStickBooleanStructMap, k -> k.equals(struct));
 
-        fluctuationBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(fluctuationBooleanStructMap, k -> k.equals(struct));
         if (vectorFieldBooleanStructMap != null && !vectorFieldBooleanStructMap.isEmpty()
                 && !vectorFieldBooleanStructMap.containsKey(null)) {
-            vectorFieldBooleanStructMap.keySet().removeIf(k -> k.equals(struct));
+            SharedMaps.removeKeysIf(vectorFieldBooleanStructMap, k -> k.equals(struct));
         }
-        isCorrelationFilteredMapByStruct.keySet().removeIf(k -> k.equals(struct));
-        isCorrelationResetMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(isCorrelationFilteredMapByStruct, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(isCorrelationResetMapByStruct, k -> k.equals(struct));
 
         myMassValuesMapByStruct.keySet().removeIf(k -> k.equals(struct));
         if (sphereResidueMapByStruct != null && !sphereResidueMapByStruct.isEmpty()) {
@@ -32968,24 +32968,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         tempComputedForChainListByStruct.keySet().removeIf(k -> k.equals(struct));
         if (selPropChartMapByStruct != null && !selPropChartMapByStruct.isEmpty()
                 && !selPropChartMapByStruct.containsKey(null)) {
-            selPropChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
+            SharedMaps.removeKeysIf(selPropChartMapByStruct, k -> k.equals(struct));
         }
         if (selPropChartCombinedMapByStruct != null && !selPropChartCombinedMapByStruct.isEmpty()
                 && !selPropChartCombinedMapByStruct.containsKey(null)) {
-            selPropChartCombinedMapByStruct.keySet().removeIf(k -> k.equals(struct));
+            SharedMaps.removeKeysIf(selPropChartCombinedMapByStruct, k -> k.equals(struct));
         }
         activeChainListByStruct.keySet().removeIf(k -> k.equals(struct));
         activeChainFluctuationsListByStruct.keySet().removeIf(k -> k.equals(struct));
-        activeChainCompSelListByStruct.keySet().removeIf(k -> k.equals(struct));
-        activeSelectedChainCompSelListIndicesByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(activeChainCompSelListByStruct, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(activeSelectedChainCompSelListIndicesByStruct, k -> k.equals(struct));
 
         sequenceIdComputedForChainMapByStruct.keySet().removeIf(k -> k.equals(struct));
 
         fluctuationsComputationComplete.keySet().removeIf(k -> k.equals(struct));
 
-        files.keySet().removeIf(k -> k.equals(struct));
-        precomputedDatasets.keySet().removeIf(k -> k.equals(struct));
-        nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(files, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(precomputedDatasets, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(nmaCombinationMapByStruct, k -> k.equals(struct));
 
         latestCompletedNMAResultMap.keySet().removeIf(k -> k.equals(struct));
         if (activeNMAResultStructPromiseSetMap != null && !activeNMAResultStructPromiseSetMap.isEmpty()) {
@@ -32994,9 +32994,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void removeFromModeDataMapsByStruct(Structure struct) {
-        precomputedDatasets.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(precomputedDatasets, k -> k.equals(struct));
         if (getActiveModeByStruct(struct) != null) {
-            activeModeFileStructMap.keySet().removeIf(k -> k.getValue().equals(getActiveModeByStruct(struct).getNmas().getModesFile()));
+            SharedMaps.removeKeysIf(activeModeFileStructMap, k -> k.getValue().equals(getActiveModeByStruct(struct).getNmas().getModesFile()));
         }
 
         // Use chartCacheManager for SNMV removal
@@ -33013,15 +33013,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             chartCacheManager.removeCNMVDataset(keyToRemove);
         }
 
-        activeModeStructMap.keySet().removeIf(k -> k.equals(struct));
-        getActiveCombinationStructMap().keySet().removeIf(k -> k.equals(struct));
-        activeModeTrajectoryStructSetMap.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(activeModeStructMap, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(getActiveCombinationStructMap(), k -> k.equals(struct));
+        SharedMaps.removeKeysIf(activeModeTrajectoryStructSetMap, k -> k.equals(struct));
 
         // activeModeExplorationStructSetMap.keySet().removeIf(k -> k.equals(struct));
         singleModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
         combinedModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
 
-        selTunnelChartMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(selTunnelChartMapByStruct, k -> k.equals(struct));
 
         synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
             nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -33046,19 +33046,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         corrMapByStruct.keySet().removeIf(k -> k.getStructure().equals(struct));
 
-        returnSortedMapSingleModeByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(returnSortedMapSingleModeByStruct, k -> k.equals(struct));
         // Clean up any cached suggestion data (tunnel-aware storage)
         clearAllSuggestionResults(struct);
         clearAllEnhancementResults(struct);
 
         synchronized (structureMapsLock) { // this walk too keeps apart from the map's writers on workers
-            nmaCombinationMapByStruct.keySet().removeIf(k -> k.equals(struct));
+            SharedMaps.removeKeysIf(nmaCombinationMapByStruct, k -> k.equals(struct));
         }
 
         activeNMAResultStructPromiseSetMap.keySet().removeIf(k -> k.equals(struct));
 
-        guiStateMapByStruct.keySet().removeIf(k -> k.equals(struct));
-        previousGuiStateMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(guiStateMapByStruct, k -> k.equals(struct));
+        SharedMaps.removeKeysIf(previousGuiStateMapByStruct, k -> k.equals(struct));
 
         synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
             nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -33072,7 +33072,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         normalModeComputationStates.keySet().removeIf(k -> k.equals(struct));
         structureProcessingFutures.keySet().removeIf(k -> k.equals(struct));
 
-        activeTrajectoryModes.keySet().removeIf(k -> k.equals(struct));
+        SharedMaps.removeKeysIf(activeTrajectoryModes, k -> k.equals(struct));
     }
 
     public HashSet<Structure> getSelectedStructuresFromFirst() {
@@ -41978,7 +41978,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private void setCorrelationStickBooleanStructMapSilently(Structure structure, boolean state) {
         if (correlationStickBooleanStructMap == null) {
-            correlationStickBooleanStructMap = new HashMap<>();
+            correlationStickBooleanStructMap = Collections.synchronizedMap(new HashMap<>());
         }
         correlationStickBooleanStructMap.put(structure, state);
     }
@@ -48026,7 +48026,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
         mustangWrapperMapByStructList = null;
-        returnAlignment = new HashMap<>();
+        returnAlignment = Collections.synchronizedMap(new HashMap<>());
         alignedStructures.removeAll(members);
         List<String> back = new ArrayList<>();
         for (Structure s : members) {
@@ -48098,7 +48098,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void storeSelectedStructuresForAlignment(List<Integer> indicesList, List<Structure> selectedStructureList) {
-        this.selectedStructuresForAlignmentMapByIndex = zipToMap(indicesList, selectedStructureList);
+        this.selectedStructuresForAlignmentMapByIndex = Collections.synchronizedMap(zipToMap(indicesList, selectedStructureList));
     }
 
     public Map<Integer, Structure> getSelectedStructuresForAlignmentMapByIndex() {
@@ -49037,7 +49037,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    public HashMap<File, List<String>> getComputedForChainFileListMap() {
+    public Map<File, List<String>> getComputedForChainFileListMap() {
         return computedForChainFileListMap;
     }
 
@@ -49046,7 +49046,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     public void setSelTunnelChartMapByStruct(Map<Structure, Tunnel> selTunnelChartMapByStruct) {
-        this.selTunnelChartMapByStruct = selTunnelChartMapByStruct;
+        this.selTunnelChartMapByStruct = selTunnelChartMapByStruct == null ? null
+                : Collections.synchronizedMap(selTunnelChartMapByStruct);
     }
 
     public Map<Chain, List<Integer>> getSequenceIdComputedForChainMapByStruct(Structure structure) {

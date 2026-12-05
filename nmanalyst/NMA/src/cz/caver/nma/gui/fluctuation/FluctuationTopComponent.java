@@ -113,8 +113,8 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private final SelectionController selectionController;
     protected final WorkspaceController workspaceController;
 
-    private volatile HashMap<Structure, Integer> initialLowerSliderValueMapByStruct = new HashMap<>();
-    private volatile HashMap<Structure, Integer> initialUpperSliderValueMapByStruct = new HashMap<>();
+    private volatile Map<Structure, Integer> initialLowerSliderValueMapByStruct = Collections.synchronizedMap(new HashMap<>());
+    private volatile Map<Structure, Integer> initialUpperSliderValueMapByStruct = Collections.synchronizedMap(new HashMap<>());
 
     private volatile boolean isUpdatingFromOtherComponent = false;
 
@@ -123,7 +123,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private volatile boolean isUpdatingFromSlider = false;
     private boolean wasAdjusting = false;
 
-    protected HashMap<Structure, Integer> maxModeValueByStruct = new HashMap<>();
+    protected Map<Structure, Integer> maxModeValueByStruct = Collections.synchronizedMap(new HashMap<>());
 
     private boolean comparativeMode = false;
 
@@ -133,7 +133,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
     private boolean isHandlingCombinationChange = false;
 
     // chain selection 
-    private volatile Map<Structure, Set<String>> persistentChainSelectionByStruct = new HashMap<>();
+    private volatile Map<Structure, Set<String>> persistentChainSelectionByStruct = Collections.synchronizedMap(new HashMap<>());
     // --- NEW: Global active chain selection (replaces per-structure persistent map)
     private final Set<String> globalActiveChains = new HashSet<>();
 
@@ -730,7 +730,7 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
 
         MyXYPlot plot = (MyXYPlot) fluctuationPanel1.getChart().getPlot();
         XYLineAndShapeRenderer renderer = (XYLineAndShapeRenderer) plot.getRenderer();
-        HashMap<Structure, ArrayList<Entry<Long, XYSeries>>> seriesByStruct = fluctuationPanel1.getSeriesByStruct();
+        Map<Structure, ArrayList<Entry<Long, XYSeries>>> seriesByStruct = fluctuationPanel1.getSeriesByStruct();
         XYSeriesCollection mainCollection = fluctuationPanel1.getMainCollection();
 
         // First, try to find a structure with an active (thick-stroked) series.
@@ -968,11 +968,11 @@ public class FluctuationTopComponent extends TopComponent implements StructureLi
         LOG.info("Synced values with controller");
     }
 
-    public HashMap<Structure, Integer> getInitialLowerSliderValueMapByStruct() {
+    public Map<Structure, Integer> getInitialLowerSliderValueMapByStruct() {
         return initialLowerSliderValueMapByStruct;
     }
 
-    public HashMap<Structure, Integer> getInitialUpperSliderValueMapByStruct() {
+    public Map<Structure, Integer> getInitialUpperSliderValueMapByStruct() {
         return initialUpperSliderValueMapByStruct;
     }
 
