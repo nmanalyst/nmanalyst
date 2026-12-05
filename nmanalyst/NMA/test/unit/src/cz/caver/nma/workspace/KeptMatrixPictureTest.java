@@ -491,8 +491,9 @@ public class KeptMatrixPictureTest {
 
     /**
      * b: kmp_b chain A rendered; the same file opened again (its picture from the disk, no render), also with no
-     * picture or state in the plot's memory (a later session); chains A and B; ANOTHER file opened under the name
-     * (its own picture, rendered), with a copy of kmp_b's picture under the old naming beside it, never read.
+     * picture or state in the plot's memory (a later session); chains A and B (other data: one render more);
+     * ANOTHER file opened under the name (its own picture, rendered), with a copy of kmp_b's picture under the old
+     * naming beside it, never read.
      */
     @Test
     public void b_theSameFileAgainAndAnotherUnderTheName() throws Exception {
@@ -534,8 +535,10 @@ public class KeptMatrixPictureTest {
         Structure b3 = open(NetworkFixture.t3r(), "kmp_b", "A", "B");
         NetworkFixture.modes(b3);
         check("b3 the same name, chains A and B, no correlations", paint(b3, 3), MESSAGE, "kmp_b");
+        int rendersBeforeB3 = renders("kmp_b");
         press(b3);
         check("b3 the same name, chains A and B, pressed", settled(b3), EVERY_CELL, "kmp_b");
+        same("b3 one render more: the data changed, drawn once", rendersBeforeB3 + 1, renders("kmp_b"));
         close(b3);
 
         Structure b4 = open(stretched("kmp_b_conf"), "kmp_b", "A");
@@ -551,7 +554,11 @@ public class KeptMatrixPictureTest {
         allAsExpected();
     }
 
-    /** g: Compute Modes again, then the structure's own modes exported and imported back: the picture kept, no render. */
+    /**
+     * g: Compute Modes again (the picture kept in memory: no render, no load from the disk), then the structure's own
+     * modes exported and imported back (the picture read once from the disk, no render). Asserted at the end, as in
+     * cases a and b.
+     */
     @Test
     public void g_computeModesAgainAndOwnModesBack() throws Exception {
         WRONG.clear();
@@ -559,17 +566,22 @@ public class KeptMatrixPictureTest {
         NMAResult m1 = NetworkFixture.modes(s);
         press(s);
         check("g1 correlations pressed, rendered", settled(s), EVERY_CELL, "kmp_g");
+        same("g1 one render", 1, renders("kmp_g"));
+        int loads = diskLoads("kmp_g");
         NetworkFixture.modes(s);
         drain();
         waitQuiet(s);
         check("g2 Compute Modes again", settled(s), EVERY_CELL, "kmp_g");
         same("g2 no render after the first", 1, renders("kmp_g"));
+        same("g2 no load from the disk", loads, diskLoads("kmp_g"));
         File file = new File(RoundTrip.folder("kmp/kmp_g"), "kmp_g_nma.dat");
         cz.caver.nma.NMAExport.exportNMAResult(m1, file);
         importInto(s, file);
         check("g3 its own modes exported and imported back", settled(s), EVERY_CELL, "kmp_g");
         same("g3 no render after the first", 1, renders("kmp_g"));
+        same("g3 one load from the disk", loads + 1, diskLoads("kmp_g"));
         close(s);
+        allAsExpected();
     }
 
     /**
