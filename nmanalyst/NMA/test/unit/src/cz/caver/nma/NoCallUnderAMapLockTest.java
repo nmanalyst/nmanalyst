@@ -19,6 +19,7 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -55,8 +56,10 @@ import org.openide.util.Lookup;
  * the selection, which takes the indices' lock inside it (getActiveChainCompSelectionByStruct's order); the other sets
  * the indices, and a callback registered meanwhile sets the chain list (the chain list's value-changed callback does
  * so), which takes the chain list's lock. While the indices' setter ran its callbacks inside its own lock, the two
- * threads waited for each other: the test fails on its time limit. Fresh maps and a handler of the test's own stand in
- * the controller's fields for that test, so threads that cannot end hold none of the controller's own locks.
+ * threads waited for each other: the test fails on its time limit. Fresh maps of the kind the controller holds
+ * (synchronized maps since apply 232, whose own get and put take the lock the setters' blocks take) and a handler of the
+ * test's own stand in the controller's fields for that test, so threads that cannot end hold none of the controller's
+ * own locks.
  * <p>
  * (g) The handler keeps one current future for the whole application. With the stable state signalled after the map's
  * lock, another change can begin between a setter's change and its stable state (apply 230's review, T2-1): each
@@ -329,8 +332,8 @@ public class NoCallUnderAMapLockTest {
         Object ownList = listField.get(controller);
         Object ownIndices = indicesField.get(controller);
         AsyncStateHandler ownHandler = controller.getAsyncStateHandler();
-        Map<Structure, List<String>> list = new HashMap<>();
-        Map<Structure, Set<Integer>> indices = new HashMap<>();
+        Map<Structure, List<String>> list = Collections.synchronizedMap(new HashMap<>());
+        Map<Structure, Set<Integer>> indices = Collections.synchronizedMap(new HashMap<>());
         CountDownLatch listHeld = new CountDownLatch(1);
         CountDownLatch inTheCallback = new CountDownLatch(1);
         Thread listThenIndices = new Thread(() -> {
