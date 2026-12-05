@@ -1,5 +1,6 @@
 package cz.caver.nma.workspace;
 
+import com.caversoft.core.vecmath.VecmathUtils;
 import com.caversoft.structure.Structure;
 import com.caversoft.structure.primary.Residue;
 import cz.caver.nma.NMAController;
@@ -37,8 +38,8 @@ import static org.junit.Assert.assertTrue;
  * correlations.batch-sort-negative) and reads that list's map from another thread meanwhile: the read must end within
  * two seconds. The safe points are passed inside the sort's own helper, so they move with the sort (apply 233's review,
  * R2). While a list is sorted neither list is stored yet: both are sorted first and put one after the other (R1). The
- * stored lists hold the positive and the negative values, each sorted by absolute value. The class removes what it put
- * in the maps and the structure it opened.
+ * stored lists hold the positive and the negative values, each sorted by absolute value, one for each pair of the
+ * made-up matrix more than 8 A apart (R8). The class removes what it put in the maps and the structure it opened.
  */
 public class CorrelationBatchSortOutsideTheLockTest {
 
@@ -151,6 +152,31 @@ public class CorrelationBatchSortOutsideTheLockTest {
             assertTrue("the negative list is stored and not empty", neg != null && !neg.isEmpty());
             assertSortedByAbsoluteValue("the positive list", pos, true);
             assertSortedByAbsoluteValue("the negative list", neg, false);
+            // (review R8) one value for each pair of the made-up matrix that counts: both residues with a C-alpha,
+            // more than 8 A apart at the structure's active initial snapshot, positive or negative
+            int snapshot = nma.getActiveInitialStructureSnapshotIdByStruct(s);
+            int expectedPositive = 0;
+            int expectedNegative = 0;
+            for (int i = 0; i < n; i++) {
+                for (int j = 0; j < n; j++) {
+                    Residue a = residues.get(i);
+                    Residue b = residues.get(j);
+                    if (a.getAlphaCarbon() != null && b.getAlphaCarbon() != null && VecmathUtils.distance(
+                            a.getAlphaCarbon().getPosition(snapshot), b.getAlphaCarbon().getPosition(snapshot)) > 8) {
+                        if (correlations[i][j] > 0) {
+                            expectedPositive++;
+                        } else if (correlations[i][j] < 0) {
+                            expectedNegative++;
+                        }
+                    }
+                }
+            }
+            assertTrue("the made-up matrix has pairs of each sign more than 8 A apart",
+                    expectedPositive > 0 && expectedNegative > 0);
+            assertEquals("the positive list holds one value per positive pair more than 8 A apart",
+                    expectedPositive, pos.size());
+            assertEquals("the negative list holds one value per negative pair more than 8 A apart",
+                    expectedNegative, neg.size());
             assertEquals("the reads asked for another key, which holds nothing", null, nma.getCorrListPosMap().get(other));
         } finally {
             SafePoints.clear();
