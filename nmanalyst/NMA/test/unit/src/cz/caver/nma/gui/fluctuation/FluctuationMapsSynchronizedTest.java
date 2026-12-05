@@ -1,6 +1,7 @@
 package cz.caver.nma.gui.fluctuation;
 
 import com.caversoft.structure.Structure;
+import cz.caver.nma.NMAController;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -13,6 +14,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -79,6 +82,19 @@ public class FluctuationMapsSynchronizedTest {
         }
     }
 
+    /**
+     * Takes the fixture's structure out of the shared controller's maps (its modes, NMA result, GUI state, active
+     * combination and the rest), by the controller's own two removal steps; the fixture's dispose takes it only out of
+     * the structure controller's lists.
+     */
+    private static void forget(Structure s) throws Exception {
+        NMAController c = FluctuationTopComponentFixture.controller;
+        c.removeFromModeDataMapsByStruct(s);
+        Method m = NMAController.class.getDeclaredMethod("removeFromStructureDataMapsByStruct", Structure.class);
+        m.setAccessible(true);
+        m.invoke(c, s);
+    }
+
     @Test
     public void theWindowThePanelAndItsAxisHoldNoPlainMap() throws Exception {
         FluctuationTopComponentFixture fixture = new FluctuationTopComponentFixture();
@@ -100,6 +116,14 @@ public class FluctuationMapsSynchronizedTest {
             assertEquals("the plain maps", new ArrayList<String>(), found);
         } finally {
             fixture.dispose();
+            forget(fixture.structure);
         }
+        // the class leaves nothing of the fixture's structure in the shared controller (review R2)
+        NMAController c = FluctuationTopComponentFixture.controller;
+        Structure s = fixture.structure;
+        assertNull("its modes", NMAController.getNmaListByStruct(s));
+        assertFalse("its NMA result", c.getLatestCompletedNMAResultByStructure(s).isPresent());
+        assertFalse("its GUI state", c.getGuiSateMapByStruct().containsKey(s));
+        assertNull("its active combination", c.getActiveCombinationByStruct(s));
     }
 }

@@ -927,7 +927,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
 
                 // each structure with its own modes, as its curve is drawn (B2c-3, T39: one structure's modes for all)
                 String separator = " ";
-                for (Structure struct : savedStructuresForAlignmentMapByIndex.values()) {
+                for (Structure struct : SharedMaps.values(savedStructuresForAlignmentMapByIndex)) {
                     sb.append(separator).append(struct.getName()).append(" Mode(s): ");
                     sb = getActiveModeStringBuider(struct, sb);
                     separator = ", ";

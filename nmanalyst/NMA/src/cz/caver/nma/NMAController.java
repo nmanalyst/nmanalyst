@@ -26713,7 +26713,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Applying deferred coloring decisions for " + deferredColoringDecisions.size() + " structures");
 
         SwingUtilities.invokeLater(() -> {
-            for (Map.Entry<Structure, Boolean> entry : SharedMaps.entries(deferredColoringDecisions)) {
+            List<Map.Entry<Structure, Boolean>> decisions = SharedMaps.entries(deferredColoringDecisions);
+            for (Map.Entry<Structure, Boolean> entry : decisions) {
                 Structure struct = entry.getKey();
 
                 if (shouldUseFluctuationColoring(struct)) {
@@ -26737,8 +26738,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
-            // Clear the deferred decisions
-            deferredColoringDecisions.clear();
+            // Remove the decisions applied, each only if unchanged: one deferred meanwhile stays for its load's end
+            for (Map.Entry<Structure, Boolean> entry : decisions) {
+                deferredColoringDecisions.remove(entry.getKey(), entry.getValue());
+            }
 
             // Only fire coloring changed if we have valid structures
             if (structureController.getStructures() != null && !structureController.getStructures().isEmpty()) {
@@ -48019,7 +48022,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             members.addAll(kept.getKey());
         }
         if (gaps != null) {
-            members.addAll(gaps.keySet());
+            members.addAll(SharedMaps.keys(gaps));
         }
         members.addAll(alignedStructures);
         if (members.isEmpty()) {

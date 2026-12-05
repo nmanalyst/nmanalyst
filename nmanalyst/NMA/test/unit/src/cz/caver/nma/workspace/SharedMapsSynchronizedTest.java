@@ -1,5 +1,6 @@
 package cz.caver.nma.workspace;
 
+import com.caversoft.color.strategy.ColoringStrategy;
 import com.caversoft.structure.Structure;
 import cz.caver.nma.CorrelationLoader;
 import cz.caver.nma.CorrelationsExport;
@@ -11,12 +12,14 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentMap;
@@ -33,6 +36,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -159,11 +164,33 @@ public class SharedMapsSynchronizedTest {
                 () -> nma.storeSelectedStructuresForAlignment(Arrays.asList(0), Arrays.asList(s))));
         found.add(afterThePlace("correlationStickBooleanStructMap", null, reflective(
                 "setCorrelationStickBooleanStructMapSilently", new Class<?>[]{Structure.class, boolean.class}, s, true)));
-        // the alignment's end: a gap map holding one structure, then ended (its own gap map made again, empty)
+        // the alignment's end: a gap map holding one structure, then ended (its own gap map made again, empty). The end
+        // also forgets the session's aligned structures and its kept Mustang output: an aligned structure an earlier
+        // class left stands for them, and this class leaves both as it found them (review R3)
         Map<Structure, List<String>> gaps = new HashMap<>();
         gaps.put(s, new ArrayList<String>());
-        found.add(afterThePlace("returnAlignment", gaps, reflective(
-                "endAppliedAlignment", new Class<?>[]{String.class, Structure.class}, "a test's end", s)));
+        Field alignedField = field(NMAController.class, "alignedStructures");
+        Field keptField = field(NMAController.class, "mustangWrapperMapByStructList");
+        @SuppressWarnings("unchecked")
+        Set<Structure> aligned = (Set<Structure>) alignedField.get(nma);
+        Structure earlier = structure(23_903);
+        aligned.add(earlier);
+        Object kept = keptField.get(nma);
+        Set<Structure> alignedBefore = new java.util.HashSet<>(aligned);
+        try {
+            try {
+                found.add(afterThePlace("returnAlignment", gaps, reflective(
+                        "endAppliedAlignment", new Class<?>[]{String.class, Structure.class}, "a test's end", s)));
+            } finally {
+                // the end's other changes put back: the kept Mustang output and the aligned structures as they were
+                keptField.set(nma, kept);
+                aligned.addAll(alignedBefore);
+            }
+            assertTrue("an aligned structure an earlier class left is still aligned", aligned.contains(earlier));
+            assertSame("the kept Mustang output is as before", kept, keptField.get(nma));
+        } finally {
+            aligned.remove(earlier);
+        }
         found.removeAll(Collections.singleton(null));
         assertEquals("the fields left plain after the places that make them again", new ArrayList<String>(), found);
     }
@@ -246,6 +273,63 @@ public class SharedMapsSynchronizedTest {
         readsWhileGrowing("corrListPosMapByStruct", present, new ArrayList<Float>(),
                 i -> new NMAsCorrelationChartResult(null, structure(925_000 + i), Collections.<String>emptyList()),
                 new ArrayList<Float>(), key -> nma.getCorrListPosMap().get(key));
+    }
+
+    /**
+     * (review R1) The end of a load applies the colourings deferred during it, over a copy of the decisions: a
+     * decision another load defers meanwhile (here put by the preserved colouring's name, read inside the loop) must
+     * stay for that load's end, and the decision applied must go.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void fADecisionDeferredWhileTheDeferredOnesAreAppliedStaysForTheNextEnd() throws Exception {
+        Map<Structure, Boolean> deferred = (Map<Structure, Boolean>) field(NMAController.class, "deferredColoringDecisions").get(nma);
+        Map<Structure, ColoringStrategy> preserved =
+                (Map<Structure, ColoringStrategy>) field(NMAController.class, "preservedColoringStrategies").get(nma);
+        Structure x = structure(23_901), y = structure(23_902);
+        boolean[] putMeanwhile = {false};
+        ColoringStrategy probe = (ColoringStrategy) Proxy.newProxyInstance(ColoringStrategy.class.getClassLoader(),
+                new Class<?>[]{ColoringStrategy.class}, (self, m, args) -> {
+                    switch (m.getName()) {
+                        case "getName":
+                            if (!putMeanwhile[0]) {
+                                putMeanwhile[0] = true;
+                                deferred.put(y, Boolean.TRUE); // another load defers its structure's colouring now
+                            }
+                            return "a probe";
+                        case "toString":
+                            return "a probe";
+                        case "hashCode":
+                            return System.identityHashCode(self);
+                        case "equals":
+                            return self == args[0];
+                        default:
+                            Class<?> r = m.getReturnType();
+                            return r == boolean.class ? (Object) false : r == int.class ? (Object) 0
+                                    : r == long.class ? (Object) 0L : r == float.class ? (Object) 0f
+                                    : r == double.class ? (Object) 0d : null;
+                    }
+                });
+        boolean loading = nma.isInWorkspaceLoadingContext();
+        preserved.put(x, probe);
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                nma.setWorkspaceLoadingContext(true);
+                deferred.put(x, Boolean.TRUE);
+                nma.setWorkspaceLoadingContext(false);
+            });
+            // the decisions are applied in a task queued behind the step that left the loading context
+            SwingUtilities.invokeAndWait(() -> {
+            });
+            assertTrue("the loop read the preserved colouring's name", putMeanwhile[0]);
+            assertFalse("the decision applied is taken out", deferred.containsKey(x));
+            assertTrue("a decision deferred while the others were applied stays for the next end", deferred.containsKey(y));
+        } finally {
+            deferred.remove(x);
+            deferred.remove(y);
+            preserved.remove(x);
+            nma.setWorkspaceLoadingContext(loading);
+        }
     }
 
     /**
