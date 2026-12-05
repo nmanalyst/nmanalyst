@@ -19343,6 +19343,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         correlations,
                         chainListResidues,
                         nmasCorrelationChartResult,
+                        correlationMapToFill,
                         struct,
                         items,
                         localResidueItems,
@@ -19496,10 +19497,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Processes a large correlation matrix in batches to reduce memory
-     * pressure. Returns the positive and the negative list it stored, with what the key held before each put.
+     * pressure. Writes every pair into the correlation map compCorrs made or found, as the smaller structures' path
+     * does (the value found, 0 for a pair with a residue without a C-alpha). Returns the positive and the negative list
+     * it stored, with what the key held before each put.
      */
     private StoredLists processCorrelationMatrixInBatches(double[][] correlations, List<Residue> residues,
-            NMAsCorrelationChartResult chartResult, Structure structure,
+            NMAsCorrelationChartResult chartResult, Map<Residue, Map<Residue, Double>> correlationMapToFill,
+            Structure structure,
             HashSet<CorrelationDataItem> items, Map<Residue, ResidueDataItem> residueItems,
             CorrelationProgressReporter reporter, CancellationToken token)
             throws InterruptedException {
@@ -19535,9 +19539,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     Residue r2 = residues.get(j);
                     double corrValue = correlations[i][j];
 
-                    // Skip processing if either residue doesn't have an alpha carbon
+                    // Skip processing if either residue doesn't have an alpha carbon (the map holds 0 for the pair)
                     if (r1.getAlphaCarbon() == null || r2.getAlphaCarbon() == null) {
+                        synchronized (correlationMapToFill) {
+                            CodeUtils.putToMapOfHashMaps(correlationMapToFill, r1, r2, 0.0);
+                        }
                         continue;
+                    }
+                    synchronized (correlationMapToFill) {
+                        CodeUtils.putToMapOfHashMaps(correlationMapToFill, r1, r2, corrValue);
                     }
 
                     // Add to positive/negative lists for distant residues

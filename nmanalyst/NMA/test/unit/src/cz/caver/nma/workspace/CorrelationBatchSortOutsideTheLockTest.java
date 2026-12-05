@@ -111,8 +111,8 @@ public class CorrelationBatchSortOutsideTheLockTest {
             make.setAccessible(true);
             Object reporter = make.newInstance(s, ProgressHandleFactory.createHandle("batch sort test"), managerField.get(nma));
             Method batch = NMAController.class.getDeclaredMethod("processCorrelationMatrixInBatches", double[][].class,
-                    List.class, NMAsCorrelationChartResult.class, Structure.class, HashSet.class, Map.class, reporterType,
-                    CancellationToken.class);
+                    List.class, NMAsCorrelationChartResult.class, Map.class, Structure.class, HashSet.class, Map.class,
+                    reporterType, CancellationToken.class);
             batch.setAccessible(true);
 
             SafePoints.Hold positive = SafePoints.hold("correlations.batch-sort-positive", s.getName());
@@ -120,7 +120,8 @@ public class CorrelationBatchSortOutsideTheLockTest {
             AtomicReference<Throwable> failed = new AtomicReference<>();
             Thread worker = new Thread(() -> {
                 try {
-                    batch.invoke(nma, correlations, residues, key, s, new HashSet<>(), new HashMap<>(), reporter, null);
+                    batch.invoke(nma, correlations, residues, key, new HashMap<>(), s, new HashSet<>(), new HashMap<>(),
+                            reporter, null);
                 } catch (Throwable t) {
                     failed.set(t);
                 }
