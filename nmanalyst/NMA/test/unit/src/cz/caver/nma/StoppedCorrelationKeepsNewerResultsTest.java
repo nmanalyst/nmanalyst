@@ -114,6 +114,69 @@ public class StoppedCorrelationKeepsNewerResultsTest {
         assertNull("a stopped computation stores no dataset", controller.getPrecomputedCorrelationDatasetMap().get(key));
     }
 
+    /**
+     * (review R1) A correlation map already under the key with no dataset beside it (a dataset-only removal leaves
+     * one, NMAController's cache validation) is not the computation's own: a computation of 150 residues that writes
+     * its first 100 rows into it and is stopped at its row check keeps it, with the lists beside it.
+     */
+    @Test
+    public void aStoppedComputationKeepsACorrelationMapItFoundUnderItsKey() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(150), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        Map<Residue, Map<Residue, Double>> found = new HashMap<>();
+        List<Float> foundPositive = new ArrayList<>(Collections.singletonList(0.5f));
+        List<Float> foundNegative = new ArrayList<>(Collections.singletonList(-0.5f));
+        controller.getCorrMap().put(key, found);
+        controller.getCorrListPosMap().put(key, foundPositive);
+        controller.getCorrListNegMap().put(key, foundNegative);
+        // stopped at the first check after the computation wrote into the map: the row check at row 100
+        runStopped(result, () -> {
+            if (!found.isEmpty()) {
+                stopped = true;
+            }
+            return stopped ? 1 : 0;
+        });
+        assertTrue("the computation wrote into the map it found before its stop", stopped);
+        assertHolds("a correlation map the stopped computation found under its key stays", found,
+                controller.getCorrMap().get(key));
+        assertHolds("the positive list beside it stays", foundPositive, controller.getCorrListPosMap().get(key));
+        assertHolds("the negative list beside it stays", foundNegative, controller.getCorrListNegMap().get(key));
+    }
+
+    /**
+     * (review R2) The computation writes its rows into its own correlation map only: a newer load that replaced the map
+     * under the key at the loop's first row check gets none of the rows of the computation, which is stopped at its
+     * next row check (row 100 of 150), and keeps its map.
+     */
+    @Test
+    public void aStoppedComputationWritesNoRowIntoANewerLoadsMap() throws Exception {
+        structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(150), NONE);
+        NMAResult result = CorrelationPairsFixture.modes(structure);
+        NMAsCorrelationChartResult key = controller.getNMAsCorrelationChartResult(result.getNMAs(), structure, CHAINS);
+        newerMap = new HashMap<>();
+        boolean[] published = {false};
+        runStopped(result, () -> {
+            if (stopped) {
+                return 1;
+            }
+            if (published[0]) {
+                stopped = true; // the next check: row 100
+                return 1;
+            }
+            if (controller.getCorrMap().get(key) != null) {
+                // the first check once the computation's map is made: row 0's; a newer load publishes its map
+                controller.getCorrMap().put(key, newerMap);
+                published[0] = true;
+            }
+            return 0;
+        });
+        assertTrue("the newer load published at row 0 and the computation was stopped after", published[0] && stopped);
+        assertTrue("the newer load's map holds none of the stopped computation's rows: it holds " + newerMap.size(),
+                newerMap.isEmpty());
+        assertHolds("the newer load's map stays", newerMap, controller.getCorrMap().get(key));
+    }
+
     /** A computation of a helix of the given size stopped at its first check once both its lists are stored. */
     private NMAsCorrelationChartResult stopAfterTheLists(int residues, boolean publish) throws Exception {
         structure = CorrelationPairsFixture.structure(CorrelationPairsFixture.helix(residues), NONE);
@@ -176,6 +239,12 @@ public class StoppedCorrelationKeepsNewerResultsTest {
             }
             return 1;
         };
+        runStopped(result, generation);
+        assertTrue("the hook ran", stopped);
+    }
+
+    /** Runs compCorrs with a token whose generation supplier is the given one; the computation must end stopped. */
+    private void runStopped(NMAResult result, LongSupplier generation) throws Exception {
         Constructor<CancellationToken> newToken = CancellationToken.class.getDeclaredConstructor(
                 long.class, LongSupplier.class, String.class);
         newToken.setAccessible(true);
@@ -198,6 +267,5 @@ public class StoppedCorrelationKeepsNewerResultsTest {
         } finally {
             handle.finish();
         }
-        assertTrue("the hook ran", stopped);
     }
 }

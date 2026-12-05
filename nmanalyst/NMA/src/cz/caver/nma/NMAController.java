@@ -19302,14 +19302,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             double[][] correlations = _standardize(corr, natomsFromChains);
             LOG_NMA.debug("Standardized correlation matrix for structure: " + struct.getName());
 
-            // Initialize correlation map if needed; the map this computation writes into is the one a stop discards
+            // Initialize correlation map if needed. The computation writes its rows into this one map only; a stop
+            // discards it only when the computation made it (one it found under the key is not its own to remove)
+            final Map<Residue, Map<Residue, Double>> correlationMapToFill;
             final Map<Residue, Map<Residue, Double>> ownCorrelationMap;
             synchronized (corrMapByStruct) {
-                if (corrMapByStruct.get(nmasCorrelationChartResult) == null) {
+                Map<Residue, Map<Residue, Double>> found = corrMapByStruct.get(nmasCorrelationChartResult);
+                if (found == null) {
                     Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
                     corrMapByStruct.put(nmasCorrelationChartResult, tempCorrMap);
+                    ownCorrelationMap = tempCorrMap;
+                } else {
+                    ownCorrelationMap = null;
                 }
-                ownCorrelationMap = corrMapByStruct.get(nmasCorrelationChartResult);
+                correlationMapToFill = corrMapByStruct.get(nmasCorrelationChartResult);
             }
 
             // Process correlation matrix
@@ -19366,8 +19372,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         float corrValueFloat = (float) corrValue;
 
                         if (r1.getAlphaCarbon() != null && r2.getAlphaCarbon() != null) {
-                            synchronized (corrMapByStruct.get(nmasCorrelationChartResult)) {
-                                CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
+                            synchronized (correlationMapToFill) {
+                                CodeUtils.putToMapOfHashMaps(correlationMapToFill, r1, r2, corrValue);
                             }
 
                             if (VecmathUtils.distance(
@@ -19389,8 +19395,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         } else {
                             // Handle missing alpha carbon
                             corrValue = 0.0;
-                            synchronized (corrMapByStruct.get(nmasCorrelationChartResult)) {
-                                CodeUtils.putToMapOfHashMaps(corrMapByStruct.get(nmasCorrelationChartResult), r1, r2, corrValue);
+                            synchronized (correlationMapToFill) {
+                                CodeUtils.putToMapOfHashMaps(correlationMapToFill, r1, r2, corrValue);
                             }
 
                             ResidueDataItem r1Item = getOrCreateResidueItem(r1, localResidueItems);
