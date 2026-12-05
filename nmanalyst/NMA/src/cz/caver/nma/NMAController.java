@@ -19302,12 +19302,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             double[][] correlations = _standardize(corr, natomsFromChains);
             LOG_NMA.debug("Standardized correlation matrix for structure: " + struct.getName());
 
-            // Initialize correlation map if needed
+            // Initialize correlation map if needed; the map this computation writes into is the one a stop discards
+            final Map<Residue, Map<Residue, Double>> ownCorrelationMap;
             synchronized (corrMapByStruct) {
                 if (corrMapByStruct.get(nmasCorrelationChartResult) == null) {
                     Map<Residue, Map<Residue, Double>> tempCorrMap = new HashMap<>();
                     corrMapByStruct.put(nmasCorrelationChartResult, tempCorrMap);
                 }
+                ownCorrelationMap = corrMapByStruct.get(nmasCorrelationChartResult);
             }
 
             // Process correlation matrix
@@ -19315,13 +19317,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             HashSet<CorrelationDataItem> items = new HashSet<>();
             List<Float> subListCorrValuesPos = new ArrayList<>();
             List<Float> subListCorrValuesNeg = new ArrayList<>();
+            // the lists this computation stored, the only ones a stop of it removes (none before its puts)
+            List<Float> storedPositive = null;
+            List<Float> storedNegative = null;
 
             LOG_NMA.debug("Processing correlation values for structure: " + struct.getName());
 
             // For large structures, process in batches
             if (chainListResidues.size() > 1000) {
                 reporter.updateProgress(65, "Processing large structure in batches");
-                processCorrelationMatrixInBatches(
+                Pair<List<Float>, List<Float>> stored = processCorrelationMatrixInBatches(
                         correlations,
                         chainListResidues,
                         nmasCorrelationChartResult,
@@ -19331,6 +19336,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         reporter,
                         token
                 );
+                storedPositive = stored.getLeft();
+                storedNegative = stored.getRight();
             } else {
                 // Standard processing for smaller structures
                 int totalResidues = chainListResidues.size();
@@ -19344,11 +19351,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // Check for interruption regularly
                     if (i % 100 == 0 && Thread.currentThread().isInterrupted()) {
-                        cleanupCorrelationData(nmasCorrelationChartResult);
+                        discardStoppedCorrelationData(nmasCorrelationChartResult, ownCorrelationMap, null, null);
                         throw new InterruptedException("Operation was cancelled during correlation processing");
                     }
                     if (i % 100 == 0 && token != null && token.isCancelled()) {
-                        cleanupCorrelationData(nmasCorrelationChartResult);
+                        discardStoppedCorrelationData(nmasCorrelationChartResult, ownCorrelationMap, null, null);
                         throw new CancellationException(token.getCancellationReason());
                     }
 
@@ -19414,15 +19421,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         corrListNegMapByStruct.put(nmasCorrelationChartResult, subListCorrValuesNeg);
                     }
                 }
+                storedPositive = subListCorrValuesPos;
+                storedNegative = subListCorrValuesNeg;
             }
 
             // Final interruption check before adding items
             if (Thread.currentThread().isInterrupted()) {
-                cleanupCorrelationData(nmasCorrelationChartResult);
+                discardStoppedCorrelationData(nmasCorrelationChartResult, ownCorrelationMap, storedPositive, storedNegative);
                 throw new InterruptedException("Thread interrupted before adding data items");
             }
             if (token != null && token.isCancelled()) {
-                cleanupCorrelationData(nmasCorrelationChartResult);
+                discardStoppedCorrelationData(nmasCorrelationChartResult, ownCorrelationMap, storedPositive, storedNegative);
                 throw new CancellationException(token.getCancellationReason());
             }
 
@@ -19470,9 +19479,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Processes a large correlation matrix in batches to reduce memory
-     * pressure.
+     * pressure. Returns the positive and the negative list it stored, the ones a stop of its computation may remove.
      */
-    private void processCorrelationMatrixInBatches(double[][] correlations, List<Residue> residues,
+    private Pair<List<Float>, List<Float>> processCorrelationMatrixInBatches(double[][] correlations, List<Residue> residues,
             NMAsCorrelationChartResult chartResult, Structure structure,
             HashSet<CorrelationDataItem> items, Map<Residue, ResidueDataItem> residueItems,
             CorrelationProgressReporter reporter, CancellationToken token)
@@ -19555,6 +19564,35 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         synchronized (corrListNegMapByStruct) {
             corrListNegMapByStruct.put(chartResult, negativeValues);
+        }
+        return Pair.of(positiveValues, negativeValues);
+    }
+
+    /**
+     * Discards what a stopped correlation computation stored itself, and nothing else: its correlation map and each
+     * of its lists go only while the map still holds that very object, so a newer load's results under the same chart
+     * result stay (equal lists included). A null stands for what it did not store. Its dataset is stored only after
+     * its last check, so a stopped computation has none to discard.
+     */
+    private void discardStoppedCorrelationData(NMAsCorrelationChartResult chartResult,
+            Map<Residue, Map<Residue, Double>> ownCorrelationMap, List<Float> ownPositive, List<Float> ownNegative) {
+        if (chartResult == null) {
+            return;
+        }
+        LOG_NMA.debug("Discarding the stopped correlation computation's own data for chart result ID: "
+                + chartResult.getInternalId());
+        removeIfStillHeld(corrMapByStruct, chartResult, ownCorrelationMap);
+        removeIfStillHeld(corrListPosMapByStruct, chartResult, ownPositive);
+        removeIfStillHeld(corrListNegMapByStruct, chartResult, ownNegative);
+    }
+
+    /**
+     * Removes the key's value only while it is that very object (not one equal to it), in one step: computeIfPresent
+     * is atomic on a ConcurrentHashMap and runs under a synchronized map's own lock. Nothing for a null value.
+     */
+    private static <K, V> void removeIfStillHeld(Map<K, V> map, K key, V own) {
+        if (own != null) {
+            map.computeIfPresent(key, (k, held) -> held == own ? null : held);
         }
     }
 
