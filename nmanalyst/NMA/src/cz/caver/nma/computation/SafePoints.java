@@ -2,6 +2,7 @@ package cz.caver.nma.computation;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 public final class SafePoints {
 
     private static final Map<String, Hold> HOLDS = new ConcurrentHashMap<>();
+    /** Every hold made since the last clear, reached or not: pass takes a reached one out of HOLDS. */
+    private static final Set<Hold> MADE = ConcurrentHashMap.newKeySet();
     private static final Map<String, String> STOPPED_AT = new ConcurrentHashMap<>();
     private static final Map<String, IOException> FAILED_READS = new ConcurrentHashMap<>();
 
@@ -72,16 +75,18 @@ public final class SafePoints {
     /** Holds the next worker that passes the point for the subject (one worker, once). */
     public static Hold hold(String point, String subject) {
         Hold hold = new Hold();
+        MADE.add(hold);
         HOLDS.put(key(point, subject), hold);
         STOPPED_AT.remove(subject);
         return hold;
     }
 
-    /** Lets every held worker go and forgets every hold not yet reached (a test's end). */
+    /** Lets every held worker go, one already held included, and forgets every hold not yet reached (a test's end). */
     public static void clear() {
-        for (Hold hold : HOLDS.values()) {
+        for (Hold hold : MADE) {
             hold.released.countDown();
         }
+        MADE.clear();
         HOLDS.clear();
         STOPPED_AT.clear();
         FAILED_READS.clear();
