@@ -19629,7 +19629,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (chartResult == null) {
             return;
         }
-        LOG_NMA.debug("Discarding the stopped correlation computation's own data for chart result ID: "
+        LOG_NMA.debug("Discarding the stopped or failed correlation computation's own data for chart result ID: "
                 + chartResult.getInternalId());
         putBackIfStillHeld(corrMapByStruct, chartResult, ownCorrelationMap, null);
         if (storedLists != null) {
