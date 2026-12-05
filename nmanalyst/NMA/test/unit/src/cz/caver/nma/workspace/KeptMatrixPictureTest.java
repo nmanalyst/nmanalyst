@@ -701,6 +701,44 @@ public class KeptMatrixPictureTest {
         close(s);
     }
 
+    /**
+     * j (apply 239, card R253): Compute Modes again as its button does it, through the application's own task, so
+     * that the new modes go through the new-modes handler (case g's helper puts them in place without it), with the
+     * matrix shown: no render after the first, at most one load from the disk, every cell the present dataset's.
+     */
+    @Test
+    public void j_computeModesAgainThroughTheApplicationsTask() throws Exception {
+        WRONG.clear();
+        Structure s = open(NetworkFixture.t3r(), "kmp_j", "A");
+        NMAResult m1 = NetworkFixture.modes(s);
+        press(s);
+        check("j1 correlations pressed, rendered", settled(s), EVERY_CELL, "kmp_j");
+        same("j1 one render", 1, renders("kmp_j"));
+        int loads = diskLoads("kmp_j");
+        String notice = "Correlation computation completed for active structure: kmp_j";
+        int notices = count(notice, "");
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<NMAResult> computed = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.computeNormalModesAsync(s, r -> {
+            computed.set(r);
+            done.countDown();
+        }));
+        assertTrue("j2 the application's task ended", done.await(180, TimeUnit.SECONDS));
+        drain();
+        waitQuiet(s);
+        NMAResult latest = NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).orElse(null);
+        assertTrue("j2 the task's modes are the structure's latest, new ones",
+                latest != null && latest == computed.get() && latest != m1);
+        Reading r = settled(s);
+        System.out.println("KEPT|j2|notices of the new-modes handler " + (count(notice, "") - notices));
+        check("j2 Compute Modes again through the application's task", r, EVERY_CELL, "kmp_j");
+        same("j2 no render after the first", 1, renders("kmp_j"));
+        int more = diskLoads("kmp_j") - loads;
+        same("j2 at most one load from the disk (read " + more + ")", true, more <= 1);
+        close(s);
+        allAsExpected();
+    }
+
     private static void pause(long ms) {
         try {
             Thread.sleep(ms);
