@@ -265,8 +265,12 @@ public class ChartStopTest {
     @Test
     public void a1SnmvStructureRemoved() throws Exception {
         Prepared p = prepare("chart_a1");
+        // the first request held at its first mode until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         trigger(r, () -> NetworkFixture.close(p.structure));
+        held.release();
         stoppedChecks(p, r, false);
         finish("a1 SNMV, structure removed", r);
     }
@@ -275,8 +279,11 @@ public class ChartStopTest {
     @Test
     public void a2CnmvStructureRemoved() throws Exception {
         Prepared p = prepare("chart_a2");
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         trigger(r, () -> NetworkFixture.close(p.structure));
+        held.release();
         stoppedChecks(p, r, true);
         finish("a2 CNMV, structure removed", r);
     }
@@ -318,13 +325,16 @@ public class ChartStopTest {
     @Test
     public void b2CnmvSuperseded() throws Exception {
         Prepared p = prepare("chart_b2");
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the second is made: superseded inside its loop on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         int shown = lines(CNMV_SHOWN, p.structure.getName());
         Promise<?> second = triggerWith(r, () -> {
             NetworkFixture.nma.setCnmvChartAmplitude(CNMV_AMPLITUDE + 1);
             NetworkFixture.nma.testModeExploration(p.structure, true);
             return NetworkFixture.nma.computeCompositionChart_2(p.result, p.tunnel);
         });
+        held.release();
         // sampled until no worker of the computation is left: the first's and the second's
         r.watchOverlap = true;
         r.watch();
@@ -352,8 +362,12 @@ public class ChartStopTest {
     @Test
     public void c1SnmvQuit() throws Exception {
         Prepared p = prepare("chart_c1");
+        // the first request held at its first mode until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         trigger(r, () -> quit());
+        held.release();
         stoppedChecks(p, r, false);
         finish("c1 SNMV, quit", r);
     }
@@ -361,8 +375,11 @@ public class ChartStopTest {
     @Test
     public void c2CnmvQuit() throws Exception {
         Prepared p = prepare("chart_c2");
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         trigger(r, () -> quit());
+        held.release();
         stoppedChecks(p, r, true);
         finish("c2 CNMV, quit", r);
     }
@@ -370,10 +387,14 @@ public class ChartStopTest {
     @Test
     public void c3SnmvWorkspaceLoad() throws Exception {
         Prepared p = prepare("chart_c3");
+        // the first request held at its first mode until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         trigger(r, () -> {
             load();
         });
+        held.release();
         stoppedChecks(p, r, false);
         finish("c3 SNMV, workspace load", r);
     }
@@ -381,10 +402,13 @@ public class ChartStopTest {
     @Test
     public void c4CnmvWorkspaceLoad() throws Exception {
         Prepared p = prepare("chart_c4");
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         trigger(r, () -> {
             load();
         });
+        held.release();
         stoppedChecks(p, r, true);
         finish("c4 CNMV, workspace load", r);
     }
@@ -396,9 +420,13 @@ public class ChartStopTest {
     public void d1SnmvBarCancel() throws Exception {
         Prepared p = prepare("chart_d1");
         Promise<?> other = cnmv(p, p.tunnel);
+        // the first request held at its first mode until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         int cnmvShown = lines(CNMV_SHOWN, p.structure.getName());
         trigger(r, () -> cancelBar(SNMV_BAR));
+        held.release();
         stoppedChecks(p, r, false);
         settle(other);
         check("the CNMV of the same structure ran on to its chart", cachedAt(p.structure, true, CNMV_AMPLITUDE) != null);
@@ -480,8 +508,12 @@ public class ChartStopTest {
     @Test
     public void g1SnmvStoppedThenSame() throws Exception {
         Prepared p = prepare("chart_g1");
+        // the first request held at its first mode until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         trigger(r, () -> cancelBar(SNMV_BAR));
+        held.release();
         waitForCharts();
         check("the stopped run left no chart in the cache", cachedAt(p.structure, false, SNMV_AMPLITUDE) == null);
         check("the stopped run's state is not COMPLETED (" + state(p.structure, false, SNMV_AMPLITUDE) + ")",
@@ -501,8 +533,11 @@ public class ChartStopTest {
     @Test
     public void g2CnmvStoppedThenSame() throws Exception {
         Prepared p = prepare("chart_g2");
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the trigger is raised: stopped inside its loop on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         trigger(r, () -> cancelBar(CNMV_BAR));
+        held.release();
         waitForCharts();
         check("the stopped run left no chart in the cache", cachedAt(p.structure, true, CNMV_AMPLITUDE) == null);
         check("the stopped run's state is not COMPLETED (" + state(p.structure, true, CNMV_AMPLITUDE) + ")",
@@ -525,10 +560,14 @@ public class ChartStopTest {
     public void h1SnmvTunnelChanged() throws Exception {
         Prepared p = prepare("chart_h1");
         Tunnel second = secondTunnel(p);
+        // the first request held at its first mode until the change is made: the change comes mid-run on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         trigger(r, () -> {
             NetworkFixture.nma.setActiveTunnel(second, true);
         });
+        held.release();
         r.watch();
         waitForCharts();
         ownLabelsOrNone(p, false, p.tunnel, SNMV_AMPLITUDE, null, second);
@@ -544,11 +583,15 @@ public class ChartStopTest {
     public void h2SnmvChainsChanged() throws Exception {
         Prepared p = prepare("chart_h2", NetworkFixture.outp(), "A", "B");
         List<String> chains = NetworkFixture.chosenChains(p.structure);
+        // the first request held at its first mode until the change is made: the change comes mid-run on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         trigger(r, () -> {
             Set<Integer> onlyFirst = new HashSet<>(Collections.singletonList(0));
             NetworkFixture.nma.setActiveSelectedChainCompSelListIndicesByStruct(p.structure, onlyFirst, true);
         });
+        held.release();
         r.watch();
         waitForCharts();
         Object shownRecord = record(p.structure, p.tunnel, false);
@@ -566,11 +609,14 @@ public class ChartStopTest {
     @Test
     public void h3CnmvCombinationChanged() throws Exception {
         Prepared p = prepare("chart_h3");
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the change is made: the change comes mid-run on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         trigger(r, () -> {
             NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure,
                     Collections.singletonList(NetworkFixture.mode(p.result, 13)));
         });
+        held.release();
         r.watch();
         waitForCharts();
         ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, null);
@@ -592,10 +638,13 @@ public class ChartStopTest {
     public void h4CnmvTunnelChanged() throws Exception {
         Prepared p = prepare("chart_h4");
         Tunnel second = secondTunnel(p);
-        Run r = startCnmv(p);
+        // the first request held at its first combination until the change is made: the change comes mid-run on any machine
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
         trigger(r, () -> {
             NetworkFixture.nma.setActiveTunnel(second, true);
         });
+        held.release();
         r.watch();
         waitForCharts();
         ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, second);
@@ -4938,6 +4987,15 @@ public class ChartStopTest {
         return r;
     }
 
+    /** The CNMV held at its first combination (the hold set before the request), its worker found at the safe point. */
+    private Run startCnmvHeld(Prepared p, SafePoints.Hold held) throws Exception {
+        Run r = new Run(p, true);
+        r.promise = cnmv(p, p.tunnel);
+        assertTrue("the first CNMV reached a combination", held.awaitReached(300));
+        r.find(SafePoints.class.getName(), "pass");
+        return r;
+    }
+
     /** A chart computation's run, watched from outside by its worker's stack. */
     private final class Run {
 
@@ -4961,12 +5019,16 @@ public class ChartStopTest {
 
         /** Waits (a minute at most) for the worker inside its per-mode function or its combination loop. */
         void find() throws Exception {
-            String frame = combined ? "computeCombination" : "processModeForLocalSpheresChart";
+            find(null, combined ? "computeCombination" : "processModeForLocalSpheresChart");
+        }
+
+        /** Waits (a minute at most) for the worker inside the frame, of the class when one is given. */
+        void find(String frameClass, String frame) throws Exception {
             long end = System.currentTimeMillis() + 60_000;
             while (runClass == null && System.currentTimeMillis() < end) {
                 for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
                     for (int i = 0; i < stack.length; i++) {
-                        if (stack[i].getMethodName().equals(frame)) {
+                        if (stack[i].getMethodName().equals(frame) && (frameClass == null || stack[i].getClassName().equals(frameClass))) {
                             for (int j = i + 1; j < stack.length && runClass == null; j++) {
                                 String c = stack[j].getClassName();
                                 if (c.startsWith("cz.caver.nma.NMAController$") && (combined
