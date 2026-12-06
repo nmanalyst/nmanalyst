@@ -555,7 +555,10 @@ public class ChartStopTest {
 
     // ---------------------------------------------------------------- h, the selection changed before the chart ends
 
-    /** SNMV for tunnel T1; T2 made active mid-run: its chart is shown only with T1's labels, or not shown. */
+    /**
+     * SNMV for tunnel T1; T2 made active mid-run: its chart is not shown, and T1's cache entry keeps it with T1's labels,
+     * as the SNMV path does (its tunnel-change guard; the dialog "Tunnel Changed During Computation").
+     */
     @Test
     public void h1SnmvTunnelChanged() throws Exception {
         Prepared p = prepare("chart_h1");
@@ -573,16 +576,32 @@ public class ChartStopTest {
         ownLabelsOrNone(p, false, p.tunnel, SNMV_AMPLITUDE, null, second);
         IDataset<?> kept = cachedAt(p.structure, false, SNMV_AMPLITUDE);
         checks.add("(cached for the request's tunnel, not shown: " + (kept == null ? "no" : kept.getDataItems().size() + " items") + ")");
+        // what the SNMV path does once T2 is active: the request's chart not shown, kept in T1's entry with T1's labels
+        Shown s = shown(p.structure, false);
+        check("no chart of the structure shown once T2 is active: " + s, s == null);
+        IDataset<?> forT1 = cachedFor(p.structure, p.tunnel, false, SNMV_AMPLITUDE);
+        check("T1's cache entry has T1's labels (" + (forT1 == null ? "no entry" : forT1.getDataItems().size() + " items") + ")",
+                forT1 != null && new Shown(itemsOf(forT1)).labelsAre(p.tunnel, SNMV_AMPLITUDE, null));
         quiet();
         permits("after");
         finish("h1 SNMV, tunnel changed", r);
     }
 
-    /** SNMV; the chain selection changed mid-run: its chart is shown only with its request's chains, or not shown. */
+    /**
+     * SNMV on 1T3R's two chains; chain B taken out of the selection mid-run, so the selection really changes (outp has one
+     * chain). No guard of the SNMV path reads the chains: the request's chart is shown, cached and recorded with its own
+     * chains under the new selection, and no dialog opens. Checked: the selection changed, the record names the request's
+     * chains, and the chart shown is the request's (a clean run's on the same two chains).
+     */
     @Test
     public void h2SnmvChainsChanged() throws Exception {
-        Prepared p = prepare("chart_h2", NetworkFixture.outp(), "A", "B");
+        Prepared ref = prepareTwoChains("chart_h2_ref");
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        String clean = fingerprint(cached(ref.structure, false));
+        Prepared p = prepareTwoChains("chart_h2");
         List<String> chains = NetworkFixture.chosenChains(p.structure);
+        check("both chains chosen " + chains, chains.size() == 2);
         // the first request held at its first mode until the change is made: the change comes mid-run on any machine
         SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
@@ -594,15 +613,61 @@ public class ChartStopTest {
         held.release();
         r.watch();
         waitForCharts();
+        List<String> now = NetworkFixture.chosenChains(p.structure);
+        check("the selection changed to one chain " + now, now.size() == 1);
         Object shownRecord = record(p.structure, p.tunnel, false);
         List<String> recorded = shownRecord == null ? null : ((cz.caver.nma.model.TunnelChartResult) shownRecord).getChainIds();
         check("the chart's record names the request's chains " + chains + " (" + recorded + ")",
                 recorded == null || new TreeSet<>(recorded).equals(new TreeSet<>(chains)));
         Shown s = shown(p.structure, false);
-        check("the chart shown, if any, is the request's: " + s, s == null || referenceOf(p, s));
+        check("the chart shown, if any, is the request's: " + s, s == null || clean.equals(fingerprint(s.items)));
+        IDataset<?> kept = cachedFor(p.structure, p.tunnel, false, SNMV_AMPLITUDE);
+        checks.add("(shown: " + (s == null ? "no" : "yes") + "; recorded: " + (recorded == null ? "no" : recorded)
+                + "; cached: " + (kept == null ? "no" : kept.getDataItems().size() + " items") + ")");
         quiet();
         permits("after");
         finish("h2 SNMV, chains changed", r);
+    }
+
+    /**
+     * 1T3R (two chains) with chains A and B chosen and a tunnel of its own made active: ten spheres of 2 A from the
+     * middle of the two Asp 25 CG atoms to the middle of the two Ile 50 CA atoms (the flaps), lined by both chains.
+     */
+    private Prepared prepareTwoChains(String name) throws Exception {
+        Prepared p = prepare(name, NetworkFixture.t3r(), "A", "B");
+        javax.vecmath.Vector3f from = midpoint(p.structure, 25, "ASP", "CG");
+        javax.vecmath.Vector3f to = midpoint(p.structure, 50, "ILE", "CA");
+        List<Vector4f> spheres = new ArrayList<>();
+        for (int k = 0; k < 10; k++) {
+            float f = k / 9f;
+            spheres.add(new Vector4f(from.x + f * (to.x - from.x), from.y + f * (to.y - from.y), from.z + f * (to.z - from.z), 2f));
+        }
+        p.tunnel = NetworkFixture.tunnel(p.structure, "tun_1t3r_site", spheres);
+        p.tunnel.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        assertTrue("the tunnel is active", NetworkFixture.nma.getActiveTunnelByStruct(p.structure) == p.tunnel);
+        return p;
+    }
+
+    /** The middle of the named atom of the residue of that number and name in each chain (two chains). */
+    private static javax.vecmath.Vector3f midpoint(Structure s, int number, String residue, String atom) {
+        javax.vecmath.Vector3f sum = new javax.vecmath.Vector3f();
+        int n = 0;
+        for (Chain c : s.getChains()) {
+            for (com.caversoft.structure.primary.Residue r : c.getResidues()) {
+                if (r.getSequenceNumber() == number && residue.equals(r.getIdentifier())) {
+                    for (com.caversoft.structure.primary.Atom a : r.getAtoms()) {
+                        if (atom.equals(a.getName())) {
+                            sum.add(a.getPosition(0));
+                            n++;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(residue + " " + number + " " + atom + " found in two chains (" + n + ")", n == 2);
+        sum.scale(1f / n);
+        return sum;
     }
 
     /** CNMV for modes 7 to 12; mode 13 added to the combination mid-run: its columns name 7 to 12, or it is not shown. */
@@ -5185,11 +5250,6 @@ public class ChartStopTest {
         }
     }
 
-    /** True when the shown items equal the clean run's. */
-    private boolean referenceOf(Prepared p, Shown s) {
-        return referenceSnmv.equals(fingerprint(s.items));
-    }
-
     // ---------------------------------------------------------------- what is shown, stored and cached
 
     /** A displayed chart: its items. */
@@ -5272,6 +5332,19 @@ public class ChartStopTest {
     private static IDataset<?> cachedAt(Structure s, boolean combined, float amplitude) throws Exception {
         for (Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e : cache(combined).entrySet()) {
             if (s.equals(e.getKey().getStructure()) && Float.compare((float) e.getKey().getAmplitude(), amplitude) == 0
+                    && e.getValue() != null && !e.getValue().getDataItems().isEmpty()) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
+    /** The structure's cached chart for the tunnel at the amplitude, or null. */
+    private static IDataset<?> cachedFor(Structure s, Tunnel t, boolean combined, float amplitude) throws Exception {
+        for (Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e : cache(combined).entrySet()) {
+            if (s.equals(e.getKey().getStructure()) && e.getKey().getTunnel() != null
+                    && e.getKey().getTunnel().getInternalId() == t.getInternalId()
+                    && Float.compare((float) e.getKey().getAmplitude(), amplitude) == 0
                     && e.getValue() != null && !e.getValue().getDataItems().isEmpty()) {
                 return e.getValue();
             }
