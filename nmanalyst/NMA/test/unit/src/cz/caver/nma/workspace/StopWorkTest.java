@@ -186,7 +186,7 @@ public class StopWorkTest {
     public void release() throws Exception {
         waitForWorkers();
         for (Structure s : opened) {
-            if (RoundTrip.structures.getStructures().contains(s)) {
+            if (inSessionOnScreen(s)) {
                 NetworkFixture.close(s);
             }
         }
@@ -625,7 +625,7 @@ public class StopWorkTest {
 
     /** The next modes computation on the structure (or on a fresh outp when it is gone) runs and gives the normal modes. */
     private void nextModesNormal(Structure s) throws Exception {
-        Structure on = s != null && RoundTrip.structures.getStructures().contains(s) ? s : open(NetworkFixture.outp(), "stop_next_" + opened.size());
+        Structure on = s != null && inSessionOnScreen(s) ? s : open(NetworkFixture.outp(), "stop_next_" + opened.size());
         LinkedHashSet<NMAResult> set = end(modes(on));
         NMAResult r = set.iterator().next();
         check("the next modes computation ran and gave the normal modes", normal(r)
@@ -654,7 +654,7 @@ public class StopWorkTest {
         Structure on = s;
         // a request within 300 ms of the last start is turned away (CorrelationComputationManager.DEBOUNCE_DELAY_MS)
         Thread.sleep(400);
-        if (on == null || !RoundTrip.structures.getStructures().contains(on)) {
+        if (on == null || !inSessionOnScreen(on)) {
             on = open(NetworkFixture.outp(), "stop_next_c" + opened.size());
             NetworkFixture.modes(on);
         }
@@ -673,7 +673,7 @@ public class StopWorkTest {
 
     /** Remove All: StructureController.clearStructures on the event thread, with the controller listening as in the application. */
     private static void removeAll() throws Exception {
-        for (Structure s : RoundTrip.structures.getStructures()) {
+        for (Structure s : sessionOnScreen()) {
             NetworkFixture.latest().remove(s);
         }
         RoundTrip.isolate();
@@ -782,7 +782,7 @@ public class StopWorkTest {
         stopLine("stop_m3", "normal modes computation", lines);
         check("nothing stored for the replaced structure", !modesStoredFor(s));
         check("the running-computation entry released", !runningEntryFor(s));
-        Structure back = RoundTrip.structure("stop_saved");
+        Structure back = structureOnScreen("stop_saved");
         if (back != null) {
             opened.add(back);
         }
@@ -966,7 +966,7 @@ public class StopWorkTest {
         check("the promise ended cancelled or with nothing for the replaced structure", cancelled || p.get().isEmpty());
         check("nothing stored for the replaced structure", !correlationsStoredFor(s));
         check("the correlation task and its structure lock released", !correlationTaskHeldFor(s));
-        Structure back = RoundTrip.structure("stop_saved");
+        Structure back = structureOnScreen("stop_saved");
         if (back != null) {
             opened.add(back);
         }
@@ -1155,8 +1155,22 @@ public class StopWorkTest {
         return found[0];
     }
 
+    /** Whether the structure is in the session, read on the screen's thread as structureOnScreen reads. */
+    private static boolean inSessionOnScreen(Structure s) {
+        boolean[] in = new boolean[1];
+        cz.caver.nma.OnScreen.run(() -> in[0] = RoundTrip.structures.getStructures().contains(s));
+        return in[0];
+    }
+
+    /** The session's structures, copied on the screen's thread as structureOnScreen reads. */
+    private static List<Structure> sessionOnScreen() {
+        List<Structure> copy = new ArrayList<>();
+        cz.caver.nma.OnScreen.run(() -> copy.addAll(RoundTrip.structures.getStructures()));
+        return copy;
+    }
+
     private Structure loaded(String name) {
-        Structure back = RoundTrip.structure(name);
+        Structure back = structureOnScreen(name);
         if (back != null) {
             opened.add(back);
         }
@@ -1196,7 +1210,7 @@ public class StopWorkTest {
     public void l1ModeLoadStructureRemoved() throws Exception {
         java.util.concurrent.Future<Boolean> loading = loadAsync(largeWorkspace());
         Worker w = Worker.inside("readMMTKModes", null, none());
-        Structure back = RoundTrip.structure("stop_l_saved");
+        Structure back = structureOnScreen("stop_l_saved");
         int lines = stopLines("stop_l_saved", "mode load");
         w.of(back);
         w.triggerAt = System.currentTimeMillis();
@@ -1240,7 +1254,7 @@ public class StopWorkTest {
     public void l3ModeLoadReplacedByALoad() throws Exception {
         java.util.concurrent.Future<Boolean> loading = loadAsync(largeWorkspace());
         Worker w = Worker.inside("readMMTKModes", null, none());
-        Structure first = RoundTrip.structure("stop_l_saved");
+        Structure first = structureOnScreen("stop_l_saved");
         int lines = stopLines("stop_l_saved", "mode load");
         w.of(first);
         w.triggerAt = System.currentTimeMillis();
@@ -1471,7 +1485,7 @@ public class StopWorkTest {
             point(at, "the running entry released", !runningEntryFor(s));
             point(at, "the handles released", allHandles(s) == 0);
             point(at, "no Stopping left", !NetworkFixture.nma.isStoppingNormalModes(s));
-            if (RoundTrip.structures.getStructures().contains(s)) {
+            if (inSessionOnScreen(s)) {
                 NetworkFixture.close(s);
             }
             nextModesNormal(null);
@@ -1527,7 +1541,7 @@ public class StopWorkTest {
                 Thread.sleep(2);
             }
             Thread.sleep(k * span / 5);
-            if (back != null && RoundTrip.structures.getStructures().contains(back)) {
+            if (back != null && inSessionOnScreen(back)) {
                 NetworkFixture.close(back);
             }
             loading.get(300, TimeUnit.SECONDS);
@@ -1539,7 +1553,7 @@ public class StopWorkTest {
             point(at, "the running entry released", back != null && !runningEntryFor(back));
             point(at, "the handles released", back != null && allHandles(back) == 0);
             nextLoadNormal();
-            first = RoundTrip.structure("stop_l_saved");
+            first = structureOnScreen("stop_l_saved");
         }
         finish("s3 sweep, mode load, structure removed at five points", null);
     }
