@@ -161,8 +161,9 @@ public class ChartStopTest {
                         if (w instanceof Dialog && w.isShowing() && "NMA Computation".equals(((Dialog) w).getTitle())) {
                             SwingUtilities.invokeAndWait(() -> ModalDriver.press((Dialog) w, "Yes"));
                         } else if (w instanceof Dialog && w.isShowing() && ((Dialog) w).getTitle() != null
-                                && ((Dialog) w).getTitle().contains("Tunnel Changed")) {
-                            DIALOGS.add(((Dialog) w).getTitle());
+                                && ((Dialog) w).getTitle().contains("Changed During Computation")) {
+                            // the title and the text, its lines joined by " / " (one line of the chart output)
+                            DIALOGS.add(((Dialog) w).getTitle() + " | " + dialogText((Dialog) w).replace("\n", " / "));
                             SwingUtilities.invokeAndWait(() -> w.dispose());
                         }
                     }
@@ -213,6 +214,78 @@ public class ChartStopTest {
         }
         assertTrue("the clean SNMV gave a chart", referenceSnmv != null && !referenceSnmv.startsWith("0 "));
         assertTrue("the clean CNMV gave a chart", referenceCnmv != null && !referenceCnmv.startsWith("0 "));
+    }
+
+    /** The message of the dialog's option pane, or an empty text. */
+    private static String dialogText(java.awt.Container c) {
+        for (java.awt.Component k : c.getComponents()) {
+            if (k instanceof javax.swing.JOptionPane) {
+                return String.valueOf(((javax.swing.JOptionPane) k).getMessage());
+            }
+            if (k instanceof java.awt.Container) {
+                String t = dialogText((java.awt.Container) k);
+                if (!t.isEmpty()) {
+                    return t;
+                }
+            }
+        }
+        return "";
+    }
+
+    /**
+     * The dialogs of the title the closer recorded, waited for (20 s at most) until there is one: it opens in a step the
+     * screen runs after the worker's end.
+     */
+    private static List<String> dialogsTitled(String title) throws Exception {
+        long end = System.currentTimeMillis() + 20_000;
+        List<String> found = new ArrayList<>();
+        while (System.currentTimeMillis() < end) {
+            found.clear();
+            for (String d : DIALOGS) {
+                if (d.startsWith(title + " | ")) {
+                    found.add(d);
+                }
+            }
+            if (!found.isEmpty()) {
+                // a second one would follow the first within the same screen steps
+                Thread.sleep(300);
+                found.clear();
+                for (String d : DIALOGS) {
+                    if (d.startsWith(title + " | ")) {
+                        found.add(d);
+                    }
+                }
+                return found;
+            }
+            Thread.sleep(50);
+        }
+        return found;
+    }
+
+    /** The rule's dialog: one of the title, its text holding each fragment. */
+    private void dialogOnce(String title, String... fragments) throws Exception {
+        List<String> d = dialogsTitled(title);
+        boolean all = d.size() == 1;
+        for (String f : fragments) {
+            all &= d.size() == 1 && d.get(0).contains(f);
+        }
+        check("one dialog \"" + title + "\" naming " + Arrays.asList(fragments) + " (" + d.size() + " found"
+                + (d.isEmpty() ? "" : ", the first: " + d.get(0)) + ")", all);
+    }
+
+    /** The cache entry of the structure's chart for the tunnel at the amplitude (and the modes, CNMV), or null. */
+    private static Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> cachedEntry(Structure s, Tunnel t,
+            boolean combined, float amplitude, Set<Integer> modes) throws Exception {
+        for (Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e : cache(combined).entrySet()) {
+            if (s.equals(e.getKey().getStructure()) && e.getKey().getTunnel() != null
+                    && e.getKey().getTunnel().getInternalId() == t.getInternalId()
+                    && Float.compare((float) e.getKey().getAmplitude(), amplitude) == 0
+                    && (modes == null || new TreeSet<>(e.getKey().getActiveModeIndices()).equals(modes))
+                    && e.getValue() != null && !e.getValue().getDataItems().isEmpty()) {
+                return e;
+            }
+        }
+        return null;
     }
 
     @AfterClass
@@ -582,6 +655,8 @@ public class ChartStopTest {
         IDataset<?> forT1 = cachedFor(p.structure, p.tunnel, false, SNMV_AMPLITUDE);
         check("T1's cache entry has T1's labels (" + (forT1 == null ? "no entry" : forT1.getDataItems().size() + " items") + ")",
                 forT1 != null && new Shown(itemsOf(forT1)).labelsAre(p.tunnel, SNMV_AMPLITUDE, null));
+        dialogOnce("Tunnel Changed During Computation", "Single Normal Mode Visualization",
+                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName());
         quiet();
         permits("after");
         finish("h1 SNMV, tunnel changed", r);
@@ -589,9 +664,8 @@ public class ChartStopTest {
 
     /**
      * SNMV on 1T3R's two chains; chain B taken out of the selection mid-run, so the selection really changes (outp has one
-     * chain). No guard of the SNMV path reads the chains: the request's chart is shown, cached and recorded with its own
-     * chains under the new selection, and no dialog opens. Checked: the selection changed, the record names the request's
-     * chains, and the chart shown is the request's (a clean run's on the same two chains).
+     * chain). As for a tunnel change (h1): the request's chart is not shown, it is kept in the cache under its request's
+     * key (its chains, its labels, a clean run's chart on the same two chains), and one dialog names the chains.
      */
     @Test
     public void h2SnmvChainsChanged() throws Exception {
@@ -620,10 +694,15 @@ public class ChartStopTest {
         check("the chart's record names the request's chains " + chains + " (" + recorded + ")",
                 recorded == null || new TreeSet<>(recorded).equals(new TreeSet<>(chains)));
         Shown s = shown(p.structure, false);
-        check("the chart shown, if any, is the request's: " + s, s == null || clean.equals(fingerprint(s.items)));
-        IDataset<?> kept = cachedFor(p.structure, p.tunnel, false, SNMV_AMPLITUDE);
-        checks.add("(shown: " + (s == null ? "no" : "yes") + "; recorded: " + (recorded == null ? "no" : recorded)
-                + "; cached: " + (kept == null ? "no" : kept.getDataItems().size() + " items") + ")");
+        check("no chart of the structure shown once the chains changed: " + s, s == null);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, false,
+                SNMV_AMPLITUDE, null);
+        check("the request's cache entry names its chains and holds its chart ("
+                + (kept == null ? "no entry" : kept.getKey().getChainIds() + ", " + kept.getValue().getDataItems().size() + " items") + ")",
+                kept != null && new TreeSet<>(kept.getKey().getChainIds()).equals(new TreeSet<>(chains))
+                && new Shown(itemsOf(kept.getValue())).labelsAre(p.tunnel, SNMV_AMPLITUDE, null)
+                && clean.equals(fingerprint(itemsOf(kept.getValue()))));
+        dialogOnce("Chains Changed During Computation", "Computation was performed for chains: A, B", "Current chains are: A");
         quiet();
         permits("after");
         finish("h2 SNMV, chains changed", r);
@@ -670,7 +749,10 @@ public class ChartStopTest {
         return sum;
     }
 
-    /** CNMV for modes 7 to 12; mode 13 added to the combination mid-run: its columns name 7 to 12, or it is not shown. */
+    /**
+     * CNMV for modes 7 to 12; mode 13 added to the combination mid-run: the chart is not shown, it is kept in the cache under
+     * its request's key with its labels, the structure's column list is not set from it, and one dialog names the modes.
+     */
     @Test
     public void h3CnmvCombinationChanged() throws Exception {
         Prepared p = prepare("chart_h3");
@@ -685,20 +767,34 @@ public class ChartStopTest {
         r.watch();
         waitForCharts();
         ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, null);
-        List<NMACombination> columns = cz.caver.nma.NMAController.getNMACombinationListByStruct(p.structure);
-        Set<String> named = new TreeSet<>();
-        if (columns != null) {
-            for (NMACombination c : columns) {
-                named.add(numbers(c.getNmaSet()).toString());
-            }
-        }
-        check("the structure's column list names the request's modes " + named,
-                named.isEmpty() || named.equals(Collections.singleton(p.combined.toString())));
+        keptNotShown(p, "the combination changed");
+        dialogOnce("Combination Changed During Computation", "Computation was performed for modes: 7, 8, 9, 10, 11, 12",
+                "Current active modes are: 7, 8, 9, 10, 11, 12, 13");
         quiet();
         finish("h3 CNMV, combination changed", r);
     }
 
-    /** CNMV for tunnel T1; T2 made active mid-run: its chart is shown only with T1's labels, or not shown. */
+    /**
+     * The rule (apply 245) for a CNMV whose selection changed mid-run: no chart of the structure shown, its request's cache
+     * entry (T1, its modes) holding its chart with its labels, and the structure's column list not set from it.
+     */
+    private void keptNotShown(Prepared p, String change) throws Exception {
+        Shown s = shown(p.structure, true);
+        check("no chart of the structure shown once " + change + ": " + s, s == null);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, true,
+                CNMV_AMPLITUDE, p.combined);
+        check("the request's cache entry holds its chart with its labels ("
+                + (kept == null ? "no entry" : kept.getValue().getDataItems().size() + " items") + ")",
+                kept != null && new Shown(itemsOf(kept.getValue())).labelsAre(p.tunnel, scaled(CNMV_AMPLITUDE, p.combined.size()), p.combined));
+        List<NMACombination> columns = cz.caver.nma.NMAController.getNMACombinationListByStruct(p.structure);
+        check("the structure's column list not set from it (" + (columns == null ? "none" : columns.size() + " columns") + ")",
+                columns == null || columns.isEmpty());
+    }
+
+    /**
+     * CNMV for tunnel T1; T2 made active mid-run: the chart is not shown, it is kept in the cache under its request's key
+     * with T1's labels, the structure's column list is not set from it, and one dialog names the tunnels.
+     */
     @Test
     public void h4CnmvTunnelChanged() throws Exception {
         Prepared p = prepare("chart_h4");
@@ -713,8 +809,57 @@ public class ChartStopTest {
         r.watch();
         waitForCharts();
         ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, second);
+        keptNotShown(p, "T2 is active");
+        dialogOnce("Tunnel Changed During Computation", "Combined Normal Mode Visualization",
+                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName());
         quiet();
         finish("h4 CNMV, tunnel changed", r);
+    }
+
+    /**
+     * The cache kept (R103): after the tunnel changed mid-run, going back to the earlier tunnel and asking for the chart
+     * again shows the chart the request kept, with no new computation; for SNMV, then CNMV, on one structure.
+     */
+    @Test
+    public void h5BackToTheEarlierTunnelShowsTheKeptChart() throws Exception {
+        Prepared p = prepare("chart_h5");
+        Tunnel second = secondTunnel(p);
+        Run r = null;
+        for (boolean combined : new boolean[]{false, true}) {
+            String what = combined ? "CNMV: " : "SNMV: ";
+            String point = combined ? "cnmv.combination" : "snmv.mode";
+            float amplitude = combined ? CNMV_AMPLITUDE : SNMV_AMPLITUDE;
+            SafePoints.Hold held = heldAt(point, p.structure.getName());
+            if (combined) {
+                r = startCnmvHeld(p, held);
+            } else {
+                r = startSnmv(p);
+                assertTrue("the first SNMV reached a mode", held.awaitReached(300));
+            }
+            trigger(r, () -> NetworkFixture.nma.setActiveTunnel(second, true));
+            held.release();
+            r.watch();
+            waitForCharts();
+            Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel,
+                    combined, amplitude, combined ? p.combined : null);
+            check(what + "the request's chart kept in the cache (" + (kept == null ? "no entry" : kept.getValue().getDataItems().size() + " items") + ")",
+                    kept != null);
+            // back to T1, and the window's Compute again
+            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            waitForCharts();
+            SafePoints.Hold again = heldAt(point, p.structure.getName());
+            Promise<?> back = combined ? cnmv(p, p.tunnel) : snmv(p, p.tunnel, amplitude);
+            boolean computed = again.awaitReached(5);
+            again.release();
+            settle(back);
+            waitForCharts();
+            Shown s = shown(p.structure, combined);
+            check(what + "no new computation after going back", !computed);
+            check(what + "the kept chart shown after going back: " + s,
+                    kept != null && s != null && fingerprint(s.items).equals(fingerprint(itemsOf(kept.getValue()))));
+        }
+        quiet();
+        finish("h5 back to the earlier tunnel, SNMV and CNMV", r);
     }
 
     // ---------------------------------------------------------------- i, the chart sweep and the screen's steps

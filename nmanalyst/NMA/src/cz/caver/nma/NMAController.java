@@ -11833,6 +11833,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final NMACombination requestCombination = getActiveCombinationByStruct(structure);
         final LinkedHashSet<NMA> requestModes = requestCombination == null || requestCombination.getNmaSet() == null
                 ? null : new LinkedHashSet<>(requestCombination.getNmaSet());
+        // the active tunnel and chains when the request is made: changed before its display step, its chart is kept
+        final Tunnel requestActiveTunnel = getActiveTunnelByStruct(structure);
+        final List<String> requestChains = new ArrayList<>(getActiveChainCompSelectionByStruct(structure));
         final float requestAmplitude = (float) modeExpl.getAmplitude();
         final int requestStructureSnapshot = getActiveInitialStructureSnapshotIdByStruct(structure);
         final int requestTunnelSnapshot = getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel());
@@ -12228,6 +12231,44 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             LOG_NMA.info("CNMV: Skipping EDT display - structure " + finalStructure.getName()
                                     + " no longer valid in workspace");
                             return;
+                        }
+
+                        // ============ The selection changed during the computation: kept, not shown (as SNMV) ============
+                        // the chart cached under the request's own key, so that its selection chosen again shows it at once;
+                        // not shown, its columns not set, no other variant removed; a dialog says what changed
+                        if (!computationRegistry.isLoadingWorkspace()) {
+                            Tunnel activeTunnelNow = getActiveTunnelByStruct(finalStructure);
+                            NMACombination combinationNow = getActiveCombinationByStruct(finalStructure);
+                            List<String> chainsNow = getActiveChainCompSelectionByStruct(finalStructure);
+                            String changed = null;
+                            String computedFor = null;
+                            String current = null;
+                            if ((activeTunnelNow == null ? -1 : activeTunnelNow.getInternalId())
+                                    != (requestActiveTunnel == null ? -1 : requestActiveTunnel.getInternalId())) {
+                                changed = "tunnel";
+                                computedFor = tunnel.getName();
+                                current = activeTunnelNow == null ? "none" : activeTunnelNow.getName();
+                            } else if (combinationNow == null || !modeNames(requestModes).equals(modeNames(combinationNow.getNmaSet()))) {
+                                changed = "combination";
+                                computedFor = modeNames(requestModes);
+                                current = combinationNow == null ? "none" : modeNames(combinationNow.getNmaSet());
+                            } else if (chainsChanged(requestChains, chainsNow)) {
+                                changed = "chains";
+                                computedFor = chainNames(requestChains);
+                                current = chainNames(chainsNow);
+                            }
+                            if (changed != null) {
+                                if (finalColumns != null) {
+                                    chartCacheManager.putCNMVDataset(computationKey, finalDataset);
+                                }
+                                displayed.set(true);
+                                NMADataset currentDataset = getDataset(NMADataType.COMBINE);
+                                showSelectionChangedDialog(changed, "Combined Normal Mode Visualization", computedFor, current,
+                                        currentDataset != null && !currentDataset.isEmpty());
+                                LOG_NMA.info("CNMV: the " + changed + " changed during the computation - cached its chart for "
+                                        + computedFor + ", current " + current + "; not shown");
+                                return;
+                            }
                         }
 
                         // ============ Cache using unified ChartCacheManager ============
@@ -13859,6 +13900,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ============ NEW: Capture original tunnel ID for validation at display time ============
         final int originalTunnelId = tunnel.getInternalId();
         final String originalTunnelName = tunnel.getName();
+        // the chains chosen when the request is made: changed before its display step, its chart is kept, not shown
+        final List<String> originalChains = new ArrayList<>(getActiveChainCompSelectionByStruct(structure));
 
         // ============ NEW: Register cleanup callbacks ============
         handle.onComplete(() -> {
@@ -14084,7 +14127,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             ListenableRunnable computationTask = createSNMVComputationTask(
                     nmaRes, tunnel, finalModeExpl.get(), isLargeComputation, isWholeVectorSet, isMassWeighted,
                     isRawModes, isOnlyCalphas, isNmNormalized, computationKey, handle,
-                    originalTunnelId, originalTunnelName, // NEW PARAMETERS
+                    originalTunnelId, originalTunnelName, originalChains, // NEW PARAMETERS
                     request, work, previous, started, state, requestAmplitude, requestModeRange
             );
 
@@ -14597,7 +14640,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             boolean isLargeComputation, boolean useWholeVectorSet, boolean useMassWeighted,
             boolean useRawModes, boolean useOnlyCalphas, boolean useNmNormalized,
             TunnelChartResult computationKey, ComputationHandle handle,
-            int originalTunnelId, String originalTunnelName,  // NEW PARAMETERS
+            int originalTunnelId, String originalTunnelName, List<String> originalChains,  // NEW PARAMETERS
             long request, RunningWork work, RunningWork previous, AtomicBoolean started,
             ComputationStateNormalModeView state, float requestAmplitude, int requestModeRange) {
 
@@ -15002,7 +15045,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // Now trigger the async display
                             CompletableFuture<Boolean> shown = new CompletableFuture<>();
                             createAndDisplaySNMVDataset(collectedDataItems, NMADataType.NMA, computationKey, handle,
-                                    originalTunnelId, originalTunnelName, request, shown);
+                                    originalTunnelId, originalTunnelName, originalChains, request, shown);
                             // the worker ends with its display step: its chart shown or cached, or given up
                             try {
                                 done = shown.get();
@@ -17345,7 +17388,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private void createAndDisplaySNMVDataset(List<NMADataItem> dataItems, NMADataType dataType,
             TunnelChartResult cacheKey, ComputationHandle handle,
-            int originalTunnelId, String originalTunnelName, long request, CompletableFuture<Boolean> shown) {
+            int originalTunnelId, String originalTunnelName, List<String> originalChains, long request,
+            CompletableFuture<Boolean> shown) {
 
         // ============ Early validation - check if computation is still valid ============
         if (handle != null && handle.isCancelled()) {
@@ -17648,6 +17692,35 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return;  // Exit without modifying the current display state
             }
 
+            // ============ The chains changed during the computation: kept, not shown (as the tunnel above) ============
+            List<String> currentChains = getActiveChainCompSelectionByStruct(targetStructure);
+            if (!computationRegistry.isLoadingWorkspace() && chainsChanged(originalChains, currentChains)) {
+                AtomicBoolean cachedForRequest = new AtomicBoolean(false);
+                try {
+                    SwingUtilities.invokeAndWait(() -> {
+                        if ((handle == null || !handle.isCancelled())
+                                && computationRegistry.getCurrentGeneration() == capturedGeneration
+                                && isLatestChartRequest(latestSnmvRequestByStruct, targetStructure, request)) {
+                            chartCacheManager.putSNMVDataset(cacheKey, dataset);
+                            cachedForRequest.set(true);
+                        }
+                    });
+                } catch (InterruptedException | java.lang.reflect.InvocationTargetException ex) {
+                    LOG_NMA.warn("createAndDisplayDataset: the cache step for the request's chains did not run: " + ex);
+                }
+                shown.complete(cachedForRequest.get());
+                if (!cachedForRequest.get()) {
+                    LOG_NMA.info("createAndDisplayDataset: not cached - no longer the structure's latest request");
+                    return;
+                }
+                NMADataset currentDataset = getDataset(NMADataType.NMA);
+                showSelectionChangedDialog("chains", "Single Normal Mode Visualization", chainNames(originalChains),
+                        chainNames(currentChains), currentDataset != null && !currentDataset.isEmpty());
+                LOG_NMA.info("Chains changed during the SNMV computation - cached its dataset for chains "
+                        + chainNames(originalChains) + ", current chains " + chainNames(currentChains));
+                return;  // Exit without modifying the current display state
+            }
+
             // Set the dataset on EDT
             postedToEdt.set(true);
             SwingUtilities.invokeLater(() -> {
@@ -17717,6 +17790,72 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * Helper method to check if computation results are stale. Returns null if
      * valid, or a reason string if stale.
      */
+    /** Whether the chosen chains differ from those of the request, both known. */
+    private static boolean chainsChanged(List<String> requestChains, List<String> currentChains) {
+        return requestChains != null && !requestChains.isEmpty() && currentChains != null && !currentChains.isEmpty()
+                && !new TreeSet<>(requestChains).equals(new TreeSet<>(currentChains));
+    }
+
+    /** Chain identifiers as a dialog names them: sorted, joined by commas. */
+    private static String chainNames(List<String> chains) {
+        return chains == null || chains.isEmpty() ? "none" : String.join(", ", new TreeSet<>(chains));
+    }
+
+    /** Mode numbers as a dialog names them: from 1, sorted, joined by commas. */
+    private static String modeNames(Collection<NMA> modes) {
+        if (modes == null || modes.isEmpty()) {
+            return "none";
+        }
+        return modes.stream().map(m -> m.getNumber() + 1).sorted().map(String::valueOf).collect(Collectors.joining(", "));
+    }
+
+    /**
+     * The dialog of a chart kept in the cache, not shown, because the selection changed during its computation: what
+     * changed, what the chart was computed for, the current selection, and that the computed chart is kept for the
+     * earlier one. The tunnel's text is the SNMV tunnel dialog's (a207a840e), the chart's name put in.
+     *
+     * @param what "tunnel", "combination" or "chains"
+     * @param chart the computation's name, as the dialog names it
+     * @param computedFor the request's tunnel, modes or chains
+     * @param current the active tunnel, modes or chains
+     * @param currentShown whether the window still shows a chart
+     */
+    private void showSelectionChangedDialog(String what, String chart, String computedFor, String current, boolean currentShown) {
+        final String title;
+        final String message;
+        if ("tunnel".equals(what)) {
+            title = "Tunnel Changed During Computation";
+            message = "The active tunnel changed during the " + chart + " computation.\n\n"
+                    + "Computation was performed for tunnel: " + computedFor + "\n"
+                    + "Current active tunnel is: " + current + "\n\n"
+                    + "The computed results have been cached and will be available when you:\n"
+                    + "  • Switch to tunnel '" + computedFor + "'\n\n"
+                    + (currentShown ? "The current tunnel's chart remains displayed."
+                            : "The current tunnel does not have computed data yet.\n"
+                            + "Please wait for workspace loading to complete or compute a new chart.");
+        } else if ("combination".equals(what)) {
+            title = "Combination Changed During Computation";
+            message = "The active mode combination changed during the " + chart + " computation.\n\n"
+                    + "Computation was performed for modes: " + computedFor + "\n"
+                    + "Current active modes are: " + current + "\n\n"
+                    + "The computed results have been cached and will be available when you:\n"
+                    + "  • Select modes " + computedFor + " again\n\n"
+                    + (currentShown ? "The current combination's chart remains displayed."
+                            : "The current combination does not have computed data yet.");
+        } else {
+            title = "Chains Changed During Computation";
+            message = "The chain selection changed during the " + chart + " computation.\n\n"
+                    + "Computation was performed for chains: " + computedFor + "\n"
+                    + "Current chains are: " + current + "\n\n"
+                    + "The computed results have been cached and will be available when you:\n"
+                    + "  • Select chains " + computedFor + " again\n\n"
+                    + (currentShown ? "The current chains' chart remains displayed."
+                            : "The current chains do not have computed data yet.");
+        }
+        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(WindowManager.getDefault().getMainWindow(),
+                message, title, JOptionPane.INFORMATION_MESSAGE));
+    }
+
     private String checkStaleness(ComputationHandle handle, long capturedGeneration,
             ComputationContextSnapshot contextSnapshot, Structure targetStructure) {
 
