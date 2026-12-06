@@ -287,9 +287,13 @@ public class ChartStopTest {
     @Test
     public void b1SnmvSuperseded() throws Exception {
         Prepared p = prepare("chart_b1");
+        // the first request held at its first mode until the second is made: superseded inside its loop on any machine
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
+        assertTrue("the first SNMV reached a mode", held.awaitReached(300));
         int shown = lines(SNMV_SHOWN + " with", p.structure.getName());
         Promise<?> second = triggerWith(r, () -> snmv(p, p.tunnel, SNMV_AMPLITUDE_B));
+        held.release();
         // sampled until no worker of the computation is left: the first's and the second's
         r.watchOverlap = true;
         r.watch();
