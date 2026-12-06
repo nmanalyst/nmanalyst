@@ -1148,6 +1148,13 @@ public class StopWorkTest {
         return f;
     }
 
+    /** The structure of the session by name, read on the screen's thread, the only thread that changes the session's list. */
+    private static Structure structureOnScreen(String name) {
+        Structure[] found = new Structure[1];
+        cz.caver.nma.OnScreen.run(() -> found[0] = RoundTrip.structure(name));
+        return found[0];
+    }
+
     private Structure loaded(String name) {
         Structure back = RoundTrip.structure(name);
         if (back != null) {
@@ -1493,7 +1500,8 @@ public class StopWorkTest {
         java.util.concurrent.Future<Boolean> probe = loadAsync(cws);
         Structure first = null;
         long until = System.currentTimeMillis() + 120_000;
-        while ((first = RoundTrip.structure("stop_l_saved")) == null && System.currentTimeMillis() < until) {
+        // polled on the screen's thread: the load changes the session's list there while this thread waits
+        while ((first = structureOnScreen("stop_l_saved")) == null && System.currentTimeMillis() < until) {
             Thread.sleep(2);
         }
         long t0 = System.currentTimeMillis();
@@ -1512,7 +1520,7 @@ public class StopWorkTest {
             java.util.concurrent.Future<Boolean> loading = loadAsync(cws);
             Structure back = null;
             until = System.currentTimeMillis() + 120_000;
-            while ((back = RoundTrip.structure("stop_l_saved")) == null || back == first) {
+            while ((back = structureOnScreen("stop_l_saved")) == null || back == first) {
                 if (System.currentTimeMillis() > until) {
                     break;
                 }
