@@ -11562,7 +11562,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 Vector4f sphere = refSpheres.get(i);
                 try {
                     NMADataItem item = createNMADataItem(struct, modeExpl, sphere,
-                            sphereVecList, snapMap, positions, singleComb, scaledAmplitude);
+                            sphereVecList, snapMap, positions, singleComb, scaledAmplitude, null);
                     if (item != null) {
                         result.put(i, item);
                     }
@@ -11842,6 +11842,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final int requestStructureSnapshot = getActiveInitialStructureSnapshotIdByStruct(structure);
         final int requestTunnelSnapshot = getActiveInitialTunnelSnapshotIdByTunnel(modeExpl.getTunnel());
         final ModeExploration requestRebuild = getOrCreateModeExploration(structure, false);
+        // its modes' fluctuations, masses and chains, taken here once: a chain set taken back mid-run changes none of its
+        // values
+        final RequestInputs requestInputs = requestInputs(structure, nmaRes, modeExpl);
 
         // ============ FIX 2b: the structure's other CNMV variants for this tunnel ============
         // removed in the display step, with this request's chart, and only then: a stopped request leaves them
@@ -12164,7 +12167,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             nmaCombinationList.add(modeComb);
 
                             for (Vector4f sphere : refSpheres) {
-                                NMADataItem result = createNMADataItem(struct, finalModeExpl, sphere, sphereVecList, testSnapMap, positions, modeComb, scaledAmplitude);
+                                NMADataItem result = createNMADataItem(struct, finalModeExpl, sphere, sphereVecList, testSnapMap, positions, modeComb, scaledAmplitude, requestInputs);
                                 dataItems.add(result);
                             }
                             sphereMapsLock.unlock();
@@ -12348,8 +12351,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return promise.thenApply(r -> null);
     }
 
+    /** @param inputs the CNMV request's own inputs (taken at the request); null: the structure's, read here (the single-phase pipeline) */
     private NMADataItem createNMADataItem(Structure struct, ModeExploration modeExpl, Vector4f sphere, ArrayList<Vector4f> sphereVecList,
-            Map<Atom, Vector3f> testSnapMap, List<Vector3f> positions, NMACombination modeComb, float amplitude) {
+            Map<Atom, Vector3f> testSnapMap, List<Vector3f> positions, NMACombination modeComb, float amplitude,
+            RequestInputs inputs) {
         NMADataItem result = new NMADataItem(0., new HashMap<>(), amplitude, sphere, new HashMap<>(), new HashMap<>());
         result.setModeCombination(modeComb);
         result.setMode(modeComb.getNmaSet().iterator().next());
@@ -12367,7 +12372,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // set sphere Fluctuation
-        double fluctSum = calculateSphereFluctuation(sphere, modeComb.getNmaSet(), modeExpl, struct);
+        double fluctSum = calculateSphereFluctuation(sphere, modeComb.getNmaSet(), modeExpl, struct, inputs);
         result.setSphereF(new SimpleEntry<>(sphere, fluctSum));
 
         return result;
@@ -12579,12 +12584,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return SphereOverlapPair.fromSums(sum, sumTotal, validAtomCount);
     }
 
-    private double calculateSphereFluctuation(Vector4f sphere, Set<NMA> modes, ModeExploration modeExpl, Structure struct) {
+    /** @param inputs the request's own inputs (taken at the request); null: the structure's, read here */
+    private double calculateSphereFluctuation(Vector4f sphere, Set<NMA> modes, ModeExploration modeExpl, Structure struct,
+            RequestInputs inputs) {
+        // the request's fluctuation map, taken at the request
+        Map<NMA, Map<Residue, Double>> requestFluct = inputs != null ? inputs.fluctuations : getFluctMapRawByMode(struct);
         // Try to compute fluctuations if not available
-        if (getFluctMapRawByMode(struct) == null || getFluctMapRawByMode(struct).isEmpty()) {
+        if (requestFluct == null || requestFluct.isEmpty()) {
             try {
                 LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
-                computeFluctuationsSequentially(struct, getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
+                // the request's own modes'
+                computeFluctuationsSequentially(struct, inputs != null && inputs.modes != null ? inputs.modes
+                        : getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
                         -> new RuntimeException("No NMA result found")), null, true);
             } catch (CancellationException stopped) {
                 // inside the step, the masses missing: the step ends (its reason line is logged)
@@ -12593,10 +12604,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
                 return 0.0; // Neutral value for missing data
             }
+            requestFluct = getFluctMapRawByMode(struct);
+            if (inputs != null) {
+                // the map its own modes' fluctuations were computed into is the request's from then on
+                inputs.fluctuations = requestFluct;
+            }
         }
 
         // Get the maps with appropriate null checks
-        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(struct);
+        Map<NMA, Map<Residue, Double>> fluctMap = requestFluct;
         if (fluctMap == null) {
             LOG_NMA.warn("Fluctuation map is null for structure: " + struct.getName());
             return 0.0;
@@ -12616,8 +12632,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Divide each residue's raw contribution by its mass (WEBnma3 v3.6), same lookup and
         // missing-mass handling as getNormalizedFluctuations; the sum over residues is unchanged.
-        NMAResult massNmaRes = getLatestCompletedNMAResultByStructure(struct).orElse(null);
+        // the request's own modes' masses and chains, taken at the request
+        NMAResult massNmaRes = inputs != null ? inputs.modes : getLatestCompletedNMAResultByStructure(struct).orElse(null);
         Map<ResidueKey, Double> sphereMassMap = massNmaRes != null ? massNmaRes.getNMAs().getResidueMassHashMap() : null;
+        List<Chain> chains = inputs != null ? inputs.chains : modeExpl.getChains();
 
         // Use a safer stream approach with comprehensive null checking; the modes in ascending number, so the sum
         // follows neither their internal ids nor the order they were added in (T38)
@@ -12633,7 +12651,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // Filter and sum fluctuations for relevant residues
                     return sphereResidues.stream()
                             .filter(res -> res != null && res.isAminoAcid()
-                            && modeExpl.getChains().contains(res.getChain()))
+                            && chains.contains(res.getChain()))
                             .mapToDouble(res -> {
                                 Double fluctValue = modeFluctMap.get(res);
                                 if (fluctValue == null) {
@@ -14127,6 +14145,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final AtomicBoolean started = new AtomicBoolean(false);
             final float requestAmplitude = finalModeExpl.get().getAmplitude();
             final int requestModeRange = finalModeExpl.get().getModeRange();
+            // its modes' fluctuations, masses and chains, taken here once: a chain set taken back mid-run changes none of
+            // its values
+            final RequestInputs requestInputs = requestInputs(structure, nmaRes, finalModeExpl.get());
 
             state.updateState(LifecycleState.RUNNING);
             state.ownerRequest.set(request);
@@ -14136,7 +14157,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     nmaRes, tunnel, finalModeExpl.get(), isLargeComputation, isWholeVectorSet, isMassWeighted,
                     isRawModes, isOnlyCalphas, isNmNormalized, computationKey, handle,
                     originalTunnelId, originalTunnelName, // NEW PARAMETERS
-                    request, work, previous, started, state, requestAmplitude, requestModeRange
+                    request, work, previous, started, state, requestAmplitude, requestModeRange, requestInputs
             );
 
             resultPromise = snmvControler.runComputation(computationTask);
@@ -14650,7 +14671,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             TunnelChartResult computationKey, ComputationHandle handle,
             int originalTunnelId, String originalTunnelName,  // NEW PARAMETERS
             long request, RunningWork work, RunningWork previous, AtomicBoolean started,
-            ComputationStateNormalModeView state, float requestAmplitude, int requestModeRange) {
+            ComputationStateNormalModeView state, float requestAmplitude, int requestModeRange, RequestInputs requestInputs) {
 
         // its bar counts the modes computed (T60, apply 125)
         return new ListenableRunnable(snmvModeUnits(nmaRes, requestModeRange)) {
@@ -14949,7 +14970,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                                     initialStructurePositions,
                                                     i, d, dur, useWholeVectorSet, useMassWeighted,
                                                     useRawModes, useOnlyCalphas, useNmNormalized,
-                                                    token // ============ NEW: Pass token ============
+                                                    token, // ============ NEW: Pass token ============
+                                                    requestInputs
                                             );
 
                                             return modeResults.stream()
@@ -16551,7 +16573,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             boolean useWholeVectorSet, boolean useMassWeighted,
             boolean useRawModes, boolean useOnlyCalphas,
             boolean useNmNormalized,
-            CancellationToken token) throws IOException, IncompleteDataException {  // ============ NEW PARAMETER ============
+            CancellationToken token, RequestInputs inputs) throws IOException, IncompleteDataException {  // ============ NEW PARAMETER ============
 
         List<NMADataItem> results = new ArrayList<>();
         i.getAndAdd(1);
@@ -16750,7 +16772,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             result.setSphereOTotal(overlapPair.getTotal());
                         }
 
-                        double fluctSum = calculateSphereFluctuations(sphere, nma, modeExpl, token);
+                        double fluctSum = calculateSphereFluctuations(sphere, nma, modeExpl, token, inputs);
                         SimpleEntry<Vector4f, Double> inSphereFluct
                                 = new SimpleEntry<>(sphere, fluctSum);
                         result.setSphereF(inSphereFluct);
@@ -17136,24 +17158,56 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Calculate fluctuations for a sphere based on its residues.
      */
-    private double calculateSphereFluctuations(Vector4f sphere, NMA nma, ModeExploration modeExpl, CancellationToken token)
-            throws IOException {
+    /**
+     * A chart request's own fluctuation inputs, taken once when the request is made, never the structure's active set
+     * afterwards (R103: a chart computed across a chain set taken back mid-run held the new set's fluctuations and
+     * masses under its own chains): its modes (their masses), the structure's fluctuation map as it is then (a new
+     * computation or a chain set taken back puts a new map, so this one stays the request's) and its chains.
+     */
+    private static final class RequestInputs {
+
+        final NMAResult modes;
+        final List<Chain> chains;
+        /** Replaced once, by the map its own modes' fluctuations were computed into, when it was empty at the request. */
+        volatile Map<NMA, Map<Residue, Double>> fluctuations;
+
+        RequestInputs(NMAResult modes, List<Chain> chains, Map<NMA, Map<Residue, Double>> fluctuations) {
+            this.modes = modes;
+            this.chains = chains;
+            this.fluctuations = fluctuations;
+        }
+
+        /** Its modes' masses: the request's own modes', not the structure's latest. */
+        Map<ResidueKey, Double> masses() {
+            return modes != null && modes.getNMAs() != null ? modes.getNMAs().getResidueMassHashMap() : null;
+        }
+    }
+
+    /** The request's inputs, taken now: its modes, the exploration's chains and the structure's fluctuation map. */
+    private RequestInputs requestInputs(Structure structure, NMAResult modes, ModeExploration modeExpl) {
+        return new RequestInputs(modes, modeExpl == null || modeExpl.getChains() == null ? null : new ArrayList<>(modeExpl.getChains()),
+                getFluctMapRawByMode(structure));
+    }
+
+    private double calculateSphereFluctuations(Vector4f sphere, NMA nma, ModeExploration modeExpl, CancellationToken token,
+            RequestInputs inputs) throws IOException {
         Structure structure = nma.getStructure();
         double fluctSum = 0d;
 
         // Divide each residue's raw contribution by its mass (WEBnma3 v3.6), same lookup and
         // missing-mass handling as getNormalizedFluctuations; the average over residues is unchanged.
-        NMAResult massNmaRes = getLatestCompletedNMAResultByStructure(structure).orElse(null);
-        Map<ResidueKey, Double> sphereMassMap = massNmaRes != null ? massNmaRes.getNMAs().getResidueMassHashMap() : null;
+        // the request's own modes' masses, taken at the request
+        Map<ResidueKey, Double> sphereMassMap = inputs.masses();
 
-        // Check for cached fluctuation data
-        Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
+        // the request's fluctuation map, taken at the request
+        Map<NMA, Map<Residue, Double>> fluctMap = inputs.fluctuations;
 
         if (fluctMap == null || fluctMap.isEmpty()) {
             // Compute fluctuations if needed, with the SNMV request's token: its wait for the masses and its modes stop
-            // once the request is no longer wanted
+            // once the request is no longer wanted; the map they were computed into is the request's from then on
             computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult(), token, true);
             fluctMap = getFluctMapRawByMode(structure);
+            inputs.fluctuations = fluctMap;
         }
 
         // Get sphere residues
@@ -17174,7 +17228,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         for (Residue residue : sphereResidues) {
             if (residue != null && residue.isAminoAcid()
-                    && modeExpl.getChains().contains(residue.getChain())) {
+                    && inputs.chains.contains(residue.getChain())) {
 
                 Map<Residue, Double> nmaFluctMap = fluctMap.get(nma);
                 if (nmaFluctMap != null && nmaFluctMap.containsKey(residue)) {

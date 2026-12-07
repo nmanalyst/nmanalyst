@@ -839,16 +839,21 @@ public class ChartStopTest {
      * tunnel active; modes 7 to 12 combined.
      */
     private Prepared prepareKeptChains(String name) throws Exception {
+        return prepareKeptChains(name, false);
+    }
+
+    /** prepareKeptChains, with the window's fluctuation half after each Compute Modes when asked (computeModesAsTheWindow). */
+    private Prepared prepareKeptChains(String name, boolean fluctuations) throws Exception {
         Prepared p = new Prepared();
         p.structure = NetworkFixture.open(NetworkFixture.t3r(), name, "A");
         opened.add(p.structure);
         org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
                 .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
         RoundTrip.structures.setActiveStructure(p.structure);
-        assertTrue("Compute Modes for chain A computed", ChainChoiceUnchangedTest.computeModes(p.structure));
+        assertTrue("Compute Modes for chain A computed", computeModes(p.structure, fluctuations));
         p.keptA = NetworkFixture.latest().get(p.structure);
         ChainChoiceUnchangedTest.boxes(p.structure, 0, 1);
-        assertTrue("Compute Modes for chains A and B computed", ChainChoiceUnchangedTest.computeModes(p.structure));
+        assertTrue("Compute Modes for chains A and B computed", computeModes(p.structure, fluctuations));
         p.result = NetworkFixture.latest().get(p.structure);
         assertTrue("chain A's modes kept", p.keptA != null && p.keptA != p.result
                 && NetworkFixture.nma.hasValidNormalModes(p.structure, Collections.singletonList("A")));
@@ -867,16 +872,52 @@ public class ChartStopTest {
 
     /** Chain A chosen alone and Compute Modes: chain A's kept modes taken from the memoization cache, nothing computed. */
     private void chainAAgain(Prepared p) throws Exception {
+        chainAAgain(p, false);
+    }
+
+    private void chainAAgain(Prepared p, boolean fluctuations) throws Exception {
         ChainChoiceUnchangedTest.boxes(p.structure, 0);
-        check("Compute Modes for chain A again took its kept modes", !ChainChoiceUnchangedTest.computeModes(p.structure));
+        check("Compute Modes for chain A again took its kept modes", !computeModes(p.structure, fluctuations));
     }
 
     /** Back to chains A and B and Compute Modes: their kept modes taken from the memoization cache, the latest again. */
     private void backToBothChains(Prepared p) throws Exception {
+        backToBothChains(p, false);
+    }
+
+    private void backToBothChains(Prepared p, boolean fluctuations) throws Exception {
         ChainChoiceUnchangedTest.boxes(p.structure, 0, 1);
-        check("Compute Modes for chains A and B again took their kept modes", !ChainChoiceUnchangedTest.computeModes(p.structure));
+        check("Compute Modes for chains A and B again took their kept modes", !computeModes(p.structure, fluctuations));
         check("the [A, B] modes the latest again", NetworkFixture.latest().get(p.structure) == p.result);
         waitForCharts();
+    }
+
+    /**
+     * Compute Modes: ChainChoiceUnchangedTest's (the NMA window's calls, its fluctuation half left out), then, when asked,
+     * the window's fluctuation half (NMATopComponent's handleCachedFluctuations and restoreFluctuationChainState): kept
+     * modes taken back restore their chain set's kept fluctuations, as a new map of the structure; modes computed get
+     * their fluctuations computed, which keeps them under the chain set. Returns whether modes were computed.
+     */
+    private static boolean computeModes(Structure s, boolean fluctuations) throws Exception {
+        boolean computed = ChainChoiceUnchangedTest.computeModes(s);
+        if (!fluctuations) {
+            return computed;
+        }
+        cz.caver.nma.NMAController nma = NetworkFixture.nma;
+        List<String> current = nma.getActiveChainCompSelectionByStruct(s);
+        if (!computed && nma.hasValidFluctuations(s, current)) {
+            java.util.concurrent.ConcurrentHashMap<NMA, Map<com.caversoft.structure.primary.Residue, Double>> kept
+                    = nma.getCachedFluctuations(s, current);
+            List<Chain> chains = s.getChains().stream().filter(c -> current.contains(c.getIdentifier())).collect(Collectors.toList());
+            SwingUtilities.invokeAndWait(() -> {
+                nma.setTempComputedForChainListByStruct(s, current);
+                nma.setActiveChainFluctuationsListByStruct(s, chains, false);
+                nma.restoreCachedFluctuations(s, kept);
+            });
+        } else {
+            nma.computeFluctuations(NetworkFixture.latest().get(s)).get(300, TimeUnit.SECONDS);
+        }
+        return computed;
     }
 
     /**
@@ -1553,6 +1594,351 @@ public class ChartStopTest {
         quiet();
         permits("after");
         finish("h15 SNMV, the tunnel and the modes changed", r);
+    }
+
+    // ---------------------------------------------------------------- v, a kept chart's values against a clean one's
+
+    /**
+     * A chart's numbers, bit for bit: per item the fingerprint's (its mode or column, signs, sphere, amplitude, its three
+     * sphere maps), its four keyed maps (overlap, radius, radius change, fluctuation) and its four direct values; sorted,
+     * digested, the item count first.
+     */
+    static String values(List<NMADataItem> items) {
+        List<String> rows = new ArrayList<>();
+        for (NMADataItem i : items) {
+            StringBuilder b = new StringBuilder(fingerprint(Collections.singletonList(i)));
+            for (Map<String, Double> m : Arrays.asList(i.getSphereOStringMap(), i.getSphereRStringMap(), i.getSphereDStringMap(),
+                    i.getSphereFStringMap())) {
+                List<String> e = new ArrayList<>();
+                if (m != null) {
+                    for (Map.Entry<String, Double> x : m.entrySet()) {
+                        e.add(x.getKey() + "=" + (x.getValue() == null ? "null" : Long.toHexString(Double.doubleToLongBits(x.getValue()))));
+                    }
+                }
+                Collections.sort(e);
+                b.append('|').append(e);
+            }
+            for (double v : new double[]{i.getDirectOverlap(), i.getDirectRadius(), i.getDirectRadiusChange(), i.getDirectFluctuation()}) {
+                b.append('|').append(Long.toHexString(Double.doubleToLongBits(v)));
+            }
+            rows.add(b.toString());
+        }
+        return rows.size() + " " + sha16(String.join("\n", sorted(rows)));
+    }
+
+    private static List<String> sorted(List<String> rows) {
+        List<String> s = new ArrayList<>(rows);
+        Collections.sort(s);
+        return s;
+    }
+
+    /** The first 16 hex digits of the text's SHA-256. */
+    private static String sha16(String text) {
+        try {
+            StringBuilder h = new StringBuilder();
+            for (byte x : MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))) {
+                h.append(String.format("%02x", x));
+            }
+            return h.substring(0, 16);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The items holding a fluctuation other than 0 (keyed or direct). */
+    static int withFluctuation(List<NMADataItem> items) {
+        int n = 0;
+        for (NMADataItem i : items) {
+            boolean f = i.getDirectFluctuation() != 0d;
+            for (Double v : i.getSphereFStringMap() == null ? Collections.<Double>emptyList() : i.getSphereFStringMap().values()) {
+                f |= v != null && v != 0d;
+            }
+            n += f ? 1 : 0;
+        }
+        return n;
+    }
+
+    /**
+     * The maps a chart's worker writes before its display step that the chart reads, for the structure and its request's
+     * tunnel: the tunnel's atom positions (posInitTunnelMapByTunnel, written once per tunnel) and each of the tunnel's
+     * spheres' residues (the structure's sphere-residue map, written at each mode's step); digested by chain, residue, atom
+     * and coordinates, so that two structures opened from one file compare.
+     */
+    @SuppressWarnings("unchecked")
+    static String workerMaps(Structure s, Tunnel t) throws Exception {
+        List<String> rows = new ArrayList<>();
+        Map<Tunnel, Map<com.caversoft.structure.primary.Atom, javax.vecmath.Vector3f>> byTunnel
+                = (Map<Tunnel, Map<com.caversoft.structure.primary.Atom, javax.vecmath.Vector3f>>) field(NetworkFixture.nma, "posInitTunnelMapByTunnel");
+        Map<com.caversoft.structure.primary.Atom, javax.vecmath.Vector3f> positions = byTunnel.get(t);
+        for (Map.Entry<com.caversoft.structure.primary.Atom, javax.vecmath.Vector3f> e
+                : positions == null ? Collections.<com.caversoft.structure.primary.Atom, javax.vecmath.Vector3f>emptyMap().entrySet() : positions.entrySet()) {
+            com.caversoft.structure.primary.Atom a = e.getKey();
+            rows.add("P|" + a.getResidue().getChain().getIdentifier() + "|" + a.getResidue().getSequenceNumber() + "|" + a.getName()
+                    + "|" + bits(new Vector4f(e.getValue().x, e.getValue().y, e.getValue().z, 0f)));
+        }
+        Map<Vector4f, Set<com.caversoft.structure.primary.Residue>> residues = NetworkFixture.nma.getSphereResidueMap(s);
+        for (Vector4f sphere : t.getTunnelSnapshotById(0).getSpheres()) {
+            List<String> r = new ArrayList<>();
+            for (com.caversoft.structure.primary.Residue res : residues == null || residues.get(sphere) == null
+                    ? Collections.<com.caversoft.structure.primary.Residue>emptySet() : residues.get(sphere)) {
+                r.add(res.getChain().getIdentifier() + res.getSequenceNumber());
+            }
+            Collections.sort(r);
+            rows.add("S|" + bits(sphere) + "|" + r);
+        }
+        return rows.size() + " " + sha16(String.join("\n", sorted(rows)));
+    }
+
+    /** The structure's one chart in the cache for the tunnel at the amplitude (and the modes, CNMV): its items. */
+    private static List<NMADataItem> keptItems(Structure s, Tunnel t, boolean combined, float amplitude, Set<Integer> modes) throws Exception {
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e = cachedEntry(s, t, combined, amplitude, modes);
+        return e == null ? Collections.<NMADataItem>emptyList() : itemsOf(e.getValue());
+    }
+
+    /** The value checks: the kept chart's and the served chart's numbers equal the clean chart's, and the worker's maps. */
+    private void valuesEqual(String what, String clean, List<NMADataItem> kept, List<NMADataItem> served, String cleanMaps,
+            String maps) {
+        String k = values(kept);
+        String s = values(served);
+        check(what + ": the kept chart's numbers equal the clean chart's, F included (" + k + " against " + clean + ", F in "
+                + withFluctuation(kept) + " of " + kept.size() + " items)", !kept.isEmpty() && clean.equals(k));
+        check(what + ": the chart served from the cache equals the clean chart (" + s + ")", !served.isEmpty() && clean.equals(s));
+        check(what + ": the worker's maps equal the clean run's (" + maps + " against " + cleanMaps + ")", cleanMaps.equals(maps));
+    }
+
+    /**
+     * Values, the modes path, SNMV (1T3R, the window's fluctuation half): a clean [A, B] chart on one structure; on
+     * another, the same request with chain A's kept modes and fluctuations taken back mid-run, then [A, B] taken back and
+     * the chart served from the cache: its numbers, the F values included, equal the clean chart's, bit for bit.
+     */
+    @Test
+    public void v1SnmvModesPathValues() throws Exception {
+        Prepared ref = prepareKeptChains("chart_v1_ref", true);
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        List<NMADataItem> cleanItems = cached(ref.structure, false);
+        String clean = values(cleanItems);
+        String cleanMaps = workerMaps(ref.structure, ref.tunnel);
+        check("the clean chart holds F values (" + withFluctuation(cleanItems) + " of " + cleanItems.size() + " items)",
+                withFluctuation(cleanItems) > 0);
+        Prepared p = prepareKeptChains("chart_v1", true);
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> chainAAgain(p, true));
+        held.release();
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, false, SNMV_AMPLITUDE, null);
+        String maps = workerMaps(p.structure, p.tunnel);
+        backToBothChains(p, true);
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        Shown s = shown(p.structure, false);
+        valuesEqual("modes, SNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
+        quiet();
+        finish("v1 SNMV values, the modes path", r);
+    }
+
+    /** Values, the modes path, CNMV: the same, its modes 7 to 12 chosen again before Compute. */
+    @Test
+    public void v2CnmvModesPathValues() throws Exception {
+        Prepared ref = prepareKeptChains("chart_v2_ref", true);
+        settle(cnmv(ref, ref.tunnel));
+        waitForCharts();
+        List<NMADataItem> cleanItems = cached(ref.structure, true);
+        String clean = values(cleanItems);
+        String cleanMaps = workerMaps(ref.structure, ref.tunnel);
+        check("the clean chart holds F values (" + withFluctuation(cleanItems) + " of " + cleanItems.size() + " items)",
+                withFluctuation(cleanItems) > 0);
+        Prepared p = prepareKeptChains("chart_v2", true);
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
+        trigger(r, () -> chainAAgain(p, true));
+        held.release();
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, true, CNMV_AMPLITUDE, p.combined);
+        String maps = workerMaps(p.structure, p.tunnel);
+        backToBothChains(p, true);
+        NetworkFixture.nma.removeActiveCombination(p.structure, true);
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        waitForCharts();
+        settle(cnmv(p, p.tunnel));
+        Shown s = shown(p.structure, true);
+        valuesEqual("modes, CNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
+        quiet();
+        finish("v2 CNMV values, the modes path", r);
+    }
+
+    /**
+     * Values, the structure path, SNMV (outp): another structure's clean chart; this structure's same request ends after
+     * that other structure was selected, is kept, and is served once the structure is selected again: equal to the clean.
+     */
+    @Test
+    public void v3SnmvStructurePathValues() throws Exception {
+        Prepared other = prepare("chart_v3_other");
+        settle(snmv(other, other.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        List<NMADataItem> cleanItems = cached(other.structure, false);
+        String clean = values(cleanItems);
+        String cleanMaps = workerMaps(other.structure, other.tunnel);
+        IDataset<?> otherChart = NetworkFixture.nma.getDataset(NMADataType.NMA);
+        Prepared p = prepare("chart_v3");
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> {
+            RoundTrip.structures.setActiveStructure(other.structure);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setDataset(NMADataType.NMA, otherChart));
+        });
+        held.release();
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, false, SNMV_AMPLITUDE, null);
+        String maps = workerMaps(p.structure, p.tunnel);
+        RoundTrip.structures.setActiveStructure(p.structure);
+        waitForCharts();
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        Shown s = shown(p.structure, false);
+        valuesEqual("structure, SNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
+        quiet();
+        finish("v3 SNMV values, the structure path", r);
+    }
+
+    /** Values, the tunnel path, SNMV (outp): T2 made active mid-run, the T1 chart kept, then T1 again and served. */
+    @Test
+    public void v4SnmvTunnelPathValues() throws Exception {
+        Prepared ref = prepare("chart_v4_ref");
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        String clean = values(cached(ref.structure, false));
+        String cleanMaps = workerMaps(ref.structure, ref.tunnel);
+        Prepared p = prepare("chart_v4");
+        Tunnel second = secondTunnel(p);
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> NetworkFixture.nma.setActiveTunnel(second, true));
+        held.release();
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, false, SNMV_AMPLITUDE, null);
+        String maps = workerMaps(p.structure, p.tunnel);
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        waitForCharts();
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        Shown s = shown(p.structure, false);
+        valuesEqual("tunnel, SNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
+        quiet();
+        finish("v4 SNMV values, the tunnel path", r);
+    }
+
+    /**
+     * Values, the tunnel path, CNMV (outp): the same. Each structure first has T1's SNMV chart: made active again, a
+     * tunnel whose CNMV chart is cached and SNMV chart is not repaints a null SNMV dataset on the screen's thread
+     * (applyDatasetForTunnelContext, an older fault, listed).
+     */
+    @Test
+    public void v5CnmvTunnelPathValues() throws Exception {
+        Prepared ref = prepare("chart_v5_ref");
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        settle(cnmv(ref, ref.tunnel));
+        waitForCharts();
+        String clean = values(cached(ref.structure, true));
+        String cleanMaps = workerMaps(ref.structure, ref.tunnel);
+        Prepared p = prepare("chart_v5");
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        Tunnel second = secondTunnel(p);
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
+        trigger(r, () -> NetworkFixture.nma.setActiveTunnel(second, true));
+        held.release();
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, true, CNMV_AMPLITUDE, p.combined);
+        String maps = workerMaps(p.structure, p.tunnel);
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        waitForCharts();
+        settle(cnmv(p, p.tunnel));
+        Shown s = shown(p.structure, true);
+        valuesEqual("tunnel, CNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
+        quiet();
+        finish("v5 CNMV values, the tunnel path", r);
+    }
+
+    /** Values, the combination path, CNMV (outp): mode 13 added mid-run, the 7 to 12 chart kept, then 7 to 12 again and served. */
+    @Test
+    public void v6CnmvCombinationPathValues() throws Exception {
+        Prepared ref = prepare("chart_v6_ref");
+        settle(cnmv(ref, ref.tunnel));
+        waitForCharts();
+        String clean = values(cached(ref.structure, true));
+        String cleanMaps = workerMaps(ref.structure, ref.tunnel);
+        Prepared p = prepare("chart_v6");
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
+        trigger(r, () -> NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure,
+                Collections.singletonList(NetworkFixture.mode(p.result, 13))));
+        held.release();
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, true, CNMV_AMPLITUDE, p.combined);
+        String maps = workerMaps(p.structure, p.tunnel);
+        NetworkFixture.nma.removeActiveCombination(p.structure, true);
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        waitForCharts();
+        settle(cnmv(p, p.tunnel));
+        Shown s = shown(p.structure, true);
+        valuesEqual("combination, CNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
+        quiet();
+        finish("v6 CNMV values, the combination path", r);
+    }
+
+    /**
+     * A CNMV that ends after another structure was selected (apply 248's review, its "no F1 path"): nothing of it appears
+     * on the other structure: its chart stays in the chart area and its column list is left as it was.
+     */
+    @Test
+    public void v7CnmvEndsAfterAnotherStructureSelected() throws Exception {
+        Prepared other = prepare("chart_v7_other");
+        settle(cnmv(other, other.tunnel));
+        waitForCharts();
+        IDataset<?> otherChart = NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+        List<NMACombination> otherColumns = cz.caver.nma.NMAController.getNMACombinationListByStruct(other.structure);
+        List<NMACombination> otherColumnsBefore = otherColumns == null ? null : new ArrayList<>(otherColumns);
+        check("the other structure's CNMV chart shown first", shown(other.structure, true) != null);
+        Prepared p = prepare("chart_v7");
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
+        trigger(r, () -> {
+            RoundTrip.structures.setActiveStructure(other.structure);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setDataset(NMADataType.COMBINE, otherChart));
+        });
+        held.release();
+        r.watch();
+        waitForCharts();
+        check("the other structure's CNMV chart still on screen, the same", NetworkFixture.nma.getDataset(NMADataType.COMBINE) == otherChart);
+        check("no chart of the structure shown: " + shown(p.structure, true), shown(p.structure, true) == null);
+        List<NMACombination> after = cz.caver.nma.NMAController.getNMACombinationListByStruct(other.structure);
+        check("the other structure's column list as it was (" + (after == null ? "none" : after.size() + " columns") + ")",
+                java.util.Objects.equals(otherColumnsBefore, after == null ? null : new ArrayList<>(after)));
+        // what became of the structure's own chart (a note, not a check)
+        List<NMACombination> own = cz.caver.nma.NMAController.getNMACombinationListByStruct(p.structure);
+        checks.add("(the structure's chart: cached " + (cachedEntry(p.structure, p.tunnel, true, CNMV_AMPLITUDE, p.combined) != null)
+                + ", key " + state(p.structure, true, CNMV_AMPLITUDE) + ", its columns " + (own == null ? "none" : own.size())
+                + ", stop lines " + (StopWorkTest.stopLines(p.structure.getName(), "CNMV") - r.stopLinesBefore)
+                + ", shown lines " + (lines(CNMV_SHOWN, p.structure.getName()) - r.shownBefore) + ")");
+        quiet();
+        finish("v7 CNMV ends after another structure was selected", r);
     }
 
     // ---------------------------------------------------------------- the window after a kept chart
