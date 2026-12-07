@@ -342,21 +342,25 @@ public class ChartStopTest {
 
     @After
     public void release() throws Exception {
-        // a hold reached and not released (a test that failed while it held a worker) lets its worker go
-        for (SafePoints.Hold h : holds) {
-            h.release();
-        }
-        holds.clear();
-        SafePoints.clear();
-        waitForCharts();
-        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
-            NetworkFixture.close(s);
-        }
-        opened.clear();
-        waitForCharts();
-        if (snmvWindowShown) {
-            RoundTrip.WindowsOfATest.show(null, null);
-            snmvWindowShown = false;
+        try {
+            // a hold reached and not released (a test that failed while it held a worker) lets its worker go
+            for (SafePoints.Hold h : holds) {
+                h.release();
+            }
+            holds.clear();
+            SafePoints.clear();
+            waitForCharts();
+            for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+                NetworkFixture.close(s);
+            }
+            opened.clear();
+            waitForCharts();
+        } finally {
+            // the watched SNMV window is no longer found, whatever failed above (no later test meets it)
+            if (snmvWindowShown) {
+                RoundTrip.WindowsOfATest.show(null, null);
+                snmvWindowShown = false;
+            }
         }
     }
 
@@ -1074,7 +1078,7 @@ public class ChartStopTest {
     @Test
     public void h8KeptChartDialogTexts() throws Exception {
         Method text = cz.caver.nma.NMAController.class.getDeclaredMethod("selectionChangedText", String.class, String.class,
-                String.class, String.class, String.class, Boolean.class, boolean.class);
+                String.class, String.class, String.class, String.class, boolean.class);
         text.setAccessible(true);
         String wait = "Please wait for workspace loading to complete";
         for (String what : new String[]{"tunnel", "combination"}) {
@@ -1082,23 +1086,75 @@ public class ChartStopTest {
                     : "The current combination's chart remains displayed.";
             String none = what.equals("tunnel") ? "The current tunnel does not have computed data yet."
                     : "The current combination does not have computed data yet.";
+            String other = what.equals("tunnel") ? "The chart of tunnel 'c' remains displayed." : "The chart of modes c remains displayed.";
             String first = what.equals("tunnel") ? "The active tunnel of outp changed during the Single Normal Mode"
                     : "The active mode combination of outp changed during the Single Normal Mode";
             for (boolean loading : new boolean[]{false, true}) {
-                for (Boolean shownChart : new Boolean[]{Boolean.TRUE, Boolean.FALSE, null}) {
+                // on screen: the structure's chart of the current selection ("b"), of another one ("c"), no chart, another
+                // structure's chart ("")
+                for (String shownFor : new String[]{"b", "c", null, ""}) {
                     String t = (String) text.invoke(null, what, "Single Normal Mode Visualization", "outp", "a", "b",
-                            shownChart, loading);
+                            shownFor, loading);
                     String c = what + ", " + (loading ? "a load running" : "no load") + ", "
-                            + (shownChart == null ? "another structure's chart" : shownChart ? "its chart" : "no chart") + ": ";
+                            + (shownFor == null ? "no chart" : shownFor.isEmpty() ? "another structure's chart"
+                                    : shownFor.equals("b") ? "its current chart" : "its chart of another selection") + ": ";
                     check(c + "names the structure", t.contains(first));
-                    check(c + "the last line", shownChart == null ? !t.contains(own) && !t.contains(none)
-                            : shownChart ? t.contains(own) && !t.contains(none) : t.contains(none) && !t.contains(own));
-                    check(c + "the waiting sentence only while a load runs and no chart of its own is shown",
-                            t.contains(wait) == (loading && !Boolean.TRUE.equals(shownChart)));
+                    boolean last = shownFor == null ? t.contains(none) && !t.contains(own) && !t.contains(other)
+                            : shownFor.isEmpty() ? !t.contains(own) && !t.contains(none) && !t.contains(other)
+                            : shownFor.equals("b") ? t.contains(own) && !t.contains(none) && !t.contains(other)
+                            : t.contains(other) && !t.contains(own) && !t.contains(none);
+                    check(c + "the last line", last);
+                    check(c + "the waiting sentence only while a load runs and the current selection's chart is not shown",
+                            t.contains(wait) == (loading && !"b".equals(shownFor)));
                 }
             }
         }
         finish("h8 the dialogs' texts", null);
+    }
+
+    /**
+     * The structure's own chart of other modes on screen at a combination's kept chart (review F4): CNMV for modes 7 to 11
+     * shown, then a request for 7 to 12 and mode 13 added mid-run. The chart on screen is not the current combination's:
+     * it stays, and the dialog names its modes and does not call it the current combination's.
+     */
+    @Test
+    public void h9OtherModesChartOnScreenAtACombinationChange() throws Exception {
+        Prepared p = prepare("chart_h9");
+        NetworkFixture.nma.removeActiveCombination(p.structure, true);
+        List<NMA> five = new ArrayList<>();
+        for (int m = 7; m <= 11; m++) {
+            five.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, five);
+        settle(cnmv(p, p.tunnel));
+        waitForCharts();
+        Shown before = shown(p.structure, true);
+        check("the chart of modes 7 to 11 shown first: " + before,
+                before != null && before.labelsAre(p.tunnel, scaled(CNMV_AMPLITUDE, five.size()), numbers(five)));
+        // mode 12 added: the request for 7 to 12; mode 13 added mid-run
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, Collections.singletonList(NetworkFixture.mode(p.result, 12)));
+        waitForCharts();
+        DIALOGS.clear();
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
+        trigger(r, () -> NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure,
+                Collections.singletonList(NetworkFixture.mode(p.result, 13))));
+        held.release();
+        r.watch();
+        waitForCharts();
+        Shown after = shown(p.structure, true);
+        check("the chart of modes 7 to 11 still on screen: " + after,
+                after != null && after.labelsAre(p.tunnel, scaled(CNMV_AMPLITUDE, five.size()), numbers(five)));
+        dialogOnce("Combination Changed During Computation",
+                "The active mode combination of " + p.structure.getName() + " changed",
+                "Computation was performed for modes: 7, 8, 9, 10, 11, 12",
+                "Current active modes are: 7, 8, 9, 10, 11, 12, 13",
+                "The chart of modes 7, 8, 9, 10, 11 remains displayed.");
+        dialogLacks("Combination Changed During Computation", "The current combination's chart remains displayed.",
+                "does not have computed data yet", "Please wait for workspace loading");
+        afterKept("CNMV", null);
+        quiet();
+        finish("h9 another combination's chart on screen", r);
     }
 
     // ---------------------------------------------------------------- the window after a kept chart

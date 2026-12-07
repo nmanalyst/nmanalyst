@@ -17763,10 +17763,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void showSelectionChangedDialog(String what, NMADataType type, String chart, Structure structure,
             String computedFor, String current) {
         SwingUtilities.invokeLater(() -> {
-            // the slot's chart: the structure's own, none, or another structure's (null)
-            Structure owner = extractStructureFromDataset(getDataset(type));
-            Boolean ownChartShown = owner == null ? Boolean.FALSE : owner.equals(structure) ? Boolean.TRUE : null;
-            String message = selectionChangedText(what, chart, structure.getName(), computedFor, current, ownChartShown,
+            // the slot's chart: none (null), another structure's (""), or the structure's own, named by what it was
+            // computed for: its modes for a combination (a combination change leaves the slot as it is), the active
+            // tunnel for a tunnel (the slot follows the selected structure's active tunnel)
+            IDataset<? extends IDataItem_OLD> onScreen = getDataset(type);
+            Structure owner = extractStructureFromDataset(onScreen);
+            String shownFor;
+            if (owner == null) {
+                shownFor = null;
+            } else if (!owner.equals(structure)) {
+                shownFor = "";
+            } else if ("combination".equals(what)) {
+                List<NMACombination> columns = onScreen instanceof NMACombinationDataset
+                        ? columnsOf((NMACombinationDataset) onScreen) : Collections.<NMACombination>emptyList();
+                shownFor = columns.isEmpty() ? "" : modeNames(columns.get(0).getNmaSet());
+            } else {
+                shownFor = current;
+            }
+            String message = selectionChangedText(what, chart, structure.getName(), computedFor, current, shownFor,
                     computationRegistry.isLoadingWorkspace());
             JOptionPane.showMessageDialog(WindowManager.getDefault().getMainWindow(), message,
                     "tunnel".equals(what) ? "Tunnel Changed During Computation" : "Combination Changed During Computation",
@@ -17777,33 +17791,42 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The text of a kept chart's dialog: the structure and what changed, what the chart was computed for, the current
      * selection, and that the computed chart is kept for the earlier one. The last line speaks of the structure's own
-     * chart on screen, or of none; of another structure's chart it says nothing. The sentence on waiting for the
-     * workspace load only while a load runs and the structure's own chart is not on screen.
+     * chart on screen (the current selection's, or the one it was computed for), or of none; of another structure's
+     * chart it says nothing. The sentence on waiting for the workspace load only while a load runs and the current
+     * selection's chart is not on screen.
      *
      * @param what "tunnel" or "combination"
      * @param chart the computation's name
      * @param structure the structure's name
      * @param computedFor the request's tunnel or modes
      * @param current the active tunnel or modes
-     * @param ownChartShown the window shows the structure's own chart (true), no chart (false), another structure's (null)
+     * @param shownFor on screen: no chart (null), another structure's chart (""), or the structure's own chart, named
+     * by the tunnel or modes it was computed for, as {@code current} names them
      * @param loading a workspace load runs
      */
     static String selectionChangedText(String what, String chart, String structure, String computedFor, String current,
-            Boolean ownChartShown, boolean loading) {
+            String shownFor, boolean loading) {
         boolean tunnel = "tunnel".equals(what);
+        boolean currentShown = shownFor != null && shownFor.equals(current);
         String text = (tunnel ? "The active tunnel of " : "The active mode combination of ") + structure
                 + " changed during the " + chart + " computation.\n\n"
                 + (tunnel ? "Computation was performed for tunnel: " : "Computation was performed for modes: ") + computedFor + "\n"
                 + (tunnel ? "Current active tunnel is: " : "Current active modes are: ") + current + "\n\n"
                 + "The computed results have been cached and will be available when you:\n"
                 + (tunnel ? "  • Switch to tunnel '" + computedFor + "'" : "  • Select modes " + computedFor + " again");
-        if (ownChartShown != null) {
-            text += "\n\n" + (ownChartShown
-                    ? (tunnel ? "The current tunnel's chart remains displayed." : "The current combination's chart remains displayed.")
-                    : (tunnel ? "The current tunnel does not have computed data yet." : "The current combination does not have computed data yet."));
+        if (shownFor == null) {
+            text += "\n\n" + (tunnel ? "The current tunnel does not have computed data yet."
+                    : "The current combination does not have computed data yet.");
+        } else if (currentShown) {
+            text += "\n\n" + (tunnel ? "The current tunnel's chart remains displayed."
+                    : "The current combination's chart remains displayed.");
+        } else if (!shownFor.isEmpty()) {
+            text += "\n\n" + (tunnel ? "The chart of tunnel '" + shownFor + "' remains displayed."
+                    : "The chart of modes " + shownFor + " remains displayed.");
         }
-        if (loading && !Boolean.TRUE.equals(ownChartShown)) {
-            text += (ownChartShown == null ? "\n\n" : "\n") + "Please wait for workspace loading to complete or compute a new chart.";
+        if (loading && !currentShown) {
+            text += (shownFor != null && shownFor.isEmpty() ? "\n\n" : "\n")
+                    + "Please wait for workspace loading to complete or compute a new chart.";
         }
         return text;
     }
