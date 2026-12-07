@@ -131,6 +131,8 @@ public class ChartStopTest {
     private final List<String> failed = new ArrayList<>();
     /** The holds this test set (B2d's tests): each released at the test's end, reached or not. */
     private final List<SafePoints.Hold> holds = new ArrayList<>();
+    /** The SNMV window this test showed (h tests): no longer found by its id once the test ends. */
+    private boolean snmvWindowShown;
 
     /** A hold at the point for the subject, released at the test's end whatever happens. */
     private SafePoints.Hold heldAt(String point, String subject) {
@@ -287,6 +289,14 @@ public class ChartStopTest {
                 + (d.isEmpty() ? "" : ", the first: " + d.get(0)) + ")", all);
     }
 
+    /** The rule's dialog of the title holds none of the fragments (one dialog found, as dialogOnce checks). */
+    private void dialogLacks(String title, String... fragments) throws Exception {
+        List<String> d = dialogsTitled(title);
+        for (String f : fragments) {
+            check("the dialog \"" + title + "\" does not say \"" + f + "\"", d.size() == 1 && !d.get(0).contains(f));
+        }
+    }
+
     /** The cache entry of the structure's chart for the tunnel at the amplitude (and the modes, CNMV), or null. */
     private static Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> cachedEntry(Structure s, Tunnel t,
             boolean combined, float amplitude, Set<Integer> modes) throws Exception {
@@ -344,6 +354,10 @@ public class ChartStopTest {
         }
         opened.clear();
         waitForCharts();
+        if (snmvWindowShown) {
+            RoundTrip.WindowsOfATest.show(null, null);
+            snmvWindowShown = false;
+        }
     }
 
     // ---------------------------------------------------------------- a, the structure removed mid-run
@@ -650,6 +664,7 @@ public class ChartStopTest {
     public void h1SnmvTunnelChanged() throws Exception {
         Prepared p = prepare("chart_h1");
         Tunnel second = secondTunnel(p);
+        WatchedSnmvPanel panel = showSnmvWindow();
         // the first request held at its first mode until the change is made: the change comes mid-run on any machine
         SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
         Run r = startSnmv(p);
@@ -669,8 +684,18 @@ public class ChartStopTest {
         IDataset<?> forT1 = cachedFor(p.structure, p.tunnel, false, SNMV_AMPLITUDE);
         check("T1's cache entry has T1's labels (" + (forT1 == null ? "no entry" : forT1.getDataItems().size() + " items") + ")",
                 forT1 != null && new Shown(itemsOf(forT1)).labelsAre(p.tunnel, SNMV_AMPLITUDE, null));
-        dialogOnce("Tunnel Changed During Computation", "Single Normal Mode Visualization",
-                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName());
+        dialogOnce("Tunnel Changed During Computation", "The active tunnel of " + p.structure.getName() + " changed",
+                "Single Normal Mode Visualization",
+                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName(),
+                "The current tunnel does not have computed data yet.");
+        dialogLacks("Tunnel Changed During Computation", "Please wait for workspace loading", "remains displayed");
+        afterKept("SNMV", panel);
+        // the window's Compute after the dialog: the current tunnel's chart computed and shown
+        settle(snmv(p, second, SNMV_AMPLITUDE));
+        waitForCharts();
+        Shown again = shown(p.structure, false);
+        check("Compute after the dialog shows T2's chart: " + again, again != null && again.labelsAre(second, SNMV_AMPLITUDE, null));
+        windowAsAfterAShownChart("SNMV after Compute", panel);
         quiet();
         permits("after");
         finish("h1 SNMV, tunnel changed", r);
@@ -775,11 +800,61 @@ public class ChartStopTest {
         r.watch();
         waitForCharts();
         ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, null);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, true,
+                CNMV_AMPLITUDE, p.combined);
         keptNotShown(p, "the combination changed");
-        dialogOnce("Combination Changed During Computation", "Computation was performed for modes: 7, 8, 9, 10, 11, 12",
-                "Current active modes are: 7, 8, 9, 10, 11, 12, 13");
+        dialogOnce("Combination Changed During Computation",
+                "The active mode combination of " + p.structure.getName() + " changed",
+                "Computation was performed for modes: 7, 8, 9, 10, 11, 12",
+                "Current active modes are: 7, 8, 9, 10, 11, 12, 13",
+                "The current combination does not have computed data yet.");
+        dialogLacks("Combination Changed During Computation", "Please wait for workspace loading", "remains displayed");
+        afterKept("CNMV", null);
+        // back to modes 7 to 12, and the window's Compute: the kept chart shown at once, its columns the structure's
+        NetworkFixture.nma.removeActiveCombination(p.structure, true);
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        waitForCharts();
+        backShowsTheKeptChart("CNMV, back to modes 7 to 12: ", p, true, CNMV_AMPLITUDE, kept);
         quiet();
         finish("h3 CNMV, combination changed", r);
+    }
+
+    /**
+     * The window's Compute once the earlier selection is chosen again: the chart the request kept shown at once, with no
+     * new computation (no worker at the first safe point within 5 s), and, for CNMV, the kept chart's own columns the
+     * structure's.
+     */
+    private void backShowsTheKeptChart(String what, Prepared p, boolean combined, float amplitude,
+            Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept) throws Exception {
+        SafePoints.Hold again = heldAt(combined ? "cnmv.combination" : "snmv.mode", p.structure.getName());
+        Promise<?> back = combined ? cnmv(p, p.tunnel) : snmv(p, p.tunnel, amplitude);
+        boolean computed = again.awaitReached(5);
+        again.release();
+        settle(back);
+        waitForCharts();
+        Shown s = shown(p.structure, combined);
+        check(what + "no new computation", !computed);
+        check(what + "the kept chart shown: " + s,
+                kept != null && s != null && fingerprint(s.items).equals(fingerprint(itemsOf(kept.getValue()))));
+        if (combined && kept != null) {
+            Set<NMACombination> own = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            for (NMADataItem i : itemsOf(kept.getValue())) {
+                if (i.getModeCombination() != null) {
+                    own.add(i.getModeCombination());
+                }
+            }
+            List<NMACombination> columns = cz.caver.nma.NMAController.getNMACombinationListByStruct(p.structure);
+            boolean same = columns != null && columns.size() == own.size();
+            for (NMACombination c : columns == null ? Collections.<NMACombination>emptyList() : columns) {
+                same &= own.contains(c);
+            }
+            check(what + "the structure's column list is the kept chart's ("
+                    + (columns == null ? "none" : columns.size() + " columns") + ", the chart's " + own.size() + ")", same);
+        }
     }
 
     /**
@@ -818,8 +893,18 @@ public class ChartStopTest {
         waitForCharts();
         ownLabelsOrNone(p, true, p.tunnel, CNMV_AMPLITUDE, p.combined, second);
         keptNotShown(p, "T2 is active");
-        dialogOnce("Tunnel Changed During Computation", "Combined Normal Mode Visualization",
-                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName());
+        dialogOnce("Tunnel Changed During Computation", "The active tunnel of " + p.structure.getName() + " changed",
+                "Combined Normal Mode Visualization",
+                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName(),
+                "The current tunnel does not have computed data yet.");
+        dialogLacks("Tunnel Changed During Computation", "Please wait for workspace loading", "remains displayed");
+        afterKept("CNMV", null);
+        // the window's Compute after the dialog: the current tunnel's chart computed and shown
+        settle(cnmv(p, second));
+        waitForCharts();
+        Shown again = shown(p.structure, true);
+        check("Compute after the dialog shows T2's chart: " + again,
+                again != null && again.labelsAre(second, scaled(CNMV_AMPLITUDE, p.combined.size()), p.combined));
         quiet();
         finish("h4 CNMV, tunnel changed", r);
     }
@@ -884,6 +969,281 @@ public class ChartStopTest {
         }
         quiet();
         finish("h5 back to the earlier tunnel, SNMV and CNMV", r);
+    }
+
+    /**
+     * An earlier chart still shown: the structure's chart for T2 on screen, then a request for T1, and T2 made active
+     * again mid-run; for SNMV, then CNMV. The kept chart's end leaves the window as a shown chart's end does: T2's chart
+     * still shown, the SNMV cursors on and no "Rendering" text, no chart bar open; the dialog says the current tunnel's
+     * chart remains displayed; the window's Compute then shows T2's chart.
+     */
+    @Test
+    public void h6EarlierChartStillShownAfterAKeptChart() throws Exception {
+        Prepared p = prepare("chart_h6");
+        Tunnel second = secondTunnel(p);
+        WatchedSnmvPanel panel = showSnmvWindow();
+        Run r = null;
+        for (boolean combined : new boolean[]{false, true}) {
+            String what = combined ? "CNMV" : "SNMV";
+            float amplitude = combined ? CNMV_AMPLITUDE : SNMV_AMPLITUDE;
+            Set<Integer> modes = combined ? p.combined : null;
+            float itemAmplitude = combined ? scaled(amplitude, p.combined.size()) : amplitude;
+            // T2's chart computed and shown
+            NetworkFixture.nma.setActiveTunnel(second, true);
+            waitForCharts();
+            settle(combined ? cnmv(p, second) : snmv(p, second, amplitude));
+            waitForCharts();
+            Shown before = shown(p.structure, combined);
+            check(what + ": T2's chart shown first: " + before, before != null && before.labelsAre(second, itemAmplitude, modes));
+            // T1 made active, its request, and T2 made active again mid-run
+            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            waitForCharts();
+            DIALOGS.clear();
+            SafePoints.Hold held = heldAt(combined ? "cnmv.combination" : "snmv.mode", p.structure.getName());
+            if (combined) {
+                r = startCnmvHeld(p, held);
+            } else {
+                r = startSnmv(p);
+                assertTrue("the SNMV for T1 reached a mode", held.awaitReached(300));
+            }
+            trigger(r, () -> NetworkFixture.nma.setActiveTunnel(second, true));
+            held.release();
+            r.watch();
+            waitForCharts();
+            Shown after = shown(p.structure, combined);
+            check(what + ": T2's chart still shown after the kept chart: " + after,
+                    after != null && after.labelsAre(second, itemAmplitude, modes));
+            dialogOnce("Tunnel Changed During Computation", "The active tunnel of " + p.structure.getName() + " changed",
+                    "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName(),
+                    "The current tunnel's chart remains displayed.");
+            dialogLacks("Tunnel Changed During Computation", "Please wait for workspace loading", "does not have computed data yet");
+            afterKept(what, combined ? null : panel);
+            // the window's Compute after the dialog: T2's chart, from the cache, shown
+            settle(combined ? cnmv(p, second) : snmv(p, second, amplitude));
+            waitForCharts();
+            Shown again = shown(p.structure, combined);
+            check(what + ": Compute after the dialog shows T2's chart: " + again,
+                    again != null && again.labelsAre(second, itemAmplitude, modes));
+        }
+        quiet();
+        finish("h6 an earlier chart still shown, SNMV and CNMV", r);
+    }
+
+    /**
+     * Another structure's chart on screen when a kept chart's dialog opens: SNMV for one structure, its tunnel changed
+     * mid-run and then the other structure selected, its chart shown. The dialog names the structure of the kept chart and
+     * says nothing of the chart on screen.
+     */
+    @Test
+    public void h7AnotherStructuresChartOnScreen() throws Exception {
+        Prepared other = prepare("chart_h7_other");
+        settle(snmv(other, other.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        IDataset<?> otherChart = NetworkFixture.nma.getDataset(NMADataType.NMA);
+        check("the other structure's chart shown first", shown(other.structure, false) != null);
+        Prepared p = prepare("chart_h7");
+        Tunnel second = secondTunnel(p);
+        WatchedSnmvPanel panel = showSnmvWindow();
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> {
+            NetworkFixture.nma.setActiveTunnel(second, true);
+            // the other structure selected, its chart on screen
+            RoundTrip.structures.setActiveStructure(other.structure);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setDataset(NMADataType.NMA, otherChart));
+        });
+        held.release();
+        r.watch();
+        waitForCharts();
+        check("the other structure's chart on screen when the dialog opens", shown(other.structure, false) != null);
+        dialogOnce("Tunnel Changed During Computation", "The active tunnel of " + p.structure.getName() + " changed",
+                "Computation was performed for tunnel: " + p.tunnel.getName(), "Current active tunnel is: " + second.getName());
+        dialogLacks("Tunnel Changed During Computation", "remains displayed", "does not have computed data yet",
+                "Please wait for workspace loading");
+        afterKept("SNMV", panel);
+        quiet();
+        finish("h7 another structure's chart on screen", r);
+    }
+
+    /**
+     * The three dialogs' texts, from the controller's text builder: each names the structure; the waiting sentence only
+     * while a workspace load runs; the last line speaks of the structure's own chart, or of no chart, and says nothing
+     * of another structure's chart.
+     */
+    @Test
+    public void h8KeptChartDialogTexts() throws Exception {
+        Method text = cz.caver.nma.NMAController.class.getDeclaredMethod("selectionChangedText", String.class, String.class,
+                String.class, String.class, String.class, Boolean.class, boolean.class);
+        text.setAccessible(true);
+        String wait = "Please wait for workspace loading to complete";
+        for (String what : new String[]{"tunnel", "combination"}) {
+            String own = what.equals("tunnel") ? "The current tunnel's chart remains displayed."
+                    : "The current combination's chart remains displayed.";
+            String none = what.equals("tunnel") ? "The current tunnel does not have computed data yet."
+                    : "The current combination does not have computed data yet.";
+            String first = what.equals("tunnel") ? "The active tunnel of outp changed during the Single Normal Mode"
+                    : "The active mode combination of outp changed during the Single Normal Mode";
+            for (boolean loading : new boolean[]{false, true}) {
+                for (Boolean shownChart : new Boolean[]{Boolean.TRUE, Boolean.FALSE, null}) {
+                    String t = (String) text.invoke(null, what, "Single Normal Mode Visualization", "outp", "a", "b",
+                            shownChart, loading);
+                    String c = what + ", " + (loading ? "a load running" : "no load") + ", "
+                            + (shownChart == null ? "another structure's chart" : shownChart ? "its chart" : "no chart") + ": ";
+                    check(c + "names the structure", t.contains(first));
+                    check(c + "the last line", shownChart == null ? !t.contains(own) && !t.contains(none)
+                            : shownChart ? t.contains(own) && !t.contains(none) : t.contains(none) && !t.contains(own));
+                    check(c + "the waiting sentence only while a load runs and no chart of its own is shown",
+                            t.contains(wait) == (loading && !Boolean.TRUE.equals(shownChart)));
+                }
+            }
+        }
+        finish("h8 the dialogs' texts", null);
+    }
+
+    // ---------------------------------------------------------------- the window after a kept chart
+
+    /**
+     * The SNMV window's chart panel as the controller reaches it, by the window's id: it keeps what the controller sets on
+     * it, the plot's no-data text (a real SingleNMAPlot) and whether its cursors are on, and draws nothing. Window and
+     * panel are allocated without their constructors: they listen to nothing and leave nothing on the controllers.
+     */
+    static final class WatchedSnmvPanel extends cz.caver.nma.gui.SingleNMAPanel {
+
+        volatile boolean cursorsOn;
+        volatile org.jfree.chart.JFreeChart chart;
+
+        @Override
+        public boolean disableCursors() {
+            boolean was = cursorsOn;
+            cursorsOn = false;
+            return was;
+        }
+
+        @Override
+        public void enableCursors(boolean restoreVisibility) {
+            cursorsOn = true;
+        }
+
+        @Override
+        public void enableCursors() {
+            cursorsOn = true;
+        }
+
+        @Override
+        public boolean areCursorsEnabled() {
+            return cursorsOn;
+        }
+
+        @Override
+        public org.jfree.chart.JFreeChart getChart() {
+            return chart;
+        }
+
+        @Override
+        public void forceChartRedraw() {
+        }
+
+        @Override
+        public void chartChanged(org.jfree.chart.event.ChartChangeEvent event) {
+        }
+
+        @Override
+        public void repaint() {
+        }
+
+        @Override
+        public void revalidate() {
+        }
+
+        @Override
+        public void invalidate() {
+        }
+
+        @Override
+        public void validate() {
+        }
+    }
+
+    /** The SNMV window around the watched panel: its own refreshes, which read its controls, do nothing. */
+    static final class WatchedSnmvWindow extends cz.caver.nma.gui.SingleNMATopComponent {
+
+        @Override
+        public void syncModeOptionCombosFromController() {
+        }
+
+        @Override
+        public void refreshComboBoxes(boolean refreshNmaProperty) {
+        }
+
+        @Override
+        public void refresh() {
+        }
+    }
+
+    /** Shows the SNMV window, found by its id until the test ends: its cursors on, its plot fresh. */
+    private WatchedSnmvPanel showSnmvWindow() throws Exception {
+        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        theUnsafe.setAccessible(true);
+        sun.misc.Unsafe u = (sun.misc.Unsafe) theUnsafe.get(null);
+        WatchedSnmvWindow window = (WatchedSnmvWindow) u.allocateInstance(WatchedSnmvWindow.class);
+        WatchedSnmvPanel panel = (WatchedSnmvPanel) u.allocateInstance(WatchedSnmvPanel.class);
+        panel.cursorsOn = true;
+        SwingUtilities.invokeAndWait(() -> panel.chart = new org.jfree.chart.JFreeChart(new cz.caver.nma.gui.SingleNMAPlot(null)));
+        Field f = cz.caver.nma.gui.SingleNMATopComponent.class.getDeclaredField("singleNMAPanel2");
+        f.setAccessible(true);
+        f.set(window, panel);
+        RoundTrip.WindowsOfATest.show(window, cz.caver.nma.gui.SingleNMATopComponent.UNIQUE_NAME);
+        snmvWindowShown = true;
+        return panel;
+    }
+
+    /**
+     * The computation's own open bars: for SNMV its computing bar and the display indicator (the SNMV path starts it),
+     * for CNMV its computing bar (the CNMV path never starts the indicator).
+     */
+    private static List<String> openChartBars(boolean snmv) throws Exception {
+        Class<?> controllerClass = Class.forName("org.netbeans.modules.progress.spi.Controller");
+        Object controller = controllerClass.getMethod("getDefault").invoke(null);
+        controllerClass.getMethod("runNow").invoke(controller);
+        Object model = controllerClass.getMethod("getModel").invoke(controller);
+        Object[] handles = (Object[]) model.getClass().getMethod("getHandles").invoke(model);
+        List<String> open = new ArrayList<>();
+        for (Object h : handles) {
+            String n = String.valueOf(h.getClass().getMethod("getDisplayName").invoke(h));
+            if (snmv ? n.equals(SNMV_BAR) || n.startsWith("Preparing chart") || n.startsWith("Displaying chart") : n.equals(CNMV_BAR)) {
+                open.add(n);
+            }
+        }
+        return open;
+    }
+
+    /**
+     * After a kept chart's dialog, the window as after a finished computation: the computation's own bars closed (a
+     * shown SNMV chart's display indicator waits for a draw that a test JVM never paints, so an earlier SNMV chart's
+     * indicator may still be open while a CNMV ends: not counted for CNMV); for SNMV, the display indicator ended, its
+     * cursors on and no "Rendering" text on its plot.
+     */
+    private void afterKept(String what, WatchedSnmvPanel panel) throws Exception {
+        waitForCharts();
+        boolean snmv = what.startsWith("SNMV");
+        List<String> bars = openChartBars(snmv);
+        check(what + ": no bar of its own open after the dialog (" + bars.size() + (bars.isEmpty() ? "" : ", the first: " + bars.get(0)) + ")",
+                bars.isEmpty());
+        if (snmv) {
+            check(what + ": the display indicator ended", field(NetworkFixture.nma, "chartDisplayProgress") == null);
+        }
+        if (panel != null) {
+            windowAsAfterAShownChart(what + " after the dialog", panel);
+        }
+    }
+
+    /** The SNMV window as a shown chart's end leaves it: its cursors on, no "Rendering" text on its plot. */
+    private void windowAsAfterAShownChart(String what, WatchedSnmvPanel panel) throws Exception {
+        String[] text = new String[1];
+        SwingUtilities.invokeAndWait(() -> text[0] = panel.chart.getPlot().getNoDataMessage());
+        check(what + ": the SNMV cursors on", panel.cursorsOn);
+        check(what + ": no \"Rendering\" text on the SNMV plot (" + text[0] + ")", text[0] == null || !text[0].startsWith("Rendering"));
     }
 
     // ---------------------------------------------------------------- i, the chart sweep and the screen's steps

@@ -12259,9 +12259,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                     chartCacheManager.putCNMVDataset(computationKey, finalDataset);
                                 }
                                 displayed.set(true);
-                                NMADataset currentDataset = getDataset(NMADataType.COMBINE);
-                                showSelectionChangedDialog(changed, "Combined Normal Mode Visualization", computedFor, current,
-                                        currentDataset != null && !currentDataset.isEmpty());
+                                showSelectionChangedDialog(changed, NMADataType.COMBINE, "Combined Normal Mode Visualization",
+                                        finalStructure, computedFor, current);
                                 LOG_NMA.info("CNMV: the " + changed + " changed during the computation - cached its chart for "
                                         + computedFor + ", current " + current + "; not shown");
                                 return;
@@ -17644,44 +17643,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
-                // ============ FIX: Check if current tunnel has a dataset to display ============
-                // If not (workspace still loading), we need to handle this gracefully
-                NMADataset currentDataset = getDataset(NMADataType.NMA);
-                boolean currentTunnelHasDataset = (currentDataset != null && !currentDataset.isEmpty());
-
-                final String dialogOriginalTunnel = originalTunnelName;
-                final String dialogCurrentTunnel = currentTunnelName;
-                final boolean hasExistingDisplay = currentTunnelHasDataset;
-
+                // the kept chart's end, as a shown chart's: the "Rendering" text and the cursors its worker set before
+                // this step are undone (the chart on screen, if any, stays)
                 SwingUtilities.invokeLater(() -> {
-                    String message;
-                    if (hasExistingDisplay) {
-                        message = "The active tunnel changed during the Single Normal Mode Visualization computation.\n\n"
-                                + "Computation was performed for tunnel: " + dialogOriginalTunnel + "\n"
-                                + "Current active tunnel is: " + dialogCurrentTunnel + "\n\n"
-                                + "The computed results have been cached and will be available when you:\n"
-                                + "  • Switch to tunnel '" + dialogOriginalTunnel + "'\n\n"
-                                + "The current tunnel's chart remains displayed.";
-                    } else {
-                        message = "The active tunnel changed during the Single Normal Mode Visualization computation.\n\n"
-                                + "Computation was performed for tunnel: " + dialogOriginalTunnel + "\n"
-                                + "Current active tunnel is: " + dialogCurrentTunnel + "\n\n"
-                                + "The computed results have been cached and will be available when you:\n"
-                                + "  • Switch to tunnel '" + dialogOriginalTunnel + "'\n\n"
-                                + "The current tunnel does not have computed data yet.\n"
-                                + "Please wait for workspace loading to complete or compute a new chart.";
-                    }
-
-                    JOptionPane.showMessageDialog(
-                            WindowManager.getDefault().getMainWindow(),
-                            message,
-                            "Tunnel Changed During Computation",
-                            JOptionPane.INFORMATION_MESSAGE
-                    );
+                    setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
+                    enableSingleNMACursors();
                 });
+                showSelectionChangedDialog("tunnel", NMADataType.NMA, "Single Normal Mode Visualization", targetStructure,
+                        originalTunnelName, currentTunnelName);
 
                 LOG_NMA.info("Tunnel mismatch handled - cached dataset for " + originalTunnelName
-                        + ", current tunnel " + currentTunnelName + " has dataset: " + currentTunnelHasDataset);
+                        + ", current tunnel " + currentTunnelName + "; not shown");
 
                 return;  // Exit without modifying the current display state
             }
@@ -17777,41 +17749,63 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The dialog of a chart kept in the cache, not shown, because the selection changed during its computation: what
-     * changed, what the chart was computed for, the current selection, and that the computed chart is kept for the
-     * earlier one. The tunnel's text is the SNMV tunnel dialog's (a207a840e), the chart's name put in.
+     * The dialog of a chart kept in the cache, not shown, because the selection changed during its computation, opened
+     * on the screen's thread: its text (selectionChangedText) reads there what the window shows and whether a workspace
+     * load runs.
      *
      * @param what "tunnel" or "combination"
+     * @param type the chart's slot (NMA or COMBINE)
      * @param chart the computation's name, as the dialog names it
+     * @param structure the structure the chart was computed for
      * @param computedFor the request's tunnel or modes
      * @param current the active tunnel or modes
-     * @param currentShown whether the window still shows a chart
      */
-    private void showSelectionChangedDialog(String what, String chart, String computedFor, String current, boolean currentShown) {
-        final String title;
-        final String message;
-        if ("tunnel".equals(what)) {
-            title = "Tunnel Changed During Computation";
-            message = "The active tunnel changed during the " + chart + " computation.\n\n"
-                    + "Computation was performed for tunnel: " + computedFor + "\n"
-                    + "Current active tunnel is: " + current + "\n\n"
-                    + "The computed results have been cached and will be available when you:\n"
-                    + "  • Switch to tunnel '" + computedFor + "'\n\n"
-                    + (currentShown ? "The current tunnel's chart remains displayed."
-                            : "The current tunnel does not have computed data yet.\n"
-                            + "Please wait for workspace loading to complete or compute a new chart.");
-        } else {
-            title = "Combination Changed During Computation";
-            message = "The active mode combination changed during the " + chart + " computation.\n\n"
-                    + "Computation was performed for modes: " + computedFor + "\n"
-                    + "Current active modes are: " + current + "\n\n"
-                    + "The computed results have been cached and will be available when you:\n"
-                    + "  • Select modes " + computedFor + " again\n\n"
-                    + (currentShown ? "The current combination's chart remains displayed."
-                            : "The current combination does not have computed data yet.");
+    private void showSelectionChangedDialog(String what, NMADataType type, String chart, Structure structure,
+            String computedFor, String current) {
+        SwingUtilities.invokeLater(() -> {
+            // the slot's chart: the structure's own, none, or another structure's (null)
+            Structure owner = extractStructureFromDataset(getDataset(type));
+            Boolean ownChartShown = owner == null ? Boolean.FALSE : owner.equals(structure) ? Boolean.TRUE : null;
+            String message = selectionChangedText(what, chart, structure.getName(), computedFor, current, ownChartShown,
+                    computationRegistry.isLoadingWorkspace());
+            JOptionPane.showMessageDialog(WindowManager.getDefault().getMainWindow(), message,
+                    "tunnel".equals(what) ? "Tunnel Changed During Computation" : "Combination Changed During Computation",
+                    JOptionPane.INFORMATION_MESSAGE);
+        });
+    }
+
+    /**
+     * The text of a kept chart's dialog: the structure and what changed, what the chart was computed for, the current
+     * selection, and that the computed chart is kept for the earlier one. The last line speaks of the structure's own
+     * chart on screen, or of none; of another structure's chart it says nothing. The sentence on waiting for the
+     * workspace load only while a load runs and the structure's own chart is not on screen.
+     *
+     * @param what "tunnel" or "combination"
+     * @param chart the computation's name
+     * @param structure the structure's name
+     * @param computedFor the request's tunnel or modes
+     * @param current the active tunnel or modes
+     * @param ownChartShown the window shows the structure's own chart (true), no chart (false), another structure's (null)
+     * @param loading a workspace load runs
+     */
+    static String selectionChangedText(String what, String chart, String structure, String computedFor, String current,
+            Boolean ownChartShown, boolean loading) {
+        boolean tunnel = "tunnel".equals(what);
+        String text = (tunnel ? "The active tunnel of " : "The active mode combination of ") + structure
+                + " changed during the " + chart + " computation.\n\n"
+                + (tunnel ? "Computation was performed for tunnel: " : "Computation was performed for modes: ") + computedFor + "\n"
+                + (tunnel ? "Current active tunnel is: " : "Current active modes are: ") + current + "\n\n"
+                + "The computed results have been cached and will be available when you:\n"
+                + (tunnel ? "  • Switch to tunnel '" + computedFor + "'" : "  • Select modes " + computedFor + " again");
+        if (ownChartShown != null) {
+            text += "\n\n" + (ownChartShown
+                    ? (tunnel ? "The current tunnel's chart remains displayed." : "The current combination's chart remains displayed.")
+                    : (tunnel ? "The current tunnel does not have computed data yet." : "The current combination does not have computed data yet."));
         }
-        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(WindowManager.getDefault().getMainWindow(),
-                message, title, JOptionPane.INFORMATION_MESSAGE));
+        if (loading && !Boolean.TRUE.equals(ownChartShown)) {
+            text += (ownChartShown == null ? "\n\n" : "\n") + "Please wait for workspace loading to complete or compute a new chart.";
+        }
+        return text;
     }
 
     private String checkStaleness(ComputationHandle handle, long capturedGeneration,
