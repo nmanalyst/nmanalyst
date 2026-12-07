@@ -12587,16 +12587,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /** @param inputs the request's own inputs (taken at the request); null: the structure's, read here */
     private double calculateSphereFluctuation(Vector4f sphere, Set<NMA> modes, ModeExploration modeExpl, Structure struct,
             RequestInputs inputs) {
-        // the request's fluctuation map, taken at the request
-        Map<NMA, Map<Residue, Double>> requestFluct = inputs != null ? inputs.fluctuations : getFluctMapRawByMode(struct);
-        // Try to compute fluctuations if not available
-        if (requestFluct == null || requestFluct.isEmpty()) {
+        Map<NMA, Map<Residue, Double>> requestFluct;
+        if (inputs != null) {
+            // the request's own modes' fluctuation map (requestFluctuations); computed, if needed, for its own modes
             try {
-                LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
-                // the request's own modes'
-                computeFluctuationsSequentially(struct, inputs != null && inputs.modes != null ? inputs.modes
-                        : getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
-                        -> new RuntimeException("No NMA result found")), null, true);
+                requestFluct = requestFluctuations(struct, inputs, () -> {
+                    LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
+                    computeFluctuationsSequentially(struct, inputs.modes, null, true);
+                });
             } catch (CancellationException stopped) {
                 // inside the step, the masses missing: the step ends (its reason line is logged)
                 throw stopped;
@@ -12604,11 +12602,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
                 return 0.0; // Neutral value for missing data
             }
-            requestFluct = getFluctMapRawByMode(struct);
-            if (inputs != null) {
-                // the map its own modes' fluctuations were computed into is the request's from then on
-                inputs.fluctuations = requestFluct;
+        } else {
+            // Try to compute fluctuations if not available
+            if (getFluctMapRawByMode(struct) == null || getFluctMapRawByMode(struct).isEmpty()) {
+                try {
+                    LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
+                    computeFluctuationsSequentially(struct, getLatestCompletedNMAResultByStructure(struct).orElseThrow(()
+                            -> new RuntimeException("No NMA result found")), null, true);
+                } catch (CancellationException stopped) {
+                    // inside the step, the masses missing: the step ends (its reason line is logged)
+                    throw stopped;
+                } catch (IOException | RuntimeException ex) {
+                    LOG_NMA.error("Error computing fluctuations: " + ex.getMessage(), ex);
+                    return 0.0; // Neutral value for missing data
+                }
             }
+            requestFluct = getFluctMapRawByMode(struct);
         }
 
         // Get the maps with appropriate null checks
@@ -17156,19 +17165,16 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Calculate fluctuations for a sphere based on its residues.
-     */
-    /**
      * A chart request's own fluctuation inputs, taken once when the request is made, never the structure's active set
      * afterwards (R103: a chart computed across a chain set taken back mid-run held the new set's fluctuations and
-     * masses under its own chains): its modes (their masses), the structure's fluctuation map as it is then (a new
-     * computation or a chain set taken back puts a new map, so this one stays the request's) and its chains.
+     * masses under its own chains): its modes (their masses), its modes' own fluctuation map (fluctuationsOf: never
+     * another chain set's) and its chains.
      */
     private static final class RequestInputs {
 
         final NMAResult modes;
         final List<Chain> chains;
-        /** Replaced once, by the map its own modes' fluctuations were computed into, when it was empty at the request. */
+        /** Its modes' map; null until one is found (computed since the request, or computed by its own step). */
         volatile Map<NMA, Map<Residue, Double>> fluctuations;
 
         RequestInputs(NMAResult modes, List<Chain> chains, Map<NMA, Map<Residue, Double>> fluctuations) {
@@ -17183,12 +17189,78 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /** The request's inputs, taken now: its modes, the exploration's chains and the structure's fluctuation map. */
+    /** The request's inputs, taken now: its modes, the exploration's chains and its modes' fluctuation map, if any yet. */
     private RequestInputs requestInputs(Structure structure, NMAResult modes, ModeExploration modeExpl) {
         return new RequestInputs(modes, modeExpl == null || modeExpl.getChains() == null ? null : new ArrayList<>(modeExpl.getChains()),
-                getFluctMapRawByMode(structure));
+                fluctuationsOf(structure, modes));
     }
 
+    /**
+     * The fluctuation map of these modes, found by its keys (the modes, as the per-mode lookups find them): the
+     * structure's map when it holds them, else the one kept for their chain set; null when neither does yet. Never another
+     * chain set's map (a chain set taken back puts its own map before or after a request, apply 249's review F1).
+     */
+    private Map<NMA, Map<Residue, Double>> fluctuationsOf(Structure structure, NMAResult modes) {
+        List<NMA> own = modes == null || modes.getNMAs() == null ? null : modes.getNMAs().getNMAList();
+        if (structure == null || own == null || own.isEmpty()) {
+            return null;
+        }
+        Map<NMA, Map<Residue, Double>> live = fluctMapRawByMode.get(structure);
+        if (holdsAnyMode(live, own)) {
+            return live;
+        }
+        for (Map.Entry<NMACacheKey, ConcurrentHashMap<NMA, Map<Residue, Double>>> kept : cachedFluctuationData.entrySet()) {
+            if (structure.equals(kept.getKey().getStructure()) && holdsAnyMode(kept.getValue(), own)) {
+                return kept.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static boolean holdsAnyMode(Map<NMA, ?> map, List<NMA> modes) {
+        if (map == null || map.isEmpty()) {
+            return false;
+        }
+        for (NMA mode : modes) {
+            if (mode != null && map.containsKey(mode)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The request's fluctuation map at its step: the one taken at the request; else its modes' map found now; else, while
+     * the structure's map is empty (nothing of another chain set to replace), computed for its own modes as before and
+     * then found; else none (an empty map: its F missing, as when the structure held another set's map before).
+     */
+    private Map<NMA, Map<Residue, Double>> requestFluctuations(Structure structure, RequestInputs inputs,
+            FluctuationComputation compute) throws IOException {
+        Map<NMA, Map<Residue, Double>> found = inputs.fluctuations;
+        if (found != null) {
+            return found;
+        }
+        found = fluctuationsOf(structure, inputs.modes);
+        if (found == null && getFluctMapRawByMode(structure).isEmpty()) {
+            compute.run();
+            found = fluctuationsOf(structure, inputs.modes);
+        }
+        if (found == null) {
+            return Collections.emptyMap();
+        }
+        inputs.fluctuations = found;
+        return found;
+    }
+
+    /** A fluctuation computation for a request's own modes, run by requestFluctuations. */
+    private interface FluctuationComputation {
+
+        void run() throws IOException;
+    }
+
+    /**
+     * Calculate fluctuations for a sphere based on its residues.
+     */
     private double calculateSphereFluctuations(Vector4f sphere, NMA nma, ModeExploration modeExpl, CancellationToken token,
             RequestInputs inputs) throws IOException {
         Structure structure = nma.getStructure();
@@ -17199,16 +17271,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // the request's own modes' masses, taken at the request
         Map<ResidueKey, Double> sphereMassMap = inputs.masses();
 
-        // the request's fluctuation map, taken at the request
-        Map<NMA, Map<Residue, Double>> fluctMap = inputs.fluctuations;
-
-        if (fluctMap == null || fluctMap.isEmpty()) {
-            // Compute fluctuations if needed, with the SNMV request's token: its wait for the masses and its modes stop
-            // once the request is no longer wanted; the map they were computed into is the request's from then on
-            computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult(), token, true);
-            fluctMap = getFluctMapRawByMode(structure);
-            inputs.fluctuations = fluctMap;
-        }
+        // the request's own modes' fluctuation map; computed, if needed, with the SNMV request's token: its wait for the
+        // masses and its modes stop once the request is no longer wanted
+        Map<NMA, Map<Residue, Double>> fluctMap = requestFluctuations(structure, inputs,
+                () -> computeFluctuationsSequentially(structure, nma.getNmas().getNMAResult(), token, true));
 
         // Get sphere residues
         Map<Vector4f, Set<Residue>> sphereResidueMap = getSphereResidueMap(structure);

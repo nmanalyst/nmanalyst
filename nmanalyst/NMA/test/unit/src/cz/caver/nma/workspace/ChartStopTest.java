@@ -1600,8 +1600,8 @@ public class ChartStopTest {
 
     /**
      * A chart's numbers, bit for bit: per item the fingerprint's (its mode or column, signs, sphere, amplitude, its three
-     * sphere maps), its four keyed maps (overlap, radius, radius change, fluctuation) and its four direct values; sorted,
-     * digested, the item count first.
+     * sphere maps), its four keyed maps (overlap, radius, radius change, fluctuation), its four direct values and its
+     * overlap total (and whether it has one); sorted, digested, the item count first.
      */
     static String values(List<NMADataItem> items) {
         List<String> rows = new ArrayList<>();
@@ -1618,9 +1618,11 @@ public class ChartStopTest {
                 Collections.sort(e);
                 b.append('|').append(e);
             }
-            for (double v : new double[]{i.getDirectOverlap(), i.getDirectRadius(), i.getDirectRadiusChange(), i.getDirectFluctuation()}) {
+            for (double v : new double[]{i.getDirectOverlap(), i.getDirectRadius(), i.getDirectRadiusChange(), i.getDirectFluctuation(),
+                i.getSphereOverlapTotal()}) {
                 b.append('|').append(Long.toHexString(Double.doubleToLongBits(v)));
             }
+            b.append('|').append(i.hasOverlapTotal());
             rows.add(b.toString());
         }
         return rows.size() + " " + sha16(String.join("\n", sorted(rows)));
@@ -1703,6 +1705,10 @@ public class ChartStopTest {
         check(what + ": the kept chart's numbers equal the clean chart's, F included (" + k + " against " + clean + ", F in "
                 + withFluctuation(kept) + " of " + kept.size() + " items)", !kept.isEmpty() && clean.equals(k));
         check(what + ": the chart served from the cache equals the clean chart (" + s + ")", !served.isEmpty() && clean.equals(s));
+        // served from the cache, not computed again: the kept chart's own items (apply 249's review, F6)
+        Set<NMADataItem> keptOwn = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        keptOwn.addAll(kept);
+        check(what + ": the chart served is the kept chart's own items", !served.isEmpty() && keptOwn.containsAll(served));
         check(what + ": the worker's maps equal the clean run's (" + maps + " against " + cleanMaps + ")", cleanMaps.equals(maps));
     }
 
@@ -1901,6 +1907,96 @@ public class ChartStopTest {
         valuesEqual("combination, CNMV", clean, kept, s == null ? Collections.<NMADataItem>emptyList() : s.items, cleanMaps, maps);
         quiet();
         finish("v6 CNMV values, the combination path", r);
+    }
+
+    /** The SNMV window's Compute for the given modes (snmv's calls, another NMA result than the fixture's). */
+    static Promise<?> snmvFor(Prepared p, NMAResult modes) {
+        NetworkFixture.nma.setAmplitude2SliderValue(SNMV_AMPLITUDE);
+        NetworkFixture.nma.setModeSliderValue(MODE_RANGE);
+        NetworkFixture.nma.testModeExploration(p.structure, false);
+        return NetworkFixture.nma.computeLocalSpheresChart(modes, p.tunnel, false, false, false, false, false);
+    }
+
+    /**
+     * The review's F1 (apply 249): the request made after Compute Modes took chain A's kept modes back and before the window
+     * restored their fluctuations (the structure's map still the [A, B] set's when the request is made: the window's chain
+     * state set, restoreCachedFluctuations not yet run); the [A] fluctuations restored mid-run. The [A] chart's numbers, F
+     * included, equal a clean [A] chart's on another structure.
+     */
+    @Test
+    public void v8SnmvRequestBeforeItsFluctuationsAreRestored() throws Exception {
+        Prepared ref = prepareKeptChains("chart_v8_ref", true);
+        chainAAgain(ref, true);
+        settle(snmvFor(ref, ref.keptA));
+        waitForCharts();
+        List<NMADataItem> cleanItems = cached(ref.structure, false);
+        String clean = values(cleanItems);
+        check("the clean [A] chart holds F values (" + withFluctuation(cleanItems) + " of " + cleanItems.size() + " items)",
+                withFluctuation(cleanItems) > 0);
+        Prepared p = prepareKeptChains("chart_v8", true);
+        chainAAgain(p, false);
+        List<String> chainA = Collections.singletonList("A");
+        java.util.concurrent.ConcurrentHashMap<NMA, Map<com.caversoft.structure.primary.Residue, Double>> keptA
+                = NetworkFixture.nma.getCachedFluctuations(p.structure, chainA);
+        check("chain A's fluctuations kept", keptA != null && !keptA.isEmpty());
+        List<Chain> chains = p.structure.getChains().stream().filter(c -> chainA.contains(c.getIdentifier())).collect(Collectors.toList());
+        SwingUtilities.invokeAndWait(() -> {
+            NetworkFixture.nma.setTempComputedForChainListByStruct(p.structure, chainA);
+            NetworkFixture.nma.setActiveChainFluctuationsListByStruct(p.structure, chains, false);
+        });
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = new Run(p, false);
+        r.promise = snmvFor(p, p.keptA);
+        r.find();
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.restoreCachedFluctuations(p.structure, keptA)));
+        held.release();
+        r.watch();
+        waitForCharts();
+        Shown s = shown(p.structure, false);
+        List<NMADataItem> items = s == null ? Collections.<NMADataItem>emptyList() : s.items;
+        check("the [A] chart's numbers equal the clean [A] chart's, F included (" + values(items) + " against " + clean
+                + ", F in " + withFluctuation(items) + " of " + items.size() + " items)", !items.isEmpty() && clean.equals(values(items)));
+        quiet();
+        permits("after");
+        finish("v8 SNMV, the request before its fluctuations are restored", r);
+    }
+
+    /**
+     * The review's F2 (apply 249): the structure's fluctuation map empty when an [A, B] SNMV is requested, and chain A's kept
+     * modes and fluctuations taken back before its first step. The [A, B] chart leaves the structure's fluctuations chain A's
+     * (no [A, B] fluctuations computed into the structure's map), and its own numbers equal a clean [A, B] chart's.
+     */
+    @Test
+    public void v9SnmvEmptyMapAtTheRequestThenAChainSwitch() throws Exception {
+        Prepared ref = prepareKeptChains("chart_v9_ref", true);
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        String clean = values(cached(ref.structure, false));
+        Prepared p = prepareKeptChains("chart_v9", true);
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.clearRawFluctuationData(p.structure));
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> chainAAgain(p, true));
+        held.release();
+        r.watch();
+        waitForCharts();
+        Set<NMA> own = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        own.addAll(p.keptA.getNMAs().getNMAList());
+        Map<NMA, Map<com.caversoft.structure.primary.Residue, Double>> now = NetworkFixture.nma.getFluctMapRawByMode(p.structure);
+        int others = 0;
+        for (NMA m : now.keySet()) {
+            others += own.contains(m) ? 0 : 1;
+        }
+        check("the structure's fluctuations still chain A's (" + now.size() + " modes, " + others + " of other modes)",
+                !now.isEmpty() && others == 0);
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, false, SNMV_AMPLITUDE, null);
+        check("the [A, B] chart's numbers equal the clean [A, B] chart's (" + values(kept) + " against " + clean + ", F in "
+                + withFluctuation(kept) + " of " + kept.size() + " items)", !kept.isEmpty() && clean.equals(values(kept)));
+        quiet();
+        permits("after");
+        finish("v9 SNMV, an empty map at the request, then a chain switch", r);
     }
 
     /**
