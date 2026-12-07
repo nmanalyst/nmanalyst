@@ -151,6 +151,10 @@ public class ChartStopTest {
             e.printStackTrace(new java.io.PrintWriter(trace));
             if (e instanceof java.awt.HeadlessException) {
                 DIALOGS.add(t.getName() + ": " + e);
+            } else if (firstOwnFrame(trace.toString()).contains("at cz.caver.gui.utilities.HeapNotificationManager.")) {
+                // the platform's heap notice, run once when the window system is ready, fails in a test JVM (no user
+                // folder); run inside a kept chart's dialog its trace names the controller's frame: not this class's fault
+                System.err.println("the platform's heap notice failed in this test JVM (not counted)");
             } else if (trace.toString().contains("at cz.caver.nma.") || trace.toString().contains("at cz.visitlab.core.controller.")) {
                 FAILURES.add("uncaught in " + t.getName() + ": " + e);
             }
@@ -216,6 +220,16 @@ public class ChartStopTest {
         }
         assertTrue("the clean SNMV gave a chart", referenceSnmv != null && !referenceSnmv.startsWith("0 "));
         assertTrue("the clean CNMV gave a chart", referenceCnmv != null && !referenceCnmv.startsWith("0 "));
+    }
+
+    /** The first frame of the application's own code (cz.) in a printed trace, or an empty text. */
+    private static String firstOwnFrame(String trace) {
+        for (String line : trace.split("\n")) {
+            if (line.trim().startsWith("at cz.")) {
+                return line.trim();
+            }
+        }
+        return "";
     }
 
     /** The message of the dialog's option pane, or an empty text. */
@@ -587,6 +601,54 @@ public class ChartStopTest {
         finish("e1 SNMV, cached branch", r);
     }
 
+    /**
+     * A chart served from the cache while the same structure's SNMV still runs, then the old worker ends (apply 246's
+     * review, F10): T1's chart computed; T2 made active and its request held mid-run; T1 made active again and the window's
+     * Compute serves T1's chart from the cache, which supersedes T2's request; then T2's worker ends. T1's chart stays shown,
+     * the window as after a shown chart.
+     */
+    @Test
+    public void e2SnmvCachedChartThenTheOldWorkerEnds() throws Exception {
+        Prepared p = prepare("chart_e2");
+        Tunnel second = secondTunnel(p);
+        WatchedSnmvPanel panel = showSnmvWindow();
+        settle(snmv(p, p.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        IDataset<?> first = cachedFor(p.structure, p.tunnel, false, SNMV_AMPLITUDE);
+        check("T1's chart computed and cached", first != null);
+        NetworkFixture.nma.setActiveTunnel(second, true);
+        waitForCharts();
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = new Run(p, false);
+        r.promise = snmv(p, second, SNMV_AMPLITUDE);
+        r.find();
+        assertTrue("T2's SNMV reached a mode", held.awaitReached(300));
+        Promise<?> fromCache = triggerWith(r, () -> {
+            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            return snmv(p, p.tunnel, SNMV_AMPLITUDE);
+        });
+        fromCache.get(60, TimeUnit.SECONDS);
+        waitUntil(() -> NetworkFixture.nma.getDataset(NMADataType.NMA) == first, 60);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        check("T1's chart served from the cache and shown", NetworkFixture.nma.getDataset(NMADataType.NMA) == first);
+        check("T2's worker still running when T1's chart is shown", r.alive());
+        held.release();
+        r.watch();
+        waitForCharts();
+        check("T2's worker ended (" + (r.endAt < 0 ? "not within two minutes" : (r.endAt - r.triggerAt) + " ms after the request") + ")",
+                r.endAt >= 0);
+        Shown s = shown(p.structure, false);
+        check("T1's chart still shown after T2's worker ended: " + s, NetworkFixture.nma.getDataset(NMADataType.NMA) == first);
+        windowAsAfterAShownChart("after T2's worker ended", panel);
+        String[] text = new String[1];
+        SwingUtilities.invokeAndWait(() -> text[0] = panel.chart.getPlot().getNoDataMessage());
+        check("no \"Computation was cancelled\" text on the SNMV plot (" + text[0] + ")", !"Computation was cancelled".equals(text[0]));
+        quiet();
+        permits("after");
+        finish("e2 SNMV, a chart from the cache, then the old worker ends", r);
+    }
+
     // ---------------------------------------------------------------- f, SNMV and CNMV together
 
     /** SNMV and CNMV of one structure at once: each chart equals, bit for bit, the same request run alone. */
@@ -751,18 +813,139 @@ public class ChartStopTest {
      */
     private Prepared prepareTwoChains(String name) throws Exception {
         Prepared p = prepare(name, NetworkFixture.t3r(), "A", "B");
-        javax.vecmath.Vector3f from = midpoint(p.structure, 25, "ASP", "CG");
-        javax.vecmath.Vector3f to = midpoint(p.structure, 50, "ILE", "CA");
+        p.tunnel = siteTunnel(p.structure);
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        assertTrue("the tunnel is active", NetworkFixture.nma.getActiveTunnelByStruct(p.structure) == p.tunnel);
+        return p;
+    }
+
+    /** 1T3R's site tunnel: ten spheres of 2 A from the middle of the two Asp 25 CG atoms to that of the two Ile 50 CA atoms. */
+    private static Tunnel siteTunnel(Structure s) {
+        javax.vecmath.Vector3f from = midpoint(s, 25, "ASP", "CG");
+        javax.vecmath.Vector3f to = midpoint(s, 50, "ILE", "CA");
         List<Vector4f> spheres = new ArrayList<>();
         for (int k = 0; k < 10; k++) {
             float f = k / 9f;
             spheres.add(new Vector4f(from.x + f * (to.x - from.x), from.y + f * (to.y - from.y), from.z + f * (to.z - from.z), 2f));
         }
-        p.tunnel = NetworkFixture.tunnel(p.structure, "tun_1t3r_site", spheres);
-        p.tunnel.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+        Tunnel t = NetworkFixture.tunnel(s, "tun_1t3r_site", spheres);
+        t.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+        return t;
+    }
+
+    /**
+     * 1T3R as the chain choice leaves it, through ChainChoiceUnchangedTest's Compute Modes (the NMA window's calls): chain
+     * A's modes computed, then chains A and B's, both kept; the [A, B] modes the latest, the requests' modes; the site
+     * tunnel active; modes 7 to 12 combined.
+     */
+    private Prepared prepareKeptChains(String name) throws Exception {
+        Prepared p = new Prepared();
+        p.structure = NetworkFixture.open(NetworkFixture.t3r(), name, "A");
+        opened.add(p.structure);
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
+        RoundTrip.structures.setActiveStructure(p.structure);
+        assertTrue("Compute Modes for chain A computed", ChainChoiceUnchangedTest.computeModes(p.structure));
+        p.keptA = NetworkFixture.latest().get(p.structure);
+        ChainChoiceUnchangedTest.boxes(p.structure, 0, 1);
+        assertTrue("Compute Modes for chains A and B computed", ChainChoiceUnchangedTest.computeModes(p.structure));
+        p.result = NetworkFixture.latest().get(p.structure);
+        assertTrue("chain A's modes kept", p.keptA != null && p.keptA != p.result
+                && NetworkFixture.nma.hasValidNormalModes(p.structure, Collections.singletonList("A")));
+        NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
+        p.tunnel = siteTunnel(p.structure);
         NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
         assertTrue("the tunnel is active", NetworkFixture.nma.getActiveTunnelByStruct(p.structure) == p.tunnel);
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        p.combined = numbers(six);
         return p;
+    }
+
+    /** Chain A chosen alone and Compute Modes: chain A's kept modes taken from the memoization cache, nothing computed. */
+    private void chainAAgain(Prepared p) throws Exception {
+        ChainChoiceUnchangedTest.boxes(p.structure, 0);
+        check("Compute Modes for chain A again took its kept modes", !ChainChoiceUnchangedTest.computeModes(p.structure));
+    }
+
+    /** Back to chains A and B and Compute Modes: their kept modes taken from the memoization cache, the latest again. */
+    private void backToBothChains(Prepared p) throws Exception {
+        ChainChoiceUnchangedTest.boxes(p.structure, 0, 1);
+        check("Compute Modes for chains A and B again took their kept modes", !ChainChoiceUnchangedTest.computeModes(p.structure));
+        check("the [A, B] modes the latest again", NetworkFixture.latest().get(p.structure) == p.result);
+        waitForCharts();
+    }
+
+    /**
+     * The rule for a chart whose modes changed mid-run: the kept [A] modes the latest; no chart of the structure shown; its
+     * request's cache entry, under chains A and B, holding its chart with its labels, every item from the [A, B] modes; its
+     * key done and no displayed-chart record; for CNMV, the structure's column list not set from it.
+     */
+    private void modesKeptNotShown(Prepared p, boolean combined, float amplitude, Set<Integer> modes) throws Exception {
+        String what = combined ? "CNMV: " : "SNMV: ";
+        check(what + "the kept [A] modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+        Shown s = shown(p.structure, combined);
+        check(what + "no chart of the structure shown once the [A] modes are back: " + s, s == null);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel,
+                combined, amplitude, modes);
+        float itemAmplitude = combined ? scaled(amplitude, modes.size()) : amplitude;
+        check(what + "the request's cache entry holds its chart with its labels ("
+                + (kept == null ? "no entry" : kept.getValue().getDataItems().size() + " items") + ")",
+                kept != null && new Shown(itemsOf(kept.getValue())).labelsAre(p.tunnel, itemAmplitude, modes));
+        check(what + "under the request's chains A and B (" + (kept == null ? "no entry" : ChainChoiceUnchangedTest.label(kept.getKey().getChainIds())) + ")",
+                kept != null && "A+B".equals(ChainChoiceUnchangedTest.label(kept.getKey().getChainIds())));
+        check(what + "every item from the [A, B] modes", kept != null && allFrom(itemsOf(kept.getValue()), p.result));
+        String st = state(p.structure, combined, amplitude);
+        check(what + "its key done (" + st + ")", "COMPLETED".equals(st));
+        check(what + "no displayed-chart record: " + record(p.structure, p.tunnel, combined), record(p.structure, p.tunnel, combined) == null);
+        if (combined) {
+            List<NMACombination> columns = cz.caver.nma.NMAController.getNMACombinationListByStruct(p.structure);
+            check(what + "the structure's column list not set from it (" + (columns == null ? "none" : columns.size() + " columns") + ")",
+                    columns == null || columns.isEmpty());
+        }
+    }
+
+    /** Every item's mode (SNMV) or every mode of its column (CNMV) one of the result's mode objects. */
+    private static boolean allFrom(List<NMADataItem> items, NMAResult result) {
+        Set<NMA> own = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        own.addAll(result.getNMAs().getNMAList());
+        for (NMADataItem i : items) {
+            if (i.getModeCombination() != null) {
+                for (NMA m : i.getModeCombination().getNmaSet()) {
+                    if (!own.contains(m)) {
+                        return false;
+                    }
+                }
+            } else if (i.getMode() == null || !own.contains(i.getMode())) {
+                return false;
+            }
+        }
+        return !items.isEmpty();
+    }
+
+    /**
+     * The modes dialog's text for prepareKeptChains' structure, word for word: for CNMV (modes given) a second way back,
+     * the request's modes chosen again; then the last line.
+     */
+    private static String modesText(Prepared p, String chart, String modes, String last) {
+        return "The normal modes of " + p.structure.getName() + " changed during the " + chart + " computation.\n\n"
+                + "Computation was performed for the modes of chains: A, B\n"
+                + "Current modes are of chains: A\n\n"
+                + "The computed results have been cached and will be available when you:\n"
+                + "  • Select chains A, B and compute the normal modes again"
+                + (modes == null ? "" : "\n  • Select modes " + modes + " again")
+                + "\n\n" + last;
+    }
+
+    /** The rule's dialog: one of the title, its text the one given, word for word (its lines joined as the closer joins them). */
+    private void dialogIs(String title, String text) throws Exception {
+        List<String> d = dialogsTitled(title);
+        String want = title + " | " + text.replace("\n", " / ");
+        check("one dialog \"" + title + "\" with its text (" + d.size() + " found" + (d.isEmpty() ? "" : ", the first: " + d.get(0)) + ")",
+                d.size() == 1 && d.get(0).equals(want));
     }
 
     /** The middle of the named atom of the residue of that number and name in each chain (two chains). */
@@ -1155,6 +1338,221 @@ public class ChartStopTest {
         afterKept("CNMV", null);
         quiet();
         finish("h9 another combination's chart on screen", r);
+    }
+
+    /**
+     * The modes changed mid-run (apply 247's probe): SNMV on 1T3R's [A, B] modes; chain A chosen alone mid-run and Compute
+     * Modes, which takes chain A's kept modes from the memoization cache. The chart is not shown, it is kept under its
+     * request's key (chains A and B) with its labels, one dialog says the modes changed; back to [A, B] (Compute Modes takes
+     * them from the cache) and the window's Compute shows the kept chart with no new computation.
+     */
+    @Test
+    public void h10SnmvModesChangedToKeptModes() throws Exception {
+        Prepared p = prepareKeptChains("chart_h10");
+        WatchedSnmvPanel panel = showSnmvWindow();
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> chainAAgain(p));
+        held.release();
+        r.watch();
+        waitForCharts();
+        modesKeptNotShown(p, false, SNMV_AMPLITUDE, null);
+        dialogIs("Modes Changed During Computation", modesText(p, "Single Normal Mode Visualization", null,
+                "The current modes do not have computed data yet."));
+        afterKept("SNMV", panel);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, false,
+                SNMV_AMPLITUDE, null);
+        backToBothChains(p);
+        backShowsTheKeptChart("SNMV, back to the [A, B] modes: ", p, false, SNMV_AMPLITUDE, kept);
+        quiet();
+        permits("after");
+        finish("h10 SNMV, the kept modes of other chains taken mid-run", r);
+    }
+
+    /** The same for CNMV: its chart kept, not shown, its columns not set, the dialog; back to [A, B], Compute shows it. */
+    @Test
+    public void h11CnmvModesChangedToKeptModes() throws Exception {
+        Prepared p = prepareKeptChains("chart_h11");
+        SafePoints.Hold held = heldAt("cnmv.combination", p.structure.getName());
+        Run r = startCnmvHeld(p, held);
+        trigger(r, () -> chainAAgain(p));
+        held.release();
+        r.watch();
+        waitForCharts();
+        modesKeptNotShown(p, true, CNMV_AMPLITUDE, p.combined);
+        dialogIs("Modes Changed During Computation", modesText(p, "Combined Normal Mode Visualization",
+                "7, 8, 9, 10, 11, 12", "The current modes do not have computed data yet."));
+        afterKept("CNMV", null);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, true,
+                CNMV_AMPLITUDE, p.combined);
+        backToBothChains(p);
+        // the chain switch left no combination (as the application does): modes 7 to 12 chosen again, as the dialog says
+        NetworkFixture.nma.removeActiveCombination(p.structure, true);
+        List<NMA> six = new ArrayList<>();
+        for (int m = 7; m <= 12; m++) {
+            six.add(NetworkFixture.mode(p.result, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, six);
+        waitForCharts();
+        backShowsTheKeptChart("CNMV, back to the [A, B] modes: ", p, true, CNMV_AMPLITUDE, kept);
+        quiet();
+        finish("h11 CNMV, the kept modes of other chains taken mid-run", r);
+    }
+
+    /**
+     * An SNMV that ends after another structure was selected (apply 246's review, F1): its chart is cached under its key
+     * and its key done, not shown, and no dialog opens; the other structure's chart stays on screen with its own text and
+     * cursors; back to the structure, the window's Compute shows the kept chart with no computation.
+     */
+    @Test
+    public void h12SnmvEndsAfterAnotherStructureSelected() throws Exception {
+        Prepared other = prepare("chart_h12_other");
+        settle(snmv(other, other.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        IDataset<?> otherChart = NetworkFixture.nma.getDataset(NMADataType.NMA);
+        check("the other structure's chart shown first", shown(other.structure, false) != null);
+        Prepared p = prepare("chart_h12");
+        WatchedSnmvPanel panel = showSnmvWindow();
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> {
+            // the other structure selected, its chart on screen
+            RoundTrip.structures.setActiveStructure(other.structure);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setDataset(NMADataType.NMA, otherChart));
+        });
+        held.release();
+        r.watch();
+        waitForCharts();
+        check("the other structure's chart still on screen, the same", NetworkFixture.nma.getDataset(NMADataType.NMA) == otherChart);
+        check("no chart of the structure shown", shown(p.structure, false) == null);
+        Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, false,
+                SNMV_AMPLITUDE, null);
+        check("its chart cached under its key with its labels (" + (kept == null ? "no entry" : kept.getValue().getDataItems().size() + " items") + ")",
+                kept != null && new Shown(itemsOf(kept.getValue())).labelsAre(p.tunnel, SNMV_AMPLITUDE, null));
+        String st = state(p.structure, false, SNMV_AMPLITUDE);
+        check("its key done (" + st + ")", "COMPLETED".equals(st));
+        noDialog();
+        afterKept("SNMV", panel);
+        // back to the structure, and the window's Compute
+        RoundTrip.structures.setActiveStructure(p.structure);
+        waitForCharts();
+        backShowsTheKeptChart("SNMV, back to the structure: ", p, false, SNMV_AMPLITUDE, kept);
+        quiet();
+        permits("after");
+        finish("h12 SNMV ends after another structure was selected", r);
+    }
+
+    /**
+     * The modes dialog's texts, from the controller's text builder: each names the structure and the way back (for CNMV
+     * the request's modes chosen again too); the last line speaks of the structure's own chart, the current modes' or
+     * other modes', or of no chart, and says nothing of another structure's chart; the waiting sentence only while a
+     * workspace load runs and the current modes' chart is not shown.
+     */
+    @Test
+    public void h13ModesChangedDialogTexts() throws Exception {
+        Method text = cz.caver.nma.NMAController.class.getDeclaredMethod("modesChangedText", String.class, String.class,
+                String.class, String.class, String.class, String.class, boolean.class);
+        text.setAccessible(true);
+        String wait = "Please wait for workspace loading to complete";
+        String own = "The current modes' chart remains displayed.";
+        String none = "The current modes do not have computed data yet.";
+        String other = "The chart of the modes of chains c remains displayed.";
+        for (String modes : new String[]{null, "7, 8"}) {
+            for (boolean loading : new boolean[]{false, true}) {
+                // on screen: the structure's chart of the current modes ("b"), of other modes ("c"), no chart, another
+                // structure's chart ("")
+                for (String shownFor : new String[]{"b", "c", null, ""}) {
+                    String t = (String) text.invoke(null, "Single Normal Mode Visualization", "outp", "a", "b", modes,
+                            shownFor, loading);
+                    String c = (modes == null ? "SNMV" : "CNMV") + ", " + (loading ? "a load running" : "no load") + ", "
+                            + (shownFor == null ? "no chart" : shownFor.isEmpty() ? "another structure's chart"
+                                    : shownFor.equals("b") ? "its current modes' chart" : "its chart of other modes") + ": ";
+                    check(c + "names the structure", t.startsWith("The normal modes of outp changed during the Single Normal Mode"));
+                    check(c + "the way back", t.contains("\n  • Select chains a and compute the normal modes again")
+                            && t.contains("Select modes 7, 8 again") == (modes != null));
+                    boolean last = shownFor == null ? t.contains(none) && !t.contains(own) && !t.contains(other)
+                            : shownFor.isEmpty() ? !t.contains(own) && !t.contains(none) && !t.contains(other)
+                            : shownFor.equals("b") ? t.contains(own) && !t.contains(none) && !t.contains(other)
+                            : t.contains(other) && !t.contains(own) && !t.contains(none);
+                    check(c + "the last line", last);
+                    check(c + "the waiting sentence only while a load runs and the current modes' chart is not shown",
+                            t.contains(wait) == (loading && !"b".equals(shownFor)));
+                }
+            }
+        }
+        finish("h13 the modes dialog's texts", null);
+    }
+
+    /**
+     * New modes published and not yet followed (apply 248's review, finding 2: computeNormalModesAsync's end puts the
+     * latest modes before followNewModes stops the structure's work): an SNMV on 1T3R's [A, B] modes reaching its display
+     * step then. Modes that are no kept chain set's are followNewModes' to stop and drop: the chart is shown as before
+     * this round, and no modes dialog opens.
+     */
+    @Test
+    public void h14SnmvFreshModesNotYetFollowed() throws Exception {
+        Prepared p = prepareKeptChains("chart_h14");
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        NMAResult[] fresh = new NMAResult[1];
+        trigger(r, () -> {
+            // chain A's modes computed again and put as the latest, as that end does before followNewModes
+            ChainChoiceUnchangedTest.boxes(p.structure, 0);
+            fresh[0] = NetworkFixture.nma.compNormalModes(p.structure);
+            NetworkFixture.latest().put(p.structure, fresh[0]);
+        });
+        held.release();
+        r.watch();
+        waitForCharts();
+        check("the fresh modes are new objects, of chain A alone", fresh[0] != null && fresh[0] != p.keptA && fresh[0] != p.result
+                && fresh[0].getNMAs().getNMAList().size() == p.keptA.getNMAs().getNMAList().size());
+        Shown s = shown(p.structure, false);
+        check("the request's chart shown as before (followNewModes' to stop): " + s,
+                s != null && s.labelsAre(p.tunnel, SNMV_AMPLITUDE, null));
+        noDialog();
+        quiet();
+        permits("after");
+        finish("h14 SNMV, fresh modes not yet followed", r);
+    }
+
+    /**
+     * The tunnel and the modes both changed mid-run (apply 248's review, finding 3): SNMV on [A, B] for the site tunnel; a
+     * second tunnel made active and chain A's kept modes taken. The chart is kept under its request's key (the site
+     * tunnel, chains A and B), and the one dialog is the modes dialog, as CNMV's: the chains come first.
+     */
+    @Test
+    public void h15SnmvTunnelAndModesChanged() throws Exception {
+        Prepared p = prepareKeptChains("chart_h15");
+        List<Vector4f> spheres = new ArrayList<>();
+        for (Vector4f v : p.tunnel.getTunnelSnapshotById(0).getSpheres().subList(0, 5)) {
+            spheres.add(new Vector4f(v));
+        }
+        Tunnel second = NetworkFixture.tunnel(p.structure, "tun_1t3r_second", spheres);
+        second.setTunnelResult(p.tunnel.getTunnelResult());
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> {
+            NetworkFixture.nma.setActiveTunnel(second, true);
+            chainAAgain(p);
+        });
+        held.release();
+        r.watch();
+        waitForCharts();
+        modesKeptNotShown(p, false, SNMV_AMPLITUDE, null);
+        dialogIs("Modes Changed During Computation", modesText(p, "Single Normal Mode Visualization", null,
+                "The current modes do not have computed data yet."));
+        int tunnelDialogs = 0;
+        for (String d : DIALOGS) {
+            tunnelDialogs += d.startsWith("Tunnel Changed During Computation") ? 1 : 0;
+        }
+        check("no tunnel dialog (" + tunnelDialogs + ")", tunnelDialogs == 0);
+        quiet();
+        permits("after");
+        finish("h15 SNMV, the tunnel and the modes changed", r);
     }
 
     // ---------------------------------------------------------------- the window after a kept chart
@@ -5541,6 +5939,8 @@ public class ChartStopTest {
         Tunnel tunnel;
         /** The combined modes' numbers. */
         Set<Integer> combined;
+        /** Chain A's modes, kept beside the [A, B] modes (prepareKeptChains). */
+        NMAResult keptA;
     }
 
     private Prepared prepare(String name) throws Exception {

@@ -266,8 +266,10 @@ public class ChainChoiceUnchangedTest {
      * processStructureWithLock; handleCachedStructure and restoreCachedNMAResult; handleMemoizationForStructure and
      * prepareStructureForComputation's chain step; startNMAComputation, and the completion's setChainInfo), on the
      * screen's thread as the window runs them. Returns whether a computation ran (false: the kept modes were taken).
+     * Callable from another class of the fixture (ChartStopTest): it reads the fixture's controller.
      */
     static boolean computeModes(Structure s) throws Exception {
+        NMAController nma = NetworkFixture.nma;
         AtomicBoolean computes = new AtomicBoolean();
         CompletableFuture<NMAResult> published = new CompletableFuture<>();
         Object[] promise = new Object[1];
@@ -317,7 +319,7 @@ public class ChainChoiceUnchangedTest {
     /** The chain boxes as the NMA window sets them: the given indices of the structure's chain list ticked. */
     static void boxes(Structure s, Integer... ticked) throws Exception {
         Set<Integer> indices = new HashSet<>(Arrays.asList(ticked));
-        SwingUtilities.invokeAndWait(() -> nma.setActiveSelectedChainCompSelListIndicesByStruct(s, indices, true));
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setActiveSelectedChainCompSelListIndicesByStruct(s, indices, true));
     }
 
     // ---------------------------------------------------------------- what the cases read

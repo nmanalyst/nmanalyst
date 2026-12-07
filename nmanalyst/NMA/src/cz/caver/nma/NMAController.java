@@ -12239,6 +12239,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         // the chart cached under the request's own key, so that its selection chosen again shows it at once;
                         // not shown, its columns not set, no other variant removed; a dialog says what changed
                         if (!computationRegistry.isLoadingWorkspace()) {
+                            // the structure's modes changed (another chain set's kept modes taken back by Compute Modes):
+                            // kept the same way, the dialog naming the chains
+                            NMAResult modesNow = otherLatestModes(finalStructure, nmaRes);
+                            if (modesNow != null) {
+                                if (finalColumns != null) {
+                                    chartCacheManager.putCNMVDataset(computationKey, finalDataset);
+                                }
+                                displayed.set(true);
+                                showModesChangedDialog(NMADataType.COMBINE, "Combined Normal Mode Visualization", finalStructure,
+                                        nmaRes, modesNow, modeNames(requestModes));
+                                LOG_NMA.info("CNMV: the modes of " + finalStructure.getName()
+                                        + " changed during the computation - cached its chart; not shown");
+                                return;
+                            }
                             Tunnel activeTunnelNow = getActiveTunnelByStruct(finalStructure);
                             NMACombination combinationNow = getActiveCombinationByStruct(finalStructure);
                             String changed = null;
@@ -15039,7 +15053,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // Now trigger the async display
                             CompletableFuture<Boolean> shown = new CompletableFuture<>();
                             createAndDisplaySNMVDataset(collectedDataItems, NMADataType.NMA, computationKey, handle,
-                                    originalTunnelId, originalTunnelName, request, shown);
+                                    originalTunnelId, originalTunnelName, request, shown, nmaRes);
                             // the worker ends with its display step: its chart shown or cached, or given up
                             try {
                                 done = shown.get();
@@ -15131,8 +15145,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // ============ FIX: Only clear dataset and set message if CANCELLED ============
                 // On success, createAndDisplayDataset handles the dataset
                 // On cancellation, we need to clean up the UI state
+                // and only while no newer request of the structure owns the chart area: a chart it served from the cache,
+                // or will show, is not this worker's to clear
+                Long latestRequest = latestSnmvRequestByStruct.get(modeExpl.getStructure());
                 if ((exitedDueToCancellation || token.isCancelled())
-                        && isShownChartOfOrNone(NMADataType.NMA, modeExpl.getStructure())) {
+                        && isShownChartOfOrNone(NMADataType.NMA, modeExpl.getStructure())
+                        && (latestRequest == null || latestRequest == request)) {
                     // only the stopped structure's chart is cleared: another structure's shown chart stays
                     setSingleNMAPlotNoDataMessage("Computation was cancelled");
                     clearDataset(NMADataType.NMA);
@@ -17382,7 +17400,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private void createAndDisplaySNMVDataset(List<NMADataItem> dataItems, NMADataType dataType,
             TunnelChartResult cacheKey, ComputationHandle handle,
-            int originalTunnelId, String originalTunnelName, long request, CompletableFuture<Boolean> shown) {
+            int originalTunnelId, String originalTunnelName, long request, CompletableFuture<Boolean> shown,
+            NMAResult requestModes) {
 
         // ============ Early validation - check if computation is still valid ============
         if (handle != null && handle.isCancelled()) {
@@ -17625,6 +17644,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("ChartCacheManager: Caching SNMV dataset for " + originalTunnelName
                         + " (ID:" + originalTunnelId + ") - dataset has been fixed for cache retrieval");
                 AtomicBoolean cachedForOriginal = new AtomicBoolean(false);
+                AtomicReference<NMAResult> modesNow = new AtomicReference<>();
                 try {
                     SwingUtilities.invokeAndWait(() -> {
                         if ((handle == null || !handle.isCancelled())
@@ -17632,6 +17652,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 && isLatestChartRequest(latestSnmvRequestByStruct, targetStructure, request)) {
                             chartCacheManager.putSNMVDataset(cacheKey, dataset);
                             cachedForOriginal.set(true);
+                            // the modes changed too: the modes dialog, as CNMV's (the chains come first)
+                            modesNow.set(otherLatestModes(targetStructure, requestModes));
                         }
                     });
                 } catch (InterruptedException | java.lang.reflect.InvocationTargetException ex) {
@@ -17649,8 +17671,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
                     enableSingleNMACursors();
                 });
-                showSelectionChangedDialog("tunnel", NMADataType.NMA, "Single Normal Mode Visualization", targetStructure,
-                        originalTunnelName, currentTunnelName);
+                if (modesNow.get() != null) {
+                    showModesChangedDialog(NMADataType.NMA, "Single Normal Mode Visualization", targetStructure,
+                            requestModes, modesNow.get(), null);
+                } else {
+                    showSelectionChangedDialog("tunnel", NMADataType.NMA, "Single Normal Mode Visualization", targetStructure,
+                            originalTunnelName, currentTunnelName);
+                }
 
                 LOG_NMA.info("Tunnel mismatch handled - cached dataset for " + originalTunnelName
                         + ", current tunnel " + currentTunnelName + "; not shown");
@@ -17675,10 +17702,31 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
-                // Verify structure is still the selected one
+                // the structure's modes changed during the computation (another chain set's kept modes taken back by
+                // Compute Modes, a path that does not call followNewModes): cached under the request's own key and its
+                // key done, not shown; its worker's "Rendering" text and cursors undone; a dialog says how to get it back
+                NMAResult modesNow = otherLatestModes(targetStructure, requestModes);
+                if (modesNow != null) {
+                    chartCacheManager.putSNMVDataset(cacheKey, dataset);
+                    shown.complete(true);
+                    setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
+                    enableSingleNMACursors();
+                    showModesChangedDialog(NMADataType.NMA, "Single Normal Mode Visualization", targetStructure,
+                            requestModes, modesNow, null);
+                    LOG_NMA.info("createAndDisplayDataset: the modes of " + targetStructure.getName()
+                            + " changed during the computation - cached its chart; not shown");
+                    return;
+                }
+
+                // another structure selected: cached under the request's own key and its key done, not shown, no dialog;
+                // the chart on screen keeps its text and cursors (the worker's "Rendering" text and cursors undone)
                 Structure currentSelected = getSelectedStructure();
                 if (currentSelected == null || !currentSelected.equals(targetStructure)) {
-                    LOG_NMA.info("createAndDisplayDataset: Skipping display - selected structure changed");
+                    chartCacheManager.putSNMVDataset(cacheKey, dataset);
+                    shown.complete(true);
+                    setSingleNMAPlotNoDataMessage("There are no data items to display, please compute some data first.");
+                    enableSingleNMACursors();
+                    LOG_NMA.info("createAndDisplayDataset: Skipping display - selected structure changed; cached, not shown");
                     return;
                 }
 
@@ -17829,6 +17877,135 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + "Please wait for workspace loading to complete or compute a new chart.";
         }
         return text;
+    }
+
+    /**
+     * The structure's latest modes when they are not the request's: another chain set's kept modes taken back during the
+     * request (Compute Modes' cached path, which does not call followNewModes). Null while the request's modes are the
+     * latest, the same object or equal bit for bit as followNewModes compares them, when the structure has none, and
+     * when the latest are no kept chain set's modes: modes just computed, put before followNewModes stops and drops what
+     * the old ones gave, are left to it.
+     */
+    private NMAResult otherLatestModes(Structure structure, NMAResult requestModes) {
+        NMAResult latest = getLatestCompletedNMAResultByStructure(structure).orElse(null);
+        if (latest == null || requestModes == null || latest == requestModes || latest.getNMAs() == null
+                || requestModes.getNMAs() == null) {
+            return null;
+        }
+        List<NMA> before = requestModes.getNMAs().getNMAList();
+        List<NMA> now = latest.getNMAs().getNMAList();
+        boolean equal = before != null && now != null && before.size() == now.size()
+                && Objects.equals(requestModes.getNMAs().getEigenvalues(), latest.getNMAs().getEigenvalues());
+        Map<Integer, NMA> byNumber = new HashMap<>();
+        if (equal) {
+            for (NMA mode : now) {
+                byNumber.put(mode.getNumber(), mode);
+            }
+        }
+        for (int i = 0; equal && i < before.size(); i++) {
+            NMA other = byNumber.get(before.get(i).getNumber());
+            equal = other != null && sameVector(before.get(i), other);
+        }
+        return equal || !isKeptChainSetModes(structure, latest) ? null : latest;
+    }
+
+    /** True when the modes are one of the structure's chain sets' modes kept in the memoization cache (that object). */
+    private boolean isKeptChainSetModes(Structure structure, NMAResult modes) {
+        for (Map.Entry<NMACacheKey, NMAResult> kept : cachedNMAResults.entrySet()) {
+            if (kept.getValue() == modes && structure.equals(kept.getKey().getStructure())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The dialog of a chart kept in the cache, not shown, because the structure's modes changed during its computation,
+     * opened on the screen's thread as showSelectionChangedDialog opens its own; its text from modesChangedText.
+     *
+     * @param modesAgain the request's modes as the dialog names them, for CNMV; null for SNMV
+     */
+    private void showModesChangedDialog(NMADataType type, String chart, Structure structure, NMAResult requestModes,
+            NMAResult modesNow, String modesAgain) {
+        String computedFor = chainNamesOf(requestModes);
+        String current = chainNamesOf(modesNow);
+        SwingUtilities.invokeLater(() -> {
+            // the slot's chart: none (null), another structure's (""), or the structure's own, named by its modes' chains
+            IDataset<? extends IDataItem_OLD> onScreen = getDataset(type);
+            Structure owner = extractStructureFromDataset(onScreen);
+            String shownFor = owner == null ? null : !owner.equals(structure) ? "" : chainNamesOfChart(onScreen);
+            String message = modesChangedText(chart, structure.getName(), computedFor, current, modesAgain, shownFor,
+                    computationRegistry.isLoadingWorkspace());
+            JOptionPane.showMessageDialog(WindowManager.getDefault().getMainWindow(), message,
+                    "Modes Changed During Computation", JOptionPane.INFORMATION_MESSAGE);
+        });
+    }
+
+    /**
+     * The text of a chart kept because the structure's modes changed, in selectionChangedText's style: the structure, the
+     * chains of the request's modes and of the current ones, how to get the chart back, and a last line on the structure's
+     * own chart on screen (the current modes' or other modes') or on none; of another structure's chart it says nothing.
+     * The sentence on waiting for the workspace load only while a load runs and the current modes' chart is not shown.
+     *
+     * @param modesAgain the request's modes as the dialog names them, for CNMV; null for SNMV
+     * @param shownFor on screen: no chart (null), another structure's chart (""), or the structure's own chart, named by
+     * the chains of its modes
+     */
+    static String modesChangedText(String chart, String structure, String computedFor, String current, String modesAgain,
+            String shownFor, boolean loading) {
+        boolean currentShown = shownFor != null && shownFor.equals(current);
+        String text = "The normal modes of " + structure + " changed during the " + chart + " computation.\n\n"
+                + "Computation was performed for the modes of chains: " + computedFor + "\n"
+                + "Current modes are of chains: " + current + "\n\n"
+                + "The computed results have been cached and will be available when you:\n"
+                + "  • Select chains " + computedFor + " and compute the normal modes again"
+                + (modesAgain == null ? "" : "\n  • Select modes " + modesAgain + " again");
+        if (shownFor == null) {
+            text += "\n\nThe current modes do not have computed data yet.";
+        } else if (currentShown) {
+            text += "\n\nThe current modes' chart remains displayed.";
+        } else if (!shownFor.isEmpty()) {
+            text += "\n\nThe chart of the modes of chains " + shownFor + " remains displayed.";
+        }
+        if (loading && !currentShown) {
+            text += (shownFor != null && shownFor.isEmpty() ? "\n\n" : "\n")
+                    + "Please wait for workspace loading to complete or compute a new chart.";
+        }
+        return text;
+    }
+
+    /** The chains of modes, as a kept chart's dialog names them: the first mode's atoms' chains, sorted, by commas. */
+    private static String chainNamesOf(NMAResult modes) {
+        List<NMA> list = modes == null || modes.getNMAs() == null ? null : modes.getNMAs().getNMAList();
+        return chainNamesOf(list == null || list.isEmpty() ? null : list.get(0));
+    }
+
+    private static String chainNamesOf(NMA mode) {
+        Set<String> chains = new TreeSet<>();
+        if (mode != null && mode.getModeAtomMap() != null) {
+            for (Atom atom : mode.getModeAtomMap().keySet()) {
+                if (atom != null && atom.getResidue() != null && atom.getResidue().getChain() != null) {
+                    chains.add(atom.getResidue().getChain().getIdentifier());
+                }
+            }
+        }
+        return chains.isEmpty() ? "none" : String.join(", ", chains);
+    }
+
+    /** The chains of the modes a shown SNMV or CNMV chart was computed from (its first item's mode), or "" when unknown. */
+    private static String chainNamesOfChart(IDataset<? extends IDataItem_OLD> chart) {
+        for (Object item : chart == null ? Collections.emptyList() : chart.getDataItems()) {
+            if (item instanceof NMADataItem) {
+                NMADataItem i = (NMADataItem) item;
+                NMA mode = i.getMode() != null ? i.getMode()
+                        : i.getModeCombination() != null && !i.getModeCombination().getNmaSet().isEmpty()
+                        ? i.getModeCombination().getNmaSet().iterator().next() : null;
+                if (mode != null) {
+                    return chainNamesOf(mode);
+                }
+            }
+        }
+        return "";
     }
 
     private String checkStaleness(ComputationHandle handle, long capturedGeneration,
