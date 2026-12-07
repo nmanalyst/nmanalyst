@@ -1679,6 +1679,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      */
     public Map<Atom, Vector3f> computeSnapshot(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList)
             throws IOException, IncompleteDataException {
+        return computeSnapshot(atomList, nmaList, coeffList, null);
+    }
+
+    /** As above, for the chains a chart's request took (null: this exploration's own chains, as before). */
+    public Map<Atom, Vector3f> computeSnapshot(List<Atom> atomList, List<NMA> nmaList, List<Float> coeffList,
+            List<Chain> requestChains) throws IOException, IncompleteDataException {
+        final List<Chain> snapshotChains = requestChains != null ? requestChains : this.chains;
 
         // ============ NEW: Early validation ============
         if (this.structure == null) {
@@ -1686,14 +1693,14 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             return new HashMap<>();
         }
 
-        if (this.chains == null || this.chains.isEmpty()) {
+        if (snapshotChains == null || snapshotChains.isEmpty()) {
             log.warn("computeSnapshot: No chains defined - aborting");
             return new HashMap<>();
         }
 
         // Filter atoms to those relevant to the chains
         List<Atom> relevantAtoms = nmaController.getStructureCAlphaAtomsByChain(
-                this.structure, this.chains, atomList);
+                this.structure, snapshotChains, atomList);
 
         // ============ NEW: Check if we got valid atoms ============
         if (relevantAtoms == null) {
@@ -2205,6 +2212,20 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             List<Atom> selCalphaTunnelList,
             List<NMA> nma1,
             List<Float> floatList) throws IOException, IncompleteDataException {
+        return localCompSnapshotRebuildSC(selCalphaTunnelList, nma1, floatList, null);
+    }
+
+    /**
+     * As {@link #localCompSnapshotRebuildSC(List, List, List)}, with the chains a chart's request took when it was made
+     * (a shared exploration's chains change with the next chart, Suggest or chain set taken back); null: this
+     * exploration's own chains, as before.
+     */
+    public HashMap<Atom, Vector3f> localCompSnapshotRebuildSC(
+            List<Atom> selCalphaTunnelList,
+            List<NMA> nma1,
+            List<Float> floatList,
+            List<Chain> requestChains) throws IOException, IncompleteDataException {
+        final List<Chain> rebuildChains = requestChains != null ? requestChains : this.chains;
 
         // Reset diagnostics at start of each call
         resetDiagnostics();
@@ -2220,7 +2241,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             return new HashMap<>();
         }
 
-        if (this.chains == null || this.chains.isEmpty()) {
+        if (rebuildChains == null || rebuildChains.isEmpty()) {
             log.warn("localCompSnapshotRebuildSC: No chains defined - aborting");
             return new HashMap<>();
         }
@@ -2248,7 +2269,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // ========== IMPROVEMENT 2: Pre-compute ALL Cα displaced positions ONCE ==========
         // This avoids calling computeSnapshot repeatedly for overlapping neighbor sets
-        Map<Atom, Vector3f> allCalphaDisplacedPositions = this.computeSnapshot(cAlphaAtomList, nma1, floatList);
+        Map<Atom, Vector3f> allCalphaDisplacedPositions = this.computeSnapshot(cAlphaAtomList, nma1, floatList, rebuildChains);
 
         // Get configurable neighbor count (span = Cα alignment window half-width).
         // The window is now CHAIN-AWARE and therefore VARIABLE length (truncated at
@@ -2262,7 +2283,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
         // Track processed residues to avoid duplicates
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
-        List<String> chainIds = this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
+        List<String> chainIds = rebuildChains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
 
         for (Atom atom : selCalphaTunnelList) {
             if (atom == null) {

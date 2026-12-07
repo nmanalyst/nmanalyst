@@ -6989,7 +6989,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     private Map<Atom, Vector3f> computeCombination(ModeExploration rebuild, List<NMA> modes, List<Atom> calphaAtoms,
             List<Float> coefficients) throws IOException, IncompleteDataException {
-        return rebuild == null ? new HashMap<Atom, Vector3f>() : rebuild.localCompSnapshotRebuildSC(calphaAtoms, modes, coefficients);
+        return computeCombination(rebuild, modes, calphaAtoms, coefficients, null);
+    }
+
+    /** As above, rebuilt for the chains the request took when it was made (null: the exploration's own). */
+    private Map<Atom, Vector3f> computeCombination(ModeExploration rebuild, List<NMA> modes, List<Atom> calphaAtoms,
+            List<Float> coefficients, List<Chain> requestChains) throws IOException, IncompleteDataException {
+        return rebuild == null ? new HashMap<Atom, Vector3f>()
+                : rebuild.localCompSnapshotRebuildSC(calphaAtoms, modes, coefficients, requestChains);
     }
 
 
@@ -11193,6 +11200,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (key == null) {
             return null;  // ModeExploration not ready yet
         }
+        // its inputs taken now (the latest modes, their chain set, fluctuations and masses), the chain set in its key
+        RequestInputs inputs = overlayInputs(struct);
+        if (inputs != null) {
+            key += "_ch=" + inputs.chains.stream().map(Chain::getIdentifier).sorted().collect(Collectors.joining(","));
+        }
 
         Map<Integer, NMADataItem> cached = comboOverlayCache.get(key);
         if (cached != null) {
@@ -11200,8 +11212,23 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Trigger async computation (returns null this frame, available on next repaint)
-        triggerComboOverlayComputation(struct, tunnel, key);
+        triggerComboOverlayComputation(struct, tunnel, key, activeComb, inputs);
         return null;
+    }
+
+    /**
+     * An overlay's inputs at its trigger: the structure's latest modes, the chains of the computed-for list (the modes'
+     * chain set; a shared exploration's chains may be another set's) and the modes' own fluctuation map; null when the
+     * list names no chain of the structure (the exploration's own then, as before).
+     */
+    private RequestInputs overlayInputs(Structure struct) {
+        NMAResult latest = getLatestCompletedNMAResultByStructure(struct).orElse(null);
+        List<String> ids = getTempComputedForChainListByStruct(struct);
+        if (latest == null || ids == null || ids.isEmpty()) {
+            return null;
+        }
+        List<Chain> chains = struct.getChains().stream().filter(c -> ids.contains(c.getIdentifier())).collect(Collectors.toList());
+        return chains.isEmpty() ? null : new RequestInputs(latest, chains, fluctuationsOf(struct, latest));
     }
 
     /**
@@ -11269,7 +11296,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return sb.toString();
     }
 
-    private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key) {
+    private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key, NMACombination comb,
+            RequestInputs inputs) {
         if (!pendingComboOverlays.add(key)) {
             return;
         }
@@ -11283,7 +11311,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             activeTask.whenComplete((r, t) -> {
                 // Trajectory done — now safe to compute overlay
                 pendingComboOverlays.remove(key);
-                triggerComboOverlayComputation(struct, tunnel, key);
+                triggerComboOverlayComputation(struct, tunnel, key, comb, inputs);
             });
             return;
         }
@@ -11300,7 +11328,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
-                Map<Integer, NMADataItem> result = computeComboOverlaySync(struct, tunnel);
+                Map<Integer, NMADataItem> result = computeComboOverlaySync(struct, tunnel, comb, inputs);
 
                 if (result == null || result.isEmpty()) {
                     LOG_NMA.warn("Combo overlay: empty result");
@@ -11393,7 +11421,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * the same pipeline as computeCompositionChart_2 but for a single phase
      * combination only.
      */
+    /** The overlay of the structure's active combination, computed now, its inputs taken now as its trigger takes them. */
     private Map<Integer, NMADataItem> computeComboOverlaySync(Structure struct, Tunnel tunnel) {
+        return computeComboOverlaySync(struct, tunnel, null, overlayInputs(struct));
+    }
+
+    /** @param comb the combination its key was built from; inputs its inputs taken at its trigger (null: read here) */
+    private Map<Integer, NMADataItem> computeComboOverlaySync(Structure struct, Tunnel tunnel, NMACombination comb,
+            RequestInputs inputs) {
         try {
             // ============ Get or create ModeExploration robustly ============
             // Try combined first, then SNMV, then create a minimal one
@@ -11422,7 +11457,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Combo overlay: using slider amplitude " + modeExpl.getAmplitude());
             }
 
-            NMACombination activeComb = getActiveCombinationByStruct(struct);
+            NMACombination activeComb = comb != null ? comb : getActiveCombinationByStruct(struct);
             if (activeComb == null) {
                 return null;
             }
@@ -11526,7 +11561,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // the overlay's own structure's exploration for its tunnel, as the CNMV's own columns are rebuilt; not the
             // selected structure's (B2c-3, T41: another structure's, or none with two selected)
             Map<Atom, Vector3f> snapMap = computeCombination(getOrCreateModeExploration(struct, tunnel, false), modeList,
-                    calphaAtoms, coefficients);
+                    calphaAtoms, coefficients, inputs == null ? null : inputs.chains);
             if (snapMap == null || snapMap.isEmpty()) {
                 return null;
             }
@@ -11562,7 +11597,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 Vector4f sphere = refSpheres.get(i);
                 try {
                     NMADataItem item = createNMADataItem(struct, modeExpl, sphere,
-                            sphereVecList, snapMap, positions, singleComb, scaledAmplitude, null);
+                            sphereVecList, snapMap, positions, singleComb, scaledAmplitude, inputs);
                     if (item != null) {
                         result.put(i, item);
                     }
@@ -12100,7 +12135,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 combMapFloatList.add(combMap.get(mode));
                             }
 
-                            Map<Atom, Vector3f> testSnapMap = computeCombination(requestRebuild, combMapNMAList, posInitTunnelCalphasList, combMapFloatList);
+                            Map<Atom, Vector3f> testSnapMap = computeCombination(requestRebuild, combMapNMAList, posInitTunnelCalphasList, combMapFloatList,
+                                    requestInputs.chains);
 
                             // ============ FIX: Clear shared maps before each combination ============
                             // Each phase combination produces different deformed atom positions,
@@ -16629,8 +16665,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (!mapsLocked) {
                 return results;
             }
+            // rebuilt for the chains the request took (the exploration's chains change with the next chart or Suggest)
             final HashMap<Atom, Vector3f> snapMap = modeExpl.localCompSnapshotRebuildSC(
-                    posInitTunnelCalphasList, modeArrayInit, coeffArrayInit);
+                    posInitTunnelCalphasList, modeArrayInit, coeffArrayInit, inputs.chains);
 
             if (snapMap == null) {
                 LOG_NMA.warn("Null snapshot map for mode: " + nma.getNumber());
@@ -20283,10 +20320,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final CancellationToken token = handle.getToken();
         final RunningWork work = new RunningWork(handle);
         fluctuationWorkByStruct.put(structure, work);
+        // the chain list at its start, and the map it fills: kept under that list at its end (a chain set taken back
+        // meanwhile changes the list and the structure's map, not this computation's)
+        final List<String> startChains = getTempComputedForChainListByStruct(structure) == null ? null
+                : new ArrayList<>(getTempComputedForChainListByStruct(structure));
+        final AtomicReference<Map<NMA, Map<Residue, Double>>> filled = new AtomicReference<>();
 
         Promise<Void> task = computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
             try {
-                computeFluctuationsSequentially(structure, nmaRes, token);
+                filled.set(computeFluctuationsSequentially(structure, nmaRes, token, false));
                 // Ensure all fluctuation data structures are fully populated here
             } catch (Exception e) {
                 if (token.isCancelled()) {
@@ -20336,8 +20378,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     setComputationState(structure, ComputationState.COMPLETED);
 
                     // ============ NEW: Store in cache with proper key ============
-                    List<String> currentChains = getTempComputedForChainListByStruct(structure);
-                    Map<NMA, Map<Residue, Double>> fluctMap = getFluctMapRawByMode(structure);
+                    // the map this computation filled, under the chain list taken at its start
+                    List<String> currentChains = startChains;
+                    Map<NMA, Map<Residue, Double>> fluctMap = filled.get();
 
                     if (currentChains != null && !currentChains.isEmpty() && fluctMap != null) {
                         NMACacheKey cacheKey = new NMACacheKey(structure, currentChains);
@@ -30365,6 +30408,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
+                // the tunnel may have a cached CNMV chart and no SNMV chart: nothing to repaint then
+                if (datasetToRepaint == null) {
+                    return;
+                }
                 datasetToRepaint.repaintJFreeChart();
                 LOG_NMA.info("NMA Chart repainted for structure: " + structure.getName()
                         + " and tunnel: " + tunnel.getName());
@@ -38367,16 +38414,27 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private void initFluctuationMaps(Structure structure, NMAResult nmaRes) {
-        // Initialize raw per-mode storage
-        fluctMapRawByMode.put(structure, new ConcurrentHashMap<>());
-
-        // Clear any cached normalized values
-        fluctMapNormalizedCache.remove(structure);
-        fluctMapDisplayCache.remove(structure);
-
+    /**
+     * A computation's own raw per-mode map, filled by its modes; made the structure's map at its end only while its modes
+     * are still the structure's latest (a chain set taken back meanwhile keeps its own map).
+     */
+    private Map<NMA, Map<Residue, Double>> initFluctuationMaps(Structure structure, NMAResult nmaRes) {
         List<String> chainList = nmaRes.getNMAs().getComputedForChainList();
         LOG_NMA.info("INIT FLUCT MAPS: Initializing raw per-mode storage for chains: " + chainList);
+        return new ConcurrentHashMap<>();
+    }
+
+    /** At a computation's end: its map made the structure's, and the derived caches cleared, while its modes are the latest. */
+    private boolean installFluctuations(Structure structure, NMAResult nmaRes, Map<NMA, Map<Residue, Double>> filled) {
+        NMAResult latest = getLatestCompletedNMAResultByStructure(structure).orElse(null);
+        if (latest != null && latest != nmaRes) {
+            LOG_NMA.info("Fluctuations of " + structure.getName() + " not made current: other modes are the latest now");
+            return false;
+        }
+        fluctMapRawByMode.put(structure, filled);
+        fluctMapNormalizedCache.remove(structure);
+        fluctMapDisplayCache.remove(structure);
+        return true;
     }
 
     public void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes) throws IOException {
@@ -38397,8 +38455,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * waited for the masses before its lock: here they are not waited for, and when they are missing the step stops
      * with a reason line and a CancellationException (B2c-3: no wait inside a locked step).
      */
-    private void computeFluctuationsSequentially(Structure structure, NMAResult nmaRes, CancellationToken token,
-            boolean inLockedStep) throws IOException {
+    private Map<NMA, Map<Residue, Double>> computeFluctuationsSequentially(Structure structure, NMAResult nmaRes,
+            CancellationToken token, boolean inLockedStep) throws IOException {
         LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
         // a test may hold the computation here, as a long one (apply 117, step 3)
         SafePoints.pass("fluctuations.compute", structure.getName());
@@ -38421,8 +38479,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ensureCompleteMassData(structure, nmaRes, token);
         stopIfCancelled(token);
 
-        // Initialize raw per-mode storage
-        initFluctuationMaps(structure, nmaRes);
+        // Initialize raw per-mode storage: the computation's own map
+        Map<NMA, Map<Residue, Double>> filled = initFluctuationMaps(structure, nmaRes);
 
         // Convert eigenvalues (omega^2) to mode frequencies f = sqrt(|omega^2|)/(2 pi) via omegaSqToLambda
         List<Double> frequencies = nmaRes.getNMAs().omegaSqToLambda(
@@ -38443,7 +38501,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             stopIfCancelled(token);
             try {
                 // Store raw fluctuations for this mode
-                computeModeFluctuations(mode, structure, nmaRes, frequencies);
+                computeModeFluctuations(mode, structure, nmaRes, frequencies, filled);
                 processedCount++;
 
                 // Log progress
@@ -38459,14 +38517,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
+        // the structure's map only while these modes are still its latest
+        installFluctuations(structure, nmaRes, filled);
+
         // Mark fluctuations as complete
         fluctuationsComputationComplete.put(structure, true);
 
         LOG_NMA.info("Cached raw fluctuation data for "
-                + getFluctMapRawByMode(structure).size() + " modes");
+                + filled.size() + " modes");
 
         // Log diagnostic info
         logFluctuationStorageInfo(structure);
+        return filled;
     }
 
     // Helper method: ensure complete mass data
@@ -38576,7 +38638,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    private void computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, List<Double> frequencies) throws IOException {
+    private void computeModeFluctuations(NMA mode, Structure structure, NMAResult nmaRes, List<Double> frequencies,
+            Map<NMA, Map<Residue, Double>> into) throws IOException {
         if (!mode.getIsVibrational()) {
             mode.rawModeToVibrational();
         }
@@ -38606,7 +38669,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        getFluctMapRawByMode(structure).put(mode, modeRawFluctuations);
+        // the computation's own map (initFluctuationMaps)
+        into.put(mode, modeRawFluctuations);
     }
 
     public void clearFluctuationMaps(Structure structure) {
