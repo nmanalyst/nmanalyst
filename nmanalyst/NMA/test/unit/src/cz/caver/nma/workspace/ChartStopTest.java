@@ -2806,6 +2806,394 @@ public class ChartStopTest {
         return null;
     }
 
+    // ---------------------------------------------------------------- J, the chain journey (apply 252)
+
+    /** A clean computation's numbers for one chain set's context, on its own structure. */
+    private static final class Clean {
+
+        Prepared p;
+        String snmv;
+        String cnmv;
+        String overlay;
+        String correlations;
+        String fluctuations;
+        String snmvSecond;
+    }
+
+    /** 1T3R's second tunnel: six spheres of 2.5 A on the site tunnel's line. */
+    private static Tunnel secondSiteTunnel(Structure s) {
+        javax.vecmath.Vector3f from = midpoint(s, 25, "ASP", "CG");
+        javax.vecmath.Vector3f to = midpoint(s, 50, "ILE", "CA");
+        List<Vector4f> spheres = new ArrayList<>();
+        for (int k = 0; k < 6; k++) {
+            float f = k / 5f;
+            spheres.add(new Vector4f(from.x + f * (to.x - from.x), from.y + f * (to.y - from.y), from.z + f * (to.z - from.z), 2.5f));
+        }
+        Tunnel t = NetworkFixture.tunnel(s, "tun_1t3r_site_b", spheres);
+        t.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+        return t;
+    }
+
+    /** A correlation matrix by its cells: row and column residues and the value's bits; digested. */
+    private static String correlationDigest(cz.caver.nma.gui.correlation.CorrelationDataset d) {
+        if (d == null) {
+            return "none";
+        }
+        List<String> rows = new ArrayList<>();
+        for (Object o : d.getDataItems()) {
+            cz.caver.nma.gui.correlation.CorrelationDataItem i = (cz.caver.nma.gui.correlation.CorrelationDataItem) o;
+            com.caversoft.structure.primary.Residue r = i.getRowResidue().getResidue();
+            com.caversoft.structure.primary.Residue c = i.getColumnResidue().getResidue();
+            rows.add(r.getChain().getIdentifier() + r.getSequenceNumber() + "|" + c.getChain().getIdentifier() + c.getSequenceNumber()
+                    + "|" + Integer.toHexString(Float.floatToIntBits(i.getCorrelation())));
+        }
+        return rows.size() + " cells " + sha16(String.join("\n", sorted(rows)));
+    }
+
+    /** The values of the chart a pane shows for the structure, or "none". */
+    private static String pane(Structure s, boolean combined) {
+        Shown sh = shown(s, combined);
+        return sh == null ? "none" : values(sh.items);
+    }
+
+    /** An overlay's values, or "none". */
+    private static String overlayValues(Map<Integer, NMADataItem> o) {
+        return o == null ? "none" : values(new ArrayList<>(o.values()));
+    }
+
+    /**
+     * A clean computation for a chain set's context on a fresh 1T3R: its modes computed for the chains alone (A, or A
+     * and B) with their fluctuations, modes 7 to 12 combined, the site tunnel: its SNMV, CNMV, overlay, correlations,
+     * fluctuations, and its SNMV on the second tunnel.
+     */
+    private Clean cleanContext(String name, boolean both) throws Exception {
+        Clean c = new Clean();
+        Prepared p = new Prepared();
+        p.structure = NetworkFixture.open(NetworkFixture.t3r(), name, "A");
+        opened.add(p.structure);
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
+        RoundTrip.structures.setActiveStructure(p.structure);
+        if (both) {
+            ChainChoiceUnchangedTest.boxes(p.structure, 0, 1);
+        }
+        assertTrue("the clean modes computed", computeModes(p.structure, true));
+        p.result = NetworkFixture.latest().get(p.structure);
+        NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
+        p.tunnel = siteTunnel(p.structure);
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        sixOf(p, p.result);
+        settle(snmvFor(p, p.result));
+        settle(cnmvFor(p, p.result));
+        waitForCharts();
+        c.snmv = pane(p.structure, false);
+        c.cnmv = pane(p.structure, true);
+        c.overlay = overlayValues(overlay(p));
+        c.correlations = correlationDigest(NetworkFixture.correlations(p.result, both ? Arrays.asList("A", "B") : Collections.singletonList("A")));
+        c.fluctuations = fluctuationDigest(NetworkFixture.nma.getFluctMapRawByMode(p.structure));
+        Tunnel second = secondSiteTunnel(p.structure);
+        NetworkFixture.nma.setActiveTunnel(second, true);
+        settle(snmv(p, second, SNMV_AMPLITUDE));
+        waitForCharts();
+        c.snmvSecond = pane(p.structure, false);
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        waitForCharts();
+        c.p = p;
+        return c;
+    }
+
+    /** One step of the journey: what each pane shows, written as a JOURNEY line, and checked against what it must show. */
+    private void step(String step, Prepared p, String snmv, String cnmv, String fluctuations) throws Exception {
+        flushScreen();
+        String s = pane(p.structure, false);
+        String c = pane(p.structure, true);
+        String f = fluctuationDigest(NetworkFixture.nma.getFluctMapRawByMode(p.structure));
+        NMAResult latest = NetworkFixture.latest().get(p.structure);
+        String line = "JOURNEY|" + step + "|SNMV " + s + "|CNMV " + c + "|fluctuations " + f + "|latest "
+                + (latest == null ? "none" : ChainChoiceUnchangedTest.label(latest.getNMAs().getComputedForChainList()))
+                + "|correlation pane " + ChainChoiceUnchangedTest.label(NetworkFixture.nma.getShownCorrelationChains(p.structure));
+        System.out.println(line);
+        out.println(line);
+        check(step + ": the SNMV pane (" + s + " against " + snmv + ")", snmv.equals(s));
+        check(step + ": the CNMV pane (" + c + " against " + cnmv + ")", cnmv.equals(c));
+        if (fluctuations != null) {
+            check(step + ": the structure's fluctuations (" + f + " against " + fluctuations + ")", fluctuations.equals(f));
+        }
+    }
+
+    /**
+     * J (apply 252), the chain journey on 1T3R through the application's own paths: the NMA window's Compute Modes (modes,
+     * then their fluctuations), the SNMV and CNMV windows' requests, the overlay as the 3D view asks for it, the
+     * correlations' computation. [A, B] then [A] computed and charted, back to [A, B], back to [A], another tunnel,
+     * another structure and back, a save and a reopen (a copy in the test home). At each step what each pane shows, and
+     * every chart shown, overlay and correlation matrix equal bit for bit to a clean computation for its context.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void j1ChainJourney() throws Exception {
+        Clean ab = cleanContext("chart_j1_refab", true);
+        Clean a = cleanContext("chart_j1_refa", false);
+        Prepared p = new Prepared();
+        p.structure = NetworkFixture.open(NetworkFixture.t3r(), "chart_j1", "A");
+        opened.add(p.structure);
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
+        RoundTrip.structures.setActiveStructure(p.structure);
+        Map<Structure, List<String>> drawn = (Map<Structure, List<String>>) field(NetworkFixture.nma, "shownCorrelationChainsByStruct");
+        List<String> both = Arrays.asList("A", "B");
+        List<String> chainA = Collections.singletonList("A");
+        cz.caver.nma.gui.NMATopComponent w = window();
+        try {
+            // 1: [A, B] computed by the window (modes, then fluctuations); charted
+            computeModesInTheWindow(w, p.structure, 0, 1);
+            p.result = NetworkFixture.latest().get(p.structure);
+            NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
+            p.tunnel = siteTunnel(p.structure);
+            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            sixOf(p, p.result);
+            settle(snmvFor(p, p.result));
+            settle(cnmvFor(p, p.result));
+            waitForCharts();
+            String o = overlayValues(overlay(p));
+            check("1: the overlay equals a clean [A, B] one (" + o + " against " + ab.overlay + ")", ab.overlay.equals(o));
+            String corr = correlationDigest(NetworkFixture.correlations(p.result, both));
+            check("1: the correlations equal clean [A, B] ones (" + corr + " against " + ab.correlations + ")", ab.correlations.equals(corr));
+            drawn.put(p.structure, new ArrayList<>(both));
+            step("1 [A, B] computed and charted", p, ab.snmv, ab.cnmv, ab.fluctuations);
+            // 2: [A] computed by the window: new modes, so what [A, B]'s gave is dropped (its cached charts too); charted
+            computeModesInTheWindow(w, p.structure, 0);
+            p.keptA = NetworkFixture.latest().get(p.structure);
+            check("2: [A]'s modes computed, the latest", p.keptA != null && p.keptA != p.result);
+            step("2 [A] computed", p, "none", "none", a.fluctuations);
+            sixOf(p, p.keptA);
+            settle(snmvFor(p, p.keptA));
+            settle(cnmvFor(p, p.keptA));
+            waitForCharts();
+            o = overlayValues(overlay(p));
+            check("2: the overlay equals a clean [A] one (" + o + " against " + a.overlay + ")", a.overlay.equals(o));
+            corr = correlationDigest(NetworkFixture.correlations(p.keptA, chainA));
+            check("2: the correlations equal clean [A] ones (" + corr + " against " + a.correlations + ")", a.correlations.equals(corr));
+            drawn.put(p.structure, new ArrayList<>(chainA));
+            step("2 [A] charted", p, a.snmv, a.cnmv, a.fluctuations);
+            // 3: back to [A, B] by the window: its modes and fluctuations kept, its charts gone with step 2's new modes
+            computeModesInTheWindow(w, p.structure, 0, 1);
+            check("3: [A, B]'s kept modes the latest", NetworkFixture.latest().get(p.structure) == p.result);
+            step("3 back to [A, B]", p, "none", "none", ab.fluctuations);
+            check("3: the overlay cleared", ((Map<?, ?>) field(NetworkFixture.nma, "comboOverlayCache")).isEmpty());
+            // 4: back to [A] by the window: its kept SNMV at once (its CNMV once modes 7 to 12 are combined again), nothing computed
+            int snmvShown = lines(SNMV_SHOWN + " with", p.structure.getName());
+            int cnmvShown = lines(CNMV_SHOWN, p.structure.getName());
+            int fluctuations = fluctuationRuns(p.structure);
+            computeModesInTheWindow(w, p.structure, 0);
+            check("4: [A]'s modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+            step("4 back to [A]", p, a.snmv, "none", a.fluctuations);
+            check("4: nothing computed (SNMV " + (lines(SNMV_SHOWN + " with", p.structure.getName()) - snmvShown) + ", CNMV "
+                    + (lines(CNMV_SHOWN, p.structure.getName()) - cnmvShown) + ", fluctuations " + (fluctuationRuns(p.structure) - fluctuations)
+                    + ")", lines(SNMV_SHOWN + " with", p.structure.getName()) == snmvShown
+                    && lines(CNMV_SHOWN, p.structure.getName()) == cnmvShown && fluctuationRuns(p.structure) == fluctuations);
+            sixOf(p, p.keptA);
+            // 5: another tunnel: no chart there; its SNMV; the site tunnel again: [A]'s kept charts
+            Tunnel second = secondSiteTunnel(p.structure);
+            NetworkFixture.nma.setActiveTunnel(second, true);
+            waitForCharts();
+            step("5 another tunnel", p, "none", "none", a.fluctuations);
+            NetworkFixture.nma.setAmplitude2SliderValue(SNMV_AMPLITUDE);
+            NetworkFixture.nma.setModeSliderValue(MODE_RANGE);
+            NetworkFixture.nma.testModeExploration(p.structure, false);
+            settle(NetworkFixture.nma.computeLocalSpheresChart(p.keptA, second, false, false, false, false, false));
+            waitForCharts();
+            step("5 its SNMV", p, a.snmvSecond, "none", a.fluctuations);
+            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            waitForCharts();
+            step("5 the site tunnel again", p, a.snmv, a.cnmv, a.fluctuations);
+            // 6: another structure and back
+            RoundTrip.structures.setActiveStructure(ab.p.structure);
+            waitForCharts();
+            flushScreen();
+            String away = "JOURNEY|6 another structure|SNMV " + pane(ab.p.structure, false) + "|CNMV " + pane(ab.p.structure, true)
+                    + "|the journey's own shown: SNMV " + pane(p.structure, false) + ", CNMV " + pane(p.structure, true);
+            System.out.println(away);
+            out.println(away);
+            RoundTrip.structures.setActiveStructure(p.structure);
+            waitForCharts();
+            step("6 back", p, a.snmv, a.cnmv, a.fluctuations);
+            // 7: a save and a reopen (a copy in the test home)
+            String reopened = saveAndReopenJourney(w, a, p.keptA);
+            System.out.println("JOURNEY|7 " + reopened);
+            out.println("JOURNEY|7 " + reopened);
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("j1 the chain journey", null);
+    }
+
+    /**
+     * J's step 7: a save and a reopen of a copy of the journey's chain state, in the test home. A chart on a test tunnel
+     * makes the save refuse (apply 250, "Duplicate UUID"), so the session is closed and a fresh 1T3R walks the journey's
+     * Compute Modes alone ([A, B], [A], back to [A, B], back to [A], each with its fluctuations, by the window), is saved
+     * and reopened; then its SNMV and CNMV on the site tunnel. Returns what the reopen shows; checks each value against
+     * the clean [A] computation and the journey's own [A] modes.
+     */
+    private String saveAndReopenJourney(cz.caver.nma.gui.NMATopComponent w, Clean a, NMAResult journeyA) throws Exception {
+        for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
+            NetworkFixture.close(s);
+        }
+        opened.clear();
+        String name = "chart_j1_copy";
+        Structure c = NetworkFixture.open(NetworkFixture.t3r(), name, "A");
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, c));
+        RoundTrip.structures.setActiveStructure(c);
+        computeModesInTheWindow(w, c, 0, 1);
+        computeModesInTheWindow(w, c, 0);
+        computeModesInTheWindow(w, c, 0, 1);
+        computeModesInTheWindow(w, c, 0);
+        String modesBefore = ChainChoiceUnchangedTest.eigenvalues(NetworkFixture.latest().get(c));
+        File cws = new File(RoundTrip.folder("apply252_journey"), "journey.cws");
+        RoundTrip.isolate();
+        RoundTrip.workspace.addWorkspaceListener(NetworkFixture.nma);
+        RoundTrip.workspace.addWorkspaceDataListener(NetworkFixture.nma);
+        boolean saved;
+        try {
+            saved = RoundTrip.workspace.save(cws, true, true);
+        } finally {
+            RoundTrip.workspace.removeWorkspaceListener(NetworkFixture.nma);
+            RoundTrip.workspace.removeWorkspaceDataListener(NetworkFixture.nma);
+        }
+        NetworkFixture.close(c);
+        RoundTrip.clearSession();
+        int nmaLoaded = lines("(NMA load part) completed successfully", null);
+        com.caversoft.structure.controller.StructureListener renderer = new com.caversoft.structure.controller.StructureListener() {
+            @Override
+            public void structureAdded(com.caversoft.structure.controller.StructureEvent e) {
+            }
+
+            @Override
+            public void structureRemoved(com.caversoft.structure.controller.StructureEvent e) {
+            }
+
+            @Override
+            public void structureChanged(com.caversoft.structure.controller.StructureEvent e) {
+            }
+        };
+        boolean loaded = loadAsTheApplication(cws, renderer);
+        long end = System.currentTimeMillis() + 180_000;
+        while (System.currentTimeMillis() < end && lines("(NMA load part) completed successfully", null) < nmaLoaded + 1) {
+            Thread.sleep(50);
+        }
+        waitForCharts();
+        flushScreen();
+        Structure r = RoundTrip.structure(name);
+        check("7: saved " + saved + ", reopened " + loaded + ", the structure back " + (r != null), saved && loaded && r != null);
+        if (r == null) {
+            return "not reopened";
+        }
+        opened.add(r);
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, r));
+        SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(r));
+        NMAResult back = NetworkFixture.latest().get(r);
+        String chains = back == null ? "none" : ChainChoiceUnchangedTest.label(back.getNMAs().getComputedForChainList());
+        check("7: the latest modes back are [A]'s (" + chains + ")", "A".equals(chains));
+        check("7: their values the saved ones and the journey's [A] modes'", back != null
+                && modesBefore.equals(ChainChoiceUnchangedTest.eigenvalues(back))
+                && ChainChoiceUnchangedTest.eigenvalues(journeyA).equals(ChainChoiceUnchangedTest.eigenvalues(back)));
+        String f = fluctuationDigest(NetworkFixture.nma.getFluctMapRawByMode(r));
+        check("7: the fluctuations back equal clean [A] ones (" + f + " against " + a.fluctuations + ")", a.fluctuations.equals(f));
+        if (back == null) {
+            return "no modes back";
+        }
+        Prepared q = new Prepared();
+        q.structure = r;
+        q.result = back;
+        NetworkFixture.nma.getInitialPositionMapByStruct(r, 0);
+        q.tunnel = siteTunnel(r);
+        NetworkFixture.nma.setActiveTunnel(q.tunnel, true);
+        sixOf(q, back);
+        settle(snmvFor(q, back));
+        settle(cnmvFor(q, back));
+        waitForCharts();
+        step("7 reopened and charted", q, a.snmv, a.cnmv, a.fluctuations);
+        return "saved " + saved + ", reopened " + loaded + ", latest " + chains + ", kept [A, B] modes "
+                + NetworkFixture.nma.hasValidNormalModes(r, Arrays.asList("A", "B"));
+    }
+
+    /**
+     * J's second walk: a chain switch by the NMA window during each computation. An [A, B] SNMV held at its first mode
+     * while [A] is taken back, then let go: no chart of the structure shown ([A] has none); back to [A, B]: that SNMV's
+     * chart shown at once, equal to a clean one. A CNMV held at its first combination the same way: its chart kept,
+     * equal to a clean one (back to [A, B], the window's combination of modes 7 to 33 has no CNMV chart). An [A, B]
+     * fluctuation computation held at its start while [A] is taken back (the window ends it): each set's kept map equal
+     * to a clean one, the structure's map [A]'s.
+     */
+    @Test
+    public void j2ChainSwitchDuringEachComputation() throws Exception {
+        Clean ab = cleanContext("chart_j2_refab", true);
+        Clean a = cleanContext("chart_j2_refa", false);
+        Prepared p = prepareKeptChains("chart_j2", true);
+        cz.caver.nma.gui.NMATopComponent w = window();
+        try {
+            SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+            Run r = new Run(p, false);
+            r.promise = snmvFor(p, p.result);
+            r.find();
+            assertTrue("the SNMV reached a mode", held.awaitReached(300));
+            try {
+                trigger(r, () -> computeModesInTheWindow(w, p.structure, false, 0));
+            } finally {
+                held.release();
+            }
+            r.watch();
+            waitForCharts();
+            step("j2 an [A, B] SNMV across a switch to [A]", p, "none", "none", a.fluctuations);
+            computeModesInTheWindow(w, p.structure, 0, 1);
+            step("j2 back to [A, B]", p, ab.snmv, "none", ab.fluctuations);
+            sixOf(p, p.result);
+            SafePoints.Hold heldCnmv = heldAt("cnmv.combination", p.structure.getName());
+            Run c = startCnmvHeld(p, heldCnmv);
+            try {
+                trigger(c, () -> computeModesInTheWindow(w, p.structure, false, 0));
+            } finally {
+                heldCnmv.release();
+            }
+            c.watch();
+            waitForCharts();
+            step("j2 an [A, B] CNMV across a switch to [A]", p, "none", "none", a.fluctuations);
+            IDataset<?> kept = keptChart(p.structure, p.tunnel, true, "A+B");
+            String k = kept == null ? "none" : values(itemsOf(kept));
+            check("j2: the CNMV run across the switch kept under [A, B], equal to a clean one (" + k + " against " + ab.cnmv + ")",
+                    ab.cnmv.equals(k));
+            computeModesInTheWindow(w, p.structure, 0, 1);
+            step("j2 back to [A, B] again", p, ab.snmv, "none", ab.fluctuations);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.clearRawFluctuationData(p.structure));
+            SafePoints.Hold heldFluct = heldAt("fluctuations.compute", p.structure.getName());
+            Promise<Void> run = NetworkFixture.nma.computeFluctuations(p.result);
+            try {
+                assertTrue("the fluctuations reached their start", heldFluct.awaitReached(300));
+                clickComputeModes(w, p.structure, 0);
+            } finally {
+                heldFluct.release();
+            }
+            waitForTheWindow(w, true);
+            try {
+                run.get(300, TimeUnit.SECONDS);
+            } catch (Exception ended) {
+                checks.add("(the fluctuation computation ended with " + ended + ")");
+            }
+            waitForCharts();
+            String keptA = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Collections.singletonList("A")));
+            String keptAB = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B")));
+            check("j2: chain A's kept fluctuations clean (" + keptA + " against " + a.fluctuations + ")", a.fluctuations.equals(keptA));
+            check("j2: chains A and B's kept fluctuations clean (" + keptAB + " against " + ab.fluctuations + ")", ab.fluctuations.equals(keptAB));
+            step("j2 [A, B] fluctuations across a switch to [A]", p, "none", "none", a.fluctuations);
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("j2 a chain switch during each computation", null);
+    }
+
     /** A value put into a map field of the controller (the flags the take-back sets). */
     @SuppressWarnings("unchecked")
     private static void setField(Object o, String name, Object key, Object value) throws Exception {
