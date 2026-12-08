@@ -2095,24 +2095,40 @@ public class ChartStopTest {
         finish("w3 CNMV after a fresh computation of other chains", null);
     }
 
-    /** V2: the rebuild's masses built for [A] by an [A] chart; [A, B] taken back and charted: chain B's masses, a clean chart. */
+    /**
+     * V2: the rebuild's masses built for [A] by an [A] chart, [A] the latest modes computed ([A, B] computed first, then
+     * [A], whose computation drops the masses); [A, B] taken back and charted: chain B's masses, a clean chart.
+     */
     @Test
     public void w4MassesOfTheRequestsChainSet() throws Exception {
         Prepared ref = prepareKeptChains("chart_w4_ref", true);
         settle(snmvFor(ref, ref.result));
         String clean = values(cached(ref.structure, false));
-        Prepared p = prepareKeptChains("chart_w4", true);
-        chainAAgain(p, true);
+        Prepared p = new Prepared();
+        p.structure = NetworkFixture.open(NetworkFixture.t3r(), "chart_w4", "A", "B");
+        opened.add(p.structure);
+        org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, p.structure));
+        RoundTrip.structures.setActiveStructure(p.structure);
+        ChainChoiceUnchangedTest.boxes(p.structure, 0, 1);
+        assertTrue("Compute Modes for chains A and B computed", computeModes(p.structure, true));
+        p.result = NetworkFixture.latest().get(p.structure);
+        NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
+        p.tunnel = siteTunnel(p.structure);
+        NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+        ChainChoiceUnchangedTest.boxes(p.structure, 0);
+        assertTrue("Compute Modes for chain A computed", computeModes(p.structure, true));
+        p.keptA = NetworkFixture.latest().get(p.structure);
         settle(snmvFor(p, p.keptA));
         backToBothChains(p, true);
         settle(snmvFor(p, p.result));
         Shown s = shown(p.structure, false);
         List<NMADataItem> items = s == null ? Collections.<NMADataItem>emptyList() : s.items;
         int chainB = 0;
-        for (com.caversoft.structure.primary.Residue res : NetworkFixture.nma.getMassesDataByStruct(p.structure).keySet()) {
+        for (com.caversoft.structure.primary.Residue res : NetworkFixture.nma.getMassesDataByStruct(p.structure, Arrays.asList("A", "B")).keySet()) {
             chainB += "B".equals(res.getChain().getIdentifier()) ? 1 : 0;
         }
-        check("the structure's masses hold chain B's residues (" + chainB + ")", chainB > 0);
+        check("the masses of chains A and B hold chain B's residues (" + chainB + ")", chainB > 0);
         check("the [A, B] SNMV equals a clean one (" + values(items) + " against " + clean + ")", !items.isEmpty() && clean.equals(values(items)));
         quiet();
         finish("w4 the masses of the request's chain set", null);

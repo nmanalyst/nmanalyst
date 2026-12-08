@@ -18,6 +18,8 @@ import org.openide.windows.Workspace;
 public class StubWindowManager extends WindowManager {
 
     public static volatile TopComponent NMA_TOP_COMPONENT;
+    /** Whether the registered TopComponent counts as opened (isOpened), as a window the user opened does. */
+    public static volatile boolean NMA_TOP_COMPONENT_OPENED;
 
     @Override public Mode findMode(String name) { return null; }
     @Override public Mode findMode(TopComponent tc) { return null; }
@@ -42,7 +44,7 @@ public class StubWindowManager extends WindowManager {
     @Override protected void topComponentToolTipChanged(TopComponent tc, String toolTip) { }
     @Override protected void topComponentIconChanged(TopComponent tc, Image icon) { }
     @Override protected void topComponentActivatedNodesChanged(TopComponent tc, Node[] activatedNodes) { }
-    @Override protected boolean topComponentIsOpened(TopComponent tc) { return false; }
+    @Override protected boolean topComponentIsOpened(TopComponent tc) { return NMA_TOP_COMPONENT_OPENED && tc != null && tc == NMA_TOP_COMPONENT; }
     @Override protected Action[] topComponentDefaultActions(TopComponent tc) { return new Action[0]; }
     @Override protected String topComponentID(TopComponent tc, String preferredID) { return preferredID; }
 

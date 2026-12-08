@@ -24,6 +24,8 @@ cz.caver.nma.workspace.StopWorkTest#s3SweepModeLoadStructureRemoved	slow
 cz.caver.nma.workspace.StopWorkTest#s4SweepCorrelationsStructureRemoved	slow
 # slow: ChartStopTest computes outp's SNMV and CNMV charts, to their end and stopped by each trigger, 87 tests, 840 s on arm64.
 cz.caver.nma.workspace.ChartStopTest	slow
+# slow: ChainTakeBackWorkTest walks 1T3R's chain sets through the NMA window and ranks, sweeps, saves, 12 tests, about 130 s.
+cz.caver.nma.workspace.ChainTakeBackWorkTest	slow
 # slow: ChartContextTest computes outp's SNMV and CNMV charts on four structures, 31 s with its JVM (B2c-2).
 cz.caver.nma.workspace.ChartContextTest	slow
 # slow: SphereMapsUsersTest runs outp's charts beside four other paths and alone, 8 tests, about 200 s (B2c-2).

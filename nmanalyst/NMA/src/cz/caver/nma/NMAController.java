@@ -700,6 +700,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // PRIVATE FINAL THREAD COMPUTATION Variables
     private final Map<Structure, Promise<LinkedHashSet<NMAResult>>> activeNMAResultStructPromiseSetMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, Map<Residue, Double>> myMassValuesMapByStruct = new ConcurrentHashMap<>();
+    /** The residue masses per structure and chain set, for a rebuild on its own chains (getMassesDataByStruct with chains). */
+    private final ConcurrentHashMap<Structure, Map<Set<String>, Map<Residue, Double>>> massesByStructAndChains = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Structure, NMAResult> latestCompletedNMAResultMap = new ConcurrentHashMap<>();
 
     private final Map<Structure, CompletableFuture<?>> activeTrajectoryTasks = new ConcurrentHashMap<>();
@@ -8193,9 +8195,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final int neighborSpan = ModeTrajectory.getKabschNeighborSpan();
         final int neighborCount = ModeTrajectory.getKabschNeighborCount();
 
-        // Get mass data for weighted alignment
+        // Get mass data for weighted alignment, of the trajectory's own chains
         Structure structure = modeTraj.getStructure();
-        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure);
+        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure, modeTraj.getChains() == null ? null
+                : modeTraj.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toList()));
         final double defaultMass = 110.0;  // Average amino acid mass as fallback
 
         // Pre-allocate arrays for alignment (reused per residue)
@@ -21118,6 +21121,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void forgetNormalModesWrites(Structure structure) {
         tempComputedForChainListByStruct.remove(structure);
         myMassValuesMapByStruct.remove(structure);
+        massesByStructAndChains.remove(structure);
         synchronized (structureMapsLock) { // never during a removal's walk of the map
             nmasMapByStruct.remove(structure);
         }
@@ -22482,6 +22486,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The residue masses of the given chains' nodes, for a rebuild on its own chain set: kept per structure and chain
+     * set, so modes of a kept chain set taken back, or a chart computed across a chain switch, never read the masses
+     * of the set computed last (chain B's residues fell to the default mass). No chains: the structure's map.
+     */
+    public Map<Residue, Double> getMassesDataByStruct(Structure structure, List<String> chains) {
+        if (chains == null || chains.isEmpty()) {
+            return getMassesDataByStruct(structure);
+        }
+        try {
+            awaitMassPreload(null);
+        } catch (CancellationException stopped) {
+            ReasonLog.info("Stopped a computation of " + structure.getName() + ": " + stopped.getMessage());
+            throw stopped;
+        }
+        return massesByStructAndChains.computeIfAbsent(structure, s -> new ConcurrentHashMap<>())
+                .computeIfAbsent(new TreeSet<>(chains), set -> loadMassData(structure, new ArrayList<>(set)));
+    }
+
+    /**
      * Waits until the static mass preload has ended, the token checked at each turn. Called before a lock step that
      * reaches {@link #getMassesDataByStruct}: the flag never goes back, so inside the step that call does not wait
      * (B2c-3: no wait inside a locked step). An interrupted wait keeps the interrupt and ends its step as stopped, with
@@ -22506,9 +22529,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (chains == null || chains.isEmpty()) {
             chains = getActiveChainCompSelectionByStruct(structure);
         }
+        return loadMassData(structure, chains == null ? new ArrayList<>() : chains);
+    }
+
+    /** The masses of the given chains' nodes; stops (CancellationException) when a node's mass was not read. */
+    private Map<Residue, Double> loadMassData(Structure structure, List<String> chains) {
         Map<Residue, Double> myMassValuesMap = new HashMap<>();
         Set<String> unread = new TreeSet<>();
-        for (Residue res : NetworkNodes.nodeResidues(structure, chains == null ? new ArrayList<>() : chains)) {
+        for (Residue res : NetworkNodes.nodeResidues(structure, chains)) {
             String residueKey = res.getType().getName().toLowerCase().replaceAll(" ", "_");
             Double mass = RESIDUE_MASS_CACHE.get(residueKey);
             if (mass != null) {
@@ -30450,6 +30478,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             if (structure.equals(getSelectedStructure())) {
+                // its columns the structure's, as the cached path sets them: a kept chart is not read through the columns
+                // of the chart shown before it (another chain set's modes)
+                List<NMACombination> columns = combinedModeDataset instanceof NMACombinationDataset
+                        ? columnsOf((NMACombinationDataset) combinedModeDataset) : Collections.<NMACombination>emptyList();
+                if (!columns.isEmpty()) {
+                    setNMACombinationListByStruct(structure, columns);
+                }
                 setDataset(NMADataType.COMBINE, combinedModeDataset);
             }
 
@@ -30491,6 +30526,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Verify final state with enhanced checks
         verifyTunnelDatasetPresence(structure, tunnel);
+    }
+
+    /** Whether a cached chart's chains are the modes' chain set (either not known: yes, as before): no other set's chart saved. */
+    private static boolean ofChainSet(TunnelChartResult key, NMAResult modes) {
+        List<String> chains = modes == null || modes.getNMAs() == null ? null : modes.getNMAs().getComputedForChainList();
+        if (key.getChainIds() == null || key.getChainIds().isEmpty() || chains == null || chains.isEmpty()) {
+            return true;
+        }
+        return new HashSet<>(key.getChainIds()).equals(new HashSet<>(chains));
     }
 
     /** Whether a cached chart's chains are the exploration's (either not known: yes, as before): no other set's chart shown. */
@@ -33590,6 +33634,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         SharedMaps.removeKeysIf(isCorrelationResetMapByStruct, k -> k.equals(struct));
 
         myMassValuesMapByStruct.keySet().removeIf(k -> k.equals(struct));
+        massesByStructAndChains.keySet().removeIf(k -> k.equals(struct));
         if (sphereResidueMapByStruct != null && !sphereResidueMapByStruct.isEmpty()) {
             sphereResidueMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
@@ -35143,6 +35188,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             + candidateKey.getTunnel().getName());
                     continue;
                 }
+                // the file sits beside the latest modes: another kept chain set's chart is not written
+                if (!ofChainSet(candidateKey, nmaResult.get())) {
+                    LOG_NMA.info("SNMV export leaves out the chart of chains " + candidateKey.getChainIds() + " for tunnel "
+                            + candidateKey.getTunnel().getName() + ": the latest modes are of another chain set");
+                    continue;
+                }
                 snmvKeysByTunnel
                         .computeIfAbsent(candidateKey.getTunnel().getInternalId(), k -> new ArrayList<>())
                         .add(candidateKey);
@@ -35273,6 +35324,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 if (candidateDataset == null || candidateDataset.isEmpty()) {
                     LOG_NMA.warn("Skipping empty CNMV dataset for tunnel: "
                             + candidateKey.getTunnel().getName());
+                    continue;
+                }
+                // the file sits beside the latest modes: another kept chain set's chart is not written
+                if (!ofChainSet(candidateKey, nmaResult.get())) {
+                    LOG_NMA.info("CNMV export leaves out the chart of chains " + candidateKey.getChainIds() + " for tunnel "
+                            + candidateKey.getTunnel().getName() + ": the latest modes are of another chain set");
                     continue;
                 }
                 cnmvKeysByTunnel
@@ -38842,6 +38899,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         latestCompletedNMAResultMap.clear();
         fluctuationComputationStates.clear();
         myMassValuesMapByStruct.clear();
+        massesByStructAndChains.clear();
         normalModeLoadingCompleteByStructure.clear();
         // the previous workspace's correlation files are not this one's to save
         workspaceCorrelationFileByStruct.clear();

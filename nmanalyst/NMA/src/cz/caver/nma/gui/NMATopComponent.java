@@ -3298,6 +3298,11 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // another chain set taken back: a context change, as a tunnel change is (the panes follow it)
             nmaController.followChainSetTakenBack(structure, previous, cachedResult);
+            // and the trajectory chains follow it as they follow new modes, every chain of the set ticked: a trajectory, a
+            // gate ranking, a sign scan or a conformer built on the other set's chains fails as a stale context
+            if (previous != null && previous != cachedResult) {
+                tickTrajectoryChainsOf(structure, cachedResult);
+            }
         }
 
         private void handleCachedFluctuations(Structure structure, NMAResult cachedResult, List<String> currentChains) {
@@ -5425,6 +5430,17 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         updateComputedForIndicator(sb.toString());
 
         updateChainSelectionFromComputedForChainList(structure, computedForChainList, selectedChainIndices);
+    }
+
+    /** The trajectory chain list: every chain the modes were computed for ticked, the others disabled (the selected structure's). */
+    private void tickTrajectoryChainsOf(Structure structure, NMAResult modes) {
+        List<String> chains = modes.getNMAs() == null ? null : modes.getNMAs().getComputedForChainList();
+        if (chains == null || chains.isEmpty()) {
+            return;
+        }
+        List<Integer> ticked = IntStream.range(0, chainListModel.size()).filter(i -> chains.contains(chainListModel.get(i)))
+                .boxed().collect(Collectors.toList());
+        updateChainSelectionFromComputedForChainList(structure, chains, ticked);
     }
 
     private void updateChainSelectionFromComputedForChainList(Structure structure, List<String> computedForChainList, List<Integer> selectedChainIndices) {
