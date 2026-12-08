@@ -93,6 +93,8 @@ public class ChartStopTest {
     static final String CNMV_SHOWN = "CNMV: Successfully displayed dataset for ";
 
     private static final List<String> FAILURES = new CopyOnWriteArrayList<>();
+    /** While x7's NMA window lives in this JVM: its 3D calls' failures are not counted (no rendered structure here). */
+    private static volatile boolean windowGuest;
     /** Dialogs a headless JVM cannot show (HeadlessException): counted, not failures. */
     private static final List<String> DIALOGS = new CopyOnWriteArrayList<>();
     private static final Handler SEVERE = new Handler() {
@@ -155,6 +157,10 @@ public class ChartStopTest {
                 // the platform's heap notice, run once when the window system is ready, fails in a test JVM (no user
                 // folder); run inside a kept chart's dialog its trace names the controller's frame: not this class's fault
                 System.err.println("the platform's heap notice failed in this test JVM (not counted)");
+            } else if (windowGuest && firstOwnFrame(trace.toString()).contains("at cz.caver.renderer.RenderManager.")) {
+                // the NMA window made by x7 toggles the 3D vectors on a combination change: no structure is rendered in
+                // a test JVM (no 3D view), so the render manager has none to change
+                System.err.println("the NMA window's 3D call failed in this test JVM, no rendered structure (not counted)");
             } else if (trace.toString().contains("at cz.caver.nma.") || trace.toString().contains("at cz.visitlab.core.controller.")) {
                 FAILURES.add("uncaught in " + t.getName() + ": " + e);
             }
@@ -2435,6 +2441,78 @@ public class ChartStopTest {
         check("each residue's [A, B] index kept and resolved back (" + wrong + " of " + probe.size() + " not: " + seen + ")", wrong == 0);
         quiet();
         finish("x6 the matrix's indices stay on its own chains", null);
+    }
+
+    /**
+     * V4 (apply 251), through the NMA window: its Compute Modes for chain A of 1T3R, as its button runs it. From the start
+     * of the modes computation until the modes are the structure's latest, the window's chain boxes are disabled at every
+     * look: no tick can change the chains the modes are kept under while they compute.
+     */
+    @Test
+    public void x7ChainBoxesDisabledWhileComputeModesRuns() throws Exception {
+        windowGuest = true;
+        java.util.concurrent.atomic.AtomicReference<Object> made = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                made.set(new cz.caver.nma.gui.NMATopComponent());
+            } catch (Throwable t) {
+                made.set(t);
+            }
+        });
+        if (made.get() instanceof Throwable) {
+            throw new AssertionError("the NMA window could not be made", (Throwable) made.get());
+        }
+        cz.caver.nma.gui.NMATopComponent window = (cz.caver.nma.gui.NMATopComponent) made.get();
+        try {
+            Structure s = NetworkFixture.open(NetworkFixture.t3r(), "chart_x7", "A");
+            opened.add(s);
+            org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                    .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, s));
+            RoundTrip.structures.setActiveStructure(s);
+            javax.swing.JList<?> boxes = (javax.swing.JList<?>) field(window, "chainList");
+            Method click = cz.caver.nma.gui.NMATopComponent.class.getDeclaredMethod("computeModesActionPerformed", java.awt.event.ActionEvent.class);
+            click.setAccessible(true);
+            java.util.concurrent.atomic.AtomicReference<Exception> failed = new java.util.concurrent.atomic.AtomicReference<>();
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    click.invoke(window, (Object) null);
+                } catch (Exception e) {
+                    failed.set(e);
+                }
+            });
+            if (failed.get() != null) {
+                throw failed.get();
+            }
+            long end = System.currentTimeMillis() + 300_000;
+            while (NetworkFixture.nma.getActiveNMAResultStructPromiseSetMap().get(s) == null && NetworkFixture.latest().get(s) == null
+                    && System.currentTimeMillis() < end) {
+                Thread.sleep(10);
+            }
+            int looks = 0;
+            int enabled = 0;
+            while (NetworkFixture.latest().get(s) == null && System.currentTimeMillis() < end) {
+                // a look every millisecond or so, off the screen's thread (the computation is short)
+                boolean on = boxes.isEnabled();
+                if (NetworkFixture.latest().get(s) == null) {
+                    looks++;
+                    enabled += on ? 1 : 0;
+                }
+                Thread.sleep(1);
+            }
+            check("the modes computed by the window's Compute Modes", NetworkFixture.latest().get(s) != null);
+            check("the chain boxes disabled at every look while the modes computed (" + enabled + " of " + looks + " enabled)",
+                    looks > 0 && enabled == 0);
+            checks.add("(looks " + looks + ")");
+            waitForCharts();
+            quiet();
+        } finally {
+            cz.caver.nma.StubWindowManager.NMA_TOP_COMPONENT = null;
+            BatchEndWindowTrajectoryTest.retire(window);
+            SwingUtilities.invokeAndWait(() -> {
+            });
+            windowGuest = false;
+        }
+        finish("x7 the chain boxes disabled while Compute Modes runs", null);
     }
 
     /** A value put into a map field of the controller (the flags the take-back sets). */
