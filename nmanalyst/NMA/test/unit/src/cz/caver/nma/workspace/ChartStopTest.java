@@ -2198,7 +2198,9 @@ public class ChartStopTest {
         chainAAgain(p, true);
         sixOf(p, p.keptA);
         Map<Integer, NMADataItem> after = overlay(p);
-        check("the overlay after [A] is taken back is not the [A, B] one", after == null || after != before);
+        String b = before == null ? "none" : values(new ArrayList<>(before.values()));
+        check("the overlay after [A] is taken back is not the [A, B] one (" + b + ")", before != null && after != null
+                && !b.equals(values(new ArrayList<>(after.values()))));
         String c = clean == null ? "none" : values(new ArrayList<>(clean.values()));
         String a = after == null ? "none" : values(new ArrayList<>(after.values()));
         check("the overlay after [A] is taken back equals a clean [A] overlay (" + a + " against " + c + ")", clean != null && c.equals(a));
@@ -2321,6 +2323,77 @@ public class ChartStopTest {
                 + (keptAfter != keptBefore) + ")", keptAB.equals(nowAB) && keptAfter != null && keptAfter != keptBefore);
         quiet();
         finish("x3 fluctuations kept under the modes' own chains", null);
+    }
+
+    /**
+     * Apply 251's review, its finding 4: the overlay's key built at the CNMV amplitude and its computation held (it waits
+     * for a trajectory task of the structure, as it does in the application); the exploration's amplitude halved before
+     * it computes, then set back: the overlay under its key is computed at its key's amplitude, equal to a clean one.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void x4OverlayComputedWithItsKeysAmplitude() throws Exception {
+        Prepared ref = prepareKeptChains("chart_x4_ref", true);
+        Map<Integer, NMADataItem> clean = overlay(ref);
+        check("a clean overlay computed", clean != null);
+        Prepared p = prepareKeptChains("chart_x4", true);
+        NetworkFixture.nma.setCnmvChartAmplitude(CNMV_AMPLITUDE);
+        NetworkFixture.nma.testModeExploration(p.structure, true);
+        cz.caver.nma.model.ModeExploration combined = NetworkFixture.nma.getLatestModeExploration(p.structure, p.tunnel, true).orElse(null);
+        check("a combined exploration at the CNMV amplitude", combined != null && combined.getAmplitude() == CNMV_AMPLITUDE);
+        Map<Structure, java.util.concurrent.CompletableFuture<?>> tasks
+                = (Map<Structure, java.util.concurrent.CompletableFuture<?>>) field(NetworkFixture.nma, "activeTrajectoryTasks");
+        Map<?, ?> cache = (Map<?, ?>) field(NetworkFixture.nma, "comboOverlayCache");
+        java.util.concurrent.CompletableFuture<Object> trajectoryTask = new java.util.concurrent.CompletableFuture<>();
+        tasks.put(p.structure, trajectoryTask);
+        try {
+            check("no overlay at its request", NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel) == null);
+            if (combined != null) {
+                combined.setAmplitude(CNMV_AMPLITUDE / 2);
+            }
+        } finally {
+            tasks.remove(p.structure);
+            trajectoryTask.complete(null);
+        }
+        long end = System.currentTimeMillis() + 60_000;
+        while (cache.isEmpty() && System.currentTimeMillis() < end) {
+            Thread.sleep(100);
+        }
+        if (combined != null) {
+            combined.setAmplitude(CNMV_AMPLITUDE);
+        }
+        Map<Integer, NMADataItem> o = NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel);
+        while (o == null && System.currentTimeMillis() < end + 60_000) {
+            Thread.sleep(100);
+            o = NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel);
+        }
+        String c = clean == null ? "none" : values(new ArrayList<>(clean.values()));
+        String a = o == null ? "none" : values(new ArrayList<>(o.values()));
+        check("the overlay under its key equals a clean one (" + a + " against " + c + ")", clean != null && c.equals(a));
+        waitForCharts();
+        quiet();
+        finish("x4 the overlay computed with its key's amplitude", null);
+    }
+
+    /**
+     * Apply 251's review, its finding 5: chain A's kept modes taken back, then a combination of the [A, B] modes made
+     * active: its overlay is the [A, B] modes', on their own chains, equal to a clean [A, B] overlay.
+     */
+    @Test
+    public void x5OverlayOfACombinationOfAnotherChainSet() throws Exception {
+        Prepared ref = prepareKeptChains("chart_x5_ref", true);
+        Map<Integer, NMADataItem> clean = overlay(ref);
+        check("a clean [A, B] overlay computed", clean != null);
+        Prepared p = prepareKeptChains("chart_x5", true);
+        chainAAgain(p, true);
+        sixOf(p, p.result);
+        Map<Integer, NMADataItem> o = overlay(p);
+        String c = clean == null ? "none" : values(new ArrayList<>(clean.values()));
+        String a = o == null ? "none" : values(new ArrayList<>(o.values()));
+        check("the [A, B] combination's overlay equals a clean [A, B] one (" + a + " against " + c + ")", clean != null && c.equals(a));
+        waitForCharts();
+        quiet();
+        finish("x5 the overlay of a combination of another chain set", null);
     }
 
     /** A value put into a map field of the controller (the flags the take-back sets). */

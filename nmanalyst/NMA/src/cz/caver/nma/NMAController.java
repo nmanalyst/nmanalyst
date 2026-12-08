@@ -11196,12 +11196,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return null;
         }
 
-        String key = buildComboOverlayKey(struct, tunnel, activeComb);
-        if (key == null) {
+        OverlayCopies copies = buildComboOverlayKey(struct, tunnel, activeComb);
+        if (copies == null) {
             return null;  // ModeExploration not ready yet
         }
-        // its inputs taken now (the latest modes, their chain set, fluctuations and masses), the chain set in its key
-        RequestInputs inputs = overlayInputs(struct);
+        String key = copies.key;
+        // its inputs taken now (the combination's own modes' result, their chain set, fluctuations and masses), the
+        // chain set in its key
+        RequestInputs inputs = overlayInputs(struct, copies.modes);
         if (inputs != null) {
             key += "_ch=" + inputs.chains.stream().map(Chain::getIdentifier).sorted().collect(Collectors.joining(","));
         }
@@ -11212,23 +11214,56 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Trigger async computation (returns null this frame, available on next repaint)
-        triggerComboOverlayComputation(struct, tunnel, key, activeComb, inputs);
+        triggerComboOverlayComputation(struct, tunnel, key, copies, inputs);
         return null;
     }
 
     /**
-     * An overlay's inputs at its trigger: the structure's latest modes, the chains of the computed-for list (the modes'
-     * chain set; a shared exploration's chains may be another set's) and the modes' own fluctuation map; null when the
-     * list names no chain of the structure (the exploration's own then, as before).
+     * An overlay's inputs at its trigger: its combination's own modes' result (the structure's latest when they name
+     * none), the chains those modes were computed for (a shared exploration's chains, or the structure's list, may be
+     * another set's) and their own fluctuation map; null when no chain of the structure is named (the exploration's own
+     * then, as before).
      */
-    private RequestInputs overlayInputs(Structure struct) {
-        NMAResult latest = getLatestCompletedNMAResultByStructure(struct).orElse(null);
-        List<String> ids = getTempComputedForChainListByStruct(struct);
-        if (latest == null || ids == null || ids.isEmpty()) {
+    private RequestInputs overlayInputs(Structure struct, Collection<NMA> modes) {
+        NMAResult own = null;
+        for (NMA mode : modes) {
+            if (own == null && mode != null && mode.getNmas() != null) {
+                own = mode.getNmas().getNMAResult();
+            }
+        }
+        if (own == null) {
+            own = getLatestCompletedNMAResultByStructure(struct).orElse(null);
+        }
+        List<String> ids = own == null || own.getNMAs() == null ? null : own.getNMAs().getComputedForChainList();
+        if (ids == null) {
+            ids = getTempComputedForChainListByStruct(struct);
+        }
+        if (own == null || ids == null || ids.isEmpty()) {
             return null;
         }
-        List<Chain> chains = struct.getChains().stream().filter(c -> ids.contains(c.getIdentifier())).collect(Collectors.toList());
-        return chains.isEmpty() ? null : new RequestInputs(latest, chains, fluctuationsOf(struct, latest));
+        final List<String> named = ids;
+        List<Chain> chains = struct.getChains().stream().filter(c -> named.contains(c.getIdentifier())).collect(Collectors.toList());
+        return chains.isEmpty() ? null : new RequestInputs(own, chains, fluctuationsOf(struct, own));
+    }
+
+    /**
+     * An overlay's key and what it is built from, copied together (the combination's modes, the selected column's signs
+     * on them, the amplitude): its computation reads these copies, so its result is cached under the key of what it used.
+     */
+    private static final class OverlayCopies {
+
+        final String key;
+        final List<NMA> modes;
+        /** The selected column's signs on the modes, in their order; null: all positive. */
+        final List<Float> phases;
+        final double amplitude;
+
+        OverlayCopies(String key, List<NMA> modes, List<Float> phases, double amplitude) {
+            this.key = key;
+            this.modes = modes;
+            this.phases = phases;
+            this.amplitude = amplitude;
+        }
     }
 
     /**
@@ -11249,7 +11284,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Combo overlay cache invalidated");
     }
 
-    private String buildComboOverlayKey(Structure structure, Tunnel tunnel, NMACombination comb) {
+    private OverlayCopies buildComboOverlayKey(Structure structure, Tunnel tunnel, NMACombination comb) {
         StringBuilder sb = new StringBuilder();
         sb.append(System.identityHashCode(structure)).append("_")
                 .append(tunnel.getInternalId()).append("_");
@@ -11293,10 +11328,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         sb.append("_a=").append(amplitude);
-        return sb.toString();
+        return new OverlayCopies(sb.toString(), modeSnapshot, keyPhases, amplitude);
     }
 
-    private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key, NMACombination comb,
+    private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key, OverlayCopies copies,
             RequestInputs inputs) {
         if (!pendingComboOverlays.add(key)) {
             return;
@@ -11311,7 +11346,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             activeTask.whenComplete((r, t) -> {
                 // Trajectory done — now safe to compute overlay
                 pendingComboOverlays.remove(key);
-                triggerComboOverlayComputation(struct, tunnel, key, comb, inputs);
+                triggerComboOverlayComputation(struct, tunnel, key, copies, inputs);
             });
             return;
         }
@@ -11328,7 +11363,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return;
                 }
 
-                Map<Integer, NMADataItem> result = computeComboOverlaySync(struct, tunnel, comb, inputs);
+                Map<Integer, NMADataItem> result = computeComboOverlaySync(struct, tunnel, copies, inputs);
 
                 if (result == null || result.isEmpty()) {
                     LOG_NMA.warn("Combo overlay: empty result");
@@ -11423,11 +11458,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      */
     /** The overlay of the structure's active combination, computed now, its inputs taken now as its trigger takes them. */
     private Map<Integer, NMADataItem> computeComboOverlaySync(Structure struct, Tunnel tunnel) {
-        return computeComboOverlaySync(struct, tunnel, null, overlayInputs(struct));
+        NMACombination comb = getActiveCombinationByStruct(struct);
+        return computeComboOverlaySync(struct, tunnel, null,
+                comb == null ? null : overlayInputs(struct, new ArrayList<>(comb.getNmaSet())));
     }
 
-    /** @param comb the combination its key was built from; inputs its inputs taken at its trigger (null: read here) */
-    private Map<Integer, NMADataItem> computeComboOverlaySync(Structure struct, Tunnel tunnel, NMACombination comb,
+    /** @param copies what its key was built from (null: read here); inputs its inputs taken at its trigger (null: read here) */
+    private Map<Integer, NMADataItem> computeComboOverlaySync(Structure struct, Tunnel tunnel, OverlayCopies copies,
             RequestInputs inputs) {
         try {
             // ============ Get or create ModeExploration robustly ============
@@ -11457,14 +11494,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 LOG_NMA.info("Combo overlay: using slider amplitude " + modeExpl.getAmplitude());
             }
 
-            NMACombination activeComb = comb != null ? comb : getActiveCombinationByStruct(struct);
-            if (activeComb == null) {
+            NMACombination activeComb = copies != null ? null : getActiveCombinationByStruct(struct);
+            if (copies == null && activeComb == null) {
                 return null;
             }
 
             Set<NMA> modes;
             try {
-                modes = new LinkedHashSet<>(activeComb.getNmaSet());
+                // the modes its key names
+                modes = new LinkedHashSet<>(copies != null ? copies.modes : activeComb.getNmaSet());
             } catch (ConcurrentModificationException ex) {
                 LOG_NMA.debug("ConcurrentModification in computeComboOverlaySync");
                 return null;
@@ -11475,7 +11513,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }*/
 
             // ============ Amplitude normalization ============
-            float amplitude = (float) modeExpl.getAmplitude();
+            // its key's amplitude (the slider's when that was none)
+            float amplitude = copies != null && copies.amplitude != 0 ? (float) copies.amplitude : (float) modeExpl.getAmplitude();
             float scaledAmplitude = (float) (amplitude / Math.sqrt(N));
 
             // ============ Get tunnel-lining residues ============
@@ -11526,7 +11565,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // the selected column's signs on the overlay's own modes, by mode number (B2c-4, step 2a: by position, a
             // column of a chart drawn for these modes in another order put each sign on another mode)
-            final List<Float> columnPhases = phasesInOrderOf(getActiveCnmvPhaseSelection(struct), modeList);
+            // the signs its key names
+            final List<Float> columnPhases = copies != null ? copies.phases
+                    : phasesInOrderOf(getActiveCnmvPhaseSelection(struct), modeList);
             boolean usingExplicitPhases = columnPhases != null;
 
             if (usingExplicitPhases) {
