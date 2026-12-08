@@ -17308,9 +17308,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The request's fluctuation map at its step: the one taken at the request; else its modes' map found now; else, while
-     * the structure's map is empty (nothing of another chain set to replace), computed for its own modes as before and
-     * then found; else none (an empty map: its F missing, as when the structure held another set's map before).
+     * The request's fluctuation map at its step: the one taken at the request; else its modes' map found now; else
+     * computed for its own modes (made the structure's only while they are its latest, installFluctuations), even when
+     * the structure's map is another chain set's; else none (an empty map: its F missing).
      */
     private Map<NMA, Map<Residue, Double>> requestFluctuations(Structure structure, RequestInputs inputs,
             FluctuationComputation compute) throws IOException {
@@ -17319,7 +17319,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return found;
         }
         found = fluctuationsOf(structure, inputs.modes);
-        if (found == null && getFluctMapRawByMode(structure).isEmpty()) {
+        if (found == null) {
             Map<NMA, Map<Residue, Double>> computed = compute.run();
             found = fluctuationsOf(structure, inputs.modes);
             if (found == null && inputs.modes != null && inputs.modes.getNMAs() != null
@@ -45981,6 +45981,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             clearActiveCnmvPhaseSelection(structure);
             invalidateComboOverlay();
             dropped.add("the overlay");
+            // the fluctuations' sums built from the other set's map (the restore puts this set's map only)
+            fluctMapNormalizedCache.remove(structure);
+            fluctMapDisplayCache.remove(structure);
+            dropped.add("the other set's fluctuation sums");
             boolean framesDropped = dropWhatModesGaveBesideCharts(structure, cnmvShown, dropped);
             Tunnel tunnel = getActiveTunnelByStruct(structure);
             if (tunnel != null && structure.equals(getSelectedStructure())) {

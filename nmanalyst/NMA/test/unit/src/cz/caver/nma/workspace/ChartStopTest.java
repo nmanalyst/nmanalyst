@@ -2537,10 +2537,13 @@ public class ChartStopTest {
 
     /** The window off the shared controllers, the screen's thread idle; its 3D calls' failures counted again. */
     private static void retire(cz.caver.nma.gui.NMATopComponent w) throws Exception {
-        cz.caver.nma.StubWindowManager.NMA_TOP_COMPONENT = null;
-        BatchEndWindowTrajectoryTest.retire(w);
-        flushScreen();
-        windowGuest = false;
+        try {
+            cz.caver.nma.StubWindowManager.NMA_TOP_COMPONENT = null;
+            BatchEndWindowTrajectoryTest.retire(w);
+            flushScreen();
+        } finally {
+            windowGuest = false;
+        }
     }
 
     /**
@@ -3042,6 +3045,7 @@ public class ChartStopTest {
         opened.clear();
         String name = "chart_j1_copy";
         Structure c = NetworkFixture.open(NetworkFixture.t3r(), name, "A");
+        opened.add(c);
         org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
                 .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, c));
         RoundTrip.structures.setActiveStructure(c);
@@ -3192,6 +3196,92 @@ public class ChartStopTest {
         }
         quiet();
         finish("j2 a chain switch during each computation", null);
+    }
+
+    // ---------------------------------------------------------------- z, rc252's reviews (apply 252)
+
+    /** Modes from..to (by number) of the given modes made the structure's active combination. */
+    private static void combine(Prepared p, NMAResult modes, int from, int to) {
+        NetworkFixture.nma.removeActiveCombination(p.structure, true);
+        List<NMA> list = new ArrayList<>();
+        for (int m = from; m <= to; m++) {
+            list.add(NetworkFixture.mode(modes, m));
+        }
+        NetworkFixture.nma.addModeInActiveCombinationOrCreate(p.structure, list);
+    }
+
+    /** A residue map by chain, sequence number and value bits; digested. */
+    private static String residueDigest(Map<com.caversoft.structure.primary.Residue, Double> m) {
+        if (m == null) {
+            return "none";
+        }
+        List<String> rows = new ArrayList<>();
+        for (Map.Entry<com.caversoft.structure.primary.Residue, Double> e : m.entrySet()) {
+            rows.add(e.getKey().getChain().getIdentifier() + e.getKey().getSequenceNumber() + "|"
+                    + Long.toHexString(Double.doubleToLongBits(e.getValue())));
+        }
+        return rows.size() + " residues " + sha16(String.join("\n", sorted(rows)));
+    }
+
+    /**
+     * rc252's reviews (a1, b3): no fluctuations of the [A, B] modes kept nor the structure's when an [A, B] SNMV is
+     * requested; chain A's kept modes taken back before its first step, their fluctuations computed and made the
+     * structure's (its map then not empty, another set's): the step computes the [A, B] modes' fluctuations itself. Its
+     * numbers, F included, equal a clean [A, B] chart's.
+     */
+    @Test
+    public void z1SnmvStepComputesItsFluctuationsBesideAnotherSetsMap() throws Exception {
+        Prepared ref = prepareKeptChains("chart_z1_ref", true);
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        String clean = values(cached(ref.structure, false));
+        Prepared p = prepareKeptChains("chart_z1", false);
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        try {
+            trigger(r, () -> chainAAgain(p, true));
+            check("the structure's map another set's, not empty (" + NetworkFixture.nma.getFluctMapRawByMode(p.structure).size() + " modes)",
+                    !NetworkFixture.nma.getFluctMapRawByMode(p.structure).isEmpty());
+        } finally {
+            held.release();
+        }
+        r.watch();
+        waitForCharts();
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, false, SNMV_AMPLITUDE, null);
+        check("the [A, B] chart's numbers equal the clean [A, B] chart's (" + values(kept) + " against " + clean + ", F in "
+                + withFluctuation(kept) + " of " + kept.size() + " items)", !kept.isEmpty() && clean.equals(values(kept)));
+        quiet();
+        permits("after");
+        finish("z1 SNMV, the step computes its fluctuations beside another set's map", r);
+    }
+
+    /**
+     * rc252's reviews (b2): the [A, B] fluctuations read for modes 7 to 33 (as the fluctuation chart and colouring read
+     * them), then chain A's kept modes and fluctuations taken back by the NMA window, modes 7 to 33 combined: the
+     * fluctuations read are chain A's, equal to those read again with nothing kept from before.
+     */
+    @Test
+    public void z2FluctuationsReadAfterATakeBackAreTheSetsOwn() throws Exception {
+        Prepared p = prepareKeptChains("chart_z2", true);
+        cz.caver.nma.gui.NMATopComponent w = window();
+        try {
+            combine(p, p.result, 7, 33);
+            String before = residueDigest(NetworkFixture.nma.getFluctuationsByStruct(p.structure));
+            computeModesInTheWindow(w, p.structure, 0);
+            check("the kept [A] modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+            combine(p, p.keptA, 7, 33);
+            String read = residueDigest(NetworkFixture.nma.getFluctuationsByStruct(p.structure));
+            ((Map<?, ?>) field(NetworkFixture.nma, "fluctMapNormalizedCache")).remove(p.structure);
+            ((Map<?, ?>) field(NetworkFixture.nma, "fluctMapDisplayCache")).remove(p.structure);
+            String fresh = residueDigest(NetworkFixture.nma.getFluctuationsByStruct(p.structure));
+            check("the fluctuations read after the take-back are chain A's own (" + read + " against " + fresh + ")", fresh.equals(read));
+            check("chain A's differ from the [A, B] ones read before (" + before + ")", !before.equals(fresh));
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("z2 fluctuations read after a take-back are the set's own", null);
     }
 
     /** A value put into a map field of the controller (the flags the take-back sets). */
