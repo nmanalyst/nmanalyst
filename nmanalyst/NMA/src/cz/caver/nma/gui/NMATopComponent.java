@@ -3285,6 +3285,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
             }
 
             // Update controller state
+            NMAResult previous = nmaController.getLatestCompletedNMAResultByStructure(structure).orElse(null);
             nmaController.updateState(cachedResult);
             nmaController.storeLatestNMAResult(structure, cachedResult);
 
@@ -3294,6 +3295,9 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
             // Update active mode/combination references
             nmaController.updateActiveModeReferencesForChain(structure, cachedResult);
+
+            // another chain set taken back: a context change, as a tunnel change is (the panes follow it)
+            nmaController.followChainSetTakenBack(structure, previous, cachedResult);
         }
 
         private void handleCachedFluctuations(Structure structure, NMAResult cachedResult, List<String> currentChains) {

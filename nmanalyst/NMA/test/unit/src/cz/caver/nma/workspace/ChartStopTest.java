@@ -2515,6 +2515,297 @@ public class ChartStopTest {
         finish("x7 the chain boxes disabled while Compute Modes runs", null);
     }
 
+    // ---------------------------------------------------------------- y, the panes after a chain take-back (apply 252)
+
+    /** The NMA window, made on the screen's thread; its 3D calls' failures not counted while it lives (windowGuest). */
+    private static cz.caver.nma.gui.NMATopComponent window() throws Exception {
+        windowGuest = true;
+        java.util.concurrent.atomic.AtomicReference<Object> made = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                made.set(new cz.caver.nma.gui.NMATopComponent());
+            } catch (Throwable t) {
+                made.set(t);
+            }
+        });
+        if (made.get() instanceof Throwable) {
+            windowGuest = false;
+            throw new AssertionError("the NMA window could not be made", (Throwable) made.get());
+        }
+        return (cz.caver.nma.gui.NMATopComponent) made.get();
+    }
+
+    /** The window off the shared controllers, the screen's thread idle; its 3D calls' failures counted again. */
+    private static void retire(cz.caver.nma.gui.NMATopComponent w) throws Exception {
+        cz.caver.nma.StubWindowManager.NMA_TOP_COMPONENT = null;
+        BatchEndWindowTrajectoryTest.retire(w);
+        flushScreen();
+        windowGuest = false;
+    }
+
+    /**
+     * The NMA window's Compute Modes with the given chain boxes ticked, as its button runs it (its ComputationOrchestrator:
+     * kept modes taken back, or modes computed, then their fluctuations): returns once its panel is no longer busy and
+     * the screen's thread and the chart work are idle.
+     */
+    private static void computeModesInTheWindow(cz.caver.nma.gui.NMATopComponent w, Structure s, Integer... ticked) throws Exception {
+        computeModesInTheWindow(w, s, true, ticked);
+    }
+
+    /** computeModesInTheWindow; with charts false, no wait for the chart work (a chart held meanwhile). */
+    private static void computeModesInTheWindow(cz.caver.nma.gui.NMATopComponent w, Structure s, boolean charts, Integer... ticked)
+            throws Exception {
+        clickComputeModes(w, s, ticked);
+        waitForTheWindow(w, charts);
+    }
+
+    /** When the window's Compute Modes was last clicked (its own debounce refuses a click within 500 ms of the last). */
+    private static long lastClick;
+
+    /** The chain boxes ticked and the window's Compute Modes clicked, on the screen's thread; no wait. */
+    private static void clickComputeModes(cz.caver.nma.gui.NMATopComponent w, Structure s, Integer... ticked) throws Exception {
+        long since = System.currentTimeMillis() - lastClick;
+        if (since < 700) {
+            // a user's next click: the window refuses one within 500 ms of the last and its panel stays busy
+            Thread.sleep(700 - since);
+        }
+        lastClick = System.currentTimeMillis();
+        ChainChoiceUnchangedTest.boxes(s, ticked);
+        Method click = cz.caver.nma.gui.NMATopComponent.class.getDeclaredMethod("computeModesActionPerformed", java.awt.event.ActionEvent.class);
+        click.setAccessible(true);
+        java.util.concurrent.atomic.AtomicReference<Exception> failed = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                click.invoke(w, (Object) null);
+            } catch (Exception e) {
+                failed.set(e);
+            }
+        });
+        if (failed.get() != null) {
+            throw failed.get();
+        }
+    }
+
+    /** Until the window's panel is no longer busy, then the screen's thread idle (and, with charts, the chart work). */
+    private static void waitForTheWindow(cz.caver.nma.gui.NMATopComponent w, boolean charts) throws Exception {
+        waitUntil(() -> {
+            try {
+                return !((Boolean) field(w, "panelBusy"));
+            } catch (Exception e) {
+                return false;
+            }
+        }, 300);
+        if ((Boolean) field(w, "panelBusy")) {
+            throw new AssertionError("the NMA window's Compute Modes did not end within 300 s");
+        }
+        flushScreen();
+        if (charts) {
+            waitForCharts();
+            flushScreen();
+        }
+    }
+
+    /**
+     * P (apply 250's P3 as asserts): 1T3R's [A, B] SNMV and CNMV shown, their overlay computed, a column selected, a gate
+     * table, a trajectory shown with its frames, the Suggest's results and an [A, B] correlation matrix drawn; chain A's
+     * kept modes taken back by the NMA window's Compute Modes. No [A] chart is kept: no SNMV or CNMV chart of the
+     * structure shown, no record of one; the overlay cleared and the column unselected; the gate table, the Suggest's
+     * results, the trajectory record, its label and frames dropped (the base frame alone, the tunnel following); the
+     * correlation pane's matrix chains as they were; the [A, B] charts still kept; one line names the take-back.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void y1PanesAfterATakeBack() throws Exception {
+        Prepared p = prepareKeptChains("chart_y1", true);
+        cz.caver.nma.gui.NMATopComponent w = window();
+        try {
+            settle(snmvFor(p, p.result));
+            settle(cnmv(p, p.tunnel));
+            waitForCharts();
+            check("before: the [A, B] overlay computed", overlay(p) != null);
+            NetworkFixture.nma.setGateScanTableByStruct(p.structure, new GateScanTable(new cz.caver.nma.StorableGateScanProvenance(),
+                    new ArrayList<>()));
+            trajectoryOfComputedChains(p);
+            columnSelected(p);
+            conformer(p);
+            columnSelected(p);
+            NetworkFixture.nma.nmaCombinationMapByStruct.put(p.structure, new java.util.HashMap<>());
+            ((Map<Structure, List<String>>) field(NetworkFixture.nma, "shownCorrelationChainsByStruct")).put(p.structure,
+                    new ArrayList<>(Arrays.asList("A", "B")));
+            // the overlay of the selected column, as the 3D view asks for it (no exploration update: that unselects it)
+            Map<Integer, NMADataItem> columnOverlay = null;
+            long until = System.currentTimeMillis() + 60_000;
+            while (columnOverlay == null && System.currentTimeMillis() < until) {
+                Thread.sleep(100);
+                columnOverlay = NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel);
+            }
+            check("before: the selected column's overlay computed", columnOverlay != null);
+            flushScreen();
+            check("before: the [A, B] SNMV and CNMV charts shown", shown(p.structure, false) != null && shown(p.structure, true) != null);
+            check("before: their records", record(p.structure, p.tunnel, false) != null && record(p.structure, p.tunnel, true) != null);
+            check("before: a gate table", NetworkFixture.nma.getGateScanTableByStruct(p.structure) != null);
+            check("before: a trajectory record and label", shownTrajectory(p.structure) != null
+                    && NetworkFixture.nma.getActiveTrajectoryModes(p.structure) != null);
+            check("before: a selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) != null);
+            check("before: the trajectory's frames (" + p.structure.getSnapshotCount() + ")", p.structure.getSnapshotCount() > 1);
+            int said = lines("taken back for " + p.structure.getName(), null);
+            computeModesInTheWindow(w, p.structure, 0);
+            check("the kept [A] modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+            check("no SNMV chart of the structure shown: " + shown(p.structure, false), shown(p.structure, false) == null);
+            check("no CNMV chart of the structure shown: " + shown(p.structure, true), shown(p.structure, true) == null);
+            check("no SNMV or CNMV record", record(p.structure, p.tunnel, false) == null && record(p.structure, p.tunnel, true) == null);
+            check("the overlay cleared (" + ((Map<?, ?>) field(NetworkFixture.nma, "comboOverlayCache")).size() + " kept)",
+                    ((Map<?, ?>) field(NetworkFixture.nma, "comboOverlayCache")).isEmpty());
+            check("no selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) == null);
+            check("no gate table", NetworkFixture.nma.getGateScanTableByStruct(p.structure) == null);
+            check("no Suggest's results", !NetworkFixture.nma.nmaCombinationMapByStruct.containsKey(p.structure)
+                    && NetworkFixture.nma.getSuggestionResult(p.structure) == null);
+            check("no trajectory record or label", shownTrajectory(p.structure) == null
+                    && NetworkFixture.nma.getActiveTrajectoryModes(p.structure) == null);
+            waitUntil(() -> p.tunnel.getTunnelSnapshots().size() == p.structure.getSnapshotCount(), 60);
+            flushScreen();
+            check("the structure shows its base frame alone (" + p.structure.getSnapshotCount() + ", tunnel "
+                    + p.tunnel.getTunnelSnapshots().size() + ")", p.structure.getSnapshotCount() == 1 && p.tunnel.getTunnelSnapshots().size() == 1);
+            check("the correlation pane's matrix chains as they were (" + NetworkFixture.nma.getShownCorrelationChains(p.structure) + ")",
+                    "A+B".equals(ChainChoiceUnchangedTest.label(NetworkFixture.nma.getShownCorrelationChains(p.structure))));
+            check("the [A, B] SNMV and CNMV charts still kept", keptChart(p.structure, p.tunnel, false, "A+B") != null
+                    && keptChart(p.structure, p.tunnel, true, "A+B") != null);
+            int n = lines("taken back for " + p.structure.getName(), null) - said;
+            check("one line names the take-back (" + n + "): " + RoundTrip.linesWith("taken back for " + p.structure.getName()).trim(), n == 1);
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("y1 the panes after a take-back", null);
+    }
+
+    /**
+     * P: [A, B]'s SNMV and CNMV computed, chain A's kept modes taken back by the window and its own charts computed; then
+     * back to [A, B] and back to [A] by the window: each time the panes show that set's kept charts at once, the kept
+     * objects themselves, and nothing is computed (no chart computed and shown, no fluctuations). [A]'s CNMV evicts the
+     * tunnel's other CNMV variants, [A, B]'s included (the CNMV compute's own rule, older, listed): back to [A, B], its
+     * CNMV pane shows no chart of the structure, never [A]'s.
+     */
+    @Test
+    public void y2BackToAChainSetShowsItsKeptChartsAtOnce() throws Exception {
+        Prepared p = prepareKeptChains("chart_y2", true);
+        cz.caver.nma.gui.NMATopComponent w = window();
+        try {
+            settle(snmvFor(p, p.result));
+            settle(cnmv(p, p.tunnel));
+            waitForCharts();
+            computeModesInTheWindow(w, p.structure, 0);
+            check("the kept [A] modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+            sixOf(p, p.keptA);
+            settle(snmvFor(p, p.keptA));
+            settle(cnmvFor(p, p.keptA));
+            waitForCharts();
+            IDataset<?> snmvA = keptChart(p.structure, p.tunnel, false, "A");
+            IDataset<?> cnmvA = keptChart(p.structure, p.tunnel, true, "A");
+            IDataset<?> snmvAB = keptChart(p.structure, p.tunnel, false, "A+B");
+            IDataset<?> cnmvAB = keptChart(p.structure, p.tunnel, true, "A+B");
+            check("[A]'s two charts and [A, B]'s SNMV kept (" + (snmvA != null) + ", " + (cnmvA != null) + ", " + (snmvAB != null)
+                    + ")", snmvA != null && cnmvA != null && snmvAB != null);
+            checks.add("([A, B]'s CNMV kept after [A]'s CNMV: " + (cnmvAB != null) + ")");
+            int fluctuations = fluctuationRuns(p.structure);
+            int snmvShown = lines(SNMV_SHOWN + " with", p.structure.getName());
+            int cnmvShown = lines(CNMV_SHOWN, p.structure.getName());
+            computeModesInTheWindow(w, p.structure, 0, 1);
+            check("[A, B]: its modes the latest", NetworkFixture.latest().get(p.structure) == p.result);
+            check("[A, B]: its SNMV chart shown, the kept one", snmvAB != null && NetworkFixture.nma.getDataset(NMADataType.NMA) == snmvAB);
+            check("[A, B]: its CNMV chart shown if kept, else none of the structure (" + shown(p.structure, true) + ")",
+                    cnmvAB != null ? NetworkFixture.nma.getDataset(NMADataType.COMBINE) == cnmvAB : shown(p.structure, true) == null);
+            computeModesInTheWindow(w, p.structure, 0);
+            check("[A]: its modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+            check("[A]: its SNMV chart shown, the kept one", snmvA != null && NetworkFixture.nma.getDataset(NMADataType.NMA) == snmvA);
+            // a take-back to another chain set clears the combination (the memoization's rule) and the window then combines
+            // modes 7 to 33: no kept CNMV chart is of that combination, so none of the structure is shown
+            NMACombination now = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+            check("[A]: the window's combination, no CNMV chart of the structure (" + (now == null ? "no" : now.getNmaSet().size())
+                    + " modes combined; " + shown(p.structure, true) + ")", shown(p.structure, true) == null);
+            check("no fluctuations computed (" + (fluctuationRuns(p.structure) - fluctuations) + ")", fluctuationRuns(p.structure) == fluctuations);
+            check("no chart computed and shown (SNMV " + (lines(SNMV_SHOWN + " with", p.structure.getName()) - snmvShown) + ", CNMV "
+                    + (lines(CNMV_SHOWN, p.structure.getName()) - cnmvShown) + ")", lines(SNMV_SHOWN + " with", p.structure.getName()) == snmvShown
+                    && lines(CNMV_SHOWN, p.structure.getName()) == cnmvShown);
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("y2 back to a chain set shows its kept charts at once", null);
+    }
+
+    /**
+     * P with a chart running: [A, B]'s SNMV shown; another [A, B] SNMV (amplitude B) held at its first mode while chain A's
+     * kept modes are taken back by the window, then let go. It follows apply 248's rule (kept under [A, B], not shown);
+     * the SNMV pane shows no chart of the structure (none of [A] is kept) instead of the old [A, B] one.
+     */
+    @Test
+    public void y3ASnmvRunningAcrossATakeBack() throws Exception {
+        Prepared p = prepareKeptChains("chart_y3", true);
+        cz.caver.nma.gui.NMATopComponent w = window();
+        Run r = null;
+        try {
+            settle(snmvFor(p, p.result));
+            waitForCharts();
+            check("before: the [A, B] SNMV chart shown", shown(p.structure, false) != null);
+            SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+            r = new Run(p, false);
+            r.promise = snmv(p, p.tunnel, SNMV_AMPLITUDE_B);
+            r.find();
+            assertTrue("the second SNMV reached a mode", held.awaitReached(300));
+            try {
+                trigger(r, () -> computeModesInTheWindow(w, p.structure, false, 0));
+            } finally {
+                held.release();
+            }
+            r.watch();
+            waitForCharts();
+            flushScreen();
+            check("the kept [A] modes the latest", NetworkFixture.latest().get(p.structure) == p.keptA);
+            check("no SNMV chart of the structure shown: " + shown(p.structure, false), shown(p.structure, false) == null);
+            Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> kept = cachedEntry(p.structure, p.tunnel, false,
+                    SNMV_AMPLITUDE_B, null);
+            check("the running chart kept under chains A and B (" + (kept == null ? "no entry"
+                    : ChainChoiceUnchangedTest.label(kept.getKey().getChainIds())) + ")",
+                    kept != null && "A+B".equals(ChainChoiceUnchangedTest.label(kept.getKey().getChainIds())));
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("y3 an SNMV running across a take-back", r);
+    }
+
+    /** The CNMV window's Compute for the given modes (cnmv's calls, another NMA result than the fixture's). */
+    static Promise<?> cnmvFor(Prepared p, NMAResult modes) {
+        NetworkFixture.nma.setCnmvChartAmplitude(CNMV_AMPLITUDE);
+        NetworkFixture.nma.setModeSliderValue(MODE_RANGE);
+        NetworkFixture.nma.testModeExploration(p.structure, true);
+        return NetworkFixture.nma.computeCompositionChart_2(modes, p.tunnel);
+    }
+
+    /** The mode panel's trajectory set of the structure on the chains its modes were computed for (trajectory's way). */
+    private static ModeTrajectory trajectoryOfComputedChains(Prepared p) {
+        List<String> names = NetworkFixture.nma.getTempComputedForChainListByStruct(p.structure);
+        List<Chain> chains = p.structure.getChains().stream().filter(c -> names.contains(c.getIdentifier()))
+                .collect(Collectors.toList());
+        ModeTrajectory t = new ModeTrajectory.Builder(p.structure, null).chains(chains).amplitude(5f).build();
+        NetworkFixture.nma.addActiveModeTrajectorySet(p.structure, t);
+        return t;
+    }
+
+    /** The cached chart of the structure on the tunnel whose key names these chains ("A", "A+B"), or null. */
+    private static IDataset<?> keptChart(Structure s, Tunnel t, boolean combined, String chains) throws Exception {
+        for (Map.Entry<cz.caver.nma.model.TunnelChartResult, ? extends IDataset<?>> e : cache(combined).entrySet()) {
+            if (s.equals(e.getKey().getStructure()) && e.getKey().getTunnel() != null
+                    && e.getKey().getTunnel().getInternalId() == t.getInternalId()
+                    && chains.equals(ChainChoiceUnchangedTest.label(e.getKey().getChainIds()))
+                    && e.getValue() != null && !e.getValue().getDataItems().isEmpty()) {
+                return e.getValue();
+            }
+        }
+        return null;
+    }
+
     /** A value put into a map field of the controller (the flags the take-back sets). */
     @SuppressWarnings("unchecked")
     private static void setField(Object o, String name, Object key, Object value) throws Exception {

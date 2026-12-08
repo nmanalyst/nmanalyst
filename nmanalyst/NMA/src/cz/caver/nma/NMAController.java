@@ -30252,7 +30252,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (TunnelChartResult key : chartCacheManager.getSnmvDatasetsMap().keySet()) {
                 if (key.getStructure() != null && key.getStructure().equals(structure)
                         && key.getTunnel() != null
-                        && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+                        && key.getTunnel().getInternalId() == tunnel.getInternalId()
+                        && sameChainSet(key, singleModeExpl)) {
                     NMADataset dataset = chartCacheManager.getSnmvDatasetsMap().get(key);
                     if (dataset != null && !dataset.getDataItems().isEmpty()
                             && hasRequiredProperties(dataset)) {
@@ -30490,6 +30491,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Verify final state with enhanced checks
         verifyTunnelDatasetPresence(structure, tunnel);
+    }
+
+    /** Whether a cached chart's chains are the exploration's (either not known: yes, as before): no other set's chart shown. */
+    private static boolean sameChainSet(TunnelChartResult key, ModeExploration expl) {
+        if (key.getChainIds() == null || key.getChainIds().isEmpty() || expl == null || expl.getChains() == null
+                || expl.getChains().isEmpty()) {
+            return true;
+        }
+        return new HashSet<>(key.getChainIds()).equals(expl.getChains().stream().map(Chain::getIdentifier).collect(Collectors.toSet()));
     }
 
     /**
@@ -45884,6 +45894,24 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         chartCacheManager.invalidateEntriesForStructure(structure);
         dropped.add("the cached charts");
+        boolean framesDropped = dropWhatModesGaveBesideCharts(structure, cnmvShown, dropped);
+        if (getActiveCnmvPhaseSelection(structure) != null) {
+            dropped.add("the selected CNMV column");
+        }
+        clearActiveCnmvPhaseSelection(structure);
+        invalidateComboOverlay();
+        ReasonLog.info("New normal modes of " + structure.getName() + ": dropped what the old ones gave: "
+                + String.join(", ", dropped)
+                + (framesDropped ? "; it shows its base frame" : "")
+                + ".");
+    }
+
+    /**
+     * What a structure's modes gave beside its charts, dropped and each named in the list: the gate table, the Suggest's
+     * results, the trajectory record, its label and its frames (the structure then shows its base frame alone). True
+     * when the frames were dropped. Run on the screen thread (new modes, or another chain set taken back).
+     */
+    private boolean dropWhatModesGaveBesideCharts(Structure structure, boolean cnmvShown, List<String> dropped) {
         if (gateScanTableByStruct.remove(structure) != null) {
             dropped.add("the gate-scan table");
             // the CNMV's order box names no ranking that is gone: back to its default for the chart it showed
@@ -45911,15 +45939,57 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (framesDropped) {
             dropped.add("the trajectory's frames");
         }
-        if (getActiveCnmvPhaseSelection(structure) != null) {
-            dropped.add("the selected CNMV column");
+        return framesDropped;
+    }
+
+    /**
+     * A kept chain set taken back by Compute Modes (the NMA window's cached restore): a context change, as a tunnel change
+     * is, not new modes (followNewModes is not called; a chart running across it follows its own rule). On the screen
+     * thread, while the set is still the latest: the structure's explorations take its chains (the chart keys name them),
+     * the shown-chart records go, what the other set's modes gave and keeps no chain set is dropped (the selected CNMV
+     * column, the overlay, the gate table, the Suggest's results, the trajectory record, its label and frames), and the
+     * tunnel-change refresh shows the set's own kept charts for the active tunnel, or none. Nothing is computed; the
+     * correlation pane keeps its matrix. One line says what was dropped.
+     */
+    public void followChainSetTakenBack(Structure structure, NMAResult previous, NMAResult takenBack) {
+        if (structure == null || previous == null || takenBack == null || previous == takenBack || takenBack.getNMAs() == null) {
+            return;
         }
-        clearActiveCnmvPhaseSelection(structure);
-        invalidateComboOverlay();
-        ReasonLog.info("New normal modes of " + structure.getName() + ": dropped what the old ones gave: "
-                + String.join(", ", dropped)
-                + (framesDropped ? "; it shows its base frame" : "")
-                + ".");
+        final List<String> ids = takenBack.getNMAs().getComputedForChainList() == null ? Collections.<String>emptyList()
+                : new ArrayList<>(takenBack.getNMAs().getComputedForChainList());
+        SwingUtilities.invokeLater(() -> {
+            if (isStructureRemoved(structure) || getLatestCompletedNMAResultByStructure(structure).orElse(null) != takenBack) {
+                return;
+            }
+            List<Chain> chains = structure.getChains().stream().filter(c -> ids.contains(c.getIdentifier())).collect(Collectors.toList());
+            if (!chains.isEmpty()) {
+                for (Map<Structure, Map<Integer, ModeExploration>> byStruct : Arrays.asList(singleModeExplorationByStructAndTunnel,
+                        combinedModeExplorationByStructAndTunnel)) {
+                    Map<Integer, ModeExploration> byTunnel = byStruct.get(structure);
+                    for (ModeExploration e : byTunnel == null ? Collections.<ModeExploration>emptyList() : byTunnel.values()) {
+                        e.setChains(new ArrayList<>(chains));
+                    }
+                }
+            }
+            boolean cnmvShown = structure.equals(extractStructureFromDataset(getDataset(NMADataType.COMBINE)));
+            displayedSnmvRecordByStructAndTunnel.remove(structure);
+            displayedCnmvRecordByStructAndTunnel.remove(structure);
+            List<String> dropped = new ArrayList<>();
+            if (getActiveCnmvPhaseSelection(structure) != null) {
+                dropped.add("the selected CNMV column");
+            }
+            clearActiveCnmvPhaseSelection(structure);
+            invalidateComboOverlay();
+            dropped.add("the overlay");
+            boolean framesDropped = dropWhatModesGaveBesideCharts(structure, cnmvShown, dropped);
+            Tunnel tunnel = getActiveTunnelByStruct(structure);
+            if (tunnel != null && structure.equals(getSelectedStructure())) {
+                applyDatasetForTunnelContext(structure, tunnel, false);
+            }
+            ReasonLog.info("Chains " + String.join(", ", ids) + " taken back for " + structure.getName()
+                    + ": dropped what the other chain set's modes gave: " + String.join(", ", dropped)
+                    + (framesDropped ? "; it shows its base frame" : "") + "; its own kept charts shown, or none.");
+        });
     }
 
     /**
@@ -46738,12 +46808,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         boolean foundInCache = false;
         NMADataset foundDataset = null;
 
-        // Check in chartCacheManager SNMV cache
+        // Check in chartCacheManager SNMV cache: the structure's own chain set's chart only (another set's is not repaired in)
+        ModeExploration singleModeExpl = getModeExplorationForTunnel(structure, tunnel, false);
         for (Map.Entry<TunnelChartResult, NMADataset> entry : chartCacheManager.getSnmvDatasetsMap().entrySet()) {
             TunnelChartResult key = entry.getKey();
             if (key.getStructure().equals(structure)
                     && key.getTunnel() != null
-                    && key.getTunnel().getInternalId() == tunnel.getInternalId()) {
+                    && key.getTunnel().getInternalId() == tunnel.getInternalId()
+                    && sameChainSet(key, singleModeExpl)) {
 
                 foundInCache = true;
                 foundDataset = entry.getValue();
