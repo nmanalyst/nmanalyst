@@ -175,7 +175,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
 
         // ========== FIX: Get currently displayed chains ==========
-        List<String> displayedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        List<String> displayedChains = matrixChains(structure);
         if (displayedChains == null || displayedChains.isEmpty()) {
             LOG.fine("getStructureResidues: No displayed chains for " + structure.getName());
             return Collections.emptySet();
@@ -1466,7 +1466,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
 
         // Build chain list used by correlation for the target
-        List<String> chainIds = nmaController.getTempComputedForChainListByStruct(target);
+        List<String> chainIds = matrixChains(target);
         if (chainIds == null || chainIds.isEmpty()) {
             return out;
         }
@@ -1537,7 +1537,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         if (!isFiltered) {
             // ========== DEFENSIVE: Check if chain list is available ==========
-            List<String> chainIds = nmaController.getTempComputedForChainListByStruct(structure);
+            List<String> chainIds = matrixChains(structure);
             if (chainIds == null || chainIds.isEmpty()) {
                 LOG.fine("drawSelection: No computed chain list available for " + structure.getName()
                         + " - skipping selection drawing");
@@ -1887,7 +1887,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         double spaceY = 0.0;
         if (!isFiltered) {
             List<Residue> residuesAll = new ArrayList<>();
-            List<String> chainLetters = nmaController.getTempComputedForChainListByStruct(structure);
+            List<String> chainLetters = matrixChains(structure);
             if (chainLetters == null) {
                 chainLetters = Collections.emptyList();
             }
@@ -2031,7 +2031,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
 
         // ========== DEFENSIVE: Check if chain list is available ==========
-        List<String> chainIds = nmaController.getTempComputedForChainListByStruct(structure);
+        List<String> chainIds = matrixChains(structure);
         if (chainIds == null || chainIds.isEmpty()) {
             LOG.fine("drawSelectionWithColors: No computed chain list available for " + structure.getName());
             return;
@@ -2208,7 +2208,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         LinkedHashSet<Residue> filteredResidues = filterResiduesMap.get(structure);
 
         // Get currently computed chains for validation
-        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        List<String> computedChains = matrixChains(structure);
 
         if (computedChains == null || computedChains.isEmpty()) {
             // FIX: Downgrade from SEVERE to WARNING — this is an expected transient
@@ -2304,7 +2304,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         }
 
         // ========== CRITICAL: Get currently computed chains ==========
-        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        List<String> computedChains = matrixChains(structure);
 
         if (computedChains == null || computedChains.isEmpty()) {
             LOG.severe("No computed chains found for " + structure.getName()
@@ -2572,7 +2572,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         LinkedHashSet<Residue> filteredResidues = nmaController.getFilteredResiduesCorrMatrixByStructMap().get(structure);
         List<Residue> residuesList = new ArrayList<>(filteredResidues);
 
-        List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(nmaController.getTempComputedForChainListByStruct(structure))));
+        List<Chain> testChainList = new ArrayList<>(structure.getChains(new HashSet(matrixChains(structure))));
         Residue selRes = resolveUniqueResidue(structure, testChainList, residueSeq);
 
         // If selRes is not in the filtered list, return empty
@@ -2589,7 +2589,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         Set<ResidueSequence> sequences = new HashSet<>();
         if (filteredResidues != null) {
             List<Residue> residuesList = filteredResidues.stream()
-                    .filter(r -> NetworkNodes.isNode(r, nmaController.getTempComputedForChainListByStruct(structure)))
+                    .filter(r -> NetworkNodes.isNode(r, matrixChains(structure)))
                     .collect(Collectors.toList());
 
             // Ordered selection residues list
@@ -2601,7 +2601,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
             // Filter residue onnly for computed chain?
             List<Residue> orderedSelectionFiltered = orderedSelection.stream().filter(r -> r.isBase20AminoAcid() && !r.isSolvent() && !r.isLigand()
-                    && nmaController.getTempComputedForChainListByStruct(structure).contains(r.getChain().getIdentifier())
+                    && matrixChains(structure).contains(r.getChain().getIdentifier())
             )
                     .collect(Collectors.toList());
 
@@ -2637,10 +2637,32 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         return sequences;
     }
 
+    /**
+     * The chains of the structure's matrix: those of the matrix drawn to its end (as its axes name them, T39), else the
+     * modes' computed-for list. A chain set taken back after the matrix was drawn leaves its indices on its own chains.
+     */
+    static List<String> matrixChains(Structure structure) {
+        List<String> shown = nmaController.getShownCorrelationChains(structure);
+        return shown != null && !shown.isEmpty() ? shown : nmaController.getTempComputedForChainListByStruct(structure);
+    }
+
+    /** Each chain's first and last index (its first and last amino acid's id plus one), as the controller's map holds them. */
+    private static Map<Chain, List<Integer>> indexRanges(Collection<Chain> chains) {
+        Map<Chain, List<Integer>> ranges = new HashMap<>();
+        for (Chain ch : chains) {
+            List<Residue> resList = ch.getResidues().stream().filter(res -> res.isAminoAcid() && !res.isSolvent())
+                    .collect(Collectors.toList());
+            if (!resList.isEmpty()) {
+                ranges.put(ch, java.util.Arrays.asList(resList.get(0).getId() + 1, resList.get(resList.size() - 1).getId() + 1));
+            }
+        }
+        return ranges;
+    }
+
     public int resolveResidueSequence(Residue residue) {
         Structure s = residue.getStructure();
         int offset = 0;
-        List<String> tempCompForChain = nmaController.getTempComputedForChainListByStruct(s);
+        List<String> tempCompForChain = matrixChains(s);
         if (tempCompForChain != null && tempCompForChain.size() > 1) {
             for (Chain otherChain : s.getChains()) {
                 if (residue.getChain() != otherChain) {
@@ -2677,7 +2699,9 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             String chIndex = null;
             Residue r = null;
 
-            for (Map.Entry ent : nmaController.getSequenceIdComputedForChainMapByStruct(structure).entrySet()) {
+            List<String> ids = matrixChains(structure);
+            for (Map.Entry ent : indexRanges(ids == null ? Collections.<Chain>emptyList()
+                    : structure.getChains(new HashSet<>(ids))).entrySet()) {
                 List<Integer> listInt = (List<Integer>) ent.getValue();
                 if ((listInt.get(0) <= i) && (i <= listInt.get(1))) {
                     Chain ch = (Chain) ent.getKey();
@@ -2719,40 +2743,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
             return null;
         }
 
-        // ========== DEFENSIVE: Check if sequence ID map is available ==========
-        Structure chainStructure = firstChain.getStructure();
-        Map<Chain, List<Integer>> seqIdMap = nmaController.getSequenceIdComputedForChainMapByStruct(chainStructure);
-
-        if (seqIdMap == null || seqIdMap.isEmpty()) {
-            // Log warning - this indicates a bug in the calling code or cache management
-            LOG.warning("resolveUniqueResidue: Sequence ID map not available for " + chainStructure.getName()
-                    + " - this may indicate a cache synchronization issue. Attempting on-demand rebuild.");
-
-            // ========== ON-DEMAND REBUILD ==========
-            // If the map is missing, try to rebuild it from the current chain configuration
-            List<String> currentChains = nmaController.getTempComputedForChainListByStruct(chainStructure);
-            if (currentChains != null && !currentChains.isEmpty()) {
-                LOG.info("Attempting on-demand rebuild of sequenceIdComputedForChainMap for " + chainStructure.getName());
-                nmaController.setTempComputedForChainListByStruct(chainStructure, currentChains);
-
-                // Retry getting the map
-                seqIdMap = nmaController.getSequenceIdComputedForChainMapByStruct(chainStructure);
-                if (seqIdMap != null && !seqIdMap.isEmpty()) {
-                    LOG.info("On-demand rebuild successful for " + chainStructure.getName());
-                } else {
-                    LOG.warning("On-demand rebuild failed for " + chainStructure.getName());
-                    return null;
-                }
-            } else {
-                LOG.warning("Cannot rebuild - no chain configuration available for " + chainStructure.getName());
-                return null;
-            }
-        }
+        // the index map of the given chains (the matrix's: a chain set taken back after it was drawn leaves its indices on
+        // its own chains), as the controller builds it for its computed-for list
+        Map<Chain, List<Integer>> seqIdMap = indexRanges(compForChainList);
 
         String chIndex = null;
         Residue r = null;
 
-        for (Map.Entry ent : nmaController.getSequenceIdComputedForChainMapByStruct(compForChainList.get(0).getStructure()).entrySet()) {
+        for (Map.Entry ent : seqIdMap.entrySet()) {
             List<Integer> listInt = (List<Integer>) ent.getValue();
             if ((listInt.get(0) <= i) && (i <= listInt.get(1))) {
                 Chain ch = (Chain) ent.getKey();
@@ -2774,7 +2772,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
                 return false;
             }
         });
-        List<String> computedChains = nmaController.getTempComputedForChainListByStruct(structure);
+        List<String> computedChains = compForChainList.stream().map(Chain::getIdentifier).collect(Collectors.toList());
         if (chIndex != null && computedChains != null && computedChains.size() > 1) {
             // several chains computed: the index counts the amino acids of the structure's chains before this one, then
             // the sequence number from the chain's first amino acid (resolveResidueSequence); its inverse (T60, apply 125)

@@ -2396,6 +2396,47 @@ public class ChartStopTest {
         finish("x5 the overlay of a combination of another chain set", null);
     }
 
+    /**
+     * V5 (apply 250's map, its reviewer 24): an [A, B] correlation matrix drawn to its end (its chains recorded as the
+     * drawing's end records them), then chain A's kept modes taken back: the plot gives each chain's first, middle and
+     * last residue the index it gave under [A, B], and resolves that index back to the residue.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void x6MatrixIndicesStayOnItsOwnChains() throws Exception {
+        Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        theUnsafe.setAccessible(true);
+        cz.caver.nma.gui.correlation.CorrelationPlot plot = (cz.caver.nma.gui.correlation.CorrelationPlot)
+                ((sun.misc.Unsafe) theUnsafe.get(null)).allocateInstance(cz.caver.nma.gui.correlation.CorrelationPlot.class);
+        Prepared p = prepareKeptChains("chart_x6", true);
+        List<String> ab = Arrays.asList("A", "B");
+        List<Chain> chains = p.structure.getChains().stream().filter(ch -> ab.contains(ch.getIdentifier())).collect(Collectors.toList());
+        List<com.caversoft.structure.primary.Residue> probe = new ArrayList<>();
+        for (Chain ch : chains) {
+            List<com.caversoft.structure.primary.Residue> aa = ch.getAminoAcidResidues();
+            probe.addAll(Arrays.asList(aa.get(0), aa.get(aa.size() / 2), aa.get(aa.size() - 1)));
+        }
+        Map<com.caversoft.structure.primary.Residue, Integer> before = new java.util.IdentityHashMap<>();
+        for (com.caversoft.structure.primary.Residue r : probe) {
+            before.put(r, plot.resolveResidueSequence(r));
+        }
+        ((Map<Structure, List<String>>) field(NetworkFixture.nma, "shownCorrelationChainsByStruct")).put(p.structure, new ArrayList<>(ab));
+        chainAAgain(p, true);
+        check("chain A the structure's set now", "A".equals(ChainChoiceUnchangedTest.label(NetworkFixture.nma.getTempComputedForChainListByStruct(p.structure))));
+        StringBuilder seen = new StringBuilder();
+        int wrong = 0;
+        for (com.caversoft.structure.primary.Residue r : probe) {
+            int i = plot.resolveResidueSequence(r);
+            com.caversoft.structure.primary.Residue back = cz.caver.nma.gui.correlation.CorrelationPlot.resolveUniqueResidue(p.structure, chains, i);
+            seen.append(r.getChain().getIdentifier()).append(':').append(r.getSequenceNumber()).append(' ').append(before.get(r))
+                    .append('/').append(i).append(back == r ? "" : " not back").append("; ");
+            wrong += i == before.get(r) && back == r ? 0 : 1;
+        }
+        check("each residue's [A, B] index kept and resolved back (" + wrong + " of " + probe.size() + " not: " + seen + ")", wrong == 0);
+        quiet();
+        finish("x6 the matrix's indices stay on its own chains", null);
+    }
+
     /** A value put into a map field of the controller (the flags the take-back sets). */
     @SuppressWarnings("unchecked")
     private static void setField(Object o, String name, Object key, Object value) throws Exception {
