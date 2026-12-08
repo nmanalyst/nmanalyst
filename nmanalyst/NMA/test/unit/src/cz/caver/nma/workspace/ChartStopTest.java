@@ -2468,7 +2468,8 @@ public class ChartStopTest {
             opened.add(s);
             org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
                     .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, s));
-            RoundTrip.structures.setActiveStructure(s);
+            // on the screen's thread, as a user selects it: the live window's lists follow it there
+            SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(s));
             javax.swing.JList<?> boxes = (javax.swing.JList<?>) field(window, "chainList");
             Method click = cz.caver.nma.gui.NMATopComponent.class.getDeclaredMethod("computeModesActionPerformed", java.awt.event.ActionEvent.class);
             click.setAccessible(true);
@@ -2952,7 +2953,8 @@ public class ChartStopTest {
             p.result = NetworkFixture.latest().get(p.structure);
             NetworkFixture.nma.getInitialPositionMapByStruct(p.structure, 0);
             p.tunnel = siteTunnel(p.structure);
-            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            // selections on the screen's thread while the window lives, as a user makes them
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setActiveTunnel(p.tunnel, true));
             sixOf(p, p.result);
             settle(snmvFor(p, p.result));
             settle(cnmvFor(p, p.result));
@@ -2997,7 +2999,7 @@ public class ChartStopTest {
             sixOf(p, p.keptA);
             // 5: another tunnel: no chart there; its SNMV; the site tunnel again: [A]'s kept charts
             Tunnel second = secondSiteTunnel(p.structure);
-            NetworkFixture.nma.setActiveTunnel(second, true);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setActiveTunnel(second, true));
             waitForCharts();
             step("5 another tunnel", p, "none", "none", a.fluctuations);
             NetworkFixture.nma.setAmplitude2SliderValue(SNMV_AMPLITUDE);
@@ -3006,18 +3008,18 @@ public class ChartStopTest {
             settle(NetworkFixture.nma.computeLocalSpheresChart(p.keptA, second, false, false, false, false, false));
             waitForCharts();
             step("5 its SNMV", p, a.snmvSecond, "none", a.fluctuations);
-            NetworkFixture.nma.setActiveTunnel(p.tunnel, true);
+            SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setActiveTunnel(p.tunnel, true));
             waitForCharts();
             step("5 the site tunnel again", p, a.snmv, a.cnmv, a.fluctuations);
             // 6: another structure and back
-            RoundTrip.structures.setActiveStructure(ab.p.structure);
+            SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(ab.p.structure));
             waitForCharts();
             flushScreen();
             String away = "JOURNEY|6 another structure|SNMV " + pane(ab.p.structure, false) + "|CNMV " + pane(ab.p.structure, true)
                     + "|the journey's own shown: SNMV " + pane(p.structure, false) + ", CNMV " + pane(p.structure, true);
             System.out.println(away);
             out.println(away);
-            RoundTrip.structures.setActiveStructure(p.structure);
+            SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(p.structure));
             waitForCharts();
             step("6 back", p, a.snmv, a.cnmv, a.fluctuations);
             // 7: a save and a reopen (a copy in the test home)
@@ -3048,7 +3050,7 @@ public class ChartStopTest {
         opened.add(c);
         org.openide.util.Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
                 .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, c));
-        RoundTrip.structures.setActiveStructure(c);
+        SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(c));
         computeModesInTheWindow(w, c, 0, 1);
         computeModesInTheWindow(w, c, 0);
         computeModesInTheWindow(w, c, 0, 1);
@@ -3113,7 +3115,7 @@ public class ChartStopTest {
         q.result = back;
         NetworkFixture.nma.getInitialPositionMapByStruct(r, 0);
         q.tunnel = siteTunnel(r);
-        NetworkFixture.nma.setActiveTunnel(q.tunnel, true);
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setActiveTunnel(q.tunnel, true));
         sixOf(q, back);
         settle(snmvFor(q, back));
         settle(cnmvFor(q, back));
