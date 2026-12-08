@@ -2026,8 +2026,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         int initialSnapId = initialSnapshotId();
         List<String> chainIds = this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
 
-        // Mass data once for the whole structure; null-safe downstream.
-        Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure);
+        // Mass data once for the whole structure, of this sweep's chains; null-safe downstream.
+        Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure, chainIds);
 
         // Every atom enters the frame: a node's CA (NetworkNodes) runs the Kabsch window and places every atom of its
         // residue; every atom of a residue that is no node is copied at its initial place.
@@ -2277,13 +2277,13 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         // residue below rather than once with the fixed 1 + 2*span.
         final int neighborSpan = kabschNeighborSpan;
 
-        // Get mass data for weighted alignment
-        Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure);
+        // Get mass data for weighted alignment, of the rebuild's own chains (the request's)
+        List<String> chainIds = rebuildChains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
+        Map<Residue, Double> massDataMap = nmaController.getMassesDataByStruct(this.structure, chainIds);
         final double defaultMass = 110.0;  // Average amino acid mass as fallback
 
         // Track processed residues to avoid duplicates
         Residue resPrev = selCalphaTunnelList.get(selCalphaTunnelList.size() - 1).getResidue();
-        List<String> chainIds = rebuildChains.stream().map(Chain::getIdentifier).collect(Collectors.toList());
 
         for (Atom atom : selCalphaTunnelList) {
             if (atom == null) {
@@ -2762,7 +2762,8 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         Map<Residue, Double> massDataMap = null;
         double[] masses = null;
         if (useKabschForTrajectory) {
-            massDataMap = nmaController.getMassesDataByStruct(this.structure);
+            massDataMap = nmaController.getMassesDataByStruct(this.structure, this.chains == null ? null
+                    : this.chains.stream().map(Chain::getIdentifier).collect(Collectors.toList()));
             masses = new double[totalNumberAtomsInSpan];
         }
         final double defaultMass = 110.0;  // Average amino acid mass
