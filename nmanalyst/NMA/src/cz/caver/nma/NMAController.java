@@ -12629,7 +12629,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             try {
                 requestFluct = requestFluctuations(struct, inputs, () -> {
                     LOG_NMA.info("Computing fluctuations for structure: " + struct.getName());
-                    computeFluctuationsSequentially(struct, inputs.modes, null, true);
+                    return computeFluctuationsSequentially(struct, inputs.modes, null, true);
                 });
             } catch (CancellationException stopped) {
                 // inside the step, the masses missing: the step ends (its reason line is logged)
@@ -17279,8 +17279,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         found = fluctuationsOf(structure, inputs.modes);
         if (found == null && getFluctMapRawByMode(structure).isEmpty()) {
-            compute.run();
+            Map<NMA, Map<Residue, Double>> computed = compute.run();
             found = fluctuationsOf(structure, inputs.modes);
+            if (found == null && inputs.modes != null && inputs.modes.getNMAs() != null
+                    && holdsAnyMode(computed, inputs.modes.getNMAs().getNMAList())) {
+                // its own map, not made the structure's (its modes no longer the latest): the request's all the same
+                found = computed;
+            }
         }
         if (found == null) {
             return Collections.emptyMap();
@@ -17289,10 +17294,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return found;
     }
 
-    /** A fluctuation computation for a request's own modes, run by requestFluctuations. */
+    /** A fluctuation computation for a request's own modes, run by requestFluctuations: the map it filled. */
     private interface FluctuationComputation {
 
-        void run() throws IOException;
+        Map<NMA, Map<Residue, Double>> run() throws IOException;
     }
 
     /**
@@ -20320,15 +20325,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final CancellationToken token = handle.getToken();
         final RunningWork work = new RunningWork(handle);
         fluctuationWorkByStruct.put(structure, work);
-        // the chain list at its start, and the map it fills: kept under that list at its end (a chain set taken back
-        // meanwhile changes the list and the structure's map, not this computation's)
-        final List<String> startChains = getTempComputedForChainListByStruct(structure) == null ? null
-                : new ArrayList<>(getTempComputedForChainListByStruct(structure));
+        // the modes' own chain list (the structure's computed-for list when they hold none), read once at its start, and
+        // the map it fills: kept under that list at its end (a chain set taken back meanwhile changes the structure's
+        // list and map, not this computation's)
+        List<String> ownChains = nmaRes.getNMAs() == null ? null : nmaRes.getNMAs().getComputedForChainList();
+        if (ownChains == null) {
+            ownChains = getTempComputedForChainListByStruct(structure);
+        }
+        final List<String> startChains = ownChains == null ? null : new ArrayList<>(ownChains);
         final AtomicReference<Map<NMA, Map<Residue, Double>>> filled = new AtomicReference<>();
+        // whether its map was made the structure's (its modes still the latest at its end)
+        final AtomicBoolean installed = new AtomicBoolean();
 
         Promise<Void> task = computeAsyncTask("Computing fluctuations for " + structure.getName(), () -> {
             try {
                 filled.set(computeFluctuationsSequentially(structure, nmaRes, token, false));
+                installed.set(fluctMapRawByMode.get(structure) == filled.get());
                 // Ensure all fluctuation data structures are fully populated here
             } catch (Exception e) {
                 if (token.isCancelled()) {
@@ -20371,10 +20383,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     if (token.isCancelled()) {
                         return;
                     }
-                    // Now that computation is fully complete, set the flag and fire the event                   
-                    setIsFluctuationEnabledStructMap(structure, true);
-
-                    setFluctuationsComputationComplete(structure, true);
+                    // Now that computation is fully complete, set the flag and fire the event
+                    // the structure's flags only when its map was made the structure's
+                    if (installed.get()) {
+                        setIsFluctuationEnabledStructMap(structure, true);
+                        setFluctuationsComputationComplete(structure, true);
+                    }
                     setComputationState(structure, ComputationState.COMPLETED);
 
                     // ============ NEW: Store in cache with proper key ============
@@ -38517,11 +38531,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         }
 
-        // the structure's map only while these modes are still its latest
-        installFluctuations(structure, nmaRes, filled);
-
-        // Mark fluctuations as complete
-        fluctuationsComputationComplete.put(structure, true);
+        // the structure's map only while these modes are still its latest; marked complete only then
+        if (installFluctuations(structure, nmaRes, filled)) {
+            fluctuationsComputationComplete.put(structure, true);
+        }
 
         LOG_NMA.info("Cached raw fluctuation data for "
                 + filled.size() + " modes");

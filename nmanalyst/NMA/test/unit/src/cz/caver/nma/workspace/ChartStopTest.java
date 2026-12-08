@@ -2120,6 +2120,8 @@ public class ChartStopTest {
         String refAB = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(ref.structure, Arrays.asList("A", "B")));
         Prepared p = prepareKeptChains("chart_w5", true);
         SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.clearRawFluctuationData(p.structure));
+        // the [A, B] entry prepareKeptChains kept: the run's own must replace it
+        Object keptBefore = NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B"));
         SafePoints.Hold held = heldAt("fluctuations.compute", p.structure.getName());
         Promise<Void> run = NetworkFixture.nma.computeFluctuations(p.result);
         try {
@@ -2138,6 +2140,9 @@ public class ChartStopTest {
         String nowAB = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B")));
         check("chain A's kept fluctuations equal a clean run's (" + nowA + " against " + refA + ")", refA.equals(nowA));
         check("chains A and B's kept fluctuations equal a clean run's (" + nowAB + " against " + refAB + ")", refAB.equals(nowAB));
+        Object keptAfter = NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B"));
+        check("chains A and B's kept fluctuations put by the run (" + (keptBefore != null) + ", "
+                + (keptAfter != null && keptAfter != keptBefore) + ")", keptBefore != null && keptAfter != null && keptAfter != keptBefore);
         Set<NMA> own = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         own.addAll(p.keptA.getNMAs().getNMAList());
         int others = 0;
@@ -2219,6 +2224,109 @@ public class ChartStopTest {
         check("T1's CNMV chart shown again", NetworkFixture.nma.getDataset(NMADataType.COMBINE) == t1);
         quiet();
         finish("w7 the tunnel again with a CNMV chart only", null);
+    }
+
+    // ---------------------------------------------------------------- x, apply 251's review and V5 (apply 252)
+
+    /** The log lines of fluctuation computations of the structure so far. */
+    private static int fluctuationRuns(Structure s) {
+        return ChainChoiceUnchangedTest.lines("Starting fluctuation computation for structure: " + s.getName());
+    }
+
+    /**
+     * Apply 251's review, its tier 1: no fluctuations of the structure when an [A, B] SNMV is requested, and chain A's kept
+     * modes taken back, with none, before its first step: its step computes the [A, B] modes' fluctuations once and uses
+     * them though they are not made the structure's. Its numbers, F included, equal a clean [A, B] chart's.
+     */
+    @Test
+    public void x1SnmvStepComputesTheFluctuationsOfModesNoLongerTheLatest() throws Exception {
+        Prepared ref = prepareKeptChains("chart_x1_ref", true);
+        settle(snmv(ref, ref.tunnel, SNMV_AMPLITUDE));
+        waitForCharts();
+        String clean = values(cached(ref.structure, false));
+        Prepared p = prepareKeptChains("chart_x1", false);
+        check("no fluctuations of the structure at the request", NetworkFixture.nma.getFluctMapRawByMode(p.structure).isEmpty());
+        int before = fluctuationRuns(p.structure);
+        SafePoints.Hold held = heldAt("snmv.mode", p.structure.getName());
+        Run r = startSnmv(p);
+        assertTrue("the SNMV reached a mode", held.awaitReached(300));
+        trigger(r, () -> chainAAgain(p, false));
+        held.release();
+        r.watch();
+        waitForCharts();
+        int runs = fluctuationRuns(p.structure) - before;
+        check("the [A, B] fluctuations computed once by the chart (" + runs + ")", runs == 1);
+        check("the structure's fluctuations not the [A, B] ones (" + NetworkFixture.nma.getFluctMapRawByMode(p.structure).size()
+                + " modes)", NetworkFixture.nma.getFluctMapRawByMode(p.structure).isEmpty());
+        List<NMADataItem> kept = keptItems(p.structure, p.tunnel, false, SNMV_AMPLITUDE, null);
+        check("the [A, B] chart's numbers equal the clean [A, B] chart's (" + values(kept) + " against " + clean + ", F in "
+                + withFluctuation(kept) + " of " + kept.size() + " items)", !kept.isEmpty() && clean.equals(values(kept)));
+        quiet();
+        permits("after");
+        finish("x1 SNMV, the step computes the fluctuations of modes no longer the latest", r);
+    }
+
+    /**
+     * Apply 251's review, its finding 2: a fluctuation computation of the [A, B] modes ending after chain A's kept modes and
+     * fluctuations were taken back marks nothing of the structure: its "complete" and "enabled" flags as the take-back
+     * left them (cleared here before the end).
+     */
+    @Test
+    public void x2FluctuationsNotMadeTheStructuresSetNoFlag() throws Exception {
+        Prepared p = prepareKeptChains("chart_x2", true);
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.clearRawFluctuationData(p.structure));
+        SafePoints.Hold held = heldAt("fluctuations.compute", p.structure.getName());
+        Promise<Void> run = NetworkFixture.nma.computeFluctuations(p.result);
+        try {
+            assertTrue("the fluctuations reached their start", held.awaitReached(300));
+            chainAAgain(p, true);
+            NetworkFixture.nma.getIsFluctuationEnabledStructMap().put(p.structure, false);
+            setField(NetworkFixture.nma, "fluctuationsComputationComplete", p.structure, false);
+        } finally {
+            held.release();
+        }
+        try {
+            run.get(300, TimeUnit.SECONDS);
+        } catch (Exception ended) {
+            checks.add("(the computation ended with " + ended + ")");
+        }
+        waitForCharts();
+        Boolean complete = NetworkFixture.nma.getFluctuationsComputationCompleteByStruct(p.structure);
+        Boolean enabled = NetworkFixture.nma.getIsFluctuationEnabledStructMap().get(p.structure);
+        check("the structure's flags as the take-back left them (complete " + complete + ", enabled " + enabled + ")",
+                Boolean.FALSE.equals(complete) && Boolean.FALSE.equals(enabled));
+        quiet();
+        finish("x2 fluctuations not made the structure's set no flag", null);
+    }
+
+    /**
+     * Apply 251's review, its finding 3: a fluctuation computation of the [A, B] modes started after chain A's kept modes
+     * were taken back is kept under the modes' own chains A and B, never under the structure's [A]: chain A's kept map as
+     * it was, the [A, B] one the run's.
+     */
+    @Test
+    public void x3FluctuationsKeptUnderTheModesOwnChains() throws Exception {
+        Prepared p = prepareKeptChains("chart_x3", true);
+        chainAAgain(p, true);
+        String keptA = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Collections.singletonList("A")));
+        String keptAB = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B")));
+        Object keptBefore = NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B"));
+        NetworkFixture.nma.computeFluctuations(p.result).get(300, TimeUnit.SECONDS);
+        waitForCharts();
+        String nowA = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Collections.singletonList("A")));
+        String nowAB = fluctuationDigest(NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B")));
+        Object keptAfter = NetworkFixture.nma.getCachedFluctuations(p.structure, Arrays.asList("A", "B"));
+        check("chain A's kept fluctuations as they were (" + nowA + " against " + keptA + ")", keptA.equals(nowA));
+        check("chains A and B's kept fluctuations the run's, equal to the first (" + nowAB + " against " + keptAB + ", new "
+                + (keptAfter != keptBefore) + ")", keptAB.equals(nowAB) && keptAfter != null && keptAfter != keptBefore);
+        quiet();
+        finish("x3 fluctuations kept under the modes' own chains", null);
+    }
+
+    /** A value put into a map field of the controller (the flags the take-back sets). */
+    @SuppressWarnings("unchecked")
+    private static void setField(Object o, String name, Object key, Object value) throws Exception {
+        ((Map<Object, Object>) field(o, name)).put(key, value);
     }
 
     /**
