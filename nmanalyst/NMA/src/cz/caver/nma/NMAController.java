@@ -30534,7 +30534,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (key.getChainIds() == null || key.getChainIds().isEmpty() || chains == null || chains.isEmpty()) {
             return true;
         }
-        return new HashSet<>(key.getChainIds()).equals(new HashSet<>(chains));
+        // compared by the chains holding nodes: a ticked chain with none (a ligand's, DNA) is named by the modes' list and
+        // not always by the chart's key (the computed-for chains before the fluctuation step)
+        return nodeChains(key.getStructure(), key.getChainIds()).equals(nodeChains(key.getStructure(), chains));
+    }
+
+    /** The chains among the given that hold a node (NetworkNodes) of the structure. */
+    private static Set<String> nodeChains(Structure structure, List<String> ids) {
+        Set<String> out = new TreeSet<>();
+        for (String id : ids) {
+            if (structure == null || !NetworkNodes.nodeResidues(structure, Collections.singletonList(id)).isEmpty()) {
+                out.add(id);
+            }
+        }
+        return out;
     }
 
     /** Whether a cached chart's chains are the exploration's (either not known: yes, as before): no other set's chart shown. */

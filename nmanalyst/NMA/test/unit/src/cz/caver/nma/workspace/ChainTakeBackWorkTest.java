@@ -299,6 +299,90 @@ public class ChainTakeBackWorkTest {
         }
     }
 
+    /**
+     * B with a ticked chain that has no node (the review's finding 1): 1T3R with inhibitor 017 in a chain of its own (X),
+     * chains A and X ticked, Compute Modes: the modes are on chain A's nodes; the SNMV and CNMV charted; the workspace
+     * saved: the file holds both charts (a chart of the latest modes is never left out).
+     */
+    @Test
+    public void b3SaveWithATickedChainOfNoNodeHoldsItsCharts() throws Exception {
+        java.io.File pdb = ligandChainCopy();
+        NMATopComponent w = window();
+        try {
+            Structure s = NetworkFixture.open(pdb, "takeback_b3", "A");
+            Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                    .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, s));
+            SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(s));
+            int x = -1;
+            for (int i = 0; i < s.getChains().size(); i++) {
+                x = "X".equals(s.getChains().get(i).getIdentifier()) ? i : x;
+            }
+            assertTrue("the copy has a chain X", x >= 0);
+            computeModesInTheWindow(w, s, 0, x);
+            NMAResult modes = NetworkFixture.latest().get(s);
+            assertNotNull("modes computed", modes);
+            Tunnel t = savedTunnel(s);
+            charted(s, t, modes);
+            print("takeback_b3 before the save", s, "boxes ticked A, X; modes " + label(modes.getNMAs().getComputedForChainList())
+                    + "; computed-for " + label(nma.getTempComputedForChainListByStruct(s)) + "; cached " + cachedSets(s));
+            java.io.File cws = new java.io.File(RoundTrip.folder("takeback_b3"), "takeback_b3.cws");
+            assertTrue("the workspace was saved", saveWithMembers(cws));
+            String written = writtenCharts(s, cws);
+            print("takeback_b3 saved", s, written);
+            assertTrue("the save holds the SNMV and the CNMV of the latest modes (" + written + ")",
+                    written.startsWith("SNMV of ") && written.contains("|CNMV of ") && !written.contains("unknown"));
+        } finally {
+            retire(w);
+        }
+    }
+
+    /**
+     * b3 with the modes' fluctuation half not run (as when it is stopped): the computed-for chains stay chain A's nodes
+     * while the modes name A and X; the SNMV and CNMV charted; saved: the file holds both charts.
+     */
+    @Test
+    public void b4SaveWithATickedChainOfNoNodeAndNoFluctuationsHoldsItsCharts() throws Exception {
+        java.io.File pdb = ligandChainCopy();
+        Structure s = NetworkFixture.open(pdb, "takeback_b4", "A");
+        Lookup.getDefault().lookup(cz.caver.controller.selection.SelectionController.class)
+                .structureAdded(new com.caversoft.structure.controller.StructureEvent(RoundTrip.structures, s));
+        SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(s));
+        int x = -1;
+        for (int i = 0; i < s.getChains().size(); i++) {
+            x = "X".equals(s.getChains().get(i).getIdentifier()) ? i : x;
+        }
+        assertTrue("the copy has a chain X", x >= 0);
+        ChainChoiceUnchangedTest.boxes(s, 0, x);
+        assertTrue("Compute Modes computed", ChainChoiceUnchangedTest.computeModes(s));
+        NMAResult modes = NetworkFixture.latest().get(s);
+        nma.getInitialPositionMapByStruct(s, 0);
+        Tunnel t = savedTunnel(s);
+        charted(s, t, modes);
+        print("takeback_b4 before the save", s, "boxes ticked A, X; modes " + label(modes.getNMAs().getComputedForChainList())
+                + "; computed-for " + label(nma.getTempComputedForChainListByStruct(s)) + "; cached " + cachedSets(s));
+        java.io.File cws = new java.io.File(RoundTrip.folder("takeback_b4"), "takeback_b4.cws");
+        assertTrue("the workspace was saved", saveWithMembers(cws));
+        String written = writtenCharts(s, cws);
+        print("takeback_b4 saved", s, written);
+        assertTrue("the save holds the SNMV and the CNMV of the latest modes (" + written + ")",
+                written.startsWith("SNMV of ") && written.contains("|CNMV of ") && !written.contains("unknown"));
+    }
+
+    /** A copy of 1T3R in the test home with inhibitor 017's lines in a chain of their own, X (no node there). */
+    private static java.io.File ligandChainCopy() throws Exception {
+        List<String> out = new ArrayList<>();
+        try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(NetworkFixture.t3r()), "US-ASCII"))) {
+            for (String l; (l = in.readLine()) != null;) {
+                boolean ligand = l.startsWith("HETATM") && l.length() > 21 && "017".equals(l.substring(17, 20));
+                out.add(ligand ? l.substring(0, 21) + "X" + l.substring(22) : l);
+            }
+        }
+        java.io.File f = new java.io.File(RoundTrip.folder("takeback_b3_pdb"), "1t3r_x.pdb");
+        java.nio.file.Files.write(f.toPath(), out, java.nio.charset.StandardCharsets.US_ASCII);
+        return f;
+    }
+
     private static List<Object> members;
     private static boolean tunnelSetMade;
 
