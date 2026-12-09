@@ -137,8 +137,8 @@ STEP 4 - Launch
     folder named NMAnalyst-<version>-mac containing this file, the licence
     files and the application bundle, nmanalyst.app. Use nmanalyst.app in
     every command below.
-  * Windows:  run  bin\nmanalyst64.exe   (64-bit - the normal choice)
-              or   bin\nmanalyst.exe     (only on a 32-bit JVM)
+  * Windows:  run  bin\nmanalyst64.exe   (NMAnalyst needs a 64-bit Java 8;
+                                         a 32-bit Java is not supported)
               The .exe is unsigned, so SmartScreen may warn:
               click "More info" -> "Run anyway".
   * Linux:    the ZIP also carries a Linux launcher,  bin/nmanalyst , that

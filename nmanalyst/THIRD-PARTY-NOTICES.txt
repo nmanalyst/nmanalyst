@@ -262,8 +262,8 @@ GCC runtime libraries (libgcc, libstdc++), linked statically into the Windows MU
   Licence: GPL-3.0-or-later WITH GCC-exception-3.1 (licenses/GPL-3.0.txt, licenses/GCC-exception-3.1.txt)
   Copyright: not stated in the part
 
-GlueGen run-time (with its natives) 2.4.0-rc-20210111
-  Files: modules/ext/gluegen-rt-natives-linux-amd64.jar; modules/ext/gluegen-rt-natives-linux-i586.jar; modules/ext/gluegen-rt-natives-macosx-universal.jar; modules/ext/gluegen-rt-natives-windows-amd64.jar; modules/ext/gluegen-rt-natives-windows-i586.jar; modules/ext/gluegen-rt.jar
+GlueGen run-time (with its natives) 2.4.0
+  Files: modules/ext/gluegen-rt-natives-linux-amd64.jar; modules/ext/gluegen-rt-natives-macosx-universal.jar; modules/ext/gluegen-rt-natives-windows-amd64.jar; modules/ext/gluegen-rt.jar
   Licence: BSD-2-Clause (with the other licences JogAmp's LICENSE.txt lists) (licenses/JogAmp-GlueGen-LICENSE.txt)
   Copyright: Copyright 2010 - 2019 JogAmp Community (L.1 of its LICENSE.txt)
 
@@ -425,10 +425,10 @@ JNA and JNA Platform (in the NetBeans Platform; with its native dispatch librari
   Licence: Apache-2.0 (licenses/Apache-2.0.txt)
   Copyright: not stated in the part
 
-JOGL (Java Binding for the OpenGL API, with its natives for Linux, macOS and Windows) 2.4.0-rc-20210111
-  Files: modules/ext/jogl-all-natives-linux-amd64.jar; modules/ext/jogl-all-natives-linux-i586.jar; modules/ext/jogl-all-natives-macosx-universal.jar; modules/ext/jogl-all-natives-windows-amd64.jar; modules/ext/jogl-all-natives-windows-i586.jar; modules/ext/jogl-all.jar
+JOGL (Java Binding for the OpenGL API, with its natives for Linux, macOS and Windows) 2.4.0
+  Files: modules/ext/jogl-all-natives-linux-amd64.jar; modules/ext/jogl-all-natives-macosx-universal.jar; modules/ext/jogl-all-natives-windows-amd64.jar; modules/ext/jogl-all.jar
   Licence: BSD-2-Clause AND BSD-3-Clause-No-Nuclear-Warranty AND SGI-B-2.0 (with the other licences JogAmp's LICENSE.txt lists) (licenses/JogAmp-JOGL-LICENSE.txt)
-  Copyright: Copyright 2009-2024 JogAmp Community (L.1 of its LICENSE.txt); Copyright (c) 2003-2009 Sun Microsystems, Inc. and others as listed
+  Copyright: Copyright 2010 JogAmp Community (L.1 of its LICENSE.txt); Copyright (c) 2003-2009 Sun Microsystems, Inc. and others as listed
 
 JOGL TextRenderer and TextureRenderer, copied into the renderer (inside cz-caver-renderer.jar) from JOGL 2
   Files: modules/cz-caver-renderer.jar (com/jogamp/opengl/util/awt/gl2es2)
