@@ -758,6 +758,202 @@ public class ChainTakeBackWorkTest {
     }
 
     /**
+     * F4 (apply 256's review): a Suggest Modes (Enhance selected mode, on mode 7) running on [A, B]'s modes while the
+     * window takes [A] back keeps no ranking for [A]: afterwards the tunnel's ranking for mode 7 is nothing, or, bit for
+     * bit, that of a session that computed [A] alone. The Suggest is held before its loop over the modes (suggest.modes)
+     * until the take-back has ended.
+     */
+    @Test
+    public void f4SuggestRunningAcrossATakeBackKeepsNoRankingForTheOtherSet() throws Exception {
+        NMATopComponent w = window();
+        String kept;
+        String alone;
+        try {
+            Structure s = open1t3r("takeback_f4");
+            Tunnel t = takenBack(w, s, "f4");
+            NMAResult ab = NetworkFixture.latest().get(s);
+            NMA seven = NetworkFixture.mode(ab, 7);
+            nma.setActiveModeByStruct(s, seven, false);
+            nma.testModeExploration(s, false);
+            cz.caver.nma.computation.SafePoints.Hold held = cz.caver.nma.computation.SafePoints.hold("suggest.modes", s.getName());
+            java.util.concurrent.Future<Void> run = null;
+            boolean ended;
+            String before = suggestLines(s);
+            try {
+                run = nma.suggestEnhanceChartTunnelSecure(ab, null, t);
+                assertTrue("Suggest Modes on [A, B] reached its loop over the modes", held.awaitReached(120));
+                ended = clickComputeModes(w, s, 60, 0);
+                if (ended) {
+                    // the user picks mode 7 again, now [A]'s, while the Suggest still runs
+                    NMAResult takenA = NetworkFixture.latest().get(s);
+                    nma.setActiveModeByStruct(s, NetworkFixture.mode(takenA, 7), false);
+                }
+            } finally {
+                held.release();
+            }
+            if (!ended) {
+                ended = clickComputeModesEnded(w, 300);
+            }
+            assertTrue("the take-back of [A] ended", ended);
+            try {
+                run.get(300, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException over) {
+                // a run that is discarded may end so
+            }
+            ChartStopTest.waitForCharts();
+            NMAResult a = NetworkFixture.latest().get(s);
+            assertTrue("[A]'s kept modes are the latest after the take-back", a != null && a != ab
+                    && label(a.getNMAs().getComputedForChainList()).equals("A"));
+            NMA active = nma.getActiveModeByStruct(s);
+            kept = overlaps(nma.getEnhancementResult(s, t.getInternalId(), seven.getNumber()));
+            print("f4 kept after the take-back (active mode " + (active == null ? "none" : active.getNumber() + " of "
+                    + (active == NetworkFixture.mode(a, 7) ? "[A]" : "another set")) + "; Suggest lines before "
+                    + before + ", after " + suggestLines(s) + ")", s, kept);
+            NetworkFixture.close(s);
+            ChartStopTest.waitForCharts();
+            Structure f = open1t3r("takeback_f4a");
+            computeModesInTheWindow(w, f, 0);
+            NMAResult fa = NetworkFixture.latest().get(f);
+            trajectoryChainsFollowNewModes(w, f);
+            Tunnel tf = siteTunnel(f);
+            SwingUtilities.invokeAndWait(() -> nma.setActiveTunnel(tf, true));
+            charted(f, tf, fa);
+            NMA sevenAlone = NetworkFixture.mode(fa, 7);
+            nma.setActiveModeByStruct(f, sevenAlone, false);
+            nma.testModeExploration(f, false);
+            nma.suggestEnhanceChartTunnelSecure(fa, null, tf).get(300, java.util.concurrent.TimeUnit.SECONDS);
+            ChartStopTest.waitForCharts();
+            alone = overlaps(nma.getEnhancementResult(f, tf.getInternalId(), sevenAlone.getNumber()));
+            print("f4 [A] computed alone (Suggest lines " + suggestLines(f) + ")", f, alone);
+        } finally {
+            cz.caver.nma.computation.SafePoints.clear();
+            retire(w);
+        }
+        assertTrue("the control: Suggest Modes on [A] computed alone keeps its ranking", !alone.equals("nothing kept"));
+        assertTrue("after the take-back, what is kept for mode 7 (" + kept + ") is nothing or [A] alone's (" + alone + ")",
+                kept.equals("nothing kept") || kept.equals(alone));
+    }
+
+    /**
+     * F4 for the other Suggest (Suggest mode ranking, Automatic as the window's default, on the site tunnel): one running on [A, B]'s modes
+     * while the window takes [A] back keeps no ranking for [A]: afterwards the tunnel's ranking is nothing, or, bit for
+     * bit, that of a session that computed [A] alone. Held at suggest.tier1 until the take-back has ended.
+     */
+    @Test
+    public void f4bSuggestModeRankingAcrossATakeBackKeepsNoRankingForTheOtherSet() throws Exception {
+        NMATopComponent w = window();
+        String kept;
+        String alone;
+        try {
+            Structure s = open1t3r("takeback_f4b");
+            Tunnel t = takenBack(w, s, "f4b");
+            NMAResult ab = NetworkFixture.latest().get(s);
+            nma.setAmplitude2SliderValue(5f);
+            nma.setModeSliderValue(ChartStopTest.MODE_RANGE);
+            nma.testModeExploration(s, false);
+            cz.caver.nma.computation.SafePoints.Hold held = cz.caver.nma.computation.SafePoints.hold("suggest.tier1", s.getName());
+            java.util.concurrent.Future<Void> run = null;
+            boolean ended;
+            try {
+                run = nma.suggestCompositionChartTunnelSecure(ab, t, automatic());
+                assertTrue("Suggest mode ranking on [A, B] reached its step after the maps", held.awaitReached(120));
+                ended = clickComputeModes(w, s, 60, 0);
+            } finally {
+                held.release();
+            }
+            if (!ended) {
+                ended = clickComputeModesEnded(w, 300);
+            }
+            assertTrue("the take-back of [A] ended", ended);
+            try {
+                run.get(300, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException over) {
+                // a run that is discarded may end so
+            }
+            ChartStopTest.waitForCharts();
+            NMAResult a = NetworkFixture.latest().get(s);
+            assertTrue("[A]'s kept modes are the latest after the take-back", a != null && a != ab
+                    && label(a.getNMAs().getComputedForChainList()).equals("A"));
+            kept = ranking(nma.getSuggestionResult(s, t.getInternalId()));
+            print("f4b kept after the take-back", s, kept);
+            NetworkFixture.close(s);
+            ChartStopTest.waitForCharts();
+            Structure f = open1t3r("takeback_f4ba");
+            computeModesInTheWindow(w, f, 0);
+            NMAResult fa = NetworkFixture.latest().get(f);
+            trajectoryChainsFollowNewModes(w, f);
+            Tunnel tf = siteTunnel(f);
+            SwingUtilities.invokeAndWait(() -> nma.setActiveTunnel(tf, true));
+            charted(f, tf, fa);
+            nma.setAmplitude2SliderValue(5f);
+            nma.setModeSliderValue(ChartStopTest.MODE_RANGE);
+            nma.testModeExploration(f, false);
+            nma.suggestCompositionChartTunnelSecure(fa, tf, automatic()).get(300, java.util.concurrent.TimeUnit.SECONDS);
+            ChartStopTest.waitForCharts();
+            alone = ranking(nma.getSuggestionResult(f, tf.getInternalId()));
+            print("f4b [A] computed alone", f, alone);
+        } finally {
+            cz.caver.nma.computation.SafePoints.clear();
+            retire(w);
+        }
+        assertTrue("the control: Suggest mode ranking on [A] computed alone keeps its ranking", !alone.equals("nothing kept"));
+        assertTrue("after the take-back, the tunnel's ranking (" + kept + ") is nothing or [A] alone's (" + alone + ")",
+                kept.equals("nothing kept") || kept.equals(alone));
+    }
+
+    private static cz.caver.nma.computation.SuggestionSettings automatic() {
+        return new cz.caver.nma.computation.SuggestionSettings.Builder()
+                .algorithmMode(cz.caver.nma.computation.SuggestionSettings.AlgorithmMode.AUTOMATIC).build();
+    }
+
+    /** A kept Suggest mode ranking as its modes' numbers and values' bits, digested; or "nothing kept". */
+    private static String ranking(cz.caver.nma.SuggestionResult r) throws Exception {
+        java.util.Map<NMA, Double> ranked = r == null ? null : r.getRankedModesAsLinkedHashMap();
+        if (ranked == null || ranked.isEmpty()) {
+            return "nothing kept";
+        }
+        StringBuilder text = new StringBuilder();
+        for (java.util.Map.Entry<NMA, Double> e : ranked.entrySet()) {
+            text.append(e.getKey().getNumber()).append(':').append(Double.doubleToLongBits(e.getValue())).append(';');
+        }
+        return ranked.size() + " modes " + digest(text);
+    }
+
+    /** Waits at most the given seconds for the window's Compute Modes to end. */
+    private static boolean clickComputeModesEnded(NMATopComponent w, int seconds) throws Exception {
+        waitUntil(() -> {
+            try {
+                return !((Boolean) field(w, "panelBusy"));
+            } catch (Exception e) {
+                return false;
+            }
+        }, seconds);
+        flushScreen();
+        return !((Boolean) field(w, "panelBusy"));
+    }
+
+    /** The Suggest's own log lines so far, counted: stored for this structure, and each way it discards or stops. */
+    private static String suggestLines(Structure s) {
+        return "stored " + lines("Stored enhancement result for " + s.getName() + ",")
+                + " mode-changed " + lines("Active mode changed during enhancement suggestion")
+                + " tunnel-changed " + lines("Active tunnel changed during enhancement suggestion")
+                + " cancelled " + (lines("Enhancement suggestion cancelled") + lines("Enhancement computation cancelled"))
+                + " no-exploration " + lines("Cannot compute enhancement suggestions");
+    }
+
+    /** A kept Enhance ranking as its modes' numbers and values' bits, digested; or "nothing kept". */
+    private static String overlaps(cz.caver.nma.EnhancementResult r) throws Exception {
+        if (r == null || r.getRankedModes() == null || r.getRankedModes().isEmpty()) {
+            return "nothing kept";
+        }
+        StringBuilder text = new StringBuilder();
+        for (java.util.Map.Entry<NMA, Double> e : r.getRankedModes().entrySet()) {
+            text.append(e.getKey().getNumber()).append(':').append(Double.doubleToLongBits(e.getValue())).append(';');
+        }
+        return r.getRankedModes().size() + " modes " + digest(text);
+    }
+
+    /**
      * Suggest's Enhance on mode 7 (its ranked overlaps, each mode's number and value's bits) and build_gProj on a fixed g
      * and ten fixed vectors over the structure's residues (every value's bits): counts and a digest of each.
      */
@@ -1044,6 +1240,18 @@ public class ChainTakeBackWorkTest {
      * modes computed, then their fluctuations); returns once its panel is no longer busy and the charts are idle.
      */
     private static void computeModesInTheWindow(NMATopComponent w, Structure s, Integer... ticked) throws Exception {
+        clickComputeModes(w, s, 300, ticked);
+        assertTrue("the window's Compute Modes ended within 300 s", !((Boolean) field(w, "panelBusy")));
+        flushScreen();
+        ChartStopTest.waitForCharts();
+        flushScreen();
+    }
+
+    /**
+     * The window's Compute Modes for the ticked chains, clicked as a user clicks it; waits at most the given seconds for
+     * the window's own end (not for the charts: F4 holds a Suggest meanwhile). Returns whether the window ended.
+     */
+    private static boolean clickComputeModes(NMATopComponent w, Structure s, int seconds, Integer... ticked) throws Exception {
         long since = System.currentTimeMillis() - lastClick;
         if (since < 700) {
             Thread.sleep(700 - since);
@@ -1070,11 +1278,9 @@ public class ChainTakeBackWorkTest {
             } catch (Exception e) {
                 return false;
             }
-        }, 300);
-        assertTrue("the window's Compute Modes ended within 300 s", !((Boolean) field(w, "panelBusy")));
+        }, seconds);
         flushScreen();
-        ChartStopTest.waitForCharts();
-        flushScreen();
+        return !((Boolean) field(w, "panelBusy"));
     }
 
     /** 1T3R's site tunnel: ten spheres of 2 A from the middle of the two Asp 25 CG atoms to that of the two Ile 50 CA atoms. */

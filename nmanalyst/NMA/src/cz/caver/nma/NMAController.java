@@ -7054,9 +7054,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Structure structure = modeTraj.getStructure();
 
-        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(
-                getTempComputedForChainListByStruct(structure),
-                getStructureAllAtoms(structure));
+        // the computed-for chain list read once: the C-alpha atoms and the masses below come from the same chains
+        List<String> chains = getTempComputedForChainListByStruct(structure);
+        List<Atom> calphaAtomList = getStructureCAlphaAtomsByChainString(chains, getStructureAllAtoms(structure));
 
         HashMap<NMA, Double> modeOverlapMap = new HashMap<>();
 
@@ -7066,7 +7066,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Get mass data for weighted inner product: of the chains its C-alpha atoms come from (kept per chain set, so a
         // chain set taken back reads its own masses, not those of the set computed last)
-        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure, getTempComputedForChainListByStruct(structure));
+        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure, chains);
         final double defaultMass = 110.0;  // Average amino acid mass
 
         // Pre-compute selected mode's mass-weighted norm
@@ -9112,6 +9112,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         return;
                     }
 
+                    // another chain set's kept modes taken back meanwhile (the charts' own test): its mode of the same
+                    // number is not the one ranked here, so the ranking is not kept for it
+                    if (otherLatestModes(structure, nmaRes) != null) {
+                        LOG_NMA.info("Modes changed during enhancement suggestion (another chain set taken back) - results discarded");
+                        exitedDueToCancellation = true;
+                        computationFuture.complete(null);
+                        return;
+                    }
+
                     suggestionManager.notifyProgress(structure,
                             SuggestionComputationManager.ComputationType.ENHANCEMENT_SUGGESTION,
                             90, "Finalizing results");
@@ -10198,6 +10207,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // ============ MODIFIED: Final cancellation check before storing results (B2d) ============
                             if (token.isCancelled()) {
                                 LOG_NMA.info("Composition suggestion cancelled before applying results");
+                                exitedDueToCancellation = true;
+                                computationFuture.complete(null);
+                                return;
+                            }
+
+                            // another chain set's kept modes taken back meanwhile (the charts' own test): the ranking,
+                            // of the other set's modes, is not kept for the tunnel
+                            if (otherLatestModes(structure, nmaRes) != null) {
+                                LOG_NMA.info("Modes changed during composition suggestion (another chain set taken back) - results discarded");
                                 exitedDueToCancellation = true;
                                 computationFuture.complete(null);
                                 return;
