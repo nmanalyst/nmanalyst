@@ -724,6 +724,86 @@ public class ChainTakeBackWorkTest {
         }
     }
 
+    /**
+     * M2: after the take-back, Suggest's mode overlap (Enhance selected mode, on mode 7) and the minimized trajectory's
+     * projection (build_gProj) read [A, B]'s own residue masses: their results equal, bit for bit, those of a session
+     * that computed [A, B] alone. Read with the masses of the set computed last ([A]), chain B's nodes fall to the
+     * default mass and both differ.
+     */
+    @Test
+    public void m2SuggestOverlapAndProjectionAfterATakeBackReadTheSetsMasses() throws Exception {
+        NMATopComponent w = window();
+        String back;
+        String alone;
+        try {
+            Structure s = open1t3r("takeback_m2");
+            Tunnel t = takenBack(w, s, "m2");
+            back = overlapAndProjection(s, t, NetworkFixture.latest().get(s));
+            print("m2 [A, B] taken back", s, back);
+            NetworkFixture.close(s);
+            ChartStopTest.waitForCharts();
+            Structure f = open1t3r("takeback_m2f");
+            computeModesInTheWindow(w, f, 0, 1);
+            NMAResult ab = NetworkFixture.latest().get(f);
+            trajectoryChainsFollowNewModes(w, f);
+            Tunnel tf = siteTunnel(f);
+            SwingUtilities.invokeAndWait(() -> nma.setActiveTunnel(tf, true));
+            charted(f, tf, ab);
+            alone = overlapAndProjection(f, tf, ab);
+            print("m2 [A, B] computed alone", f, alone);
+        } finally {
+            retire(w);
+        }
+        assertEquals("Suggest's overlap and the projection after the take-back, against [A, B] computed alone", alone, back);
+    }
+
+    /**
+     * Suggest's Enhance on mode 7 (its ranked overlaps, each mode's number and value's bits) and build_gProj on a fixed g
+     * and ten fixed vectors over the structure's residues (every value's bits): counts and a digest of each.
+     */
+    private static String overlapAndProjection(Structure s, Tunnel t, NMAResult modes) throws Exception {
+        NMA seven = NetworkFixture.mode(modes, 7);
+        nma.setActiveModeByStruct(s, seven, false);
+        nma.testModeExploration(s, false);
+        nma.suggestEnhanceChartTunnelSecure(modes, null, t).get(300, java.util.concurrent.TimeUnit.SECONDS);
+        ChartStopTest.waitForCharts();
+        cz.caver.nma.EnhancementResult r = nma.getEnhancementResult(s, t.getInternalId(), seven.getNumber());
+        assertTrue("Suggest Modes gave its ranking on " + s.getName(), r != null && !r.getRankedModes().isEmpty());
+        StringBuilder overlaps = new StringBuilder();
+        if (r != null) {
+            for (java.util.Map.Entry<NMA, Double> e : r.getRankedModes().entrySet()) {
+                overlaps.append(e.getKey().getNumber()).append(':').append(Double.doubleToLongBits(e.getValue())).append(';');
+            }
+        }
+        int n = 3 * (int) s.getAminoAcidResidues().stream().filter(x -> !x.isEmpty() && !x.isSolvent()).count();
+        double[] g = new double[n];
+        double[][] vectors = new double[n][10];
+        for (int i = 0; i < n; i++) {
+            g[i] = Math.sin(i * 0.37) + 1;
+            for (int j = 0; j < 10; j++) {
+                vectors[i][j] = Math.cos((i + 1) * (j + 1) * 0.013);
+            }
+        }
+        double[][] projection = nma.build_gProj(s, g, vectors);
+        StringBuilder bits = new StringBuilder();
+        for (double[] row : projection) {
+            for (double v : row) {
+                bits.append(Double.doubleToLongBits(v)).append(',');
+            }
+        }
+        return "overlap " + (r == null ? "none" : r.getRankedModes().size() + " modes " + digest(overlaps)) + "|projection "
+                + projection.length + "x" + (projection.length == 0 ? 0 : projection[0].length) + " " + digest(bits);
+    }
+
+    private static String digest(CharSequence text) throws Exception {
+        byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes("UTF-8"));
+        StringBuilder hex = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            hex.append(String.format("%02x", d[i]));
+        }
+        return hex.toString();
+    }
+
     /** "no failure", or the work's first SEVERE record since the given count (its stale context named). */
     private static String work(Structure s, int severe) {
         List<String> failures = new ArrayList<>(SEVERE.subList(severe, SEVERE.size()));

@@ -7064,8 +7064,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return new LinkedHashMap<>();
         }
 
-        // Get mass data for weighted inner product
-        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure);
+        // Get mass data for weighted inner product: of the chains its C-alpha atoms come from (kept per chain set, so a
+        // chain set taken back reads its own masses, not those of the set computed last)
+        Map<Residue, Double> massDataMap = getMassesDataByStruct(structure, getTempComputedForChainListByStruct(structure));
         final double defaultMass = 110.0;  // Average amino acid mass
 
         // Pre-compute selected mode's mass-weighted norm
@@ -21646,7 +21647,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         double[][] gProj = new double[eVectorsSlice.length][eVectorsSlice[0].length - 6];
         List<Residue> orderedResidues = structure.getAminoAcidResidues()
                 .stream().filter(r -> !r.isEmpty() && !r.isSolvent()).collect(Collectors.toList()); // Assuming this returns residues in the correct order
-        Map<Residue, Double> massMap = getMassesDataByStruct(structure);
+        // the masses of the chains the trajectory's atoms come from (kept per chain set: a set taken back reads its own)
+        Map<Residue, Double> massMap = getMassesDataByStruct(structure, getTempComputedForChainListByStruct(structure));
 
         if (massMap != null && orderedResidues != null) {
             double[] myWeightValuesArray = new double[orderedResidues.size()];
