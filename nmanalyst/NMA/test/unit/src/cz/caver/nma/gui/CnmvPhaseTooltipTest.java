@@ -21,4 +21,14 @@ public class CnmvPhaseTooltipTest {
         assertTrue("the tooltip names the combination's own signs, all positive for a new combination",
                 tooltip.contains("the combination's own signs (all positive for a new combination)"));
     }
+
+    /** The tooltip's last line: deselecting the column returns to the combination's own signs, not to all-positive. */
+    @Test
+    public void theLastLineReturnsToTheCombinationsOwnSigns() {
+        String tooltip = ResourceBundle.getBundle("cz.caver.nma.gui.Bundle").getString(KEY);
+        assertFalse("the last line still says deselecting returns to all-positive",
+                tooltip.contains("return to all-positive"));
+        assertTrue("the last line says deselecting returns to the combination's own signs",
+                tooltip.contains("Deselect the column in the Combined chart to return to the combination's own signs."));
+    }
 }
