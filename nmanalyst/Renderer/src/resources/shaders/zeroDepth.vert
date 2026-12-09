@@ -6,8 +6,10 @@
 uniform mat4 mvpMatrix;
 
 out vec3 color;
+out float fogCoord; // read by lib/fog.frag, linked into every program; 0.0 means no fog
 
 void main() {
+    fogCoord = 0.0;
     color = g_Color.rgb;
 
 #ifndef CUSTOM_MVP

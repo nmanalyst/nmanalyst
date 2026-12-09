@@ -2,6 +2,7 @@
 
 varying vec3 normal;
 varying vec4 diffuse;
+varying float fogCoord; // read by lib/fog.frag, linked into every program; 0.0 means no fog
 
 #ifdef BIAS
 varying vec4 pos;
@@ -9,6 +10,7 @@ varying vec4 pos;
 
 void main()
 {
+    fogCoord = 0.0;
     normal = normalize(gl_NormalMatrix * gl_Normal);
 
 #ifdef COLOR

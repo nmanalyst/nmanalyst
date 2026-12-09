@@ -18,10 +18,12 @@ out vec3 color;
 out float discardFactor;
 
 out vec2 pos_zw;
+out float fogCoord; // read by lib/fog.frag, linked into every program; 0.0 means no fog
 
 #define BIAS_FACTOR 0.001
 
 void main() {
+    fogCoord = 0.0;
     int i = int(g_ID);
     vec3 pos = positions[i];
     color = colors[i];

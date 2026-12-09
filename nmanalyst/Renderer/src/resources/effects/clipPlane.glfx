@@ -1,16 +1,19 @@
 #include "/resources/shaders/include/attrib.glsl"
 #include "/resources/shaders/include/transform.glsl"
 
-shader ColoredVertex() {
+// fogCoord: read by lib/fog.frag, linked into every program; 0.0 means no fog
+shader ColoredVertex(out float fogCoord) {
     void main() {
         gl_Position = g_ProjectionMatrix * vec4(g_Position, 1.0);
+        fogCoord = 0.0;
     }
 }
 
-shader TexturedVertex(out vec2 texCoord) {
+shader TexturedVertex(out vec2 texCoord, out float fogCoord) {
     void main() {
         texCoord = g_TexCoord;
         gl_Position = g_ProjectionMatrix * vec4(g_Position, 1.0);
+        fogCoord = 0.0;
     }
 }
 

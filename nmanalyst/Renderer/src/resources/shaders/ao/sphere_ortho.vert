@@ -8,8 +8,10 @@ in vec3 aoTexCoord;
 
 out vec4 sphereInfo;
 out vec4 vertex;
+out float fogCoord; // read by lib/fog.frag, linked into every program; 0.0 means no fog
 
 void main() {
+    fogCoord = 0.0;
     vertex = vec4(aoPosition, 1.0);
     float r = aoTexCoord.z;
     

@@ -3,9 +3,11 @@
 uniform mat4 orthoMatrix;
 uniform vec4 color;
 
-shader SolidVertex() {
+// fogCoord: read by lib/fog.frag, linked into every program; 0.0 means no fog
+shader SolidVertex(out float fogCoord) {
     void main() {
         gl_Position = orthoMatrix * vec4(g_Position, 1.0);
+        fogCoord = 0.0;
     }
 }
 

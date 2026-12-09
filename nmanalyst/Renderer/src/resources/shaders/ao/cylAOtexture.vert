@@ -11,8 +11,10 @@ out mat3 cylMat;
 // coordinates for the AO texture and parameter space 
 out vec2 sourceCoord;
 out vec2 paramSpace;
+out float fogCoord; // read by lib/fog.frag, linked into every program; 0.0 means no fog
 
 void main() {
+    fogCoord = 0.0;
     gl_Position = vec4(aoTexCoord.xy, 0.0, 1.0);
     paramSpace = aoTexCoord.zw;
     vec3 d = aoNormal.xyz - aoPosition.xyz;

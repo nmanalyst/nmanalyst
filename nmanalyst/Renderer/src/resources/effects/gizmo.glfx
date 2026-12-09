@@ -2,10 +2,12 @@
 
 uniform mat4 mvpMatrix;
 
-shader SolidVertex(out vec3 color) {
+// fogCoord: read by lib/fog.frag, linked into every program; 0.0 means no fog
+shader SolidVertex(out vec3 color, out float fogCoord) {
     void main() {
         color = g_Color;
         gl_Position = mvpMatrix * vec4(g_Position, 1.0);
+        fogCoord = 0.0;
     }
 }
 
