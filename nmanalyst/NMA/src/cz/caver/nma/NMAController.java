@@ -9114,8 +9114,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // another chain set's kept modes taken back meanwhile (the charts' own test): its mode of the same
                     // number is not the one ranked here, so the ranking is not kept for it
-                    if (otherLatestModes(structure, nmaRes) != null) {
+                    NMAResult takenBackModes = otherLatestModes(structure, nmaRes);
+                    if (takenBackModes != null) {
                         LOG_NMA.info("Modes changed during enhancement suggestion (another chain set taken back) - results discarded");
+                        showSuggestModesChangedDialog("Enhance selected mode", structure, nmaRes, takenBackModes);
                         exitedDueToCancellation = true;
                         computationFuture.complete(null);
                         return;
@@ -10214,8 +10216,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // another chain set's kept modes taken back meanwhile (the charts' own test): the ranking,
                             // of the other set's modes, is not kept for the tunnel
-                            if (otherLatestModes(structure, nmaRes) != null) {
+                            NMAResult takenBackModes = otherLatestModes(structure, nmaRes);
+                            if (takenBackModes != null) {
                                 LOG_NMA.info("Modes changed during composition suggestion (another chain set taken back) - results discarded");
+                                showSuggestModesChangedDialog("Suggest mode ranking", structure, nmaRes, takenBackModes);
                                 exitedDueToCancellation = true;
                                 computationFuture.complete(null);
                                 return;
@@ -18200,6 +18204,22 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /** The chains of modes, as a kept chart's dialog names them: the first mode's atoms' chains, sorted, by commas. */
+    /**
+     * Tells the user that a Suggest dropped its result because another chain set's kept modes were taken back while it
+     * ran (its ranking is of the other set's modes), as the Suggest's tunnel-change branch and the charts' modes dialog
+     * tell theirs; opened on the screen's thread.
+     */
+    private static void showSuggestModesChangedDialog(String suggestion, Structure structure, NMAResult computedOn,
+            NMAResult modesNow) {
+        String message = "The modes changed during the '" + suggestion + "' computation on " + structure.getName() + ".\n\n"
+                + "It was computed for the modes of chains " + chainNamesOf(computedOn) + "; the kept modes of chains "
+                + chainNamesOf(modesNow) + " were taken back meanwhile.\n\n"
+                + "Its results have been discarded so that no ranking of the other chains' modes is shown.\n"
+                + "Please run the suggestion again for the current modes.";
+        SwingUtilities.invokeLater(() -> Dialogs.showMessageDialog(message, "Modes Changed During Computation",
+                NotifyDescriptor.WARNING_MESSAGE));
+    }
+
     private static String chainNamesOf(NMAResult modes) {
         List<NMA> list = modes == null || modes.getNMAs() == null ? null : modes.getNMAs().getNMAList();
         return chainNamesOf(list == null || list.isEmpty() ? null : list.get(0));

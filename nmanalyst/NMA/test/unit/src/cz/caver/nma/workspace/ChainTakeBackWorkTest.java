@@ -779,6 +779,8 @@ public class ChainTakeBackWorkTest {
             java.util.concurrent.Future<Void> run = null;
             boolean ended;
             String before = suggestLines(s);
+            int discarded = lines("(another chain set taken back) - results discarded");
+            int told = AsyncTrackingTest.RecordingDialogs.MESSAGES.size();
             try {
                 run = nma.suggestEnhanceChartTunnelSecure(ab, null, t);
                 assertTrue("Suggest Modes on [A, B] reached its loop over the modes", held.awaitReached(120));
@@ -791,24 +793,27 @@ public class ChainTakeBackWorkTest {
             } finally {
                 held.release();
             }
-            if (!ended) {
-                ended = clickComputeModesEnded(w, 300);
-            }
-            assertTrue("the take-back of [A] ended", ended);
+            assertTrue("the take-back of [A] ended while the Suggest was held", ended);
             try {
                 run.get(300, java.util.concurrent.TimeUnit.SECONDS);
             } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException over) {
                 // a run that is discarded may end so
             }
             ChartStopTest.waitForCharts();
+            flushScreen();
             NMAResult a = NetworkFixture.latest().get(s);
             assertTrue("[A]'s kept modes are the latest after the take-back", a != null && a != ab
                     && label(a.getNMAs().getComputedForChainList()).equals("A"));
             NMA active = nma.getActiveModeByStruct(s);
             kept = overlaps(nma.getEnhancementResult(s, t.getInternalId(), seven.getNumber()));
+            String tells = tellings(told);
             print("f4 kept after the take-back (active mode " + (active == null ? "none" : active.getNumber() + " of "
                     + (active == NetworkFixture.mode(a, 7) ? "[A]" : "another set")) + "; Suggest lines before "
-                    + before + ", after " + suggestLines(s) + ")", s, kept);
+                    + before + ", after " + suggestLines(s) + "; told: " + tells + ")", s, kept);
+            assertEquals("the run ended at its check for another chain set's modes, once", discarded + 1,
+                    lines("(another chain set taken back) - results discarded"));
+            assertTrue("the user is told that the run's result was dropped (" + tells + ")",
+                    tells.contains("Modes Changed") || tells.contains("modes changed"));
             NetworkFixture.close(s);
             ChartStopTest.waitForCharts();
             Structure f = open1t3r("takeback_f4a");
@@ -854,6 +859,8 @@ public class ChainTakeBackWorkTest {
             cz.caver.nma.computation.SafePoints.Hold held = cz.caver.nma.computation.SafePoints.hold("suggest.tier1", s.getName());
             java.util.concurrent.Future<Void> run = null;
             boolean ended;
+            int discarded = lines("(another chain set taken back) - results discarded");
+            int told = AsyncTrackingTest.RecordingDialogs.MESSAGES.size();
             try {
                 run = nma.suggestCompositionChartTunnelSecure(ab, t, automatic());
                 assertTrue("Suggest mode ranking on [A, B] reached its step after the maps", held.awaitReached(120));
@@ -861,21 +868,24 @@ public class ChainTakeBackWorkTest {
             } finally {
                 held.release();
             }
-            if (!ended) {
-                ended = clickComputeModesEnded(w, 300);
-            }
-            assertTrue("the take-back of [A] ended", ended);
+            assertTrue("the take-back of [A] ended while the Suggest was held", ended);
             try {
                 run.get(300, java.util.concurrent.TimeUnit.SECONDS);
             } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException over) {
                 // a run that is discarded may end so
             }
             ChartStopTest.waitForCharts();
+            flushScreen();
             NMAResult a = NetworkFixture.latest().get(s);
             assertTrue("[A]'s kept modes are the latest after the take-back", a != null && a != ab
                     && label(a.getNMAs().getComputedForChainList()).equals("A"));
             kept = ranking(nma.getSuggestionResult(s, t.getInternalId()));
-            print("f4b kept after the take-back", s, kept);
+            String tells = tellings(told);
+            print("f4b kept after the take-back (told: " + tells + ")", s, kept);
+            assertEquals("the run ended at its check for another chain set's modes, once", discarded + 1,
+                    lines("(another chain set taken back) - results discarded"));
+            assertTrue("the user is told that the run's result was dropped (" + tells + ")",
+                    tells.contains("Modes Changed") || tells.contains("modes changed"));
             NetworkFixture.close(s);
             ChartStopTest.waitForCharts();
             Structure f = open1t3r("takeback_f4ba");
@@ -919,17 +929,13 @@ public class ChainTakeBackWorkTest {
         return ranked.size() + " modes " + digest(text);
     }
 
-    /** Waits at most the given seconds for the window's Compute Modes to end. */
-    private static boolean clickComputeModesEnded(NMATopComponent w, int seconds) throws Exception {
-        waitUntil(() -> {
-            try {
-                return !((Boolean) field(w, "panelBusy"));
-            } catch (Exception e) {
-                return false;
-            }
-        }, seconds);
-        flushScreen();
-        return !((Boolean) field(w, "panelBusy"));
+    /** The messages the recording dialog displayer was given since the count given, joined; "none" when none. */
+    private static String tellings(int since) {
+        List<String> all = AsyncTrackingTest.RecordingDialogs.MESSAGES;
+        if (all.size() <= since) {
+            return "none";
+        }
+        return String.join(" / ", all.subList(since, all.size())).replace('\n', ' ');
     }
 
     /** The Suggest's own log lines so far, counted: stored for this structure, and each way it discards or stops. */
