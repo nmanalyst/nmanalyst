@@ -77,5 +77,10 @@
         <jar destfile="${cluster}/${module.jar}" update="true">
             <fileset dir="${build.classes.dir}" includes="cz/caver/nma/build-info.properties"/>
         </jar>
+        <!-- The macOS and Linux Mustang binaries executable in the cluster too (a source build and the test harness run
+             them from there): the release copy does not carry a file's mode. -->
+        <chmod perm="755">
+            <fileset dir="${cluster}" includes="lib/mustang/mustang-*,lib/mustang/linux/mustang-*"/>
+        </chmod>
     </target>
 </project>
