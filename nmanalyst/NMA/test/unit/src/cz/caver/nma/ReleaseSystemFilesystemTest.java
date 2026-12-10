@@ -433,6 +433,25 @@ public class ReleaseSystemFilesystemTest {
         assertTrue("not executable as packaged:\n  " + join(notExecutable), notExecutable.isEmpty());
     }
 
+    /**
+     * A packaged artifact, the generic zip or the macOS bundle, ships no 32-bit Windows launcher: NMAnalyst needs a
+     * 64-bit Java 8, so bin/ holds nmanalyst64.exe and the unix launcher only (build-zip leaves nmanalyst.exe out,
+     * build-mac takes it out of the bundle).
+     */
+    @Test
+    public void packagedArtifactShipsNo32BitLauncher() throws Exception {
+        String artifact = System.getProperty("nma.release.cluster");
+        if (artifact == null) {
+            return;
+        }
+        File bin = new File(new File(artifact).getParentFile(), "bin");
+        assertTrue("no bin/ beside the packaged cluster " + artifact, bin.isDirectory());
+        assertFalse("the 32-bit launcher bin/nmanalyst.exe is still packaged in " + bin,
+                new File(bin, "nmanalyst.exe").exists());
+        assertTrue("bin/nmanalyst64.exe is missing from " + bin, new File(bin, "nmanalyst64.exe").isFile());
+        assertTrue("bin/nmanalyst is missing from " + bin, new File(bin, "nmanalyst").isFile());
+    }
+
     // --- reading -----------------------------------------------------------------
 
     private static Properties properties(File file) throws Exception {
