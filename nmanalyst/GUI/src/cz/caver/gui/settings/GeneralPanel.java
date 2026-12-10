@@ -30,8 +30,8 @@ import org.openide.util.NbPreferences;
 final class GeneralPanel extends javax.swing.JPanel {
     
     private static final String ARCH_32_BITS = "<html>"
-            + "The application is using a 32-bit version of Java.<br/>"
-            + "The maximum heap size might be set to a very limited value only, such as 1200 MB.</html>";
+            + "The application is running on a 32-bit Java, which NMAnalyst does not support.<br/>"
+            + "Please start it with a 64-bit Java 8 (see READ-ME-FIRST.txt).</html>";
     
     private static final String IDE_INSTANCE = "<html>"
             + "It seems that you are running NMAnalyst from IDE. It is not allowed to adjust<br/>"
