@@ -138,7 +138,9 @@
         <!-- AJ: Toolbars -> Customize menu item removal, copy no-Customize-ToolbarConfiguration.jar patch -->
         
         <zip destfile="${dist.dir}/${app.name}.zip">
-            <zipfileset dir="${build.launcher.dir}/bin/" filemode="755" prefix="${app.name}/bin"/>
+            <!-- No 32-bit Windows launcher: NMAnalyst needs a 64-bit Java 8, so bin/ ships nmanalyst64.exe and the
+                 unix launcher only (the harness still writes ${app.name}.exe into the launcher folder). -->
+            <zipfileset dir="${build.launcher.dir}/bin/" filemode="755" prefix="${app.name}/bin" excludes="${app.name}.exe"/>
             <zipfileset dir="${build.launcher.dir}/etc/" prefix="${app.name}/etc"/>
             <zipfileset dir="${temp.dir.nbexec}" filemode="755" prefix="${app.name}"/>
             <zipfileset dir="${temp.dir.rest}" prefix="${app.name}"/>
@@ -184,6 +186,9 @@
         
         <!-- Copied from suite.xml, just to be sure -->
         <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/platform/lib/nbexec" perm="755"/>
+        <!-- No 32-bit Windows launcher in the .app either: the harness's build-mac copies the whole launcher bin/
+             (see build-zip). -->
+        <delete file="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/bin/${app.name}.exe" failonerror="false"/>
         <!-- The macOS Mustang binary reaches the cluster from NMA/release/ without its exec bit; zip -yrq (RELEASING 3.6)
              stores the mode set here, so the binary is executable wherever the zip is unpacked. -->
         <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/${app.name}/lib/mustang/mustang-*" perm="755"/>
