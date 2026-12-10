@@ -10931,7 +10931,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     // ============ Phase-aware overlay for 3D tunnel coloring ============
     // Tracks whether the user selected a specific phase combination from the CNMV chart header
-    // null = use all-positive phases (default when selecting modes from SNMV/main GUI)
+    // null = no column: Compute Trajectories takes the combination's own signs, the 3D overlay all-positive phases
     // non-null = use these specific phases (set when clicking a CNMV column header)
     // one column selection per structure (B2c-3, T41): a change of one structure's combination clears only its own
     private final Map<Structure, NMACombination> activeCnmvPhaseSelectionByStruct = new ConcurrentHashMap<>();
@@ -10945,7 +10945,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return getActiveCnmvPhaseSelection(getSelectedStructure());
     }
 
-    /** The structure's own CNMV column selection, or null (all-positive phases). */
+    /** The structure's own CNMV column selection, or null (none: trajectories own signs, overlay all-positive). */
     public NMACombination getActiveCnmvPhaseSelection(Structure structure) {
         return structure == null ? null : activeCnmvPhaseSelectionByStruct.get(structure);
     }
@@ -10966,13 +10966,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Clears the CNMV phase selection, reverting to all-positive phases. Called
-     * when the user changes the active combination from SNMV/main GUI.
+     * Clears the CNMV phase selection: Compute Trajectories goes back to the combination's own signs, the 3D
+     * overlay to all-positive phases. Called when the user changes the active combination from SNMV/main GUI.
      */
     /** Clears the structure's own CNMV column selection: its combination changed, or its column was deselected. */
     public void clearActiveCnmvPhaseSelection(Structure structure) {
         if (structure != null && activeCnmvPhaseSelectionByStruct.remove(structure) != null) {
-            LOG_NMA.info("CNMV phase selection cleared for " + structure.getName() + ", reverting to all-positive phases");
+            LOG_NMA.info("CNMV phase selection cleared for " + structure.getName()
+                    + ": trajectories back to the combination's own signs, the 3D overlay to all-positive phases");
             invalidateComboOverlay();
             notifyCnmvPhaseSelectionChanged();
         }
