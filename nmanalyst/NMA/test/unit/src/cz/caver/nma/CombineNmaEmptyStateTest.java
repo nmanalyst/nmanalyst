@@ -41,6 +41,7 @@ public class CombineNmaEmptyStateTest {
     private CnmvWindowFixture f;
     private CombineNMATopComponent window;
     private JButton bar;
+    private JComboBox<GenericProperty> box;
     private EmptyPlot plot;
 
     @BeforeClass
@@ -54,8 +55,9 @@ public class CombineNmaEmptyStateTest {
         f = new CnmvWindowFixture();
         window = f.buildWindow();
         bar = new JButton();
+        box = new JComboBox<>();
         CnmvWindowFixture.set(window, "compositionButton", bar);
-        CnmvWindowFixture.set(window, "combinedChartComboBox", new JComboBox<GenericProperty>());
+        CnmvWindowFixture.set(window, "combinedChartComboBox", box);
         plot = CnmvWindowFixture.allocate(EmptyPlot.class);
         plot.setNoDataMessage(chartText());
         JFreeChart chart = CnmvWindowFixture.allocate(JFreeChart.class);
@@ -68,6 +70,9 @@ public class CombineNmaEmptyStateTest {
 
     @After
     public void dispose() throws Exception {
+        if (f == null) {
+            return;  // the fixture failed before it was made: its own failure is the one to see (review F7)
+        }
         modes(false);
         combination(0);
         property(false);
@@ -107,6 +112,27 @@ public class CombineNmaEmptyStateTest {
         combination(2);
         assertEquals("modes, a tunnel, two modes, no property: the area names the property", text("waitsForProperty"), refreshed());
         assertEquals("the bar inert", false, bar.isEnabled());
+        // the property box is inert too while no property is set: the text must not send the user to it (review F4)
+        assertEquals("the property box inert", false, box.isEnabled());
+        assertEquals("the text asks for nothing the inert box would take", false, text("waitsForProperty").contains("Please choose"));
+    }
+
+    /** A text another step put in the area stays while the bar is inert (only the area's own text and the four change). */
+    @Test
+    public void anotherStepsTextStays() throws Exception {
+        plot.setNoDataMessage("Computing the combined chart...");
+        assertEquals("another step's text", "Computing the combined chart...", refreshed());
+        assertEquals("the bar inert", false, bar.isEnabled());
+    }
+
+    /** No single structure selected: the area keeps its own text (it names no structure's condition). */
+    @Test
+    public void noSingleStructureKeepsTheAreasText() throws Exception {
+        modes(true);
+        String named = refreshed();
+        CnmvWindowFixture.structureController.getActiveStructures().clear();
+        assertEquals("one structure, then none", java.util.Arrays.asList(text("waitsForTunnel"), chartText()),
+                java.util.Arrays.asList(named, refreshed()));
     }
 
     /** All four met after the area named one: the bar enabled as before, the area's own text back. */

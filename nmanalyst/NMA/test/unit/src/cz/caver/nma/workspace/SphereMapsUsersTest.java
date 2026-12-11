@@ -684,6 +684,11 @@ public class SphereMapsUsersTest {
             failed.add("the overlay for the signs + - was not computed (" + (again == null ? "none" : "the old one") + ")");
         } else {
             compare("the overlay served for + -, against the overlay of + -", overlayRows(b), rowsOf(again), failed);
+            // and the cached path against the column [11, -14]'s overlay (review F7: only the direct path was compared)
+            NetworkFixture.nma.setActiveCnmvPhaseSelection(signed(b, combination, 1f, -1f));
+            List<String> column = overlayRows(b);
+            NetworkFixture.nma.clearActiveCnmvPhaseSelection(b.structure);
+            compare("the overlay served for + -, against the column [11, -14]'s", column, rowsOf(again), failed);
             if (rowsOf(again).equals(rowsOf(first))) {
                 failed.add("the overlays of + + and + - are equal: the comparison cannot see the signs");
             }
@@ -808,8 +813,8 @@ public class SphereMapsUsersTest {
         Map<Integer, NMADataItem> items = cachedOverlay(b);
         assertNotNull("the overlay", items);
         List<String> failed = new ArrayList<>();
-        compare("no column", expectedColours(b, items, NetworkFixture.nma.getSelGenericPropCombinedByStruct(
-                NetworkFixture.nma.getSelectedStructure()), NetworkFixture.nma.getComboOverlayRange()), colours(b), failed);
+        // its items in its property and its own range, both taken here, not from the getters the strategy reads (review F7)
+        compare("no column", expectedColours(b, items, fluctuation, selfRange(items, fluctuation)), colours(b), failed);
         ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
         ChartStopTest.waitForCharts();
         columnSelected(b);
@@ -1195,6 +1200,104 @@ public class SphereMapsUsersTest {
         ModeTrajectory t = new ModeTrajectory.Builder(p.structure, null).chains(chains).amplitude(5f).build();
         NetworkFixture.nma.addActiveModeTrajectorySet(p.structure, t);
         return t;
+    }
+
+    /**
+     * (apply 264, review F1) An overlay served from the cache is coloured in its own range: the combination's own signs
+     * + -, then + +, then + - again (the first overlay served from the cache): the structure's range is the first
+     * overlay's own, not the range of the overlay computed last, and its tunnel's colours follow.
+     */
+    @Test
+    public void yCachedOverlayIsColouredInItsOwnRange() throws Exception {
+        only("cr");
+        ChartContextTest.Prepared b = prepare("maps_cr_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        RoundTrip.structures.setActiveStructure(b.structure);
+        // the radius change, which follows the signs (a sphere's fluctuation does not: both overlays had one range)
+        GenericProperty radiusChange = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_RADIUS_CHANGE);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, radiusChange);
+        NMACombination combination = elevenAndFourteen(b);
+        NetworkFixture.nma.invalidateComboOverlay();
+        combination.setPhases(new ArrayList<>(Arrays.asList(3.535534f, -3.535534f)));
+        Map<Integer, NMADataItem> mixed = cachedOverlay(b);
+        combination.setPhases(new ArrayList<>(Arrays.asList(3.535534f, 3.535534f)));
+        Map<Integer, NMADataItem> positive = cachedOverlay(b);
+        assertTrue("both overlays computed", mixed != null && positive != null && mixed != positive);
+        combination.setPhases(new ArrayList<>(Arrays.asList(3.535534f, -3.535534f)));
+        Map<Integer, NMADataItem> again = cachedOverlay(b);
+        List<String> failed = new ArrayList<>();
+        if (again != mixed) {
+            failed.add("the + - overlay was not served from the cache");
+        }
+        org.jfree.data.Range own = selfRange(mixed, radiusChange);
+        if (own == null || own.equals(selfRange(positive, radiusChange))) {
+            failed.add("the two overlays' ranges are equal (" + own + "): the comparison cannot see the range");
+        }
+        if (!java.util.Objects.equals(own, NetworkFixture.nma.getComboOverlayRange(b.structure))) {
+            failed.add("the structure's range " + NetworkFixture.nma.getComboOverlayRange(b.structure) + ", not its overlay's " + own);
+        }
+        compare("the cached overlay's colours, against its items in its own range", expectedColours(b, mixed, radiusChange, own),
+                colours(b), failed);
+        assertEquals("a cached overlay's range", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, review F2) A missing phase counts +1 for its own mode only, as ModeTrajectory.buildSignMap counts it:
+     * modes 11 and 14 with phases [none, -], no column: the overlay equals the column [11, -14]'s, bit for bit.
+     */
+    @Test
+    public void zAMissingPhaseCountsPlusForItsModeOnly() throws Exception {
+        only("op");
+        ChartContextTest.Prepared b = prepare("maps_op_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NMACombination combination = elevenAndFourteen(b);
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(signed(b, combination, 1f, -1f));
+        List<String> column = overlayRows(b);
+        NetworkFixture.nma.clearActiveCnmvPhaseSelection(b.structure);
+        combination.setPhases(new ArrayList<>(Arrays.asList(null, -3.535534f)));
+        List<String> failed = new ArrayList<>();
+        compare("phases [none, -], against the column [11, -14]", column, overlayRowsOrNone(b), failed);
+        assertEquals("a missing phase", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, review F3) A removed structure's overlays and range go with it (the per-structure clear left them for
+     * the next global one): its overlay computed, the structure closed, no cache key or range of it is left.
+     */
+    @Test
+    public void zaRemovedStructuresOverlayGoesWithIt() throws Exception {
+        only("rm");
+        ChartContextTest.Prepared b = prepare("maps_rm_b");
+        NetworkFixture.nma.invalidateComboOverlay();
+        assertNotNull("the overlay", cachedOverlay(b));
+        String prefix = System.identityHashCode(b.structure) + "_";
+        List<String> failed = new ArrayList<>();
+        if (overlayKeys(prefix) == 0) {
+            failed.add("no cache key of the structure before its removal: the check cannot see one");
+        }
+        NetworkFixture.close(b.structure);
+        ChartStopTest.waitForCharts();
+        if (overlayKeys(prefix) != 0) {
+            failed.add(overlayKeys(prefix) + " cache keys of the removed structure left");
+        }
+        if (NetworkFixture.nma.getComboOverlayRange(b.structure) != null) {
+            failed.add("the removed structure's range left");
+        }
+        assertEquals("a removed structure's overlay", new ArrayList<String>(), failed);
+    }
+
+    /** The overlay cache's keys that begin with the prefix. */
+    private static int overlayKeys(String prefix) throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("comboOverlayCache");
+        f.setAccessible(true);
+        int n = 0;
+        for (Object k : ((Map<?, ?>) f.get(NetworkFixture.nma)).keySet()) {
+            n += String.valueOf(k).startsWith(prefix) ? 1 : 0;
+        }
+        return n;
     }
 
     /** The structure's active combination made modes 11 and 14 (no signs stored), with its event, as a selection makes it. */

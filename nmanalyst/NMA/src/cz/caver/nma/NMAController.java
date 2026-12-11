@@ -10929,6 +10929,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Set<String> pendingComboOverlays = ConcurrentHashMap.newKeySet();
     // each structure's overlay's colour range, its own overlay's (B2c-3, T41: one range served every structure)
     private final Map<Structure, Range> comboOverlayRangeByStruct = new ConcurrentHashMap<>();
+    // each cached overlay's own range, by its key: a cache hit makes it its structure's range again (review F1: a hit
+    // kept the range of whichever overlay of the structure was computed last)
+    private final Map<String, Range> comboOverlayRangeByKey = new ConcurrentHashMap<>();
 
     // ============ Phase-aware overlay for 3D tunnel coloring ============
     // Tracks whether the user selected a specific phase combination from the CNMV chart header
@@ -11238,6 +11241,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Map<Integer, NMADataItem> cached = comboOverlayCache.get(key);
         if (cached != null) {
+            Range ownRange = comboOverlayRangeByKey.get(key);
+            if (ownRange != null) {
+                comboOverlayRangeByStruct.put(struct, ownRange);
+            }
             return cached;
         }
 
@@ -11298,15 +11305,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The combination's own signs on the given modes (its own), in their order, as Compute Trajectories takes them:
-     * -1 where its phase is negative, +1 where it is missing, zero or positive, and +1 for every mode when it has no
-     * phase for each of its modes (ModeTrajectory.buildSignMap's rule).
+     * The combination's own signs on the given modes (its own, in its order), as Compute Trajectories takes them
+     * (ModeTrajectory.buildSignMap's rule, by position): -1 where its phase is negative, +1 where it is missing, zero or
+     * positive, and +1 for every mode when its phase list does not cover its modes or the modes are not its own.
      */
     static List<Float> ownSignsInOrderOf(NMACombination combination, Collection<NMA> modes) {
-        List<Float> phases = phasesInOrderOf(combination, modes);
+        List<Float> phases = combination == null ? null : combination.getPhases();
+        List<NMA> own = combination == null || combination.getNmaSet() == null ? null : new ArrayList<>(combination.getNmaSet());
+        // by position, as buildSignMap pairs them (review F2: phasesInOrderOf gave up on the first missing phase)
+        boolean byPosition = phases != null && own != null && phases.size() == own.size() && own.equals(new ArrayList<>(modes));
         List<Float> signs = new ArrayList<>(modes.size());
         for (int i = 0; i < modes.size(); i++) {
-            Float phase = phases == null ? null : phases.get(i);
+            Float phase = byPosition ? phases.get(i) : null;
             signs.add(phase != null && Math.signum(phase) == -1f ? -1f : 1f);
         }
         return signs;
@@ -11329,6 +11339,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void invalidateComboOverlay() {
         comboOverlayCache.clear();
         comboOverlayRangeByStruct.clear();
+        comboOverlayRangeByKey.clear();
         pendingComboOverlays.clear();
         LOG_NMA.info("Combo overlay cache invalidated");
     }
@@ -11341,6 +11352,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // its keys begin with its identity hash (buildComboOverlayKey); a collision drops another's, which recomputes
         String prefix = System.identityHashCode(structure) + "_";
         comboOverlayCache.keySet().removeIf(k -> k.startsWith(prefix));
+        comboOverlayRangeByKey.keySet().removeIf(k -> k.startsWith(prefix));
         pendingComboOverlays.removeIf(k -> k.startsWith(prefix));
         comboOverlayRangeByStruct.remove(structure);
         LOG_NMA.info("Combo overlay cache invalidated for " + structure.getName());
@@ -11488,6 +11500,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 if (effectiveRange != null) {
+                    comboOverlayRangeByKey.put(key, effectiveRange);
                     comboOverlayRangeByStruct.put(struct, effectiveRange);
                 }
                 Range ownRange = comboOverlayRangeByStruct.get(struct);
@@ -33701,6 +33714,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (removedStructure != null) {
             sphereResidueMapByStruct.remove(removedStructure);
             activeCnmvPhaseSelectionByStruct.remove(removedStructure);
+            // its overlays and range go with it (review F3: a per-structure clear left them for the next global one)
+            invalidateComboOverlay(removedStructure);
         }
         nmaCombinationMapByStruct.remove(removedStructure);
 
