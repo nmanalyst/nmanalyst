@@ -1538,6 +1538,61 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         combinedChartComboBox.setEnabled(combBool);
 
         compositionButton.setEnabled(combBool);
+        showWhatTheBarWaitsFor(combBool ? null : barWaitsFor());
+    }
+
+    /** The chart area's own text before any chart, as its plot sets it (AbstractVisPlot, shared with other charts). */
+    static final String CHART_NO_DATA_TEXT = "There are no data items to display, please either compute some data first"
+            + " or select the correct structure context.";
+
+    /** The Bundle keys of what the bar waits for, in the order a user meets them (apply 264, check 265). */
+    static final String[] BAR_WAITS_FOR = {"CombineNMATopComponent.waitsForModes", "CombineNMATopComponent.waitsForTunnel",
+        "CombineNMATopComponent.waitsForTwoModes", "CombineNMATopComponent.waitsForProperty"};
+
+    /**
+     * The first condition of the bar that is not met, as its Bundle key: the structure's computed modes, its active
+     * tunnel, two modes or more in its active combination, a combined property (the conditions the bar's own test
+     * reads, unchanged); null when they are all met or no single structure is selected (the chart's own text then).
+     */
+    String barWaitsFor() {
+        Structure structure = getSelectedStructure();
+        if (structure == null) {
+            return null;
+        }
+        if (!nmaController.getLatestCompletedNMAResultByStructure(structure).isPresent()) {
+            return BAR_WAITS_FOR[0];
+        }
+        if (nmaController.getActiveTunnelByStruct(nmaController.getSelectedStructure()) == null) {
+            return BAR_WAITS_FOR[1];
+        }
+        if (nmaController.getActiveCombinationNMACountByStruct(structure) < 2) {
+            return BAR_WAITS_FOR[2];
+        }
+        if (nmaController.getSelGenericPropCombinedByStruct(structure) == null) {
+            return BAR_WAITS_FOR[3];
+        }
+        return null;
+    }
+
+    /**
+     * The empty chart area names what the bar waits for (the key's text), or shows its own text again (null). Only the
+     * area's own text and these are replaced: a text another step put there stays.
+     */
+    private void showWhatTheBarWaitsFor(String key) {
+        if (combineNMAPanel1 == null || combineNMAPanel1.getChart() == null
+                || !(combineNMAPanel1.getChart().getPlot() instanceof CombineNMAPlot)) {
+            return;
+        }
+        CombineNMAPlot plot = (CombineNMAPlot) combineNMAPanel1.getChart().getPlot();
+        String shown = plot.getNoDataMessage();
+        boolean ours = shown == null || CHART_NO_DATA_TEXT.equals(shown);
+        for (String k : BAR_WAITS_FOR) {
+            ours |= NbBundle.getMessage(CombineNMATopComponent.class, k).equals(shown);
+        }
+        String text = key == null ? CHART_NO_DATA_TEXT : NbBundle.getMessage(CombineNMATopComponent.class, key);
+        if (ours && !text.equals(shown)) {
+            plot.setNoDataMessage(text);
+        }
     }
 
     public CombineNMAPanel getCombineNMAPanel1() {
