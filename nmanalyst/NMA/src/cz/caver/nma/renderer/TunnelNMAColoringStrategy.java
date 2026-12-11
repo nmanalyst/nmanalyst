@@ -83,15 +83,16 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
             // is IDENTICAL to the chart cell color — including boundary spheres
             // that the lightweight overlay may skip.
             if (phaseSelection != null) {
-                NMADataset combDataset = nmaController.getDataset(NMADataType.COMBINE);
+                // the CNMV chart on screen only when it is this tunnel's structure's, and that structure's property
+                // (apply 264; B2c-3, T41: another structure's chart and the selected structure's property were read)
+                NMADataset combDataset = nmaController.getCombineDatasetOf(struct);
                 if (combDataset != null && !combDataset.getDataItems().isEmpty()) {
                     PropertyValue_OLD rowKey = new PropertyValue_OLD((double) index);
                     PropertyValue_OLD columnKey = buildCnmvColumnKey(phaseSelection);
                     if (columnKey != null) {
                         NMADataItem item = combDataset.getPair(rowKey, columnKey);
                         if (item != null) {
-                            GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(
-                                    nmaController.getSelectedStructure());
+                            GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(struct);
                             if (selProp != null) {
                                 try {
                                     return item.getColor(selProp,
@@ -115,13 +116,13 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
             Map<Integer, NMADataItem> overlay = nmaController.getComboOverlayForTunnel(struct, tunnel);
             if (overlay != null && overlay.containsKey(index)) {
                 NMADataItem item = overlay.get(index);
-                GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(
-                        nmaController.getSelectedStructure());
+                // this tunnel's structure's property and its own overlay's range (apply 264: the selected structure's
+                // property and the range of whichever overlay was computed last)
+                GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(struct);
                 if (selProp == null) {
-                    selProp = nmaController.getSelGenericPropByStruct(
-                            nmaController.getSelectedStructure());
+                    selProp = nmaController.getSelGenericPropByStruct(struct);
                 }
-                Range range = nmaController.getComboOverlayRange();
+                Range range = nmaController.getComboOverlayRange(struct);
                 if (item != null && selProp != null && range != null) {
                     try {
                         return item.getColor(selProp, range);

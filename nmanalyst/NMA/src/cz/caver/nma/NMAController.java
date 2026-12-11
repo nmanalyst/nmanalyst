@@ -10927,11 +10927,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // Computed async when active combination changes, before user clicks "Compute Combined Mode Chart"
     private final ConcurrentHashMap<String, Map<Integer, NMADataItem>> comboOverlayCache = new ConcurrentHashMap<>();
     private final Set<String> pendingComboOverlays = ConcurrentHashMap.newKeySet();
-    private volatile Range comboOverlayRange = null;
+    // each structure's overlay's colour range, its own overlay's (B2c-3, T41: one range served every structure)
+    private final Map<Structure, Range> comboOverlayRangeByStruct = new ConcurrentHashMap<>();
 
     // ============ Phase-aware overlay for 3D tunnel coloring ============
     // Tracks whether the user selected a specific phase combination from the CNMV chart header
-    // null = no column: Compute Trajectories takes the combination's own signs, the 3D overlay all-positive phases
+    // null = no column: Compute Trajectories and the 3D overlay both take the combination's own signs
     // non-null = use these specific phases (set when clicking a CNMV column header)
     // one column selection per structure (B2c-3, T41): a change of one structure's combination clears only its own
     private final Map<Structure, NMACombination> activeCnmvPhaseSelectionByStruct = new ConcurrentHashMap<>();
@@ -10945,7 +10946,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return getActiveCnmvPhaseSelection(getSelectedStructure());
     }
 
-    /** The structure's own CNMV column selection, or null (none: trajectories own signs, overlay all-positive). */
+    /** The structure's own CNMV column selection, or null (none: trajectories and overlay the combination's own signs). */
     public NMACombination getActiveCnmvPhaseSelection(Structure structure) {
         return structure == null ? null : activeCnmvPhaseSelectionByStruct.get(structure);
     }
@@ -10961,20 +10962,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         LOG_NMA.info("CNMV phase selection set for " + comb.getStructure().getName() + ": " + comb.getPhases());
         activeCnmvPhaseSelectionByStruct.put(comb.getStructure(), comb);
-        invalidateComboOverlay();
+        invalidateComboOverlay(comb.getStructure());
         notifyCnmvPhaseSelectionChanged();
     }
 
     /**
-     * Clears the CNMV phase selection: Compute Trajectories goes back to the combination's own signs, the 3D
-     * overlay to all-positive phases. Called when the user changes the active combination from SNMV/main GUI.
+     * Clears the CNMV phase selection: Compute Trajectories and the 3D overlay go back to the combination's own
+     * signs. Called when the user changes the active combination from SNMV/main GUI.
      */
     /** Clears the structure's own CNMV column selection: its combination changed, or its column was deselected. */
     public void clearActiveCnmvPhaseSelection(Structure structure) {
         if (structure != null && activeCnmvPhaseSelectionByStruct.remove(structure) != null) {
             LOG_NMA.info("CNMV phase selection cleared for " + structure.getName()
-                    + ": trajectories back to the combination's own signs, the 3D overlay to all-positive phases");
-            invalidateComboOverlay();
+                    + ": trajectories and the 3D overlay back to the combination's own signs");
+            invalidateComboOverlay(structure);
             notifyCnmvPhaseSelectionChanged();
         }
         // the chart's own selection follows: it shows no column of the structure the controller does not hold (B2e)
@@ -11281,34 +11282,68 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         final String key;
         final List<NMA> modes;
-        /** The selected column's signs on the modes, in their order; null: all positive. */
+        /** The selected column's signs on the modes, in their order; null: no column (ownSigns then). */
         final List<Float> phases;
+        /** With no column, the combination's own signs on the modes, in their order (+1 or -1 each); null with a column. */
+        final List<Float> ownSigns;
         final double amplitude;
 
-        OverlayCopies(String key, List<NMA> modes, List<Float> phases, double amplitude) {
+        OverlayCopies(String key, List<NMA> modes, List<Float> phases, List<Float> ownSigns, double amplitude) {
             this.key = key;
             this.modes = modes;
             this.phases = phases;
+            this.ownSigns = ownSigns;
             this.amplitude = amplitude;
         }
     }
 
     /**
-     * Returns the data range for the current combo overlay, or null if not
-     * computed.
+     * The combination's own signs on the given modes (its own), in their order, as Compute Trajectories takes them:
+     * -1 where its phase is negative, +1 where it is missing, zero or positive, and +1 for every mode when it has no
+     * phase for each of its modes (ModeTrajectory.buildSignMap's rule).
      */
+    static List<Float> ownSignsInOrderOf(NMACombination combination, Collection<NMA> modes) {
+        List<Float> phases = phasesInOrderOf(combination, modes);
+        List<Float> signs = new ArrayList<>(modes.size());
+        for (int i = 0; i < modes.size(); i++) {
+            Float phase = phases == null ? null : phases.get(i);
+            signs.add(phase != null && Math.signum(phase) == -1f ? -1f : 1f);
+        }
+        return signs;
+    }
+
+    /** The selected structure's overlay's colour range, or null (see getComboOverlayRange(Structure)). */
     public Range getComboOverlayRange() {
-        return comboOverlayRange;
+        return getComboOverlayRange(getSelectedStructure());
+    }
+
+    /** The structure's own overlay's colour range, or null when its overlay is not computed. */
+    public Range getComboOverlayRange(Structure structure) {
+        return structure == null ? null : comboOverlayRangeByStruct.get(structure);
     }
 
     /**
      * Invalidate combo overlay cache. Call when active combination changes.
      */
+    /** Every structure's overlay and range dropped. */
     public void invalidateComboOverlay() {
         comboOverlayCache.clear();
-        comboOverlayRange = null;
+        comboOverlayRangeByStruct.clear();
         pendingComboOverlays.clear();
         LOG_NMA.info("Combo overlay cache invalidated");
+    }
+
+    /** The structure's own overlays and range dropped (its column changed); other structures' stay. */
+    public void invalidateComboOverlay(Structure structure) {
+        if (structure == null) {
+            return;
+        }
+        // its keys begin with its identity hash (buildComboOverlayKey); a collision drops another's, which recomputes
+        String prefix = System.identityHashCode(structure) + "_";
+        comboOverlayCache.keySet().removeIf(k -> k.startsWith(prefix));
+        pendingComboOverlays.removeIf(k -> k.startsWith(prefix));
+        comboOverlayRangeByStruct.remove(structure);
+        LOG_NMA.info("Combo overlay cache invalidated for " + structure.getName());
     }
 
     private OverlayCopies buildComboOverlayKey(Structure structure, Tunnel tunnel, NMACombination comb) {
@@ -11331,13 +11366,19 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ============ Include phase info in key ============
         // the selected column's signs on these modes, by mode, as the overlay applies them (B2c-4, step 2a)
         List<Float> keyPhases = phasesInOrderOf(getActiveCnmvPhaseSelection(structure), modeSnapshot);
+        // with no column, the combination's own signs, as Compute Trajectories takes them; in the key, so that an
+        // overlay cached for other signs is never served for these (apply 264: "ph=allpos" served the all-positive one)
+        List<Float> ownSigns = keyPhases != null ? null : ownSignsInOrderOf(comb, modeSnapshot);
         if (keyPhases != null) {
             sb.append("ph=");
             for (Float phase : keyPhases) {
                 sb.append(phase > 0 ? "+" : "-");
             }
         } else {
-            sb.append("ph=allpos");
+            sb.append("ph=own");
+            for (Float sign : ownSigns) {
+                sb.append(sign > 0 ? "+" : "-");
+            }
         }
 
         // Get amplitude
@@ -11355,7 +11396,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         sb.append("_a=").append(amplitude);
-        return new OverlayCopies(sb.toString(), modeSnapshot, keyPhases, amplitude);
+        return new OverlayCopies(sb.toString(), modeSnapshot, keyPhases, ownSigns, amplitude);
     }
 
     private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key, OverlayCopies copies,
@@ -11409,7 +11450,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 NMACombination currentPhaseSelection = getActiveCnmvPhaseSelection(struct);
                 if (currentPhaseSelection != null) {
-                    NMADataset combDataset = getDataset(NMADataType.COMBINE);
+                    // the CNMV chart on screen only when it is this structure's (apply 264: another's gave its range)
+                    NMADataset combDataset = getCombineDatasetOf(struct);
                     if (combDataset != null && !combDataset.getDataItems().isEmpty() && prop != null) {
                         try {
                             Range globalRange = combDataset.getPropertyValuesRange(
@@ -11446,14 +11488,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 if (effectiveRange != null) {
-                    comboOverlayRange = effectiveRange;
+                    comboOverlayRangeByStruct.put(struct, effectiveRange);
                 }
+                Range ownRange = comboOverlayRangeByStruct.get(struct);
 
                 LOG_NMA.info("Combo overlay computed: " + result.size()
                         + " spheres, effective range ["
-                        + (comboOverlayRange != null ? comboOverlayRange.getLowerBound() : "?")
+                        + (ownRange != null ? ownRange.getLowerBound() : "?")
                         + ", "
-                        + (comboOverlayRange != null ? comboOverlayRange.getUpperBound() : "?")
+                        + (ownRange != null ? ownRange.getUpperBound() : "?")
                         + "]");
 
                 SwingUtilities.invokeLater(() -> {
@@ -11478,8 +11521,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The CNMV chart on screen when it is the structure's, else null: a tunnel's colouring and its overlay's range read
+     * only their own structure's chart (apply 264; B2c-3, T41 meant every reader per structure).
+     */
+    public NMADataset getCombineDatasetOf(Structure structure) {
+        NMADataset shown = getDataset(NMADataType.COMBINE);
+        return structure != null && shown != null && structure.equals(extractStructureFromDataset(shown)) ? shown : null;
+    }
+
+    /**
      * Computes per-sphere NMADataItems for the active combination with
-     * all-positive phases (the "default" or "constructive" combination). Reuses
+     * the selected column's signs, or with none the combination's own (apply 264; all-positive before). Reuses
      * the same pipeline as computeCompositionChart_2 but for a single phase
      * combination only.
      */
@@ -11596,11 +11648,18 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final List<Float> columnPhases = copies != null ? copies.phases
                     : phasesInOrderOf(getActiveCnmvPhaseSelection(struct), modeList);
             boolean usingExplicitPhases = columnPhases != null;
+            // with no column, the combination's own signs (its key's), as Compute Trajectories takes them (apply 264)
+            final List<Float> ownSigns = usingExplicitPhases ? null
+                    : copies != null ? copies.ownSigns : ownSignsInOrderOf(activeComb, modeList);
 
             if (usingExplicitPhases) {
                 LOG_NMA.info("Combo overlay: using CNMV phases " + columnPhases);
             } else {
-                LOG_NMA.info("Combo overlay: using all-positive phases");
+                StringBuilder own = new StringBuilder("[");
+                for (int i = 0; i < N; i++) {
+                    own.append(i > 0 ? ", " : "").append(ownSigns.get(i) < 0 ? "-" : "").append(modeList.get(i).getNumber() + 1);
+                }
+                LOG_NMA.info("Combo overlay: no CNMV column selected; using the combination's own signs " + own.append("]"));
             }
 
             // THERMAL OWNERSHIP: see CNMV note. vibVec already carries 1/omega; no per-mode
@@ -11608,7 +11667,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             for (int i = 0; i < N; i++) {
                 float phaseSign = usingExplicitPhases
                         ? Math.signum(columnPhases.get(i))
-                        : 1f;
+                        : ownSigns.get(i);
                 coefficients.add(phaseSign * scaledAmplitude);
             }
 

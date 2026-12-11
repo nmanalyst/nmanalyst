@@ -6055,15 +6055,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * Shows or hides the CNMV phase readout from the controller's current
      * {@code activeCnmvPhaseSelection}.
      *
-     * <p>ABSENT, NOT BLANK, when no column is selected. A dash or an empty
-     * label would claim there is a phase state to report and that it is empty;
-     * the honest rendering of "this panel is computing all-positive, as it
-     * always has" is for the row not to be there at all.</p>
+     * <p>ABSENT, NOT BLANK, when no column is selected. With no column, this
+     * panel's trajectory button and the 3D overlay both take the combination's
+     * own signs (apply 264; the overlay took all-positive signs before), so
+     * there is no column's state to report and the row is not there at all.</p>
      *
-     * <p>The readout is the only warning that this panel's trajectory button
-     * will NOT produce the in-phase deformation it produced for the whole life
-     * of the application. It is therefore driven from the same field the
-     * computation reads, not from a copy.</p>
+     * <p>The readout shows the selected column's signs, which the trajectory
+     * button and the 3D overlay then take in place of the combination's own. It
+     * is driven from the same field the computation reads, not from a copy.</p>
      */
     /** A sign-scan batch started or ended (T47, B2-2): the trajectory button follows the selected structure's. */
     public void refreshTrajectoryButton() {

@@ -16,6 +16,7 @@ import cz.caver.nma.model.NMACombination;
 import cz.caver.nma.model.NMAResult;
 import cz.caver.visualization.dataitem.interfaces.IDataItem_OLD;
 import cz.caver.visualization.dataset.IDataset;
+import cz.caver.visualization.properties.GenericProperty;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -580,6 +581,243 @@ public class SphereMapsUsersTest {
         assertEquals("the overlay of a column of another order", new ArrayList<String>(), failed);
     }
 
+    /**
+     * (apply 264, A) With no CNMV column selected, the overlay takes the combination's own signs, as Compute Trajectories
+     * does: modes 11 and 14, the column [11, -14]'s signs written onto the combination as a column's trajectory writes
+     * them (requestInputs, then showRequestInputs), the column then deselected. The overlay equals, bit for bit, the one
+     * with the column [11, -14] selected, and differs from the all-positive one.
+     */
+    @Test
+    public void rOverlayWithNoColumnTakesTheCombinationsOwnSigns() throws Exception {
+        only("os");
+        ChartContextTest.Prepared b = prepare("maps_os_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NMACombination combination = elevenAndFourteen(b);
+        List<String> allPositive = overlayRows(b);
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(signed(b, combination, 1f, -1f));
+        List<String> withColumn = overlayRows(b);
+        signsAsAColumnTrajectoryWritesThem(b, combination);
+        NetworkFixture.nma.clearActiveCnmvPhaseSelection(b.structure);
+        List<String> failed = new ArrayList<>();
+        if (NetworkFixture.nma.getActiveCnmvPhaseSelection(b.structure) != null) {
+            failed.add("a column is still selected");
+        }
+        if (!"+-".equals(signs(combination.getPhases()))) {
+            failed.add("the combination's own signs are " + combination.getPhases() + ", not + and -");
+        }
+        compare("no column, the combination's own signs, against the column [11, -14]", withColumn, overlayRowsOrNone(b), failed);
+        if (withColumn.equals(allPositive)) {
+            failed.add("the column's overlay equals the all-positive one: the comparison cannot see the signs");
+        }
+        assertEquals("the overlay with no column", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, A) A fresh combination of modes 11 and 14 (no signs stored), and the same with its signs stored all
+     * positive: the overlay equals, bit for bit, today's all-positive overlay (the one with the column [11, 14] selected).
+     */
+    @Test
+    public void sFreshCombinationsOverlayIsAllPositive() throws Exception {
+        only("of");
+        ChartContextTest.Prepared b = prepare("maps_of_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NMACombination combination = elevenAndFourteen(b);
+        List<String> failed = new ArrayList<>();
+        if (!combination.getPhases().isEmpty()) {
+            failed.add("the fresh combination stores signs " + combination.getPhases());
+        }
+        List<String> fresh = overlayRowsOrNone(b);
+        combination.setPhases(new ArrayList<>(Arrays.asList(3.535534f, 3.535534f)));
+        List<String> storedPositive = overlayRowsOrNone(b);
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(signed(b, combination, 1f, 1f));
+        List<String> positiveColumn = overlayRows(b);
+        NetworkFixture.nma.setActiveCnmvPhaseSelection(signed(b, combination, 1f, -1f));
+        List<String> mixedColumn = overlayRows(b);
+        NetworkFixture.nma.clearActiveCnmvPhaseSelection(b.structure);
+        compare("a fresh combination, against the column [11, 14]", positiveColumn, fresh, failed);
+        compare("signs stored all positive, against the column [11, 14]", positiveColumn, storedPositive, failed);
+        if (positiveColumn.equals(mixedColumn)) {
+            failed.add("the columns [11, 14] and [11, -14] give one overlay: the comparison cannot see the signs");
+        }
+        assertEquals("the overlay of a fresh combination", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, A) The overlay's cache: asked twice for one combination and its signs, it computes once; once the
+     * combination's own signs change (with no column selected), the overlay cached for the old signs is never served:
+     * the one served is computed again, equals the overlay of the new signs and differs from the old one.
+     */
+    @Test
+    public void tOverlayCacheFollowsTheCombinationsOwnSigns() throws Exception {
+        only("oc");
+        ChartContextTest.Prepared b = prepare("maps_oc_b");
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NMACombination combination = elevenAndFourteen(b);
+        NetworkFixture.nma.invalidateComboOverlay();
+        String computed = "Triggering lightweight combo overlay computation";
+        int before = ChartStopTest.lines(computed, null);
+        Map<Integer, NMADataItem> first = cachedOverlay(b);
+        Map<Integer, NMADataItem> second = NetworkFixture.nma.getComboOverlayForTunnel(b.structure, b.tunnel);
+        List<String> failed = new ArrayList<>();
+        if (first == null) {
+            failed.add("no overlay in 60 s");
+        }
+        if (second != first) {
+            failed.add("asked again, the overlay was not the cached one");
+        }
+        if (ChartStopTest.lines(computed, null) - before != 1) {
+            failed.add("asked twice, the overlay was computed " + (ChartStopTest.lines(computed, null) - before) + " times");
+        }
+        combination.setPhases(new ArrayList<>(Arrays.asList(3.535534f, -3.535534f)));
+        Map<Integer, NMADataItem> served = NetworkFixture.nma.getComboOverlayForTunnel(b.structure, b.tunnel);
+        if (served != null && served == first) {
+            failed.add("the overlay cached for the signs + + was served for the signs + -");
+        }
+        Map<Integer, NMADataItem> again = cachedOverlay(b);
+        if (again == null || again == first) {
+            failed.add("the overlay for the signs + - was not computed (" + (again == null ? "none" : "the old one") + ")");
+        } else {
+            compare("the overlay served for + -, against the overlay of + -", overlayRows(b), rowsOf(again), failed);
+            if (rowsOf(again).equals(rowsOf(first))) {
+                failed.add("the overlays of + + and + - are equal: the comparison cannot see the signs");
+            }
+        }
+        assertEquals("the overlay's cache", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, B) A tunnel takes its own structure's colour property: structures A and B, A selected, B's property
+     * sphere fluctuation and A's sphere overlap: B's tunnel is coloured with B's property (its overlay's items, its range).
+     */
+    @Test
+    public void uTunnelColouringTakesItsOwnStructuresProperty() throws Exception {
+        only("bp");
+        ChartContextTest.Prepared b = prepare("maps_bp_b");
+        ChartContextTest.Prepared a = prepare("maps_bp_a");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        GenericProperty overlap = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_OVERLAP);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(a.structure, overlap);
+        NetworkFixture.nma.invalidateComboOverlay();
+        Map<Integer, NMADataItem> bItems = cachedOverlay(b);
+        assertNotNull("B's overlay", bItems);
+        org.jfree.data.Range bRange = selfRange(bItems, fluctuation);
+        RoundTrip.structures.setActiveStructure(a.structure);
+        List<String> failed = new ArrayList<>();
+        compare("B's colours with A selected, against B's items in B's property", expectedColours(b, bItems, fluctuation, bRange),
+                colours(b), failed);
+        if (expectedColours(b, bItems, fluctuation, bRange).equals(expectedColours(b, bItems, overlap, bRange))) {
+            failed.add("the two properties give one colouring: the comparison cannot see the property");
+        }
+        assertEquals("B's colour property", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, B) A tunnel's colour range is its own structure's overlay's range, whichever overlay was computed last:
+     * B's overlay (modes 11 and 14) computed, then A's (modes 7 to 12), A selected: B's tunnel keeps B's range.
+     */
+    @Test
+    public void vTunnelColouringTakesItsOwnOverlaysRange() throws Exception {
+        only("br");
+        ChartContextTest.Prepared b = prepare("maps_br_b");
+        ChartContextTest.Prepared a = prepare("maps_br_a");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(a.structure, fluctuation);
+        RoundTrip.structures.setActiveStructure(b.structure);
+        elevenAndFourteen(b);
+        NetworkFixture.nma.invalidateComboOverlay();
+        Map<Integer, NMADataItem> bItems = cachedOverlay(b);
+        assertNotNull("B's overlay", bItems);
+        org.jfree.data.Range bRange = selfRange(bItems, fluctuation);
+        RoundTrip.structures.setActiveStructure(a.structure);
+        Map<Integer, NMADataItem> aItems = cachedOverlay(a);
+        assertNotNull("A's overlay, computed last", aItems);
+        org.jfree.data.Range last = selfRange(aItems, fluctuation);
+        List<String> failed = new ArrayList<>();
+        if (bRange == null || bRange.equals(last)) {
+            failed.add("B's range " + bRange + " and A's " + last + ": the comparison cannot see the range");
+        }
+        compare("B's colours after A's overlay, against B's items in B's range", expectedColours(b, bItems, fluctuation, bRange),
+                colours(b), failed);
+        assertEquals("B's colour range", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, B) The CNMV chart's cell is read only when the chart on screen is the tunnel's own structure's: a column
+     * selected on B while A's CNMV is on screen colours B's tunnel from B's own overlay with B's column's signs (A is outp
+     * moved 0.5 A along x, so A's chart differs from B's); with B's own CNMV on screen, from B's chart's cell as today.
+     */
+    @Test
+    public void wTunnelColouringReadsOnlyItsOwnStructuresChart() throws Exception {
+        only("bd");
+        ChartContextTest.Prepared b = prepare("maps_bd_b");
+        ChartContextTest.Prepared a = prepareFrom("maps_bd_a", NetworkFixture.edited(NetworkFixture.outp(), "outp_shifted_x_bd",
+                lines -> lines.stream().map(l -> (l.startsWith("ATOM") || l.startsWith("HETATM")) && l.length() >= 38
+                ? l.substring(0, 30) + String.format(java.util.Locale.ROOT, "%8.3f", Double.parseDouble(l.substring(30, 38).trim()) + 0.5)
+                + l.substring(38) : l).collect(Collectors.toList())));
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(a.structure, fluctuation);
+        RoundTrip.structures.setActiveStructure(a.structure);
+        ChartStopTest.settle(ChartContextTest.cnmv(a, 5f));
+        ChartStopTest.waitForCharts();
+        List<String> failed = new ArrayList<>();
+        if (!a.structure.equals(chartStructure())) {
+            failed.add("A's CNMV is not the chart on screen");
+        }
+        columnSelected(b);
+        NetworkFixture.nma.invalidateComboOverlay();
+        Map<Integer, NMADataItem> bItems = cachedOverlay(b);
+        assertNotNull("B's overlay with its column", bItems);
+        org.jfree.data.Range bRange = selfRange(bItems, fluctuation);
+        compare("B's colours with A's chart on screen, against B's own overlay", expectedColours(b, bItems, fluctuation, bRange),
+                colours(b), failed);
+        // B's own CNMV on screen: B's colours from its cells, as today
+        RoundTrip.structures.setActiveStructure(b.structure);
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        if (!b.structure.equals(chartStructure())) {
+            failed.add("B's CNMV is not the chart on screen");
+        } else {
+            columnSelected(b);
+            assertNotNull("B's overlay with its column", cachedOverlay(b));
+            compare("B's colours with its own chart on screen, against its cells", cellColours(b, fluctuation), colours(b), failed);
+        }
+        assertEquals("the chart B's tunnel is coloured from", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 264, B) One structure: its tunnel draws as before the colouring was made per structure, bit for bit: with no
+     * column (its overlay, its property, its range), and with a column while its own CNMV is on screen (the chart's cells).
+     */
+    @Test
+    public void xOneStructuresTunnelColouringAsBefore() throws Exception {
+        only("b1");
+        ChartContextTest.Prepared b = prepare("maps_b1_b");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NetworkFixture.nma.invalidateComboOverlay();
+        Map<Integer, NMADataItem> items = cachedOverlay(b);
+        assertNotNull("the overlay", items);
+        List<String> failed = new ArrayList<>();
+        compare("no column", expectedColours(b, items, NetworkFixture.nma.getSelGenericPropCombinedByStruct(
+                NetworkFixture.nma.getSelectedStructure()), NetworkFixture.nma.getComboOverlayRange()), colours(b), failed);
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        columnSelected(b);
+        assertNotNull("the overlay with the column", cachedOverlay(b));
+        compare("a column, its chart on screen", cellColours(b, fluctuation), colours(b), failed);
+        assertEquals("one structure's colouring", new ArrayList<String>(), failed);
+    }
+
     /** As ChartContextTest.prepare, from the given PDB: its modes, the case study's tunnel active, its modes 7 to 12 combined. */
     private static ChartContextTest.Prepared prepareFrom(String name, java.io.File pdb) throws Exception {
         ChartContextTest.Prepared p = new ChartContextTest.Prepared();
@@ -957,6 +1195,169 @@ public class SphereMapsUsersTest {
         ModeTrajectory t = new ModeTrajectory.Builder(p.structure, null).chains(chains).amplitude(5f).build();
         NetworkFixture.nma.addActiveModeTrajectorySet(p.structure, t);
         return t;
+    }
+
+    /** The structure's active combination made modes 11 and 14 (no signs stored), with its event, as a selection makes it. */
+    private static NMACombination elevenAndFourteen(ChartContextTest.Prepared p) throws Exception {
+        LinkedHashSet<NMA> two = new LinkedHashSet<>(Arrays.asList(NetworkFixture.mode(p.result, 11), NetworkFixture.mode(p.result, 14)));
+        NetworkFixture.nma.setActiveCombinationByStruct(p.structure, new NMACombination(
+                NetworkFixture.nma.generateNMACombinationId(), p.structure, two, java.awt.Color.CYAN), true, false);
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        NMACombination c = NetworkFixture.nma.getActiveCombinationByStruct(p.structure);
+        assertTrue("the combination is modes 11 and 14", c != null && new ArrayList<>(c.getNmaSet()).equals(new ArrayList<>(two)));
+        return c;
+    }
+
+    /** A CNMV column of the combination's modes with the given signs, as the chart builds it (amplitude 5 over root M). */
+    private static NMACombination signed(ChartContextTest.Prepared p, NMACombination combination, float... signs) {
+        NMACombination column = new NMACombination(-1, p.structure, new LinkedHashSet<>(combination.getNmaSet()), java.awt.Color.GRAY);
+        List<Float> phases = new ArrayList<>();
+        for (float s : signs) {
+            phases.add(s * (float) (5.0 / Math.sqrt(signs.length)));
+        }
+        column.setPhases(phases);
+        return column;
+    }
+
+    /** The selected column's signs written onto the combination as a column's trajectory writes them: its request's
+     * inputs (requestInputs, the column fitting the combination), then shown on the screen's thread (showRequestInputs). */
+    private static void signsAsAColumnTrajectoryWritesThem(ChartContextTest.Prepared p, NMACombination combination) throws Exception {
+        Method request = cz.caver.nma.NMAController.class.getDeclaredMethod("requestInputs", Structure.class, NMACombination.class,
+                boolean.class);
+        request.setAccessible(true);
+        Object inputs = request.invoke(NetworkFixture.nma, p.structure, combination, true);
+        Method show = cz.caver.nma.NMAController.class.getDeclaredMethod("showRequestInputs", Structure.class, NMACombination.class,
+                boolean.class, ModeTrajectory.RequestInputs.class);
+        show.setAccessible(true);
+        SwingUtilities.invokeAndWait(() -> {
+            try {
+                show.invoke(NetworkFixture.nma, p.structure, combination, true, inputs);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    /** The signs of a list of phases, + or - each, a missing or zero phase +. */
+    private static String signs(List<Float> phases) {
+        StringBuilder s = new StringBuilder();
+        for (Float p : phases) {
+            s.append(p != null && p < 0 ? '-' : '+');
+        }
+        return s.toString();
+    }
+
+    /** The structure's overlay as the 3D view asks for it (computed off the screen's thread, then cached): waited for, 60 s. */
+    private static Map<Integer, NMADataItem> cachedOverlay(ChartContextTest.Prepared p) throws Exception {
+        long end = System.currentTimeMillis() + 60_000;
+        Map<Integer, NMADataItem> o = NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel);
+        while (o == null && System.currentTimeMillis() < end) {
+            Thread.sleep(100);
+            o = NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel);
+        }
+        return o;
+    }
+
+    /** An overlay's items as rows: sphere index, then R, D, O, OTotal and F, as bits. */
+    private static List<String> rowsOf(Map<Integer, NMADataItem> items) {
+        List<String> rows = new ArrayList<>();
+        for (Map.Entry<Integer, NMADataItem> e : new TreeMap<>(items).entrySet()) {
+            NMADataItem i = e.getValue();
+            StringBuilder r = new StringBuilder().append(e.getKey());
+            for (double v : new double[]{i.getSphereRadius(), i.getSphereRadiusChange(), i.getSphereOverlap(),
+                i.getSphereOverlapTotal(), i.getSphereFluctuation()}) {
+                r.append('|').append(Long.toHexString(Double.doubleToLongBits(v)));
+            }
+            rows.add(r.toString());
+        }
+        return rows;
+    }
+
+    private static GenericProperty property(cz.caver.nma.properties.NMAPropertyID id) {
+        return (GenericProperty) cz.caver.visualization.properties.PropertyController_OLD.getDefault().getProperty(id);
+    }
+
+    /** An overlay's own range in the property, as its computation takes it when no chart of its structure gives one. */
+    private static org.jfree.data.Range selfRange(Map<Integer, NMADataItem> items, GenericProperty prop) {
+        double min = Double.MAX_VALUE;
+        double max = Double.MIN_VALUE;
+        for (NMADataItem item : items.values()) {
+            double v = item.getPropertyValue(prop).doubleValue();
+            if (!Double.isNaN(v) && !Double.isInfinite(v)) {
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+        }
+        return min < max ? new org.jfree.data.Range(min, max) : null;
+    }
+
+    /** The NMA tunnel colouring, as Installer registers it. */
+    private static cz.caver.nma.renderer.TunnelNMAColoringStrategy strategy() {
+        com.caversoft.tunnel.color.TunnelColorController c = org.openide.util.Lookup.getDefault()
+                .lookup(com.caversoft.tunnel.color.TunnelColorController.class);
+        assertNotNull("the tunnel colour controller", c);
+        return new cz.caver.nma.renderer.TunnelNMAColoringStrategy(c, c.GEOMETRIC_COLORING_TYPE, false);
+    }
+
+    private static List<javax.vecmath.Vector4f> spheres(ChartContextTest.Prepared p) {
+        return p.tunnel.getTunnelSnapshotById(p.structure.getCurrentKeyframe()).getSpheres();
+    }
+
+    private static String bits(com.caversoft.color.Color c) {
+        return Integer.toHexString(Float.floatToIntBits(c.getR())) + "," + Integer.toHexString(Float.floatToIntBits(c.getG())) + ","
+                + Integer.toHexString(Float.floatToIntBits(c.getB())) + "," + Integer.toHexString(Float.floatToIntBits(c.getA()));
+    }
+
+    /** The colour the NMA strategy gives each sphere of the structure's tunnel, as bits; its overlay cached first. */
+    private static List<String> colours(ChartContextTest.Prepared p) throws Exception {
+        assertNotNull("the tunnel's overlay is cached", NetworkFixture.nma.getComboOverlayForTunnel(p.structure, p.tunnel));
+        cz.caver.nma.renderer.TunnelNMAColoringStrategy s = strategy();
+        List<String> rows = new ArrayList<>();
+        List<javax.vecmath.Vector4f> spheres = spheres(p);
+        for (int i = 0; i < spheres.size(); i++) {
+            rows.add(i + "|" + bits(s.getColor(spheres.get(i), p.tunnel, null)));
+        }
+        return rows;
+    }
+
+    /** Each sphere's overlay item coloured in the property and range given (the default colour where there is none). */
+    private static List<String> expectedColours(ChartContextTest.Prepared p, Map<Integer, NMADataItem> items, GenericProperty prop,
+            org.jfree.data.Range range) {
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < spheres(p).size(); i++) {
+            NMADataItem item = items.get(i);
+            rows.add(i + "|" + bits(item == null || prop == null || range == null ? com.caversoft.color.Color.DEFAULT_COLOR
+                    : item.getColor(prop, range)));
+        }
+        return rows;
+    }
+
+    /** Each sphere's cell of the CNMV chart on screen in the structure's selected column, coloured in the chart's range. */
+    private static List<String> cellColours(ChartContextTest.Prepared p, GenericProperty prop) throws Exception {
+        cz.caver.nma.NMADataset d = (cz.caver.nma.NMADataset) NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+        Method key = cz.caver.nma.renderer.TunnelNMAColoringStrategy.class.getDeclaredMethod("buildCnmvColumnKey", NMACombination.class);
+        key.setAccessible(true);
+        Object columnKey = key.invoke(strategy(), NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure));
+        org.jfree.data.Range range = d.getPropertyValuesRange(
+                cz.caver.visualization.properties.PropertyController_OLD.getDefault().getIdentifier(prop), false);
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < spheres(p).size(); i++) {
+            NMADataItem item = d.getPair(new cz.caver.visualization.properties.PropertyValue_OLD((double) i),
+                    (cz.caver.visualization.properties.PropertyValue_OLD) columnKey);
+            rows.add(i + "|" + (item == null ? "no cell" : bits(item.getColor(prop, range))));
+        }
+        return rows;
+    }
+
+    /** The structure of the CNMV chart on screen, or null. */
+    private static Structure chartStructure() {
+        IDataset<? extends IDataItem_OLD> d = NetworkFixture.nma.getDataset(NMADataType.COMBINE);
+        if (d == null || d.getDataItems() == null || d.getDataItems().isEmpty()) {
+            return null;
+        }
+        NMADataItem first = (NMADataItem) d.getDataItems().get(0);
+        return first.getModeCombination() == null ? null : first.getModeCombination().getStructure();
     }
 
     /** A CNMV column of the structure's combination selected (alternate signs). */
