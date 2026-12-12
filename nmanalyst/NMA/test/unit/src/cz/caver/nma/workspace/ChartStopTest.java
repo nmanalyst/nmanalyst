@@ -3237,8 +3237,9 @@ public class ChartStopTest {
             columnSelected(p);
             flushScreen();
             check("check 266's sequence: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
-            NetworkFixture.nma.startGateRankingWork(p.structure);
+            cz.caver.nma.computation.ComputationHandle ranking = NetworkFixture.nma.startGateRankingWork(p.structure);
             waitForCharts();
+            NetworkFixture.nma.endGateRankingWork(p.structure, ranking);
             NetworkFixture.nma.clearActiveCnmvPhaseSelection(p.structure);
             flushScreen();
             check("check 266's sequence: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
@@ -3259,6 +3260,8 @@ public class ChartStopTest {
         } finally {
             retire(w);
         }
+        // the review's T2-1: the gate ranking work this test started is gone at its end (rule 6: a test removes what it made)
+        check("the gate ranking work started here has ended", !NetworkFixture.nma.isGateRankingRunning(p.structure));
         quiet();
         finish("b267 the readout shows a column only while it is selected", null);
     }
