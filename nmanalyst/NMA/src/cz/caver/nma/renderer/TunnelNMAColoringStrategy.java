@@ -136,6 +136,8 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
         }
 
         // ============ Single mode path ============
+        // the SNMV chart's cell only when it is this tunnel's structure's, in that structure's property (apply 265, D;
+        // apply 264's review F8: the one chart on screen, whichever structure's, and the selected structure's property)
         NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
         if (dataset != null) {
             NMA activeMode = nmaController.getActiveModeByStruct(struct);
@@ -143,9 +145,8 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                 NMADataItem item = dataset.getPair(
                         new PropertyValue_OLD((double) index),
                         new PropertyValue_OLD((double) activeMode.getNumber()));
-                if (item != null) {
-                    GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(
-                            nmaController.getSelectedStructure());
+                if (item != null && item.getMode() != null && struct.equals(item.getMode().getStructure())) {
+                    GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(struct);
                     return item.getColor(selGenericProperty,
                             dataset.getPropertyValuesRange(
                                     PropertyController_OLD.getDefault()

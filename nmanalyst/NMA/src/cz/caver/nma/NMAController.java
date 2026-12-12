@@ -10926,9 +10926,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // ============ Lightweight combo overlay for 3D tunnel coloring ============
     // Computed async when active combination changes, before user clicks "Compute Combined Mode Chart"
     private final ConcurrentHashMap<String, Map<Integer, NMADataItem>> comboOverlayCache = new ConcurrentHashMap<>();
-    private final Set<String> pendingComboOverlays = ConcurrentHashMap.newKeySet();
-    // each structure's overlay's colour range, its own overlay's (B2c-3, T41: one range served every structure)
-    private final Map<Structure, Range> comboOverlayRangeByStruct = new ConcurrentHashMap<>();
+    // each overlay computation in flight, by its key, with its own token: an invalidate takes the key away, and a
+    // computation stores its result only while its own token is still there (apply 265: one ending after its
+    // structure's removal put the structure back)
+    private final Map<String, Object> pendingComboOverlays = new ConcurrentHashMap<>();
+    // a computation's test of its token and its stores, and the invalidates' removals, are each one step under it
+    private final Object comboOverlayStoreLock = new Object();
+    // each structure's overlay's colour range, its own overlay's (B2c-3, T41: one range served every structure), keyed
+    // as the cache is, by the structure's identity hash (overlayPrefix), so that it keeps no structure (apply 265)
+    private final Map<String, Range> comboOverlayRangeByStruct = new ConcurrentHashMap<>();
     // each cached overlay's own range, by its key: a cache hit makes it its structure's range again (review F1: a hit
     // kept the range of whichever overlay of the structure was computed last)
     private final Map<String, Range> comboOverlayRangeByKey = new ConcurrentHashMap<>();
@@ -11243,7 +11249,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (cached != null) {
             Range ownRange = comboOverlayRangeByKey.get(key);
             if (ownRange != null) {
-                comboOverlayRangeByStruct.put(struct, ownRange);
+                comboOverlayRangeByStruct.put(overlayPrefix(struct), ownRange);
             }
             return cached;
         }
@@ -11329,32 +11335,44 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /** The structure's own overlay's colour range, or null when its overlay is not computed. */
     public Range getComboOverlayRange(Structure structure) {
-        return structure == null ? null : comboOverlayRangeByStruct.get(structure);
+        return structure == null ? null : comboOverlayRangeByStruct.get(overlayPrefix(structure));
+    }
+
+    /** The beginning of the structure's overlay keys (buildComboOverlayKey), its identity hash: its range's key too. */
+    private static String overlayPrefix(Structure structure) {
+        return System.identityHashCode(structure) + "_";
     }
 
     /**
      * Invalidate combo overlay cache. Call when active combination changes.
      */
-    /** Every structure's overlay and range dropped. */
+    /** Every structure's overlay and range dropped, and the computations in flight told to store nothing. */
     public void invalidateComboOverlay() {
-        comboOverlayCache.clear();
-        comboOverlayRangeByStruct.clear();
-        comboOverlayRangeByKey.clear();
-        pendingComboOverlays.clear();
+        synchronized (comboOverlayStoreLock) {
+            pendingComboOverlays.clear();
+            comboOverlayCache.clear();
+            comboOverlayRangeByStruct.clear();
+            comboOverlayRangeByKey.clear();
+        }
         LOG_NMA.info("Combo overlay cache invalidated");
     }
 
-    /** The structure's own overlays and range dropped (its column changed); other structures' stay. */
+    /**
+     * The structure's own overlays and range dropped (its column changed, or it was removed), and its computations in
+     * flight told to store nothing; other structures' stay.
+     */
     public void invalidateComboOverlay(Structure structure) {
         if (structure == null) {
             return;
         }
         // its keys begin with its identity hash (buildComboOverlayKey); a collision drops another's, which recomputes
-        String prefix = System.identityHashCode(structure) + "_";
-        comboOverlayCache.keySet().removeIf(k -> k.startsWith(prefix));
-        comboOverlayRangeByKey.keySet().removeIf(k -> k.startsWith(prefix));
-        pendingComboOverlays.removeIf(k -> k.startsWith(prefix));
-        comboOverlayRangeByStruct.remove(structure);
+        String prefix = overlayPrefix(structure);
+        synchronized (comboOverlayStoreLock) {
+            pendingComboOverlays.keySet().removeIf(k -> k.startsWith(prefix));
+            comboOverlayCache.keySet().removeIf(k -> k.startsWith(prefix));
+            comboOverlayRangeByKey.keySet().removeIf(k -> k.startsWith(prefix));
+            comboOverlayRangeByStruct.remove(prefix);
+        }
         LOG_NMA.info("Combo overlay cache invalidated for " + structure.getName());
     }
 
@@ -11413,7 +11431,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     private void triggerComboOverlayComputation(Structure struct, Tunnel tunnel, String key, OverlayCopies copies,
             RequestInputs inputs) {
-        if (!pendingComboOverlays.add(key)) {
+        // this computation's own token under its key while it is in flight (an invalidate takes the key away)
+        Object token = new Object();
+        if (pendingComboOverlays.putIfAbsent(key, token) != null) {
             return;
         }
 
@@ -11424,9 +11444,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (activeTask != null && !activeTask.isDone()) {
             LOG_NMA.info("Combo overlay: waiting for active trajectory computation to finish");
             activeTask.whenComplete((r, t) -> {
-                // Trajectory done — now safe to compute overlay
-                pendingComboOverlays.remove(key);
-                triggerComboOverlayComputation(struct, tunnel, key, copies, inputs);
+                // Trajectory done — now safe to compute overlay, unless an invalidate took its key away meanwhile
+                if (pendingComboOverlays.remove(key, token)) {
+                    triggerComboOverlayComputation(struct, tunnel, key, copies, inputs);
+                }
             });
             return;
         }
@@ -11438,7 +11459,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // Double-check: if a trajectory started between our check and thread start
                 if (computationInProgress.contains(struct)) {
                     LOG_NMA.info("Combo overlay: trajectory started concurrently, deferring");
-                    pendingComboOverlays.remove(key);
+                    pendingComboOverlays.remove(key, token);
                     // The next render frame will re-trigger via getComboOverlayForTunnel
                     return;
                 }
@@ -11451,7 +11472,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 // ============ Success path ============
-                comboOverlayCache.put(key, result);
+                // (the result is stored below, with its range, only while its token is still under its key)
 
                 GenericProperty prop = getSelGenericPropCombinedByStruct(struct);
                 if (prop == null) {
@@ -11499,11 +11520,25 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
                 }
 
-                if (effectiveRange != null) {
-                    comboOverlayRangeByKey.put(key, effectiveRange);
-                    comboOverlayRangeByStruct.put(struct, effectiveRange);
+                // stored only while its own token is still under its key: an invalidate since its trigger (its structure
+                // removed, its column or combination changed) took the key away, and what it computed is dropped, so
+                // that no late overlay puts a removed structure back (apply 265); the test and the stores are one step
+                boolean stored;
+                synchronized (comboOverlayStoreLock) {
+                    stored = pendingComboOverlays.get(key) == token;
+                    if (stored) {
+                        comboOverlayCache.put(key, result);
+                        if (effectiveRange != null) {
+                            comboOverlayRangeByKey.put(key, effectiveRange);
+                            comboOverlayRangeByStruct.put(overlayPrefix(struct), effectiveRange);
+                        }
+                    }
                 }
-                Range ownRange = comboOverlayRangeByStruct.get(struct);
+                if (!stored) {
+                    LOG_NMA.info("Combo overlay of " + struct.getName() + " dropped: invalidated while it was computed");
+                    return;
+                }
+                Range ownRange = comboOverlayRangeByStruct.get(overlayPrefix(struct));
 
                 LOG_NMA.info("Combo overlay computed: " + result.size()
                         + " spheres, effective range ["
@@ -11526,7 +11561,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             } catch (Exception ex) {
                 LOG_NMA.warn("Combo overlay computation failed: " + ex.getMessage());
             } finally {
-                pendingComboOverlays.remove(key);
+                pendingComboOverlays.remove(key, token);
             }
         }, "ComboOverlay-" + struct.getName());
         overlayThread.setDaemon(true);

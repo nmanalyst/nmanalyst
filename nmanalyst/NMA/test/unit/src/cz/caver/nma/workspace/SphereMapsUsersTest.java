@@ -1476,4 +1476,329 @@ public class SphereMapsUsersTest {
         NetworkFixture.nma.setActiveCnmvPhaseSelection(column);
     }
 
+    /**
+     * (apply 265, C) An overlay that ends after its structure's removal puts nothing of it back: B's overlay held at
+     * "overlay.maps" while B is closed on another thread (the removal takes B's pending overlay away meanwhile), then let
+     * go, and its thread waited for: no field of the overlay (its cache, its ranges, its pending computations) holds B,
+     * and no key of them begins with B's identity hash (apply 264's range map held B as a key, and the late overlay
+     * stored its result and ranges again). That B can then be collected is not asserted: holders outside this change
+     * keep a removed structure (apply 265's report).
+     */
+    @Test
+    public void zeLateOverlayPutsNoRemovedStructureBack() throws Exception {
+        only("gc");
+        ChartContextTest.Prepared b = prepare("maps_gc_b");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NetworkFixture.nma.invalidateComboOverlay();
+        String prefix = System.identityHashCode(b.structure) + "_";
+        Structure s = b.structure;
+        SafePoints.Hold held = SafePoints.hold("overlay.maps", s.getName());
+        Future<?> close = null;
+        try {
+            assertTrue("the overlay is computed, not served", NetworkFixture.nma.getComboOverlayForTunnel(s, b.tunnel) == null);
+            assertTrue("the overlay reached its maps", held.awaitReached(300));
+            close = OTHER.submit(() -> {
+                NetworkFixture.close(s);
+                return null;
+            });
+            long end = System.currentTimeMillis() + 120_000;
+            while (keysWithPrefix("pendingComboOverlays", prefix) > 0 && System.currentTimeMillis() < end) {
+                Thread.sleep(20);
+            }
+            assertEquals("the removal took the structure's pending overlay away", 0, keysWithPrefix("pendingComboOverlays", prefix));
+        } finally {
+            held.release();
+        }
+        close.get(300, TimeUnit.SECONDS);
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            if (("ComboOverlay-" + s.getName()).equals(t.getName())) {
+                t.join(300_000);
+            }
+        }
+        ChartStopTest.waitForCharts();
+        List<String> failed = new ArrayList<>();
+        for (String h : holders(s).split(", ")) {
+            if (h.startsWith("comboOverlay") || h.startsWith("pendingComboOverlays")) {
+                failed.add(h + " holds the removed B");
+            }
+        }
+        for (String field : new String[]{"comboOverlayCache", "comboOverlayRangeByKey", "comboOverlayRangeByStruct",
+            "pendingComboOverlays"}) {
+            int n = keysWithPrefix(field, prefix);
+            if (n > 0) {
+                failed.add(n + " keys of the removed B in " + field);
+            }
+        }
+        assertEquals("the overlay after its structure's removal", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 265, C) The overlay is still computed once for one structure, combination and signs: asked twice, the second
+     * answer is the first overlay, with one computation, and the structure's range is that overlay's own.
+     */
+    @Test
+    public void zfOneStructuresOverlayIsComputedOnce() throws Exception {
+        only("o1");
+        ChartContextTest.Prepared b = prepare("maps_o1_b");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        GenericProperty radiusChange = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_RADIUS_CHANGE);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, radiusChange);
+        elevenAndFourteen(b).setPhases(new ArrayList<>(Arrays.asList(3.535534f, -3.535534f)));
+        NetworkFixture.nma.invalidateComboOverlay();
+        String computed = "Triggering lightweight combo overlay computation";
+        int before = ChartStopTest.lines(computed, null);
+        Map<Integer, NMADataItem> first = cachedOverlay(b);
+        Map<Integer, NMADataItem> second = NetworkFixture.nma.getComboOverlayForTunnel(b.structure, b.tunnel);
+        List<String> failed = new ArrayList<>();
+        if (first == null) {
+            failed.add("no overlay in 60 s");
+        } else {
+            if (second != first) {
+                failed.add("asked again, the overlay was not the one computed first");
+            }
+            if (!java.util.Objects.equals(selfRange(first, radiusChange), NetworkFixture.nma.getComboOverlayRange(b.structure))) {
+                failed.add("the structure's range " + NetworkFixture.nma.getComboOverlayRange(b.structure) + ", not its overlay's "
+                        + selfRange(first, radiusChange));
+            }
+        }
+        if (ChartStopTest.lines(computed, null) - before != 1) {
+            failed.add("asked twice, the overlay was computed " + (ChartStopTest.lines(computed, null) - before) + " times");
+        }
+        assertEquals("one overlay for one structure and its signs", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 265, C) No map of the overlay holds a structure: B's overlay computed and served from the cache (which
+     * makes its range the structure's again), no field of the controller whose name begins with comboOverlay, nor the
+     * overlay's pending computations, holds B as a key, a value or an element (apply 264's range map held B as a key).
+     */
+    @Test
+    public void zgOverlayMapsHoldNoStructure() throws Exception {
+        only("ok");
+        ChartContextTest.Prepared b = prepare("maps_ok_b");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NetworkFixture.nma.invalidateComboOverlay();
+        Map<Integer, NMADataItem> first = cachedOverlay(b);
+        assertNotNull("B's overlay", first);
+        assertTrue("served from the cache", NetworkFixture.nma.getComboOverlayForTunnel(b.structure, b.tunnel) == first);
+        List<String> failed = new ArrayList<>();
+        if (NetworkFixture.nma.getComboOverlayRange(b.structure) == null) {
+            failed.add("B has no overlay range: the check cannot see the range map");
+        }
+        for (String h : holders(b.structure).split(", ")) {
+            if (h.startsWith("comboOverlay") || h.startsWith("pendingComboOverlays")) {
+                failed.add(h + " holds B");
+            }
+        }
+        assertEquals("the overlay's maps", new ArrayList<String>(), failed);
+    }
+
+    /** The keys (or elements) of the controller's map or set field that begin with the prefix. */
+    private static int keysWithPrefix(String field, String prefix) throws Exception {
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField(field);
+        f.setAccessible(true);
+        Object v = f.get(NetworkFixture.nma);
+        java.util.Collection<?> keys = v instanceof Map ? ((Map<?, ?>) v).keySet() : (java.util.Collection<?>) v;
+        int n = 0;
+        for (Object k : new ArrayList<>(keys)) {
+            n += String.valueOf(k).startsWith(prefix) ? 1 : 0;
+        }
+        return n;
+    }
+
+    /** The controller's map and collection fields that hold the structure as a key, a value or an element. */
+    private static String holders(Structure s) throws Exception {
+        List<String> names = new ArrayList<>();
+        for (Field f : cz.caver.nma.NMAController.class.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) {
+                continue;
+            }
+            f.setAccessible(true);
+            Object v = f.get(NetworkFixture.nma);
+            boolean held = false;
+            try {
+                if (v instanceof Map) {
+                    for (Map.Entry<?, ?> e : new ArrayList<>(((Map<?, ?>) v).entrySet())) {
+                        held |= e.getKey() == s || e.getValue() == s;
+                    }
+                } else if (v instanceof java.util.Collection) {
+                    for (Object o : new ArrayList<>((java.util.Collection<?>) v)) {
+                        held |= o == s;
+                    }
+                }
+            } catch (RuntimeException e) {
+                names.add(f.getName() + " (not read: " + e + ")");
+            }
+            if (held) {
+                names.add(f.getName());
+            }
+        }
+        return names.isEmpty() ? "none (another holder)" : String.join(", ", names);
+    }
+
+    /**
+     * (apply 265, D; apply 264's review F8) The single-mode colouring takes its own structure's colour property: B's SNMV
+     * chart on screen with A and B both selected (the controller then names no selected structure, and refuses no chart),
+     * B with one active mode, B's property sphere fluctuation and A's sphere overlap: B's tunnel is coloured from B's cells
+     * in B's property (the selected structure's property was read: with two selected, none, so sphere overlap).
+     */
+    @Test
+    public void zbSingleModeColouringTakesItsOwnStructuresProperty() throws Exception {
+        only("sp");
+        ChartContextTest.Prepared b = prepare("maps_sp_b");
+        ChartContextTest.Prepared a = prepare("maps_sp_a");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        GenericProperty overlap = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_OVERLAP);
+        NetworkFixture.nma.setSelGenericPropByStruct(b.structure, fluctuation);
+        NetworkFixture.nma.setSelGenericPropByStruct(a.structure, overlap);
+        cz.caver.nma.NMADataset bChart = singleModeShown(b);
+        assertNotNull("B's SNMV chart on screen", bChart);
+        List<String> failed = new ArrayList<>();
+        try {
+            RoundTrip.structures.addActiveStructure(a.structure);
+            ChartStopTest.waitForCharts();
+            if (NetworkFixture.nma.getSelectedStructure() != null) {
+                failed.add("one structure is still the selected one: " + NetworkFixture.nma.getSelectedStructure().getName());
+            }
+            if (NetworkFixture.nma.getDataset(NMADataType.NMA) != bChart) {
+                // B's chart shown again (with two structures selected the controller refuses none)
+                SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setDataset(NMADataType.NMA, bChart));
+            }
+            List<String> got = singleColours(b);
+            if (NetworkFixture.nma.getDataset(NMADataType.NMA) != bChart) {
+                failed.add("B's SNMV chart is not the chart on screen");
+            }
+            compare("B's colours with A and B selected, against B's cells in B's property", singleCells(b, bChart, fluctuation),
+                    got, failed);
+            if (singleCells(b, bChart, fluctuation).equals(singleCells(b, bChart, overlap))) {
+                failed.add("the two properties give one colouring: the comparison cannot see the property");
+            }
+        } finally {
+            // one structure selected for the close (the headless renderer cannot unselect one of two)
+            RoundTrip.structures.clearActiveStructures();
+            RoundTrip.structures.setActiveStructure(b.structure);
+        }
+        assertEquals("B's single-mode colour property", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 265, D; apply 264's review F8) The SNMV chart's cell is read only when the chart on screen is the tunnel's own
+     * structure's: B with one active mode while A's SNMV is on screen (A is outp moved 0.5 A along x): B's tunnel takes
+     * no colour from A's chart (the default colour, as with no chart); with B's own SNMV on screen, B's cells as today.
+     */
+    @Test
+    public void zcSingleModeColouringReadsOnlyItsOwnStructuresChart() throws Exception {
+        only("sd");
+        ChartContextTest.Prepared b = prepare("maps_sd_b");
+        ChartContextTest.Prepared a = prepareFrom("maps_sd_a", NetworkFixture.edited(NetworkFixture.outp(), "outp_shifted_x_sd",
+                lines -> lines.stream().map(l -> (l.startsWith("ATOM") || l.startsWith("HETATM")) && l.length() >= 38
+                ? l.substring(0, 30) + String.format(java.util.Locale.ROOT, "%8.3f", Double.parseDouble(l.substring(30, 38).trim()) + 0.5)
+                + l.substring(38) : l).collect(Collectors.toList())));
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropByStruct(b.structure, fluctuation);
+        NetworkFixture.nma.setSelGenericPropByStruct(a.structure, fluctuation);
+        oneActiveMode(b);
+        cz.caver.nma.NMADataset aChart = singleModeShown(a);
+        List<String> failed = new ArrayList<>();
+        if (aChart == null) {
+            failed.add("A's SNMV is not the chart on screen");
+        } else {
+            // what B's tunnel took from A's chart before (A's cells at B's spheres and B's mode, in the selected A's property)
+            if (singleCellsAt(b, aChart, fluctuation).equals(defaults(b))) {
+                failed.add("A's chart gives B's spheres no colour: the comparison cannot see it");
+            }
+            compare("B's colours with A's SNMV on screen: none from A's chart", defaults(b), singleColours(b), failed);
+        }
+        cz.caver.nma.NMADataset bChart = singleModeShown(b);
+        if (bChart == null) {
+            failed.add("B's SNMV is not the chart on screen");
+        } else {
+            compare("B's colours with its own SNMV on screen, against its cells", singleCells(b, bChart, fluctuation),
+                    singleColours(b), failed);
+        }
+        assertEquals("the SNMV chart B's tunnel is coloured from", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 265, D) One structure: its tunnel's single-mode colouring as before the colouring was made per structure,
+     * bit for bit: its SNMV on screen, one active mode, its property: each sphere its chart cell in that property and the
+     * chart's range.
+     */
+    @Test
+    public void zdOneStructuresSingleModeColouringAsBefore() throws Exception {
+        only("s1");
+        ChartContextTest.Prepared b = prepare("maps_s1_b");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropByStruct(b.structure, fluctuation);
+        cz.caver.nma.NMADataset chart = singleModeShown(b);
+        assertNotNull("its SNMV chart on screen", chart);
+        List<String> failed = new ArrayList<>();
+        List<String> cells = singleCells(b, chart, fluctuation);
+        if (cells.equals(defaults(b))) {
+            failed.add("its cells give no colour: the comparison cannot see them");
+        }
+        compare("one structure, its SNMV on screen", cells, singleColours(b), failed);
+        assertEquals("one structure's single-mode colouring", new ArrayList<String>(), failed);
+    }
+
+    /** Mode 11 made the structure's one active mode (its combination dropped, as a click on one mode drops it). */
+    private static NMA oneActiveMode(ChartContextTest.Prepared p) throws Exception {
+        NMA mode = NetworkFixture.mode(p.result, 11);
+        SwingUtilities.invokeAndWait(() -> NetworkFixture.nma.setActiveModeByStruct(p.structure, mode, false));
+        assertTrue("one active mode, no combination", NetworkFixture.nma.getActiveCombinationByStruct(p.structure) == null
+                && NetworkFixture.nma.getActiveModeByStruct(p.structure) == mode);
+        return mode;
+    }
+
+    /** The structure selected, its SNMV computed and shown, mode 11 its one active mode: the SNMV chart on screen when
+     * it is the structure's, else null. */
+    private static cz.caver.nma.NMADataset singleModeShown(ChartContextTest.Prepared p) throws Exception {
+        SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(p.structure));
+        ChartStopTest.settle(ChartContextTest.snmv(p, 5f));
+        ChartStopTest.waitForCharts();
+        oneActiveMode(p);
+        cz.caver.nma.NMADataset shown = (cz.caver.nma.NMADataset) NetworkFixture.nma.getDataset(NMADataType.NMA);
+        return ChartContextTest.ownedBy(shown, p.structure) ? shown : null;
+    }
+
+    /** The colour the NMA strategy gives each sphere of the structure's tunnel, as bits (no overlay asked for). */
+    private static List<String> singleColours(ChartContextTest.Prepared p) throws Exception {
+        cz.caver.nma.renderer.TunnelNMAColoringStrategy s = strategy();
+        List<String> rows = new ArrayList<>();
+        List<javax.vecmath.Vector4f> spheres = spheres(p);
+        for (int i = 0; i < spheres.size(); i++) {
+            rows.add(i + "|" + bits(s.getColor(spheres.get(i), p.tunnel, null)));
+        }
+        return rows;
+    }
+
+    /** Each sphere's cell of the SNMV chart in the structure's active mode, in the property and the chart's range (the
+     * default colour where there is no cell): the colouring of a chart of the structure's own. */
+    private static List<String> singleCells(ChartContextTest.Prepared p, cz.caver.nma.NMADataset chart, GenericProperty prop) {
+        return singleCellsAt(p, chart, prop);
+    }
+
+    /** As singleCells, for any chart: the cell at the structure's sphere index and its active mode's number. */
+    private static List<String> singleCellsAt(ChartContextTest.Prepared p, cz.caver.nma.NMADataset chart, GenericProperty prop) {
+        NMA mode = NetworkFixture.nma.getActiveModeByStruct(p.structure);
+        org.jfree.data.Range range = chart.getPropertyValuesRange(
+                cz.caver.visualization.properties.PropertyController_OLD.getDefault().getIdentifier(prop), false);
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < spheres(p).size(); i++) {
+            NMADataItem item = chart.getPair(new cz.caver.visualization.properties.PropertyValue_OLD((double) i),
+                    new cz.caver.visualization.properties.PropertyValue_OLD((double) mode.getNumber()));
+            rows.add(i + "|" + bits(item == null ? com.caversoft.color.Color.DEFAULT_COLOR : item.getColor(prop, range)));
+        }
+        return rows;
+    }
+
+    /** The default colour for each sphere of the structure's tunnel. */
+    private static List<String> defaults(ChartContextTest.Prepared p) {
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < spheres(p).size(); i++) {
+            rows.add(i + "|" + bits(com.caversoft.color.Color.DEFAULT_COLOR));
+        }
+        return rows;
+    }
+
 }
