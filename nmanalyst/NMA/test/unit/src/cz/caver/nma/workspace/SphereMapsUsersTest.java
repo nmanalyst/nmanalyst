@@ -1801,4 +1801,126 @@ public class SphereMapsUsersTest {
         return rows;
     }
 
+    /**
+     * (apply 265, review C1) A cached overlay's range does not come back after an invalidate that runs between the cache
+     * hit's read of the range and its write of the structure's range: the range map by key is replaced for the test by
+     * one whose read of B's key runs B's invalidate first (as another thread would at that moment); after the hit, B has
+     * no range and no range key.
+     */
+    @Test
+    public void zhCacheHitPutsNoRangeBackAfterAnInvalidate() throws Exception {
+        only("ch");
+        ChartContextTest.Prepared b = prepare("maps_ch_b");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NetworkFixture.nma.invalidateComboOverlay();
+        Map<Integer, NMADataItem> first = cachedOverlay(b);
+        assertNotNull("B's overlay", first);
+        String prefix = System.identityHashCode(b.structure) + "_";
+        Field f = cz.caver.nma.NMAController.class.getDeclaredField("comboOverlayRangeByKey");
+        f.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, org.jfree.data.Range> original = (Map<String, org.jfree.data.Range>) f.get(NetworkFixture.nma);
+        AtomicBoolean fired = new AtomicBoolean();
+        Structure s = b.structure;
+        Map<String, org.jfree.data.Range> hooked = new java.util.concurrent.ConcurrentHashMap<String, org.jfree.data.Range>(original) {
+            @Override
+            public org.jfree.data.Range get(Object k) {
+                org.jfree.data.Range r = super.get(k);
+                if (String.valueOf(k).startsWith(prefix) && fired.compareAndSet(false, true)) {
+                    NetworkFixture.nma.invalidateComboOverlay(s);
+                }
+                return r;
+            }
+        };
+        List<String> failed = new ArrayList<>();
+        f.set(NetworkFixture.nma, hooked);
+        try {
+            NetworkFixture.nma.getComboOverlayForTunnel(b.structure, b.tunnel);
+        } finally {
+            f.set(NetworkFixture.nma, original);
+        }
+        if (!fired.get()) {
+            failed.add("the cache hit read no range of B: the test cannot see the window");
+        }
+        if (NetworkFixture.nma.getComboOverlayRange(b.structure) != null) {
+            failed.add("B's range came back after the invalidate: " + NetworkFixture.nma.getComboOverlayRange(b.structure));
+        }
+        if (keysWithPrefix("comboOverlayRangeByStruct", prefix) != 0) {
+            failed.add("a range key of B is left");
+        }
+        assertEquals("a cache hit beside an invalidate", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 265, review C2) An overlay that waited for its structure's trajectory goes on with its own token: a trajectory
+     * task held open for B, B's overlay asked for (it waits), the pending map replaced for the test by one whose
+     * putIfAbsent of B's key runs B's invalidate first (as another thread would between a re-trigger's two steps), the
+     * trajectory then ended: the overlay goes on without a second put of its key, and is computed and stored; had a
+     * second put come, nothing of B may be stored after the invalidate it let through.
+     */
+    @Test
+    public void ziOverlayAfterATrajectoryGoesOnWithItsToken() throws Exception {
+        only("ct");
+        ChartContextTest.Prepared b = prepare("maps_ct_b");
+        RoundTrip.structures.setActiveStructure(b.structure);
+        NetworkFixture.nma.invalidateComboOverlay();
+        String prefix = System.identityHashCode(b.structure) + "_";
+        Structure s = b.structure;
+        Field tf = cz.caver.nma.NMAController.class.getDeclaredField("activeTrajectoryTasks");
+        tf.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<Structure, java.util.concurrent.CompletableFuture<?>> tasks
+                = (Map<Structure, java.util.concurrent.CompletableFuture<?>>) tf.get(NetworkFixture.nma);
+        java.util.concurrent.CompletableFuture<Void> trajectory = new java.util.concurrent.CompletableFuture<>();
+        Field pf = cz.caver.nma.NMAController.class.getDeclaredField("pendingComboOverlays");
+        pf.setAccessible(true);
+        Object original = pf.get(NetworkFixture.nma);
+        AtomicBoolean fired = new AtomicBoolean();
+        List<String> failed = new ArrayList<>();
+        tasks.put(s, trajectory);
+        try {
+            assertTrue("the overlay waits for the trajectory", NetworkFixture.nma.getComboOverlayForTunnel(s, b.tunnel) == null);
+            assertEquals("its key pending", 1, keysWithPrefix("pendingComboOverlays", prefix));
+            @SuppressWarnings("unchecked")
+            Map<String, Object> hooked = new java.util.concurrent.ConcurrentHashMap<String, Object>((Map<String, Object>) original) {
+                @Override
+                public Object putIfAbsent(String k, Object v) {
+                    if (k.startsWith(prefix) && fired.compareAndSet(false, true)) {
+                        NetworkFixture.nma.invalidateComboOverlay(s);
+                    }
+                    return super.putIfAbsent(k, v);
+                }
+            };
+            pf.set(NetworkFixture.nma, hooked);
+            tasks.remove(s, trajectory);
+            trajectory.complete(null);
+            long end = System.currentTimeMillis() + 120_000;
+            while (keysWithPrefix("pendingComboOverlays", prefix) > 0 && System.currentTimeMillis() < end) {
+                Thread.sleep(50);
+            }
+            for (Thread t : Thread.getAllStackTraces().keySet()) {
+                if (("ComboOverlay-" + s.getName()).equals(t.getName())) {
+                    t.join(300_000);
+                }
+            }
+            if (fired.get()) {
+                failed.add("the overlay put its key a second time after the trajectory (an invalidate could come between)");
+                for (String field : new String[]{"comboOverlayCache", "comboOverlayRangeByKey", "comboOverlayRangeByStruct"}) {
+                    int n = keysWithPrefix(field, prefix);
+                    if (n > 0) {
+                        failed.add(n + " keys of B in " + field + " stored after the invalidate");
+                    }
+                }
+            } else if (keysWithPrefix("comboOverlayCache", prefix) != 1) {
+                failed.add("the overlay did not go on after the trajectory (" + keysWithPrefix("comboOverlayCache", prefix)
+                        + " cached)");
+            }
+        } finally {
+            pf.set(NetworkFixture.nma, original);
+            tasks.remove(s, trajectory);
+            trajectory.complete(null);
+        }
+        assertEquals("an overlay after a trajectory", new ArrayList<String>(), failed);
+    }
+
 }

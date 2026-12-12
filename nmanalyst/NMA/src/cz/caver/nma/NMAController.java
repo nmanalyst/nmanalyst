@@ -11247,9 +11247,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         Map<Integer, NMADataItem> cached = comboOverlayCache.get(key);
         if (cached != null) {
-            Range ownRange = comboOverlayRangeByKey.get(key);
-            if (ownRange != null) {
-                comboOverlayRangeByStruct.put(overlayPrefix(struct), ownRange);
+            // its own range made the structure's again only while it is still cached, in one step against the
+            // invalidates: one run since the read above dropped it, and its range does not come back (review C1)
+            synchronized (comboOverlayStoreLock) {
+                Range ownRange = comboOverlayRangeByKey.get(key);
+                if (ownRange != null && comboOverlayCache.get(key) == cached) {
+                    comboOverlayRangeByStruct.put(overlayPrefix(struct), ownRange);
+                }
             }
             return cached;
         }
@@ -11436,7 +11440,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (pendingComboOverlays.putIfAbsent(key, token) != null) {
             return;
         }
+        startComboOverlayComputation(struct, tunnel, key, copies, inputs, token);
+    }
 
+    /** The overlay computation that holds the token under its key, started now or after the structure's trajectory. */
+    private void startComboOverlayComputation(Structure struct, Tunnel tunnel, String key, OverlayCopies copies,
+            RequestInputs inputs, Object token) {
         // ============ FIX: Wait for any active trajectory computation to finish first ============
         // The overlay shares sphereAtomMap/sphereDispMap with trajectory computation.
         // If a trajectory task is running, wait for it instead of using a brittle timer.
@@ -11444,9 +11453,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (activeTask != null && !activeTask.isDone()) {
             LOG_NMA.info("Combo overlay: waiting for active trajectory computation to finish");
             activeTask.whenComplete((r, t) -> {
-                // Trajectory done — now safe to compute overlay, unless an invalidate took its key away meanwhile
-                if (pendingComboOverlays.remove(key, token)) {
-                    triggerComboOverlayComputation(struct, tunnel, key, copies, inputs);
+                // Trajectory done: the same computation goes on with its own token, unless an invalidate took it away
+                // meanwhile (review C2: a new token put in a second step let an invalidate between them through)
+                if (pendingComboOverlays.get(key) == token) {
+                    startComboOverlayComputation(struct, tunnel, key, copies, inputs, token);
                 }
             });
             return;
