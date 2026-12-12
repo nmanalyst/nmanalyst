@@ -115,6 +115,10 @@ public class CombineNmaEmptyStateTest {
         // the property box is inert too while no property is set: the text must not send the user to it (review F4)
         assertEquals("the property box inert", false, box.isEnabled());
         assertEquals("the text asks for nothing the inert box would take", false, text("waitsForProperty").contains("Please choose"));
+        // the text approved on card R319 (apply 265, E): the user selects the modes again, and the window then sets one
+        assertEquals("the fourth text", "There are no data items to display: no property is set for this structure yet."
+                + " Please select the modes again in the Normal Mode Analysis panel; this window then sets one.",
+                text("waitsForProperty"));
     }
 
     /** A text another step put in the area stays while the bar is inert (only the area's own text and the four change). */
