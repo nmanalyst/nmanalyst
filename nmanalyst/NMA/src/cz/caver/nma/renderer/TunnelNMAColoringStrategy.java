@@ -15,6 +15,7 @@ import cz.caver.nma.NMADataType;
 import cz.caver.nma.NMADataset;
 import cz.caver.nma.model.NMA;
 import cz.caver.nma.model.NMACombination;
+import cz.caver.nma.model.TunnelChartResult;
 import cz.caver.visualization.properties.GenericProperty;
 import cz.caver.visualization.properties.PropertyController_OLD;
 import cz.caver.visualization.properties.PropertyValue_OLD;
@@ -91,7 +92,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                     PropertyValue_OLD columnKey = buildCnmvColumnKey(phaseSelection);
                     if (columnKey != null) {
                         NMADataItem item = combDataset.getPair(rowKey, columnKey);
-                        if (item != null && computedForThisTunnel(item, tunnel, struct, nmaController)) {
+                        if (item != null && computedForThisTunnel(item, tunnel, struct, nmaController, true)) {
                             GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(struct);
                             if (selProp != null) {
                                 try {
@@ -146,7 +147,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                         new PropertyValue_OLD((double) index),
                         new PropertyValue_OLD((double) activeMode.getNumber()));
                 if (item != null && item.getMode() != null && struct.equals(item.getMode().getStructure())
-                        && computedForThisTunnel(item, tunnel, struct, nmaController)) {
+                        && computedForThisTunnel(item, tunnel, struct, nmaController, false)) {
                     GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(struct);
                     return item.getColor(selGenericProperty,
                             dataset.getPropertyValuesRange(
@@ -161,12 +162,20 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
 
     /**
      * Whether a chart's cell may colour this tunnel: the chart was computed for it (apply 267: every tunnel of a structure
-     * took the active tunnel's cells by sphere number). A cell that names no tunnel only for the structure's active tunnel,
-     * the one its charts on screen are computed for.
+     * took the active tunnel's cells by sphere number). A cell that names no tunnel (a computed CNMV chart's, a loaded SNMV
+     * chart's with no stored tunnel): the tunnel the CNMV chart on screen was computed for, as its record names it (the
+     * review's T1-1: a chart kept on screen after the active tunnel changed), else the structure's active tunnel. Tunnels
+     * by internal id (the review's T2-2: Tunnel.equals reads the tunnel's result, which may be null).
      */
-    private static boolean computedForThisTunnel(NMADataItem item, Tunnel tunnel, Structure struct, NMAController c) {
+    private static boolean computedForThisTunnel(NMADataItem item, Tunnel tunnel, Structure struct, NMAController c,
+            boolean combined) {
         int id = item.getComputedForTunnelInternalId();
-        return id >= 0 ? id == tunnel.getInternalId() : tunnel.equals(c.getActiveTunnelByStruct(struct));
+        if (id < 0) {
+            TunnelChartResult shown = combined ? c.getShownCnmvChartKey(struct) : null;
+            Tunnel chartTunnel = shown != null && shown.getTunnel() != null ? shown.getTunnel() : c.getActiveTunnelByStruct(struct);
+            id = chartTunnel == null ? -1 : chartTunnel.getInternalId();
+        }
+        return id >= 0 && id == tunnel.getInternalId();
     }
 
     /**

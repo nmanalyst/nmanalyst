@@ -1981,6 +1981,85 @@ public class SphereMapsUsersTest {
         assertEquals("a Combine NMA column and a second tunnel", new ArrayList<String>(), failed);
     }
 
+    /**
+     * (apply 267, the review's T1-1) A Combine NMA chart kept on screen after the active tunnel changed colours only the
+     * tunnel it was computed for: B's CNMV for its first tunnel, a column selected, then the second tunnel made active as
+     * the window's tunnel list makes it (the chart stays on screen): the first tunnel keeps the chart's cells, the second
+     * takes its own overlay with the column's signs. A computed CNMV chart's cells name no tunnel.
+     */
+    @Test
+    public void zoKeptCombinedChartColoursItsOwnTunnelAfterATunnelSwitch() throws Exception {
+        only("cv");
+        ChartContextTest.Prepared b = prepare("maps_cv_b");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        RoundTrip.structures.setActiveStructure(b.structure);
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        List<String> failed = new ArrayList<>();
+        columnSelected(b);
+        assertNotNull("the first tunnel's overlay with the column", cachedOverlay(b));
+        ChartContextTest.Prepared second = secondTunnel(b);
+        NetworkFixture.nma.setUpdatingTunnelsFromUI(true);
+        try {
+            NetworkFixture.nma.setActiveTunnel(second.tunnel, true);
+        } finally {
+            NetworkFixture.nma.setUpdatingTunnelsFromUI(false);
+        }
+        SwingUtilities.invokeAndWait(() -> {
+        });
+        ChartStopTest.waitForCharts();
+        if (NetworkFixture.nma.getActiveTunnelByStruct(b.structure) != second.tunnel) {
+            failed.add("the second tunnel is not the active one: the test cannot see the switch");
+        }
+        if (!b.structure.equals(chartStructure())) {
+            failed.add("B's CNMV is no longer the chart on screen: the test cannot see a kept chart");
+        }
+        Map<Integer, NMADataItem> own = cachedOverlay(second);
+        assertNotNull("the second tunnel's own overlay with the column", own);
+        org.jfree.data.Range range = NetworkFixture.nma.getComboOverlayRange(b.structure);
+        compare("the second tunnel, active now, the first tunnel's CNMV kept on screen: its own overlay",
+                expectedColours(second, own, fluctuation, range), colours(second), failed);
+        compare("the first tunnel, no longer active, its own chart's cells", cellColours(b, fluctuation), colours(b), failed);
+        assertEquals("a kept Combine NMA chart after a tunnel switch", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 267, the review's T2-2) A tunnel that belongs to no run's result colours without an exception (Tunnel.equals
+     * reads the result): zn's chart and column, the first tunnel's result taken away for the calls, given back after:
+     * its spheres take the chart's cells.
+     */
+    @Test
+    public void zpTunnelWithoutAResultColoursWithoutAnException() throws Exception {
+        only("cw");
+        ChartContextTest.Prepared b = prepare("maps_cw_b");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        RoundTrip.structures.setActiveStructure(b.structure);
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        List<String> failed = new ArrayList<>();
+        columnSelected(b);
+        assertNotNull("the first tunnel's overlay with the column", cachedOverlay(b));
+        List<String> expected = cellColours(b, fluctuation);
+        cz.caver.nma.renderer.TunnelNMAColoringStrategy s = strategy();
+        List<javax.vecmath.Vector4f> spheres = spheres(b);
+        List<String> got = new ArrayList<>();
+        com.caversoft.tunnel.model.TunnelResult result = b.tunnel.getTunnelResult();
+        b.tunnel.setTunnelResult(null);
+        try {
+            for (int i = 0; i < spheres.size(); i++) {
+                got.add(i + "|" + bits(s.getColor(spheres.get(i), b.tunnel, null)));
+            }
+        } catch (RuntimeException e) {
+            got.add("an exception: " + e);
+        } finally {
+            b.tunnel.setTunnelResult(result);
+        }
+        compare("the first tunnel without a result, its chart's cells", expected, got, failed);
+        assertEquals("a tunnel without a result", new ArrayList<String>(), failed);
+    }
+
     /** A second tunnel of the structure: the case study's tunnel 1, from its profile in the frozen case study's table. */
     @SuppressWarnings("unchecked")
     private static ChartContextTest.Prepared secondTunnel(ChartContextTest.Prepared p) throws Exception {
