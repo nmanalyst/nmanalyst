@@ -1923,4 +1923,80 @@ public class SphereMapsUsersTest {
         assertEquals("an overlay after a trajectory", new ArrayList<String>(), failed);
     }
 
+    /**
+     * (apply 267, A) A Single NMA chart colours only the tunnel it was computed for: B's chart for its first tunnel, B with
+     * one active mode, a second tunnel of B (the case study's tunnel 1): the second tunnel takes no cell of that chart (the
+     * default colour, as a tunnel with no chart); the first colours from the chart's cells, as before.
+     */
+    @Test
+    public void zmSingleModeChartColoursOnlyItsOwnTunnel() throws Exception {
+        only("st");
+        ChartContextTest.Prepared b = prepare("maps_st_b");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropByStruct(b.structure, fluctuation);
+        cz.caver.nma.NMADataset chart = singleModeShown(b);
+        assertNotNull("B's SNMV chart on screen", chart);
+        ChartContextTest.Prepared second = secondTunnel(b);
+        List<String> failed = new ArrayList<>();
+        if (singleCellsAt(second, chart, fluctuation).equals(defaults(second))) {
+            failed.add("the first tunnel's chart gives the second tunnel's spheres no colour: the comparison cannot see it");
+        }
+        compare("the second tunnel, the first tunnel's chart on screen: no cell of it", defaults(second), singleColours(second),
+                failed);
+        compare("the first tunnel, its own chart", singleCells(b, chart, fluctuation), singleColours(b), failed);
+        assertEquals("a Single NMA chart and a second tunnel", new ArrayList<String>(), failed);
+    }
+
+    /**
+     * (apply 267, A) A Combine NMA chart's column colours only the tunnel the chart was computed for: B's CNMV for its first
+     * tunnel on screen, a column selected, a second tunnel of B: the second tunnel takes its own overlay with the column's
+     * signs (as a structure with no chart of its own on screen); the first colours from the chart's cells, as before.
+     */
+    @Test
+    public void znCombinedChartColumnColoursOnlyItsOwnTunnel() throws Exception {
+        only("cu");
+        ChartContextTest.Prepared b = prepare("maps_cu_b");
+        GenericProperty fluctuation = property(cz.caver.nma.properties.NMAPropertyID.SPHERE_FLUCTUATION);
+        NetworkFixture.nma.setSelGenericPropCombinedByStruct(b.structure, fluctuation);
+        RoundTrip.structures.setActiveStructure(b.structure);
+        ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
+        ChartStopTest.waitForCharts();
+        List<String> failed = new ArrayList<>();
+        if (!b.structure.equals(chartStructure())) {
+            failed.add("B's CNMV is not the chart on screen");
+        }
+        columnSelected(b);
+        assertNotNull("the first tunnel's overlay with the column", cachedOverlay(b));
+        ChartContextTest.Prepared second = secondTunnel(b);
+        Map<Integer, NMADataItem> own = cachedOverlay(second);
+        assertNotNull("the second tunnel's own overlay with the column", own);
+        List<String> got = colours(second);
+        org.jfree.data.Range range = NetworkFixture.nma.getComboOverlayRange(b.structure);
+        List<String> expected = expectedColours(second, own, fluctuation, range);
+        if (expected.equals(cellColours(second, fluctuation))) {
+            failed.add("the first tunnel's cells give the second tunnel its own overlay's colours: the comparison cannot see it");
+        }
+        compare("the second tunnel, the first tunnel's CNMV on screen: its own overlay with the column", expected, got, failed);
+        compare("the first tunnel, its own chart's cells", cellColours(b, fluctuation), colours(b), failed);
+        assertEquals("a Combine NMA column and a second tunnel", new ArrayList<String>(), failed);
+    }
+
+    /** A second tunnel of the structure: the case study's tunnel 1, from its profile in the frozen case study's table. */
+    @SuppressWarnings("unchecked")
+    private static ChartContextTest.Prepared secondTunnel(ChartContextTest.Prepared p) throws Exception {
+        java.io.File profiles = new java.io.File(NetworkFixture.suite(),
+                "NMA/test/txte_case_study/data/frozen/out_20260815230618_outp/analysis/tunnel_profiles.csv");
+        Method read = cz.caver.nma.batch.AllAtomGateEstimatorOracleTest.class.getDeclaredMethod("readProfile", java.io.File.class,
+                int.class);
+        read.setAccessible(true);
+        List<javax.vecmath.Vector4f> spheres = (List<javax.vecmath.Vector4f>) read.invoke(null, profiles, 1);
+        ChartContextTest.Prepared q = new ChartContextTest.Prepared();
+        q.structure = p.structure;
+        q.result = p.result;
+        q.tunnel = NetworkFixture.tunnel(p.structure, "tun_cl_001_1", spheres);
+        q.tunnel.setTunnelResult(new com.caversoft.tunnel.model.TunnelResult());
+        assertTrue("two tunnels of one structure", q.tunnel.getInternalId() != p.tunnel.getInternalId() && !spheres.isEmpty());
+        return q;
+    }
+
 }

@@ -91,7 +91,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                     PropertyValue_OLD columnKey = buildCnmvColumnKey(phaseSelection);
                     if (columnKey != null) {
                         NMADataItem item = combDataset.getPair(rowKey, columnKey);
-                        if (item != null) {
+                        if (item != null && computedForThisTunnel(item, tunnel, struct, nmaController)) {
                             GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(struct);
                             if (selProp != null) {
                                 try {
@@ -145,7 +145,8 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
                 NMADataItem item = dataset.getPair(
                         new PropertyValue_OLD((double) index),
                         new PropertyValue_OLD((double) activeMode.getNumber()));
-                if (item != null && item.getMode() != null && struct.equals(item.getMode().getStructure())) {
+                if (item != null && item.getMode() != null && struct.equals(item.getMode().getStructure())
+                        && computedForThisTunnel(item, tunnel, struct, nmaController)) {
                     GenericProperty selGenericProperty = nmaController.getSelGenericPropByStruct(struct);
                     return item.getColor(selGenericProperty,
                             dataset.getPropertyValuesRange(
@@ -156,6 +157,16 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
         }
 
         return Color.DEFAULT_COLOR;
+    }
+
+    /**
+     * Whether a chart's cell may colour this tunnel: the chart was computed for it (apply 267: every tunnel of a structure
+     * took the active tunnel's cells by sphere number). A cell that names no tunnel only for the structure's active tunnel,
+     * the one its charts on screen are computed for.
+     */
+    private static boolean computedForThisTunnel(NMADataItem item, Tunnel tunnel, Structure struct, NMAController c) {
+        int id = item.getComputedForTunnelInternalId();
+        return id >= 0 ? id == tunnel.getInternalId() : tunnel.equals(c.getActiveTunnelByStruct(struct));
     }
 
     /**
