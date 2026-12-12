@@ -3216,6 +3216,71 @@ public class ChartStopTest {
         finish("j2 a chain switch during each computation", null);
     }
 
+    /**
+     * (apply 267, B) The NMA window's Combine Chart phases readout shows a CNMV column only while it is selected, on the real
+     * window: check 266's sequence (a column selected, Rank by Gate Opening's work started for the structure, the column
+     * deselected as the chart's second header click deselects it, clearActiveCnmvPhaseSelection) and apply 263's (a
+     * column selected, the window's Compute Trajectories, the column deselected): showing with the column's list while
+     * selected, not showing after each deselect (the label keeps its last text while hidden, which check 266's walk read).
+     */
+    @Test
+    public void b267ReadoutShowsAColumnOnlyWhileSelected() throws Exception {
+        Prepared p = prepare("chart_b267");
+        settle(cnmvFor(p, p.result));
+        waitForCharts();
+        cz.caver.nma.gui.NMATopComponent w = window();
+        try {
+            // the window the controller tells of a column change (its window manager's NMA window; retire unsets it)
+            cz.caver.nma.StubWindowManager.NMA_TOP_COMPONENT = w;
+            SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(p.structure));
+            flushScreen();
+            columnSelected(p);
+            flushScreen();
+            check("check 266's sequence: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
+            NetworkFixture.nma.startGateRankingWork(p.structure);
+            waitForCharts();
+            NetworkFixture.nma.clearActiveCnmvPhaseSelection(p.structure);
+            flushScreen();
+            check("check 266's sequence: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
+            columnSelected(p);
+            flushScreen();
+            check("apply 263's sequence: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
+            SwingUtilities.invokeAndWait(() -> {
+                javax.swing.AbstractButton b = (javax.swing.AbstractButton) fieldOrNull(w, "computeTrajectoryJButton");
+                if (b != null && b.isEnabled()) {
+                    b.doClick();
+                }
+            });
+            waitForCharts();
+            flushScreen();
+            NetworkFixture.nma.clearActiveCnmvPhaseSelection(p.structure);
+            flushScreen();
+            check("apply 263's sequence: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
+        } finally {
+            retire(w);
+        }
+        quiet();
+        finish("b267 the readout shows a column only while it is selected", null);
+    }
+
+    /** The NMA window's phase readout: "showing" or "hidden", then its text. */
+    private String readout(cz.caver.nma.gui.NMATopComponent w) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> r = new java.util.concurrent.atomic.AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            javax.swing.JLabel l = (javax.swing.JLabel) fieldOrNull(w, "cnmvPhaseReadoutLabel");
+            r.set(l == null ? "no label" : (l.isVisible() ? "showing " : "hidden ") + l.getText());
+        });
+        return r.get();
+    }
+
+    private Object fieldOrNull(Object o, String name) {
+        try {
+            return field(o, name);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------- z, rc252's reviews (apply 252)
 
     /** Modes from..to (by number) of the given modes made the structure's active combination. */
