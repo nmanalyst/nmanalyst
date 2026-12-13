@@ -14,7 +14,7 @@ import org.junit.Test;
  * coefficient, the input file's path followed by the coefficient, then for the mirrored half the same with "_2_"
  * before it; nothing is removed, so a second sweep appends 17 more. None of those names is a file: the input file is
  * source 0, and snapshot i of the first sweep is source i + 1. compAlign took the source at the structure reference, so
- * at reference 4 (every trajectory load since 712e3a930) it handed Mustang a name such as "...pdb-2.5" that does not
+ * at reference 4 (every trajectory load) it handed Mustang a name such as "...pdb-2.5" that does not
  * exist. A multi-file structure (MD or imported) has one real file per snapshot, and its frame keeps its own file.
  */
 public class MustangAlignmentFileTest {

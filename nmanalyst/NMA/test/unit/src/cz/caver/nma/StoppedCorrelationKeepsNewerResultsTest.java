@@ -159,7 +159,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (review R2) A map and two lists found under the key (no dataset beside them: a dataset-only removal leaves them) are
+     * A map and two lists found under the key (no dataset beside them: a dataset-only removal leaves them) are
      * not the computation's: stopped at its last check, after its own lists replaced the found ones, the computation
      * puts the found lists back, and keeps the found map.
      */
@@ -197,9 +197,9 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (review R1) Once the dataset is stored the computation's result is whole: a failure after that (thrown here by the
+     * Once the dataset is stored the computation's result is whole: a failure after that (thrown here by the
      * reporter's manager at the last progress message, the test's own code) still reaches the caller, and the result
-     * stays as on c0e876014, dataset, map and both lists, beside the sticks' flag the computation set.
+     * stays as it was, dataset, map and both lists, beside the sticks' flag the computation set.
      */
     @Test
     public void aFailureAfterTheResultIsStoredKeepsTheWholeResult() throws Exception {
@@ -265,7 +265,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (review R1) A correlation map already under the key with no dataset beside it (a dataset-only removal leaves
+     * A correlation map already under the key with no dataset beside it (a dataset-only removal leaves
      * one, NMAController's cache validation) is not the computation's own: a computation of 150 residues that writes
      * its first 100 rows into it and is stopped at its row check keeps it, with the lists beside it.
      */
@@ -308,7 +308,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (review R2) The computation writes its rows into its own correlation map only: a newer load that replaced the map
+     * The computation writes its rows into its own correlation map only: a newer load that replaced the map
      * under the key at the loop's first row check gets none of the rows of the computation, which is stopped at its
      * next row check (row 100 of 150), and keeps its map.
      */

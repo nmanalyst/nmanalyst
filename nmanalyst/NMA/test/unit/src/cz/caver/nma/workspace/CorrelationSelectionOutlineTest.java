@@ -32,7 +32,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The selection's marks on the unfiltered correlation matrix (Figure 10, Pierre's choice of 21 November 2026): every
+ * The selection's marks on the unfiltered correlation matrix (Figure 10, chosen 21 November 2026): every
  * selected block is outlined with 1 pixel, with one and with several active selections; a cell inside a block shows the
  * matrix's own colour; the axes' marks keep their 4 pixels. Read on outp's matrix, rendered to its end, drawn at 4
  * pixels a cell with and without the selections: the pixels that differ are the marks.

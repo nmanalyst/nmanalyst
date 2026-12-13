@@ -211,7 +211,7 @@ public class SideChainWindowRuleTest {
         assertEquals(new ArrayList<String>(), faults);
     }
 
-    /** The trajectory's outp frames before the one rule (release3 2f897576a), at the coefficients above. */
+    /** The trajectory's outp frames before the one rule, at the coefficients above. */
     static final String OUTP_MODE7_FRAME = "6da5218e4dbd";
     static final String OUTP_SIX_FRAME = "4c4b622f1f50";
 

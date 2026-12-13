@@ -118,7 +118,7 @@ public class FluctuationMapsSynchronizedTest {
             fixture.dispose();
             forget(fixture.structure);
         }
-        // the class leaves nothing of the fixture's structure in the shared controller (review R2)
+        // the class leaves nothing of the fixture's structure in the shared controller
         NMAController c = FluctuationTopComponentFixture.controller;
         Structure s = fixture.structure;
         assertNull("its modes", NMAController.getNmaListByStruct(s));

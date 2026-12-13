@@ -18,7 +18,7 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * The correlation cache's key is built from the file the structure was loaded from (item C1); no folder is searched
+ * The correlation cache's key is built from the file the structure was loaded from; no folder is searched
  * for an "original PDB" named after the structure. Two structures of the same name loaded from two different files get
  * two different keys, so the correlation file cached for one is never shown for the other: the after-submission
  * defect of a heat map shown for another structure of the same name.

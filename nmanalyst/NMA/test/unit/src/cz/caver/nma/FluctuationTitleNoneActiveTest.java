@@ -33,7 +33,7 @@ import org.openide.util.Lookup;
 /**
  * The Fluctuation Chart title when nothing is active. The curve then falls back to every computed mode
  * (NMAController.determineModesToUse), and the title used to name no mode at all ("Mode(s): "). It now names the modes
- * the curve uses, by the title rule of 16415518a (FluctuationMath.modeRangeLabel), followed by
+ * the curve uses, by the title rule (FluctuationMath.modeRangeLabel), followed by
  * "(all modes, none active)"; with an active set it is unchanged. The title reads the curve's modes from
  * NMAController.getFluctuationCurveModes, which asks determineModesToUse, the method the curve itself asks.
  */

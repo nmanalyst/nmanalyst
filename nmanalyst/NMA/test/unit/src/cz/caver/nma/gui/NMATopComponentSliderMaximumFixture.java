@@ -44,9 +44,9 @@ import org.openide.util.Lookup;
 import sun.misc.Unsafe;
 
 /**
- * The REAL NMATopComponent, allocated without its constructor (Unsafe.allocateInstance, the B5a technique),
+ * The REAL NMATopComponent, allocated without its constructor (Unsafe.allocateInstance),
  * with the widgets the mode-range paths read built EXACTLY as initComponents builds them
- * (NMATopComponent.java 1168-1173 at da12c25ab: RangeSlider maximum 106, minimum 7, lower 7, upper 33) and
+ * (NMATopComponent.java 1168-1173 in an earlier build: RangeSlider maximum 106, minimum 7, lower 7, upper 33) and
  * as init() finishes them (676: the right label "max"; 674: initializeSpinners, which gives both spinner
  * models the slider's bounds). The structure has 1221 modes (the 4TPO outp result of the _H workspace).
  * The result is stored in the controller only when a test says so, so the order "window open, then the
@@ -120,7 +120,7 @@ final class NMATopComponentSliderMaximumFixture {
         structureController.getActiveStructures().clear();
         structureController.getActiveStructures().add(structure);
 
-        // initComponents 1168-1173 (da12c25ab), same values at 16415518a 1167-1172
+        // initComponents 1168-1173 in an earlier build, the same values at 1167-1172 in another
         slider = new RangeSlider();
         slider.setMaximum(106);
         slider.setMinimum(7);
@@ -213,7 +213,7 @@ final class NMATopComponentSliderMaximumFixture {
     }
 
     /**
-     * What NMATopComponent.structureAdded does for a single structure (6798-6812, da12c25ab): the maximum,
+     * What NMATopComponent.structureAdded does for a single structure (6798-6812 in an earlier build): the maximum,
      * then the default memo 7..33 when none exists.
      */
     void structureAddedMaximumAndMemo() throws Exception {

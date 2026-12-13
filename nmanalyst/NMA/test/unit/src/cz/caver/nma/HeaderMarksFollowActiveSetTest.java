@@ -33,7 +33,7 @@ import org.openide.util.Lookup;
 /**
  * The blue mark on an SNMV column header is the per-mode flag {@code NMA.selected}. It must equal the
  * mode's membership in the structure's ACTIVE set after every change of that set, whichever path made
- * the change. Pierre's session of 28 September (log_2026-09-28-22-10-55) left 22 marked modes that
+ * the change. A session of 28 September (log_2026-09-28-22-10-55) left 22 marked modes that
  * were not active after two spinner edits: the spinner path removes the old combination before it
  * sets the new one, so the deselect of the previous combination never ran.
  * <p>
@@ -243,7 +243,7 @@ public class HeaderMarksFollowActiveSetTest {
 
     // ---- the sequence ----
     /**
-     * E0 to E10 of check 9 B3, the two range edits as SPINNER edits (the path that left 22 stale
+     * E0 to E10, the two range edits as SPINNER edits (the path that left 22 stale
      * marks).
      */
     @Test
@@ -327,7 +327,7 @@ public class HeaderMarksFollowActiveSetTest {
     }
 
     /**
-     * The screenshot of 28 September, S2: {33,36} showed 22 extra marks, on modes 7 to 10 and 12 to
+     * The screenshot of 28 September: {33,36} showed 22 extra marks, on modes 7 to 10 and 12 to
      * 29, left by the typed range 7 to 70 and then 30 to 70. The same modes must show none.
      */
     @Test

@@ -753,7 +753,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     }
 
     /**
-     * The chart's title when a recompute draws no curve: plain, naming no structure and no modes (B2c-3, T39: an early
+     * The chart's title when a recompute draws no curve: plain, naming no structure and no modes (an early
      * exit cleared the curves and kept the last structure's title).
      */
     private void clearTitleForNoCurve() {
@@ -765,7 +765,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
     private void recomputeDatasetInternal(Boolean isActiveModeChanged) {
         Structure structure = getActiveStructure();
 
-        // Track which structure is being displayed; the window's title follows it (B2c-3, T39)
+        // Track which structure is being displayed; the window's title follows it
         Structure previouslyDisplayed = this.currentlyDisplayedStructure;
         this.currentlyDisplayedStructure = structure;
         firePropertyChange("displayedStructure", previouslyDisplayed, structure);
@@ -925,7 +925,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
             if (controller.isComparativeModeFlucts && controller.drawsAlignedView()) {
                 StringBuilder sb = new StringBuilder("Comparative:");
 
-                // each structure with its own modes, as its curve is drawn (B2c-3, T39: one structure's modes for all)
+                // each structure with its own modes, as its curve is drawn (one structure's modes for all)
                 String separator = " ";
                 for (Structure struct : SharedMaps.values(savedStructuresForAlignmentMapByIndex)) {
                     sb.append(separator).append(struct.getName()).append(" Mode(s): ");
@@ -1006,7 +1006,7 @@ public class FluctuationPanel extends AbstractVisPanel<DefaultDataset<DefaultDat
                 // Set xAxis label to AlignmentID
                 plot.getDomainAxis().setLabel("Residue ID");
 
-                // each structure with its own modes, as its curve is drawn (B2c-3, T39: one structure's modes for all)
+                // each structure with its own modes, as its curve is drawn (one structure's modes for all)
                 String separator = " ";
                 for (Structure struct : allComputedStructureList) {
                     sb.append(separator).append(struct.getName()).append(" Mode(s): ");

@@ -154,7 +154,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      * whether a table actually vouches for this chart; if none does, it keeps
      * the mode-number order and the plot draws no cap or marks. Choosing the
      * ranking can therefore never put a wrong order on screen — at worst it
-     * changes nothing, which is the follow-up recorded in the state-of-play.</p>
+     * changes nothing, which is a follow-up.</p>
      */
     private void columnOrderComboBoxActionPerformed(java.awt.event.ActionEvent evt) {
         if (suppressComboHandlers) {
@@ -318,7 +318,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
             return;
         }
         Structure structure = guard.getStructure();
-        // the button is disabled while a batch runs, but a click can land in the gap before it is (T47)
+        // the button is disabled while a batch runs, but a click can land in the gap before it is
         if (nmaController.isSignScanRunning(structure)) {
             warn("A sign-scan batch runs on " + structure.getName() + ".\nRank again once it has ended.");
             return;
@@ -368,15 +368,15 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
                 nmaController, structure, tunnel, comb,
                 message -> handle.progress(message, Math.min(step.incrementAndGet(), totalSteps)),
                 run);
-        // the ranking's work is registered: the conformer button waits for its end (T46)
+        // the ranking's work is registered: the conformer button waits for its end
         updateConformerReadout();
 
         task.addTaskListener(t -> WindowManager.getDefault().invokeWhenUIReady(() -> {
             handle.finish();
             rankingRuns = false;
-            // enabled again unless a sign-scan batch runs (T47)
+            // enabled again unless a sign-scan batch runs
             rankByGateOpeningButton.setEnabled(!nmaController.isAnySignScanRunning());
-            // the ranking has ended, stopped or finished: the conformer button may compute again (T46)
+            // the ranking has ended, stopped or finished: the conformer button may compute again
             updateConformerReadout();
             // The worker found the trajectory on another structure than the one
             // the ranking was started for, and stopped before computing anything.
@@ -916,7 +916,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
      * field cannot be built from.</p>
      */
     /**
-     * A sign-scan batch started or ended (T47, B2-2): the rank button waits for every batch's end and for its own
+     * A sign-scan batch started or ended: the rank button waits for every batch's end and for its own
      * ranking's; the conformer button follows its column's structure.
      */
     public void refreshForSignScan() {
@@ -926,7 +926,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         updateConformerReadout();
     }
 
-    /** True from the rank button's press until its ranking's end (T47): a batch's end does not enable it meanwhile. */
+    /** True from the rank button's press until its ranking's end: a batch's end does not enable it meanwhile. */
     private boolean rankingRuns;
 
     public void updateConformerReadout() {
@@ -991,10 +991,10 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
         conformerAmplitudeReadout.setText(text);
         conformerAmplitudeReadout.setToolTipText(tip != null ? tip : tip("conformerAmplitudeReadout"));
         if (computeConformerTrajectoryButton != null) {
-            // disabled while the column's structure is ranked by gate opening, as the rank button is (T46)
+            // disabled while the column's structure is ranked by gate opening, as the rank button is
             computeConformerTrajectoryButton.setEnabled(canCompute
                     && !(selected != null && nmaController.isGateRankingRunning(selected.getStructure()))
-                    // and while a sign-scan batch runs on it (T47)
+                    // and while a sign-scan batch runs on it
                     && !(selected != null && nmaController.isSignScanRunning(selected.getStructure())));
         }
         // The predicted-RMSD line multiplies K by the amplitude just written, so
@@ -1425,7 +1425,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
 
         if (nmaController.chartShowsColumnNotHeld(structure)) {
             // the chart and the controller are the column's two holders: a conformer is built only from the column the
-            // controller holds, never from the combination's own phases under a column shown as selected (B2e)
+            // controller holds, never from the combination's own phases under a column shown as selected
             cz.caver.nma.ReasonLog.warn("The conformer of " + structure.getName() + " was not computed: the CNMV chart"
                     + " shows a column that is no longer selected. Select the column again.");
             StatusDisplayer.getDefault().setStatusText("Select the CNMV column again: it is no longer selected.");

@@ -121,7 +121,7 @@ public class WorkspaceOpensTest {
         return n;
     }
 
-    /** The log's lines from the line numbered from on, read from one copy: the log grows meanwhile (B2-2). */
+    /** The log's lines from the line numbered from on, read from one copy: the log grows meanwhile. */
     private static List<String> logFrom(int from) {
         List<String> all = new ArrayList<>(RoundTrip.log.lines);
         return all.subList(Math.min(from, all.size()), all.size());
@@ -273,10 +273,10 @@ public class WorkspaceOpensTest {
                 }
             }
             assertEquals(what + "lines saying a gate-scan table meets modes of the other sign", 0, guardLines(from));
-            // a load publishes its stored modes with their stored results: nothing is dropped or rebound (T51, B2-2)
+            // a load publishes its stored modes with their stored results: nothing is dropped or rebound
             assertEquals(what + "lines saying new modes dropped or rebound anything", 0,
                     linesFrom(from, "New normal modes of") + linesFrom(from, "follows its new normal modes"));
-            // saved before builds were recorded (T24): the load says the file records none
+            // saved before builds were recorded: the load says the file records none
             assertEquals(what + "the line saying it records no build", noBuildBefore + 1,
                     count("The workspace records no build"));
             int errors = 0;

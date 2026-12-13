@@ -463,7 +463,7 @@ public final class NMAChartDatComparator {
      * <p><b>The column COUNT is the discriminator, not the magnitude.</b> Measured
      * against the 4TPO golden: a wrong amplitude moved 4 of 4 columns (weakest
      * relative difference 0.489), a wrong tunnel 4 of 4 (0.520), while the genuine
-     * {@code d3dc7bef} radius-convention change moved 2 of 4 — and moved them
+     * radius-convention change moved 2 of 4, and moved them
      * HARDER (0.582) than either operator error. Magnitude alone would have
      * mislabelled it.</p>
      *

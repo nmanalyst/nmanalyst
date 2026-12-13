@@ -9,7 +9,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The build that made the application (T24): the build writes its record into the module (NMA/build.xml, target
+ * The build that made the application: the build writes its record into the module (NMA/build.xml, target
  * nma-build-info), and BuildInfo makes one line of it.
  */
 public class BuildInfoTest {

@@ -26,9 +26,9 @@ cz.caver.nma.workspace.StopWorkTest#s4SweepCorrelationsStructureRemoved	slow
 cz.caver.nma.workspace.ChartStopTest	slow
 # slow: ChainTakeBackWorkTest walks 1T3R's chain sets through the NMA window and ranks, sweeps, saves, 13 tests, about 140 s.
 cz.caver.nma.workspace.ChainTakeBackWorkTest	slow
-# slow: ChartContextTest computes outp's SNMV and CNMV charts on four structures, 31 s with its JVM (B2c-2).
+# slow: ChartContextTest computes outp's SNMV and CNMV charts on four structures, 31 s with its JVM.
 cz.caver.nma.workspace.ChartContextTest	slow
-# slow: SphereMapsUsersTest runs outp's charts beside four other paths and alone, 8 tests, about 200 s (B2c-2).
+# slow: SphereMapsUsersTest runs outp's charts beside four other paths and alone, 8 tests, about 200 s.
 cz.caver.nma.workspace.SphereMapsUsersTest	slow
 # slow: the 4TPO batch oracle, golden data, 55 s.
 cz.caver.nma.batch.AllAtomGateEstimatorOracleTest	slow
@@ -51,18 +51,18 @@ cz.caver.nma.lining.PixelGridRecordTest#theLiningResiduesAreTheRecordedOnes	slow
 cz.caver.nma.workspace.TrajectoryReopenRecordTest	slow
 # slow: TrajectoryRebuildTest shows, saves and reopens trajectories on outp, rebuilding them from their records.
 cz.caver.nma.workspace.TrajectoryRebuildTest	slow
-# slow: the large-trajectory question's tests (T27) save and reopen outp's trajectory.
+# slow: the large-trajectory question's tests save and reopen outp's trajectory.
 cz.caver.nma.workspace.TrajectoryLargeQuestionLockTest	slow
 cz.caver.nma.workspace.TrajectoryLargeQuestionAnswersTest	slow
 # slow: BuildRecordTest loads an older outp workspace and saves and loads 1T3R's (123 s in the fast tier).
 cz.caver.nma.workspace.BuildRecordTest	slow
-# slow: ModeSumOrderTest computes outp CNMVs on four structures and sixteen sign patterns of radii, about 40 s (B2c-2 CONTINUE, T38).
+# slow: ModeSumOrderTest computes outp CNMVs on four structures and sixteen sign patterns of radii, about 40 s.
 cz.caver.nma.workspace.ModeSumOrderTest	slow
-# slow: ShownChartLabelTest computes outp SNMVs, a Suggest, a CNMV and a gate ranking, about 40 s (B2c-3).
+# slow: ShownChartLabelTest computes outp SNMVs, a Suggest, a CNMV and a gate ranking, about 40 s.
 cz.caver.nma.workspace.ShownChartLabelTest	slow
-# slow: TrajectoryStopTest stops trajectory requests at their safe points, 31 s in B2c-3's fast tier (B2c-4, finding H).
+# slow: TrajectoryStopTest stops trajectory requests at their safe points, 31 s when it ran in the fast tier.
 cz.caver.nma.workspace.TrajectoryStopTest	slow
-# slow: TrajectoryNoTraceTest runs both trajectory buttons to their ends and stopped, 30.6 s in B2e's fast tier (B2e-2, B2e finding C).
+# slow: TrajectoryNoTraceTest runs both trajectory buttons to their ends and stopped, 30.6 s when it ran in the fast tier.
 cz.caver.nma.workspace.TrajectoryNoTraceTest	slow
 # slow: ReferenceNetTest took 34.7 s in the fast tier on Temurin x86_64 (over 30 s).
 cz.caver.nma.workspace.ReferenceNetTest	slow
@@ -70,7 +70,7 @@ cz.caver.nma.workspace.ReferenceNetTest	slow
 cz.caver.nma.workspace.RendererPlacementReopenTest	slow
 # slow: MustangTruthTest aligns with the real Mustang, as RendererPlacementReopenTest does: the 4TPO model with a moved copy of itself, both orders, and with 1Z8O.
 cz.caver.nma.workspace.MustangTruthTest	slow
-# slow: MustangPlacementTest aligns with the real Mustang: Jan's pair, a lopsided pair and three structures, each against Mustang's superposed file.
+# slow: MustangPlacementTest aligns with the real Mustang: a reported pair, a lopsided pair and three structures, each against Mustang's superposed file.
 cz.caver.nma.workspace.MustangPlacementTest	slow
 # slow: TunnelSetsSharingCaverIdTest saves and reopens outp with its charts five times, 114.8 s alone on Zulu 8.
 cz.caver.nma.workspace.TunnelSetsSharingCaverIdTest	slow
@@ -88,7 +88,7 @@ cz.caver.nma.workspace.LastActiveSetReadersTest	slow
 cz.caver.nma.workspace.BatchEndWindowTrajectoryTest	slow
 # slow: ReopenWithNoStructureSelectedTest took 32.9 s in the fast tier on Temurin x86_64, over 30 s.
 cz.caver.nma.workspace.ReopenWithNoStructureSelectedTest	slow
-# slow: OtherTunnelsTableTest, the tunnels other than the active one by a table of 22 scenarios and M6-8's check, about 6 min.
+# slow: OtherTunnelsTableTest, the tunnels other than the active one by a table of 22 scenarios and the check of one moment (m68), about 6 min.
 cz.caver.nma.workspace.OtherTunnelsTableTest	slow
 # slow: RebuiltReopenReferenceTest, a swept tunnel's reference after reopens whose frames are rebuilt or saved, and the reference's other readers, 9 cases on outp, about 4 min.
 cz.caver.nma.workspace.RebuiltReopenReferenceTest	slow

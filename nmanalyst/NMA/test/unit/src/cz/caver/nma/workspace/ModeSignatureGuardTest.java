@@ -234,7 +234,7 @@ public class ModeSignatureGuardTest {
     }
 
     /**
-     * B2-1: a table stamped with its modes, then the same modes with one vector negated, as a recomputation on another
+     * a table stamped with its modes, then the same modes with one vector negated, as a recomputation on another
      * platform gave them: the table is not read, and one reason line names the structure and the mode.
      */
     @Test
@@ -257,7 +257,7 @@ public class ModeSignatureGuardTest {
     }
 
     /**
-     * B2-1: only signs are compared, so the same modes at six decimals, as a workspace's modes file holds them, still
+     * only signs are compared, so the same modes at six decimals, as a workspace's modes file holds them, still
      * read the table, and nothing is said. Guards the design; no fault before the guard to be red for.
      */
     @Test
@@ -290,7 +290,7 @@ public class ModeSignatureGuardTest {
     }
 
     /**
-     * B2-1: a table from a workspace saved before the guard (no signature) is restored beside the modes it was made
+     * a table from a workspace saved before the guard (no signature) is restored beside the modes it was made
      * with: it reads as today, and nothing is said. Guards the change; no fault before the guard to be red for.
      */
     @Test

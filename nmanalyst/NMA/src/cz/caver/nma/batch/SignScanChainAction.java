@@ -11,7 +11,7 @@ import org.openide.awt.ActionRegistration;
 import org.openide.windows.WindowManager;
 
 /**
- * Menu entry for {@link SignScanChainBatch}: the C4 iterated-path probe. One folder
+ * Menu entry for {@link SignScanChainBatch}: the iterated-path probe. One folder
  * chooser, nothing else typed. Same discipline as the other three batch actions —
  * preconditions before the chooser, refuse rather than overwrite.
  *

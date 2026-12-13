@@ -62,7 +62,7 @@ public class CnmvColumnOrderWorkspaceTest {
     }
 
     // =====================================================================
-    // T1, T2: the stored field
+    // The stored field
     // =====================================================================
     private static XStream xstream() {
         // DomDriver, not the default XPP3 driver: xmlpull is not on the test classpath, and the driver is irrelevant
@@ -178,7 +178,7 @@ public class CnmvColumnOrderWorkspaceTest {
     }
 
     // =====================================================================
-    // T3: the save decision
+    // The save decision
     // =====================================================================
     @Test
     public void theRankingIsStoredOnlyWhenOnAndTheTableIsWritten() {
@@ -191,7 +191,7 @@ public class CnmvColumnOrderWorkspaceTest {
     }
 
     // =====================================================================
-    // T4: the window, built before the load and during it
+    // The window, built before the load and during it
     // =====================================================================
     private static void showSavedOrder() throws Exception {
         SwingUtilities.invokeAndWait(() -> CnmvWindowFixture.controller.showSavedCnmvGateOpeningOrder());
@@ -268,7 +268,7 @@ public class CnmvColumnOrderWorkspaceTest {
     }
 
     // =====================================================================
-    // T5: one structure
+    // One structure
     // =====================================================================
     @Test
     public void withNoSelectedStructureNothingIsRestored() throws Exception {
@@ -298,7 +298,7 @@ public class CnmvColumnOrderWorkspaceTest {
     }
 
     // =====================================================================
-    // T6: a ranked workspace loaded twice in a row stays ranked
+    // A ranked workspace loaded twice in a row stays ranked
     // =====================================================================
     @Test
     public void aRankedWorkspaceLoadedTwiceStaysRanked() throws Exception {

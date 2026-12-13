@@ -422,7 +422,7 @@ public class TunnelSetsSharingCaverIdTest {
         }
         String keep = System.getenv("NMA_SETS_KEEP_DIR");
         if (keep != null) {
-            // the saved workspace kept for a later build to open (a round's check), with what it held
+            // the saved workspace kept for a later build to open, with what it held
             File dir = new File(keep);
             dir.mkdirs();
             java.nio.file.Files.copy(cws.toPath(), new File(dir, tag + ".cws").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);

@@ -268,7 +268,7 @@ public class VerificationSessionPartsTest {
 
     @Test
     public void aTrajectoryLoadWithoutAnSnmvFileSaysTheLoaderFilledTheBase() {
-        // since 712e3a930 the loader fills the base before the swap without a log line
+        // the loader fills the base before the swap without a log line
         assertEquals("no SNMV file: the loader filled the base before the store swap, without a log line",
                 LoadTiming.describe(null, 1000L));
     }

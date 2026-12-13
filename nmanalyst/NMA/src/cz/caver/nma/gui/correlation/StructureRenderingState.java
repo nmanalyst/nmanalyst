@@ -258,7 +258,7 @@ public class StructureRenderingState {
      *
      * @return true if a task was successfully cancelled, false otherwise.
      */
-    /** What else a cancel of the drawing stops: its job's handle (B2d, B2a's B2f). */
+    /** What else a cancel of the drawing stops: its job's handle. */
     private volatile Runnable cancelHook;
 
     public void setCancelHook(Runnable hook) {

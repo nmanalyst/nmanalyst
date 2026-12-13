@@ -49,7 +49,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A reopen whose frames were not saved rebuilds the trajectory from its record (T16, parts 3 to 5): the screen's own
+ * A reopen whose frames were not saved rebuilds the trajectory from its record: the screen's own
  * sweep with the record's modes, signs, amplitude, chains, side-chain span and frame count, on the structure's
  * reference, shown only if it matches the record's sample within 0.001 A, as a trajectory request like the screen's
  * (stopped as they are). Each case shows a trajectory on outp and saves it with the atom limit lowered in the test
@@ -768,8 +768,8 @@ public class TrajectoryRebuildTest {
 
     /**
      * Case i: a save made while the player shows another frame (paused on frame 11, or playing), with frames not saved
-     * (the rebuild) or saved. After the save: the player is stopped, on the frame it showed (T29). After the reopen: the
-     * trajectory and labels shown; the screen shows the starting frame (the shared initial snapshot id, T29), which
+     * (the rebuild) or saved. After the save: the player is stopped, on the frame it showed. After the reopen: the
+     * trajectory and labels shown; the screen shows the starting frame (the shared initial snapshot id), which
      * holds the positions the NMA was computed on; a new NMA computed after the reopen reads those positions: its
      * eigenvalues are the first NMA's, bit for bit.
      */
@@ -921,7 +921,7 @@ public class TrajectoryRebuildTest {
 
     // ---------------------------------------------------------------- e, f, as before
 
-    /** Case e: B2b-6a's files above the limit, saved before records: no trajectory, and the line says why, as before. */
+    /** Case e: old files above the limit, saved before records: no trajectory, and the line says why, as before. */
     @Test
     public void eOldFilesAboveTheLimitShowNone() throws Exception {
         for (String tag : new String[]{"iv", "ivc", "ivs"}) {

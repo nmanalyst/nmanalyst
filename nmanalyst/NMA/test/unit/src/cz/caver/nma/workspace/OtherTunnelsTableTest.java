@@ -39,7 +39,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The tunnels other than the active one, by a table of cases (checks/N2_table.md of the round that wrote it), by the
+ * The tunnels other than the active one, by a table of cases, by the
  * rule of the undeformed frames: a tunnel that follows has one snapshot per frame of the structure, its own deformed
  * geometry for that frame; a tunnel that does not follow is on screen at the undeformed frames only (the frames whose
  * coefficient in the shown record is 0: 4 and 12 of 17), with its own reference spheres, and at no other frame. With
@@ -499,7 +499,7 @@ public class OtherTunnelsTableTest {
         assertTrue(tag + ": " + red, red.isEmpty());
     }
 
-    /** M6-8's check of one moment: every tunnel a trajectory made holds a reference among its own snapshots. */
+    /** The check of one moment: every tunnel a trajectory made holds a reference among its own snapshots. */
     static void referencesHeld(String moment, Structure s, List<String> faults) {
         for (TunnelResult r : tunnels.getTunnelResults(s)) {
             for (Tunnel t : r.getTunnels()) {
@@ -518,7 +518,7 @@ public class OtherTunnelsTableTest {
     }
 
     /**
-     * M6-8 (the table's K4 rows): can a tunnel a trajectory computed be left with no reference held, or one not among its
+     * Can a tunnel a trajectory computed be left with no reference held, or one not among its
      * snapshots, so that a later trajectory places it from snapshot 0, the -A end? Every way found: computed with the
      * option off and then made not active; computed by an all-tunnels trajectory; the drop and a trajectory after it;
      * saved and reopened; a trajectory after the reopen. At each, every tunnel a trajectory made holds a reference among
@@ -569,7 +569,7 @@ public class OtherTunnelsTableTest {
     }
 
     /**
-     * R6-1: a second tunnel set added and made active (setFirstTunnelActiveFromTunnelResult, as tunnelResultAdded calls it)
+     * A second tunnel set added and made active (setFirstTunnelActiveFromTunnelResult, as tunnelResultAdded calls it)
      * leaves the structure's active-set entry holding that set alone; then a tunnel of the first set made active, a
      * trajectory with the option off, and new modes (the drop): every tunnel of both sets is at the one frame left, with
      * its own reference spheres.
@@ -608,7 +608,7 @@ public class OtherTunnelsTableTest {
     }
 
     /**
-     * R6-4: a reopen whose frames are not saved (above the atom limit) and are rebuilt from the record; the load
+     * A reopen whose frames are not saved (above the atom limit) and are rebuilt from the record; the load
      * re-resolves the tunnels' references while the structure may still show one frame. Then a tunnel of the active set
      * that an all-tunnels trajectory computed, not active, meets a trajectory with the option off: it is placed at the
      * undeformed frames with its own reference spheres, never from snapshot 0, the -A end.

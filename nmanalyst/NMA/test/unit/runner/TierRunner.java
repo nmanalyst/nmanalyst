@@ -29,7 +29,7 @@ import org.junit.runner.notification.RunListener;
  * same place in every tier even when none of its tests is selected. With {@code --list} the selected tests are printed,
  * one {@code class#method} per line, and nothing runs.
  * <p>
- * WHY (Pierre's decision H1, 3 November 2026). fast is the default check and must stay under 5 minutes; slow holds
+ * WHY (decided 3 November 2026). fast is the default check and must stay under 5 minutes; slow holds
  * the long classes, StopWorkTest's sweeps and golden data; timing holds every test that asserts an elapsed time
  * against a bound, which is only trustworthy with no other test JVM running. The tiers file maps a class, or a
  * {@code class#method}, to slow or timing; a method's line wins over its class's line; an unlisted class is fast.
@@ -64,7 +64,7 @@ public final class TierRunner {
         List<Description> tests = new ArrayList<>();
         leaves(all.getRunner().getDescription(), tests);
 
-        // NMA_TEST_METHODS (B2e-2): a commit's check runs the methods it adds or changes. A class named there runs only
+        // NMA_TEST_METHODS: a commit's check runs the methods it adds or changes. A class named there runs only
         // its named methods; a class it does not name runs in full. Each name must match a test of the given classes.
         final Map<String, Set<String>> methodsByClass = new HashMap<>();
         String methods = System.getenv("NMA_TEST_METHODS");

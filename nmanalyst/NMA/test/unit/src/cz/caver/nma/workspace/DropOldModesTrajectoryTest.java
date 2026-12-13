@@ -101,7 +101,7 @@ public class DropOldModesTrajectoryTest {
         });
     }
 
-    /** P3-2: a batch running when the new modes come; its worker ends after the drop: nothing of the old modes comes back. */
+    /** A batch running when the new modes come; its worker ends after the drop: nothing of the old modes comes back. */
     @Test
     public void aBatchEndingAfterTheDropPutsNothingOfTheOldModesBack() throws Exception {
         NMAController nma = NetworkFixture.nma;
@@ -125,7 +125,7 @@ public class DropOldModesTrajectoryTest {
         assertEquals("no label after the batch's end", "null", labelAfter);
     }
 
-    /** P3-11: the window open; a batch started and ended after the drop leaves structure and tunnel as the drop left them. */
+    /** The window open; a batch started and ended after the drop leaves structure and tunnel as the drop left them. */
     @Test
     public void aBatchAfterTheDropLeavesWhatTheDropLeft() throws Exception {
         NMAController nma = NetworkFixture.nma;
@@ -144,7 +144,7 @@ public class DropOldModesTrajectoryTest {
         assertEquals("after a batch run after the drop, structure and tunnel as the drop left them", dropped, after);
     }
 
-    /** P3-12: the window shows another structure when the first's new modes come: the other one is untouched. */
+    /** The window shows another structure when the first's new modes come: the other one is untouched. */
     @Test
     public void theDropLeavesTheStructureTheWindowShows() throws Exception {
         BatchEndKeepsTrajectoryTest.Prepared p1 = BatchEndWindowTrajectoryTest.prepared("outp");

@@ -283,7 +283,7 @@ public class ModeSumOrderTest {
     }
 
     /**
-     * (f, T40) Ties at a Suggest's cut follow the mode numbers, whatever order the structure's modes iterate a HashMap
+     * (f) Ties at a Suggest's cut follow the mode numbers, whatever order the structure's modes iterate a HashMap
      * in. Suggest Modes (mode 11 selected) on two copies of outp: in each, the third-ranked mode is given the
      * second-ranked mode's displacement, so their scores are equal at the 2-mode proposal's cut. The first copy's modes
      * take their ids as in a fresh session (from 1), the second's from an id at which the two modes iterate a HashMap

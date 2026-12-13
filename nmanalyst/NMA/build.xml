@@ -11,7 +11,7 @@
     <import file="../common.xml"/>
 
     <!--
-        The build that made the application (T24): the version (app.version of the suite's nbproject/project.properties),
+        The build that made the application: the version (app.version of the suite's nbproject/project.properties),
         the commit it was built from, and whether the tree differed from that commit: the changed tracked files' names and
         a short hash of the difference (the difference is read into memory and hashed there, never written or printed).
         Without git, or outside a git tree: "unknown". Written into the module's classes as

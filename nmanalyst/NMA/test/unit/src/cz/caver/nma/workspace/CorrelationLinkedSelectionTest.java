@@ -57,7 +57,7 @@ import static org.junit.Assert.assertTrue;
  * drawSelections; in the filtered view, which draws no axis bar, the positions drawSelections hands to
  * drawFilteredSelection (getStructureResidues, then getSequencesFiltered). Residues are named chain:number. Every
  * test prints one line "LINK|<test>|GREEN" or "LINK|<test>|RED|expected ...|came ..." and fails when red. The
- * filtered view keeps the set it was made from when that set's selection is edited (Pierre's decision R49).
+ * filtered view keeps the set it was made from when that set's selection is edited.
  */
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 public class CorrelationLinkedSelectionTest {
@@ -507,7 +507,7 @@ public class CorrelationLinkedSelectionTest {
 
     // ------------------------------------------------------------------ the paths, full view
 
-    /** I1: one cell clicked (Ctrl, no motion) selects the residues its row and column labels name. */
+    /** One cell clicked (Ctrl, no motion) selects the residues its row and column labels name. */
     private void fullClick(String test, Fx f, int c, int r, int drags) throws Exception {
         List<Residue> axis = fullAxis(f);
         String press = gesture(f, cell(f, axis.size(), c, r), cell(f, axis.size(), c, r), drags);
@@ -517,7 +517,7 @@ public class CorrelationLinkedSelectionTest {
         verdict(test, wrong);
     }
 
-    /** I1, I2, I3: several cells dragged select their rows' and columns' residues, and those are highlighted. */
+    /** Several cells dragged select their rows' and columns' residues, and those are highlighted. */
     private void fullDrag(String test, Fx f, int c1, int r1, int c2, int r2) throws Exception {
         List<Residue> axis = fullAxis(f);
         String press = gesture(f, cell(f, axis.size(), c1, r1), cell(f, axis.size(), c2, r2), 3);
@@ -535,7 +535,7 @@ public class CorrelationLinkedSelectionTest {
         verdict(test, wrong);
     }
 
-    /** I2, I3: residues selected in the sequence view highlight their rows and columns, and only those. */
+    /** Residues selected in the sequence view highlight their rows and columns, and only those. */
     private void fullSequence(String test, Fx f, List<Residue> chosen) throws Exception {
         sequenceSelect(chosen);
         List<String> wrong = new ArrayList<>();
@@ -582,7 +582,7 @@ public class CorrelationLinkedSelectionTest {
 
     // ------------------------------------------------------------------ the paths, filtered view
 
-    /** I1, I4: a drag over filtered cells selects their labels' residues, inside the set only, and those are highlighted. */
+    /** A drag over filtered cells selects their labels' residues, inside the set only, and those are highlighted. */
     private void filteredDrag(String test, Fx f, List<Residue> set, int c1, int r1, int c2, int r2) throws Exception {
         filter(f, set);
         BufferedImage picture = drawFiltered(f);
@@ -610,7 +610,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * R48: one filtered cell clicked (Ctrl, no motion) selects the two residues its labels name, inside the set, and
+     * One filtered cell clicked (Ctrl, no motion) selects the two residues its labels name, inside the set, and
      * the view keeps its rows.
      */
     private void filteredClick(String test, Fx f, List<Residue> set, int c, int r) throws Exception {
@@ -635,7 +635,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * I4: with the filter on, a second active selection (as the sequence view makes once the first is switched off and
+     * With the filter on, a second active selection (as the sequence view makes once the first is switched off and
      * on again) holding residues inside and outside the set: the inside ones are highlighted at their place, the
      * outside ones nothing.
      */
@@ -659,7 +659,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * I5 as decided (R49): the set's own selection edited as a drag in the sequence view edits it; the filtered view
+     * The set's own selection edited as a drag in the sequence view edits it; the filtered view
      * keeps the set it was made from. A residue added to the selection, outside the set, gets no row and lights up
      * nothing; a residue taken out of the selection keeps its row and column, not lit.
      */
@@ -819,7 +819,7 @@ public class CorrelationLinkedSelectionTest {
                 axis.get(positions(axis, "B").get(61))), Arrays.asList(set.get(set.size() - 1)));
     }
 
-    /** I2 at the chains' ends: the first and last residue of each of the four chains. */
+    /** At the chains' ends: the first and last residue of each of the four chains. */
     @Test
     public void b08_bl8FullSequenceChainEnds() throws Exception {
         Fx f = bl8();
@@ -833,7 +833,7 @@ public class CorrelationLinkedSelectionTest {
         fullSequence("1bl8 full sequence view, chain ends", f, chosen);
     }
 
-    /** R48: one filtered cell clicked, column in chain B and row in chain C of the set. */
+    /** One filtered cell clicked, column in chain B and row in chain C of the set. */
     @Test
     public void b09_bl8FilteredClick() throws Exception {
         Fx f = bl8();
@@ -866,7 +866,7 @@ public class CorrelationLinkedSelectionTest {
         verdict("outp full 3D view's way", wrong);
     }
 
-    /** P7: a dragged selection standing while the filter is made from it and then reset. */
+    /** A dragged selection standing while the filter is made from it and then reset. */
     @Test
     public void a09_outpStandingAcrossFilterAndReset() throws Exception {
         Fx f = outp();
@@ -894,7 +894,7 @@ public class CorrelationLinkedSelectionTest {
         verdict("outp selection standing across the filter and its reset", wrong);
     }
 
-    /** I2 at the one chain's ends: outp's first and last residue, and the cell they name dragged. */
+    /** At the one chain's ends: outp's first and last residue, and the cell they name dragged. */
     @Test
     public void a10_outpFullSequenceChainEnds() throws Exception {
         Fx f = outp();
@@ -912,7 +912,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * R48: a click (Ctrl, no motion) outside the data area, on the column axis or on the legend's colour bar, selects
+     * A click (Ctrl, no motion) outside the data area, on the column axis or on the legend's colour bar, selects
      * nothing, with no selection standing and with one standing, which it leaves as it was.
      */
     @Test
@@ -1619,7 +1619,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * R50: with chains A to D shown, each label names its chain as the residue's own identifier does (A:33), for the
+     * With chains A to D shown, each label names its chain as the residue's own identifier does (A:33), for the
      * set of stretches in A, B and C and a single residue in D, and for four residues of one number in four chains.
      */
     @Test
@@ -1647,7 +1647,7 @@ public class CorrelationLinkedSelectionTest {
         verdict("1bl8 filtered labels name their chains", wrong);
     }
 
-    /** R50: with one chain shown, the labels stay the residues' numbers. */
+    /** With one chain shown, the labels stay the residues' numbers. */
     @Test
     public void f02_outpFilteredLabelsNumbers() throws Exception {
         Fx f = outp();
@@ -1661,7 +1661,7 @@ public class CorrelationLinkedSelectionTest {
         verdict("outp filtered labels are numbers", wrong);
     }
 
-    // ------------------------------------------------------------------ the filter stays, one state (Pierre, 19 November)
+    // ------------------------------------------------------------------ the filter stays, one state (19 November)
 
     /** The controls with the filter applied and no, or two, active selections: Reset enabled, the selection tools greyed. */
     private static final String RESET_ONLY = "sticks enabled, distance cutoff greyed, distance slider greyed, "
@@ -1690,7 +1690,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * P1 (K2, K4): the filter applied by the window's button, its selection switched off, a new selection made in the
+     * The filter applied by the window's button, its selection switched off, a new selection made in the
      * list (empty, as New... makes it) and active, then given residues, then a second one active: the filter stays,
      * with the set it was made from, and Reset stays enabled with no, one and two active selections.
      */
@@ -1739,7 +1739,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * P4 (K1, K2, K3): filtered, a new selection with other residues made active, then the window's sticks pressed six
+     * Filtered, a new selection with other residues made active, then the window's sticks pressed six
      * times: the filter keeps its set, the structure keeps its own dataset (nothing computed again) and the controls
      * stay as they were after each press.
      */
@@ -1784,7 +1784,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * K6: in the full view with one active selection, a drag with the host's selection key replaces that selection's
+     * In the full view with one active selection, a drag with the host's selection key replaces that selection's
      * residues by the drag's; on macOS a drag and a click with Control select nothing and leave the selection as it was.
      */
     @Test
@@ -1831,7 +1831,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * V3: the chart's own menu. A right click (the second button, the popup trigger) opens it; on macOS a Control click,
+     * The chart's own menu. A right click (the second button, the popup trigger) opens it; on macOS a Control click,
      * which the system delivers as the popup trigger, opens it too, as in the fluctuation chart, and selects nothing; a
      * click with the host's selection key selects and opens no menu.
      */
@@ -1885,7 +1885,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * K11, K12: outp and 1BL8 active, both with their correlations, outp's sticks on and 1BL8's off. A press of the
+     * outp and 1BL8 active, both with their correlations, outp's sticks on and 1BL8's off. A press of the
      * toolbar's Correlation Sticks (its state as its refresh sets it) shows the sticks for both and starts no task; the
      * next press switches both off; the next shows both again.
      */
@@ -1932,7 +1932,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * K14: the three Correlation sticks controls are one state shown three times. outp alone active, its correlations
+     * The three Correlation sticks controls are one state shown three times. outp alone active, its correlations
      * there, the correlation window shown: a press of the toolbar's action, and in the same pass of the screen thread
      * (before any repaint) the correlation window's toggle and the toolbar's own state already read what the controls
      * read; three times (on, off, on: the case leaves outp's correlations shown, as the cases after it need them).
@@ -1977,7 +1977,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * P5 (K2, K7): filtered, every selection switched off, a drag in the filtered matrix with the host's key: it makes a
+     * Filtered, every selection switched off, a drag in the filtered matrix with the host's key: it makes a
      * new selection of the dragged residues, the filter stays with its set, and then four presses of the window's
      * sticks keep the structure's own correlations and every control as it was.
      */
@@ -2023,8 +2023,8 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * Jan's report (24 November 2026), the click form of h02: one click with the selection key on a cell of the filtered
-     * matrix while no selection is active. K2: the matrix stays filtered (the flag, the set and the rows the text over
+     * A report of 24 November 2026, the click form of h02: one click with the selection key on a cell of the filtered
+     * matrix while no selection is active. The matrix stays filtered (the flag, the set and the rows the text over
      * the matrix is drawn from), the click's new selection is the one active selection and holds the cell's two
      * residues, every control is on, and no correlation is computed.
      */
@@ -2068,7 +2068,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * P3 (K8): the filtered view keeps the keys it draws while its dataset and the filter's set are the same, so a
+     * The filtered view keeps the keys it draws while its dataset and the filter's set are the same, so a
      * repaint for a selection does not scan every item again; a new filter (a new set) reads them again; the cells show
      * their labelled pairs either way.
      */
@@ -2108,7 +2108,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * P4 (K1, K2, K3): a filter of 281 residues pressed on the shown window. The filter is applied in slices on the
+     * A filter of 281 residues pressed on the shown window. The filter is applied in slices on the
      * screen thread and the window refreshes its buttons between them: the structure keeps its own correlations (none
      * computed again), the filtered view holds the 281 residues and every control reads as it should.
      */
@@ -2133,7 +2133,7 @@ public class CorrelationLinkedSelectionTest {
     }
 
     /**
-     * P4 (K1, K2): the window's lookup of the correlations made while a filter of 281 residues is being applied in slices
+     * The window's lookup of the correlations made while a filter of 281 residues is being applied in slices
      * on the screen thread (as the window's refresh after the filter's press lands in the application) still finds them:
      * the screen thread is held until the filter's application is queued, then the lookup is queued right behind it.
      */

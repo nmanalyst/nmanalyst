@@ -117,7 +117,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (S5, F2) The Computed for label names the range only while the ranking orders the columns (Column order "Avg
+     * The Computed for label names the range only while the ranking orders the columns (Column order "Avg
      * overlap") or colours their headers (Header color "Avg overlap"): with Mode number and the default colours, or with
      * Enhance, no range is named, since the chart's order is not the ranking's.
      */
@@ -133,7 +133,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (S5, F1) The beyond-range notice speaks of the ranking on screen, so it names that ranking's own range whatever its
+     * The beyond-range notice speaks of the ranking on screen, so it names that ranking's own range whatever its
      * age: a run that stored nothing leaves an older range ranking shown, and the notice about its order names it.
      */
     @Test

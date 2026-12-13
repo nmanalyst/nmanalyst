@@ -39,7 +39,7 @@ import static org.junit.Assert.assertTrue;
  * two seconds. The safe points are passed inside the sort's own helper, so they move with the sort.
  * While a list is sorted neither list is stored yet: both are sorted first and put one after the other. The
  * stored lists hold the positive and the negative values, each sorted by absolute value, one for each pair of the
- * made-up matrix more than 8 A apart (R8). The class removes what it put in the maps and the structure it opened.
+ * made-up matrix more than 8 A apart. The class removes what it put in the maps and the structure it opened.
  */
 public class CorrelationBatchSortOutsideTheLockTest {
 
@@ -133,7 +133,7 @@ public class CorrelationBatchSortOutsideTheLockTest {
             positive.release();
             boolean reachedNegative = negative.awaitReached(120);
             boolean negativeFree = readEnds(() -> nma.getCorrListNegMap().get(other));
-            // (review R1) while a list is sorted neither is stored yet: a reader never finds the new positive list
+            // while a list is sorted neither is stored yet: a reader never finds the new positive list
             // without its negative one for longer than the two puts take
             boolean positiveStored = nma.getCorrListPosMap().get(key) != null;
             boolean negativeStored = nma.getCorrListNegMap().get(key) != null;
@@ -153,7 +153,7 @@ public class CorrelationBatchSortOutsideTheLockTest {
             assertTrue("the negative list is stored and not empty", neg != null && !neg.isEmpty());
             assertSortedByAbsoluteValue("the positive list", pos, true);
             assertSortedByAbsoluteValue("the negative list", neg, false);
-            // (review R8) one value for each pair of the made-up matrix that counts: both residues with a C-alpha,
+            // one value for each pair of the made-up matrix that counts: both residues with a C-alpha,
             // more than 8 A apart at the structure's active initial snapshot, positive or negative
             int snapshot = nma.getActiveInitialStructureSnapshotIdByStruct(s);
             int expectedPositive = 0;

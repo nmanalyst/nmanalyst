@@ -678,7 +678,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         initTextLabel(maxModeSlider1, "max");
 
-        // V6-STEP-5: tell GroupLayout to reserve the warning row's slot even when
+        // tell GroupLayout to reserve the warning row's slot even when
         // the label is invisible, so toggling visibility does not shift the layout.
         ((javax.swing.GroupLayout) jPanel3.getLayout())
                 .setHonorsVisibility(discontinuousFeedbackLabel, false);
@@ -687,14 +687,14 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
         comparativeFeedbackLabel.setFont(new Font("SansSerif", Font.BOLD, 12));
         comparativeFeedbackLabel.setHorizontalAlignment(SwingConstants.CENTER);
         comparativeFeedbackLabel.setVisible(false); // hidden by default
-        // R2: keep the Information TitledBorder visible at all times and reserve
+        // keep the Information TitledBorder visible at all times and reserve
         // space for the feedback label so the panel height does not change when
         // a message appears or disappears.
         jPanel11OriginalBorder = jPanel11.getBorder();
         ((javax.swing.GroupLayout) jPanel11.getLayout())
                 .setHonorsVisibility(comparativeFeedbackLabel, false);
 
-        // R3 polish: reserve the "Computed for: ..." indicator's slot in jPanel5
+        // reserve the "Computed for: ..." indicator's slot in jPanel5
         // so the layout does not jump down when modes get computed and the
         // labels become visible. setHonorsVisibility(false) keeps the slot at
         // the labels' natural height (~16px) regardless of their current
@@ -707,7 +707,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         collapseDiscontinuousFeedbackLabel();
 
-        // V6-STEP-6: initialize the computed-for indicator to hidden until a
+        // initialize the computed-for indicator to hidden until a
         // chain is computed.
         updateComputedForIndicator(null);
 
@@ -723,10 +723,10 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
         isTrajMinimized.setVisible(false);
 
-        // V4-STEP-4: install painted color-swatch icons on the correlation legend.
+        // install painted color-swatch icons on the correlation legend.
         applyCorrelationSwatchIcons();
 
-        // R2 polish: make sure the Compute Modes light-blue tint paints on the
+        // make sure the Compute Modes light-blue tint paints on the
         // Windows LookAndFeel. The native WindowsButtonUI draws its own
         // gradient on top of the JButton background, which hides setBackground.
         // Disabling the content-area fill and forcing opaque painting reveals
@@ -773,13 +773,13 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
                 }
                 });*/
-        // R2 polish: lock the TopComponent minimum width to the layout-derived
+        // lock the TopComponent minimum width to the layout-derived
         // preferred width so the dockable side-dock cannot be resized below
         // the point where horizontal scrollbars would appear. The NetBeans
         // WindowManager honors setMinimumSize on a TopComponent. The height
         // is left at zero so vertical resizing remains unconstrained.
         //
-        // R3 polish: when Advanced mode is on the content becomes tall enough
+        // when Advanced mode is on the content becomes tall enough
         // to trigger jScrollPane4's vertical scrollbar, which eats horizontal
         // viewport space and causes the section TitledBorders' right edges to
         // fall under the scrollbar. Reserving the scrollbar's width in the
@@ -881,8 +881,8 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * helper with a status enum rather than passing the error message as the
      * chain id (it would render in bold under the dynamic-value styling).
      */
-    private void updateComputedForIndicator(String chainId) { // V6-STEP-6
-        // R6 polish: collapse static prefix + chain identifier into one centered
+    private void updateComputedForIndicator(String chainId) {
+        // collapse static prefix + chain identifier into one centered
         // label so the indicator sits cleanly under the Compute Modes button.
         // The bundled static text is "Computed for:" — we append the chain id
         // with a leading space, using a styled HTML span to preserve the bold
@@ -909,7 +909,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * GroupLayout.setHonorsVisibility(label, false), so toggling visibility
      * here changes only whether the text renders, not the layout.
      */
-    private void collapseDiscontinuousFeedbackLabel() { // V6-STEP-5
+    private void collapseDiscontinuousFeedbackLabel() {
         discontinuousFeedbackLabel.setVisible(false);
         // Deliberately do NOT clear the text: the slot's vertical size is
         // derived from the label's preferred height, which depends on its
@@ -925,7 +925,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      *
      * @param message the warning text; pass null or empty to hide instead
      */
-    private void expandDiscontinuousFeedbackLabel(String message) { // V6-STEP-5
+    private void expandDiscontinuousFeedbackLabel(String message) {
         if (message == null || message.isEmpty()) {
             collapseDiscontinuousFeedbackLabel();
             return;
@@ -958,7 +958,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * applied by passing a literal int to the ColorSwatchIcon constructor.
      */
     private void applyCorrelationSwatchIcons() {
-        // V4-STEP-4: font-relative swatch sizing for LAF-aware scaling.
+        // font-relative swatch sizing for LAF-aware scaling.
         final float SWATCH_MULTIPLIER = 1.1f;
         final int MIN_SWATCH_SIZE = 12; // floor for very small fonts
 
@@ -2163,7 +2163,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
 
                                 if (progressHandle != null) {
                                     SwingUtilities.invokeLater(() -> {
-                                        // its message only: the unit it held may be below one reported since (T60)
+                                        // its message only: the unit it held may be below one reported since
                                         progressHandle.progress("Fluctuation computation failed for " + structure.getName());
                                     });
                                 }
@@ -2337,7 +2337,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 }
 
                 if (progressHandle != null) {
-                    // its message only: the unit it held may be below one reported since (T60)
+                    // its message only: the unit it held may be below one reported since
                     progressHandle.progress("Fluctuations computed for " + structure.getName());
                 }
 
@@ -2369,7 +2369,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                                     .collect(Collectors.joining(", "))) + ")");
 
             if (progressHandle != null) {
-                // its message only: the unit it held may be below one reported since (T60)
+                // its message only: the unit it held may be below one reported since
                 progressHandle.progress("Fluctuations computed for " + structure.getName() + " (background)");
             }
         }
@@ -2512,7 +2512,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 setGUIEnabled(false, false, false);
 
                 // No structure lock on the screen thread: the workers take none, and one held to the later step
-                // left the screen thread waiting for a worker's lock (T31)
+                // left the screen thread waiting for a worker's lock
 
                 // Create promises only for structures needing computation
                 List<Promise<Void>> computationPromises = structuresNeedingComputation.stream()
@@ -4458,7 +4458,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 });
 
                 // No structure lock here: the trajectory's worker takes none, and this one was held until the
-                // cleanup, a later step, or for good when the step returned early (T31)
+                // cleanup, a later step, or for good when the step returned early
                 computeTrajetory(); // Call our optimized method
             }
         });
@@ -6064,7 +6064,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * button and the 3D overlay then take in place of the combination's own. It
      * is driven from the same field the computation reads, not from a copy.</p>
      */
-    /** A sign-scan batch started or ended (T47, B2-2): the trajectory button follows the selected structure's. */
+    /** A sign-scan batch started or ended: the trajectory button follows the selected structure's. */
     public void refreshTrajectoryButton() {
         setTrajectoryGUIEnabled(!panelBusy, getSelectedStructure());
     }
@@ -6450,7 +6450,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
                 && nmaListSelModelNotEmpty
                 && nmaController.getActiveChainListByStruct(selectedStructure) != null
                 && !nmaController.getActiveChainListByStruct(selectedStructure).isEmpty()
-                // not while a sign-scan batch runs on the structure (T47)
+                // not while a sign-scan batch runs on the structure
                 && !nmaController.isSignScanRunning(selectedStructure));
 
         trajToAllTunnelsCheckBox.setEnabled(hasActiveSelection

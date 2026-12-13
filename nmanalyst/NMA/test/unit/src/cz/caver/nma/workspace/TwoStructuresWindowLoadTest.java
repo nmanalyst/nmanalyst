@@ -37,7 +37,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * M6-3: a workspace with two structures, each with a tunnel set, opened with the NMA window on the other structure. outp
+ * A workspace with two structures, each with a tunnel set, opened with the NMA window on the other structure. outp
  * shows mode 7's trajectory with its active tunnel (17 snapshots); outp_b, a copy of outp, has its own tunnel set and no
  * trajectory (one frame). Saved with the window open on outp_b; reopened with the window open, outp_b made the selected
  * structure while the load is held at its start. After the reopen each tunnel is its own structure's, as saved, and each

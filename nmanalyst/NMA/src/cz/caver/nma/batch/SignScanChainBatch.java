@@ -25,19 +25,19 @@ import javax.vecmath.Vector3f;
 import org.openide.util.Lookup;
 
 /**
- * WP-C4: the automated iterated-path probe. One action runs five chains — a null
+ * The automated iterated-path probe. One action runs five chains — a null
  * control plus comparison B and comparison A on each of two combinations — with one
- * folder chooser and no other input, replacing round 20's ~40-60 minute manual route.
+ * folder chooser and no other input, replacing a ~40-60 minute manual route.
  *
  * <p><b>WHAT EACH CHAIN DOES.</b> Load a step-1 frame as a fresh structure, recompute
  * NMA on it, match its modes to the six originals ({@link ModeMatcher}), build a
  * combination from the matched modes with the matched signs in ascending order, sweep
  * one step, export, and record the endpoint's cumulative Calpha RMSD from the
  * production reference. The gate radius is measured OFFLINE against the fixed
- * production reference (round-10 refit), so no tunnel is attached here — the
- * single-combination path needs none (round 19 R19.2c, round 21 A1b).</p>
+ * production reference (offline refit), so no tunnel is attached here — the
+ * single-combination path needs none.</p>
  *
- * <p><b>THE NULL CONTROL, AND WHY IT DIFFERS FROM ROUND 20's.</b> Round 20's manual
+ * <p><b>THE NULL CONTROL, AND WHY IT DIFFERS FROM THE MANUAL ONE.</b> The manual
  * null applied the ORIGINAL modes to the 0.50 frame and relied on 2*A_0.5 = A_1.0
  * additivity — which is arithmetic, already confirmed offline. What automation risks
  * is the APP chain: load, recompute, match, build, sweep, export. So the automated
@@ -83,8 +83,8 @@ public final class SignScanChainBatch {
     static final int CAND_LO = 7;       // display; first non-trivial
 
     /**
-     * Round 27 additivity control: the FIXED step-1 amplitude (A_0.5 = 0.5/K), NOT a
-     * deformed-K re-target (round 20 R20.4d). Verified against wp7_ladder/ladder.csv:
+     * Additivity control: the FIXED step-1 amplitude (A_0.5 = 0.5/K), NOT a
+     * deformed-K re-target. Verified against wp7_ladder/ladder.csv:
      * headline K=0.11590812 -> 0.5/K = 4.313762; m33 K=0.11551201 -> 0.5/K = 4.328554
      * (both equal the ladder's own `amplitude` column at target 0.5).
      */
@@ -103,9 +103,9 @@ public final class SignScanChainBatch {
         final String step1Frame;        // PDB loaded as step-1 endpoint (null => production)
         final String oneStepEndpoint;   // the linear-path frame to compare against
         final Double targetStep;        // step size in A; null => null control (target 1.00)
-        /** Round 27: additivity control — step 2 uses the FIXED production basis. */
+        /** Additivity control — step 2 uses the FIXED production basis. */
         final boolean additivity;
-        /** Round 27: the fixed A_0.5 amplitude for an additivity chain (else null). */
+        /** The fixed A_0.5 amplitude for an additivity chain (else null). */
         final Float fixedAmplitude;
 
         Chain(String name, String comboTag, int[] signs, String step1Frame,
@@ -128,10 +128,10 @@ public final class SignScanChainBatch {
     }
 
     static Chain[] chains() {
-        // OPENING branch (round 24). The gate opens on the NEGATIVE coefficient
+        // OPENING branch. The gate opens on the NEGATIVE coefficient
         // (peak at -12.50), so step 1 loads a -A frame: frame 1 = -A (0.50 A),
         // frame 3 = -0.5A (0.25 A). Frame 9 (+A) is the CLOSING direction (gate 0)
-        // that round 23 mistakenly stepped. The null control's target is now the
+        // that an earlier version mistakenly stepped. The null control's target is now the
         // OPEN frame 1 (gate 1.4317), so a control cannot pass on a closed frame.
         return new Chain[]{
             new Chain("null_control", HEADLINE, SIGNS_HEADLINE, null,
@@ -148,7 +148,7 @@ public final class SignScanChainBatch {
             new Chain("A_m33", M33, SIGNS_M33,
                     WP7 + "/wp7_t0.5/" + M33 + "/outp_0001.pdb",
                     WP6 + "/wp6_t1.0/" + M33 + "/outp_0001.pdb", 0.50),
-            // Round 27 additivity controls, run AFTER the five above. Step 2 uses the
+            // Additivity controls, run AFTER the five above. Step 2 uses the
             // FIXED production basis (transferred, not recomputed) at the fixed A_0.5
             // amplitude, so two half-steps MUST reproduce the one-step 1.00 A endpoint
             // if the load/sweep/export machinery is sound. Distinguishes genuine path
@@ -159,7 +159,7 @@ public final class SignScanChainBatch {
             new Chain("ADD_m33", M33, SIGNS_M33,
                     WP7 + "/wp7_t0.5/" + M33 + "/outp_0001.pdb",
                     WP6 + "/wp6_t1.0/" + M33 + "/outp_0001.pdb", 0.50, true, ADD_AMP_M33),
-            // Round 28 small-step comparisons, run AFTER the seven above. Recomputed-mode
+            // Small-step comparisons, run AFTER the seven above. Recomputed-mode
             // comparisons exactly like B and A (matcher, deformed-K, matched signs), just
             // a smaller 0.125 A second step from the same frame-3 (-0.5A, 0.25 A) start,
             // to add a third bracket point per combination near ~0.375 A cumulative and
@@ -172,7 +172,7 @@ public final class SignScanChainBatch {
             new Chain("C_m33", M33, SIGNS_M33,
                     WP7 + "/wp7_t0.5/" + M33 + "/outp_0003.pdb",
                     WP7 + "/wp7_t0.5/" + M33 + "/outp_0002.pdb", 0.125),
-            // Round 29 smallest-step comparisons, run AFTER the nine above. Recomputed-mode
+            // Smallest-step comparisons, run AFTER the nine above. Recomputed-mode
             // comparisons on the driveChain path (like B/A/C), a 0.0625 A second step from
             // frame 4 (-0.25A, 0.125 A cumulative), landing near ~0.1875 A -- half the
             // previous lowest -- to show whether the deficit persists approaching zero.
@@ -192,14 +192,14 @@ public final class SignScanChainBatch {
      * The endpoint frame. Step 1 moves along -A (the opening direction), so step 2
      * must continue -A: the endpoint is the step-2 trajectory's NEGATIVE full-amplitude
      * frame, frame 1 (coefficient -amplitude), NOT frame 9 (+amplitude, which would
-     * reverse). Round 24.1d fixed this from frame 9.
+     * reverse). Earlier code used frame 9.
      */
     static final int ENDPOINT_FRAME = 1;
     /** The known offline refit gate of the null control's OPEN target frame. */
     static final double NULL_TARGET_GATE = 1.4317;
     /**
-     * Tolerance for the null control's IN-APP gate reproduction (round 24.1c,
-     * Pierre's call). The in-app all-atom estimator must land within this of the
+     * Tolerance for the null control's IN-APP gate reproduction.
+     * The in-app all-atom estimator must land within this of the
      * published open gate. Open (1.4317) vs the closed clamp (~0) differ by ~1.43 A,
      * so this still discriminates direction by ~28x while pinning reproduction of the
      * published value to ~3.5%.
@@ -220,8 +220,8 @@ public final class SignScanChainBatch {
     }
 
     /**
-     * The gate's reference snapshot id, resolved the way the gate-scan batch does
-     * (round 24.1c). Delegates entirely to the controller, which owns the rule
+     * The gate's reference snapshot id, resolved the way the gate-scan batch does.
+     * Delegates entirely to the controller, which owns the rule
      * (single-snapshot tunnels take their own id, swept ones the validated midpoint);
      * returns -1 when none can be resolved. Replicated here rather than shared so this
      * batch stays independently revertible from {@code SignScanBatch}.
@@ -238,10 +238,10 @@ public final class SignScanChainBatch {
 
     /**
      * The null control's gate PASS test, extracted so the discriminator is decidable
-     * and unit-tested (round 25 B3/B4). It holds iff the estimator found a clean
+     * and unit-tested. It holds iff the estimator found a clean
      * in-window peak whose radius reproduces the open target within tolerance. A
      * wrong-direction run lands on the closed frame (gate ~0) -> no clean in-window
-     * peak -> {@link AllAtomGateEstimator.Result#none()} -> false; the round-25
+     * peak -> {@link AllAtomGateEstimator.Result#none()} -> false; the
      * corruption value 1.2005 is 0.23 A off target -> false. Only the true open
      * extreme (~1.4317) passes.
      */
@@ -251,9 +251,9 @@ public final class SignScanChainBatch {
     }
 
     /**
-     * Round 25 B2: log every one of the null control's forward frames -- key,
+     * Log every one of the null control's forward frames -- key,
      * coefficient, rmsdCA, gate radius, constraint atom, in-window and gate-clean
-     * flags -- then what selectPeak chose and why. Round 25 could not confirm the
+     * flags -- then what selectPeak chose and why. An earlier run could not confirm the
      * mechanism because nothing was logged; a re-run now can, and a future
      * mis-selection can never be silent.
      */
@@ -304,9 +304,9 @@ public final class SignScanChainBatch {
     }
 
     /**
-     * B2a/B3. Null control uses the reference K by design. Comparisons use the
+     * Null control uses the reference K by design. Comparisons use the
      * DEFORMED K; if it is unusable, they FALL BACK to the reference amplitude for
-     * that step size rather than skipping the comparison — round 21 correction (b)
+     * that step size rather than skipping the comparison — a correction that
      * measures the endpoint's actual cumulative Ca RMSD anyway, so the step need not
      * hit its nominal size, only be known. A comparison on the fallback is usable; a
      * comparison not run is not. The rule is recorded so the manifest says which was
@@ -426,14 +426,14 @@ public final class SignScanChainBatch {
         }
         List<NMA> refModes = refRes.get().getNMAs().getNMAList();
 
-        // Round 24.1c: the null control now asserts the gate NUMERICALLY in-app, so a
+        // The null control now asserts the gate NUMERICALLY in-app, so a
         // tunnel is required. It comes from the reference (production) structure; the
         // freshly loaded null structure shares its PDB coordinates (the loader does no
         // re-centering), so the tunnel's frozen sphere geometry is coordinate-compatible
         // with the null's swept frames. If no tunnel/gate can be established, HALT before
-        // running anything: the null cannot certify the machinery without it (Pierre's
-        // call). The comparisons A/B stay tunnel-free -- their gate work is the 24.4
-        // offline refit, per the round 19/21 decision.
+        // running anything: the null cannot certify the machinery without it.
+        // The comparisons A/B stay tunnel-free -- their gate work is the
+        // offline refit.
         Tunnel refTunnel = controller.getActiveTunnelByStruct(refStruct);
         if (refTunnel == null) {
             LOG.severe("WP_C4CHAIN_HALT no active tunnel on the reference structure;"
@@ -462,7 +462,7 @@ public final class SignScanChainBatch {
                 + " tol=%.2f)", refTunnel.getName(), refSnapshotId, gateIndex, refBaseR,
                 NULL_TARGET_GATE, NULL_GATE_TOL));
 
-        // The C4 orchestration proper (load / recompute / match / build / sweep /
+        // The orchestration proper (load / recompute / match / build / sweep /
         // export / measure) is driven per chain by driveChain(); it is validated at
         // runtime by the null control, which must reproduce a known one-step frame
         // AND reproduce the open gate radius in-app.
@@ -536,8 +536,8 @@ public final class SignScanChainBatch {
     /**
      * Run a disposal action, swallowing ANY throwable so it cannot propagate to the
      * chain's outcome ({@code oc.ok}/{@code oc.note}). Returns the swallowed throwable,
-     * or null on success. No logging side effect, so it is a pure decidable unit
-     * (round 29.1e); the caller logs.
+     * or null on success. No logging side effect, so it is a pure decidable unit;
+     * the caller logs.
      */
     static Throwable disposeSafely(Runnable disposal) {
         try {
@@ -549,12 +549,12 @@ public final class SignScanChainBatch {
     }
 
     /**
-     * Dispose the per-chain loaded structure ON THE EDT (round 29.1 threading fix).
+     * Dispose the per-chain loaded structure ON THE EDT (threading fix).
      * {@code StructureController.removeStructure} is synchronous and fires listeners
      * that require the event thread; calling it on the RP worker threw "This must
      * happen in the event thread!" and, non-deterministically, a GUI reindex
-     * ArrayIndexOutOfBounds that was recorded as a chain "exception:" note (round 28.3
-     * Phase A). Marshal with {@code invokeAndWait} so the listeners run on the EDT, and
+     * ArrayIndexOutOfBounds that was recorded as a chain "exception:" note.
+     * Marshal with {@code invokeAndWait} so the listeners run on the EDT, and
      * isolate any failure via {@link #disposeSafely} so it can never reach the outcome.
      *
      * <p>No deadlock: the chain runs on the single-throughput RP worker, never the EDT,
@@ -584,10 +584,10 @@ public final class SignScanChainBatch {
     /**
      * Drive one chain. IMPLEMENTATION NOTE: this method sequences the platform loader,
      * NMA recompute, matcher, combination build, single-combination sweep, export and
-     * the endpoint RMSD. Those primitives were each confirmed reachable off the EDT in
-     * round 21 Phase A, but this combination has not run before; correctness is
+     * the endpoint RMSD. Those primitives were each confirmed reachable off the EDT,
+     * but this combination has not run before; correctness is
      * established by the null control at runtime. Kept as one method so the sequence is
-     * readable and separately revertible from the matcher (B1) and the plan (above).
+     * readable and separately revertible from the matcher and the plan (above).
      */
     static ChainOutcome driveChain(NMAController controller,
             StructureController structureController, LoaderController loader,
@@ -634,7 +634,7 @@ public final class SignScanChainBatch {
                 comb.setPhases(phases);
                 controller.setActiveCombinationByStruct(s, comb, false, false);
 
-                // amplitude. B1 (round 22): the matched modes are RAW on a freshly
+                // amplitude. The matched modes are RAW on a freshly
                 // computed structure -- getVibrationalAtomMap() is empty and has no
                 // lazy conversion, so predictedKFromCalphas returns null (used==0).
                 // Convert them first, via the existing ensureVibrationalFormat.
@@ -656,7 +656,7 @@ public final class SignScanChainBatch {
                 double refKval = refK(refModes, c);
                 AmpChoice ac = resolveAmplitude(c, kDef, refKval);
                 // Endpoint coefficient is NEGATIVE: frame 1 = -amplitude, continuing
-                // step 1's -A opening direction (round 24.1d/e).
+                // step 1's -A opening direction.
                 float endpointCoeff = (ac.amp == null) ? Float.NaN : -ac.amp;
                 LOG.info("WP_C4CHAIN_K name=" + c.name
                         + " kDeformed=" + (Double.isNaN(kDef) ? "NaN"
@@ -670,7 +670,7 @@ public final class SignScanChainBatch {
                                 : String.format(Locale.US, "%+.8g", endpointCoeff))
                         + " (frame " + ENDPOINT_FRAME + ", -A opening direction)");
 
-                // B2: record the matcher output NOW, before any later failure can
+                // Record the matcher output NOW, before any later failure can
                 // drop it. The 6x6 overlap is a measurement in its own right.
                 oc.detail = chainDetail(c, m, asc, kDef,
                         ac.amp == null ? Float.NaN : ac.amp, ac.rule, endpointCoeff);
@@ -698,11 +698,11 @@ public final class SignScanChainBatch {
                     return oc;
                 }
 
-                // Round 25 FIX: the null control's in-app gate estimate MUST run on the
+                // FIX: the null control's in-app gate estimate MUST run on the
                 // PRE-APPLY reference. compTrajectoryUnified computed its frames against
                 // s.getPosition(activeInitial) (ModeTrajectory ~:1405); the apply below
                 // rewrites s's snapshots into a different coordinate frame, so a reference
-                // captured after it no longer matches the frames (Phase A: the post-apply
+                // captured after it no longer matches the frames (the post-apply
                 // 1.2005/PHE68:CA matched NO correct-reference frame). Capture the reference
                 // and run estimate HERE, before the apply, with the SAME accessor the frame
                 // computation used, so reference and frames share one coordinate frame.
@@ -734,13 +734,13 @@ public final class SignScanChainBatch {
                 oc.endpointRmsd = rmsd;
 
                 // null control: reproduce the known OPEN one-step frame AND reproduce
-                // the open gate radius NUMERICALLY in-app (round 24.1c). The ULP-match
+                // the open gate radius NUMERICALLY in-app. The ULP-match
                 // certifies the endpoint geometry is the open target frame; the in-app
                 // all-atom estimator (run ABOVE, on the pre-apply reference) certifies
                 // that geometry actually OPENS the gate to ~1.4317. Both must hold: a
                 // wrong-direction run lands on the closed frame (gate ~0) -> no clean
-                // in-window peak -> gateOk false. This is the check round 23 lacked and
-                // round 25 corrected to the pre-apply reference.
+                // in-window peak -> gateOk false. This is a check an earlier version lacked, and
+                // it now uses the pre-apply reference.
                 if (c.targetStep == null) {
                     double d = maxPerAtom(endpointPdb, new File(c.oneStepEndpoint));
                     boolean ulpOk = d <= 0.0015;   // one %8.3f ULP
@@ -763,7 +763,7 @@ public final class SignScanChainBatch {
                             + " (openness certified in-app on the PRE-APPLY reference)";
                 }
                 oc.ok = written > 0;
-                // detail already recorded above (B2); no need to recompute.
+                // detail already recorded above; no need to recompute.
             } finally {
                 disposeStructureOnEdt(structureController, s, c.name);
             }
@@ -775,10 +775,10 @@ public final class SignScanChainBatch {
     }
 
     /**
-     * Round 27 additivity control. Loads the step-1 frame and recomputes NMA (for the
+     * Additivity control. Loads the step-1 frame and recomputes NMA (for the
      * structure/mass linkage only), then TRANSFERS the six production reference modes
      * onto the loaded structure by residue, regenerates their vibrational maps, and
-     * RUNS AN IDENTITY STOP-GATE (the round-20 matcher: transferred vs production must
+     * RUNS AN IDENTITY STOP-GATE (the matcher: transferred vs production must
      * be the identity) before sweeping. Step two then sweeps the FIXED production basis
      * at the fixed A_0.5 amplitude (NOT a deformed-K re-target), so two half-steps must
      * reproduce the one-step 1.00 A endpoint to the ULP floor if the machinery is sound.
@@ -826,7 +826,7 @@ public final class SignScanChainBatch {
                 }
                 controller.ensureModesVibrational(transferred, res.get().getNMAs());
 
-                // STOP GATE (round 27): transferred modes vs production must be the
+                // STOP GATE: transferred modes vs production must be the
                 // identity — six diagonal cosines ~1, off-diagonals ~0 — or the transfer
                 // is unfaithful and we HALT before the sweep (red-then-green).
                 double[][][] trans6 = alignedSelected(defModes, MODES);
@@ -930,7 +930,7 @@ public final class SignScanChainBatch {
     /**
      * True iff {@code cross} is the identity within tolerance: every diagonal
      * |cosine| within diagTol of 1, every off-diagonal |cosine| within offTol of 0.
-     * DECIDABLE and unit-tested — the round-27 transfer stop-gate.
+     * DECIDABLE and unit-tested — the transfer stop-gate.
      */
     static boolean isIdentityOverlap(double[][] cross, double diagTol, double offTol) {
         if (cross == null || cross.length == 0 || cross.length != cross[0].length) {
@@ -1155,7 +1155,7 @@ public final class SignScanChainBatch {
         sb.append(", \"amplitude\": ")
                 .append(Float.isNaN(amp) ? "null" : String.format(Locale.US, "%.8g", amp));
         // Signed coefficient actually applied at the endpoint (frame 1 = -amplitude,
-        // the opening direction). Round 24.1e: readable from the record, not inferred.
+        // the opening direction). Readable from the record, not inferred.
         sb.append(", \"endpoint_coeff\": ")
                 .append(Float.isNaN(endpointCoeff) ? "null" : String.format(Locale.US, "%+.8g", endpointCoeff));
         sb.append(", \"amplitude_rule\": ").append(SignScanVerificationBatch.json(amplitudeRule));

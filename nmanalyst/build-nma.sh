@@ -45,8 +45,8 @@
 # NMA_FROZEN_WORKSPACE names the frozen workspace file that WorkspaceOpensTest copies into its test home and opens;
 # unset, that test skips, or fails under NMA_CORPUS_REQUIRED.
 # No test runs unless the module build and the test-source compile both exit 0 and no NMA class file is older
-# than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, round,
-# clean or dirty tree) to the ledger NMA_LEDGER when it is set and that file exists; NMA_ROUND names the round in
+# than its source. Every run that starts tests appends a row (commit, JDK, tier, tests, failures, date, label,
+# clean or dirty tree) to the ledger NMA_LEDGER when it is set and that file exists; NMA_ROUND names the label in
 # the row. The tree is clean when git status --porcelain prints nothing: an untracked file that is not ignored makes
 # it dirty, ignored build output does not, and a git failure counts as dirty.
 #

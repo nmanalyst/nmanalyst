@@ -37,8 +37,7 @@ import org.openide.util.Lookup;
  * that waited for one would cost that on every run; the timeout choice and the scheduler are
  * therefore exposed as package-private statics and tested directly. The self-interrupt this
  * change also removes (shutdownNow ran on the scheduler's own worker, interrupting the thread
- * the rest of the chain continued on) has NO regression test for the same reason — it is
- * recorded in the state-of-play notes instead.
+ * the rest of the chain continued on) has NO regression test for the same reason.
  */
 public class WaitTimeoutSchedulingTest {
 

@@ -18,7 +18,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * The record of each structure's file (item B3): every save records the file's atom count, a hash of its residue
+ * The record of each structure's file: every save records the file's atom count, a hash of its residue
  * names and a hash of its coordinates, with or without the input files; at load, a file found anywhere but in the
  * workspace's own copy, or picked by the user, is compared with it, and on a mismatch it is not loaded and the
  * missing-file dialog says that the file differs and how. A workspace saved before records still loads as before.

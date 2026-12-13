@@ -24,8 +24,8 @@ import org.junit.Test;
  * Suggest context build) then read whatever entry an EARLIER call left under that key. In the first call there is
  * none and the read gives {@code SphereOverlapPair.ZERO}; in a later call the stale list of an earlier mode, of a
  * Suggest shell fill or of another computation is used with THIS call's displacements and yields a number that
- * belongs to no selection. The CNMV loop already avoids this by clearing the map before every combination
- * (commit 476a03c3a); the SNMV does not.</p>
+ * belongs to no selection. The CNMV loop already avoids this by clearing the map before every combination;
+ * the SNMV does not.</p>
  *
  * <p><b>THE ASSERTION.</b> After a call that skips a sphere's put, that sphere has no entry, and the real SNMV
  * overlap read gives exactly what a controller that never saw the sphere gives. The controls prove that a put

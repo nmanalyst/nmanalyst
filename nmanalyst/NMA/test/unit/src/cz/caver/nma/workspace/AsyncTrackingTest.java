@@ -288,7 +288,7 @@ public class AsyncTrackingTest {
     // ---------------------------------------------------------------- a, b: computations at the same time
 
     /**
-     * a. Modes and a trajectory at the same time on the same controller (8e3d166df's first exception): the modes finish
+     * a. Modes and a trajectory at the same time on the same controller: the modes finish
      * while the trajectory runs; the trajectory stays tracked (pending, and its Cancel reaches it), the modes land on
      * their structure, and nothing fails.
      */

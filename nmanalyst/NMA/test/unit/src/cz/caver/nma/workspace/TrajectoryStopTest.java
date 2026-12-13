@@ -185,7 +185,7 @@ public class TrajectoryStopTest {
 
     // ---------------------------------------------------------------- b, stop of the latest
 
-    /** Cancel the latest request while it sweeps: the display and its context stay the previous trajectory's (T5). */
+    /** Cancel the latest request while it sweeps: the display and its context stay the previous trajectory's. */
     @Test
     public void aCancelledRunLeavesThePreviousTrajectory() throws Exception {
         Prepared p = prepare("traj_b");
@@ -289,7 +289,7 @@ public class TrajectoryStopTest {
         assertNoRunningEntry(p.structure);
     }
 
-    // ---------------------------------------------------------------- the CNMV conformer trajectory (B2b-4)
+    // ---------------------------------------------------------------- the CNMV conformer trajectory
 
     /** A mode-panel request held in its sweep, then a CNMV conformer request: the CNMV's is shown with its labels, and stays. */
     @Test
@@ -348,7 +348,7 @@ public class TrajectoryStopTest {
         assertNoRunningEntry(p.structure);
     }
 
-    /** A CNMV conformer request held in its sweep, then its Cancel: the previous trajectory and its labels stay (T5). */
+    /** A CNMV conformer request held in its sweep, then its Cancel: the previous trajectory and its labels stay. */
     @Test
     public void aCancelledChartRequestLeavesThePreviousTrajectory() throws Exception {
         Prepared p = prepare("traj_cc");

@@ -20,7 +20,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A workspace load waits for the start-up registration of the workspace's types and members (T18). With that
+ * A workspace load waits for the start-up registration of the workspace's types and members. With that
  * registration held by a latch: a command-line load (--workspace: loadAsync from the start-up thread) waits for it, then
  * loads every part; File, Load Workspace (loadAsync on the screen thread), a console load (load on the screen thread)
  * and Save (save on the save action's worker) are refused with a message, the screen thread not held, nothing written

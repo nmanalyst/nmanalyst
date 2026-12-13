@@ -228,7 +228,7 @@ public final class StructureFluctuationsViewAction1 extends BooleanStateAction i
                 }
 
                 // No structure lock on the screen thread: the workers take none, and one held to the later step
-                // left the screen thread waiting for a worker's lock (T31)
+                // left the screen thread waiting for a worker's lock
 
                 // Create promises only for structures needing computation
                 List<Promise<Void>> computationPromises = structuresNeedingComputation.stream()

@@ -643,7 +643,7 @@ public class NMACombinationDataset extends NMADataset {
         // Rank by gateRadius descending, the same key the batch ranked by when
         // it stamped the table, so the chart order equals the table's own order.
         // Columns with no clean in-window row sort last, as unresolved columns
-        // already do under the binary-phase order. Ties (T63): of two sign twins
+        // already do under the binary-phase order. Ties: of two sign twins
         // (one row: one key, one opening) the twin whose lowest mode number is
         // positive first, as the paper names combinations; any other tie by
         // ascending signed mode list, the same at every start.
@@ -691,7 +691,7 @@ public class NMACombinationDataset extends NMADataset {
 
     /**
      * A column's modes in ascending mode number, each signed by its phase (its phase paired with its mode by position in
-     * the combination, as binaryPhaseValue pairs them): the order T63 breaks the gate ranking's ties by.
+     * the combination, as binaryPhaseValue pairs them): the order the gate ranking's ties are broken by.
      */
     static List<Integer> signedModes(NMACombination combination) {
         List<NMA> modes = new ArrayList<>(combination.getNmaSet());

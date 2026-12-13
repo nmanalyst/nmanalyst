@@ -193,7 +193,7 @@ public class SuggestSphereRangeTest {
     }
 
     /**
-     * (S5, F3) A range refused inside the run, the tunnel's reference snapshot shortened while the run waits before the
+     * A range refused inside the run, the tunnel's reference snapshot shortened while the run waits before the
      * shared maps, leaves the shared sphere-atom map as the run before it left it: the run's fit check comes before its
      * first clear of the maps.
      */

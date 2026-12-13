@@ -20,7 +20,7 @@ import javax.swing.SwingUtilities;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The large-trajectory question at a workspace load (T27), for its tests: its thresholds lowered in the test session
+ * The large-trajectory question at a workspace load, for its tests: its thresholds lowered in the test session
  * (as the atom limit is), a daemon that answers it as the test says, and a load of a saved workspace that does not wait.
  */
 final class LargeQuestion {

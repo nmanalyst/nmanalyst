@@ -26,7 +26,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Arrays in a saved workspace load as they were saved (T22). A test-only workspace type, registered as the
+ * Arrays in a saved workspace load as they were saved. A test-only workspace type, registered as the
  * application registers its types, holds a byte array, the same byte array and the same object (itself holding a byte
  * array) referred to twice, and arrays of floats, ints and objects; it is saved through the workspace controller and
  * loaded back in the same session. XStream's save writes a byte array as one base64 value; the load must read it so.

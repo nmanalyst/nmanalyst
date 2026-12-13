@@ -71,7 +71,7 @@ public class CombineNmaEmptyStateTest {
     @After
     public void dispose() throws Exception {
         if (f == null) {
-            return;  // the fixture failed before it was made: its own failure is the one to see (review F7)
+            return;  // the fixture failed before it was made: its own failure is the one to see
         }
         modes(false);
         combination(0);
@@ -112,7 +112,7 @@ public class CombineNmaEmptyStateTest {
         combination(2);
         assertEquals("modes, a tunnel, two modes, no property: the area names the property", text("waitsForProperty"), refreshed());
         assertEquals("the bar inert", false, bar.isEnabled());
-        // the property box is inert too while no property is set: the text must not send the user to it (review F4)
+        // the property box is inert too while no property is set: the text must not send the user to it
         assertEquals("the property box inert", false, box.isEnabled());
         assertEquals("the text asks for nothing the inert box would take", false, text("waitsForProperty").contains("Please choose"));
         // the approved text: the user selects the modes again, and the window then sets one

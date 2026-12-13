@@ -26,7 +26,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The build that made every result (T24): the session log carries the build line; a saved workspace records the build
+ * The build that made every result: the session log carries the build line; a saved workspace records the build
  * that saved it in an archive entry of its own (extra/NMAController/0/nmanalyst-build.txt), and a load says it, or that
  * the file records none. With NMA_BUILD_KEEP naming a folder, the saved file is kept there, for an older build to open.
  */

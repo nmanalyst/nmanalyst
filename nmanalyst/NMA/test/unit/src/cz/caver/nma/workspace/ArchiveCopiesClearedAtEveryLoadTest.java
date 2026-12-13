@@ -13,7 +13,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * A workspace opened second in a session does not get the structure of the workspace opened first (item B1): the
+ * A workspace opened second in a session does not get the structure of the workspace opened first: the
  * loader's list of archive copies, the folder of the last extra data and the path engine's cache are cleared at the
  * start of every load.
  *

@@ -18,7 +18,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * The large-trajectory question is asked before the structure's lock is taken (T27). A workspace load reaches the
+ * The large-trajectory question is asked before the structure's lock is taken. A workspace load reaches the
  * question; at the moment it is due (held there by a latch), the screen thread goes to that structure's lock, as a
  * repaint or an update would. Before the change the load held the structure's write lock while it waited for the screen
  * thread to show the question, and the screen thread waited for that lock: neither went on. Now the question comes, is

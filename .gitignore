@@ -17,7 +17,7 @@ caver_analyst/Flexibility/
 caver_analyst/annotations/
 caver_analyst/ProteinComplexes/
 caver_analyst/claude_code_state_of_play.md
-# Mustang run output. Builds before bb753ebc8 (2025-06-09) wrote it into the JVM's working
+# Mustang run output. Builds before 2025-06-09 wrote it into the JVM's working
 # directory, the suite root or a module folder; a run now writes under the CAVER home
 # (caver3/mustang_alignments/session_*). Nothing in the tree reads these files.
 testMustang.*

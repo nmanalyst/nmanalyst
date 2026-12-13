@@ -17,8 +17,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 /**
- * The places of this machine that NMA's lookups use are built from user.home, never from "/Users/" and user.name
- * (item C2): on Linux, or with a home elsewhere, those name folders that do not exist, and with a user name that is
+ * The places of this machine that NMA's lookups use are built from user.home, never from "/Users/" and user.name:
+ * on Linux, or with a home elsewhere, those name folders that do not exist, and with a user name that is
  * not the home's folder name they name another user's folders.
  *
  * <p>Each JVM of the suite runs with a fake user.home; here user.home is a folder of the test's own and user.name a

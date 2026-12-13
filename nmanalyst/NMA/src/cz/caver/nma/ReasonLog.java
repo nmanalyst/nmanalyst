@@ -3,7 +3,7 @@ package cz.caver.nma;
 import com.caversoft.log.Log;
 
 /**
- * The lines that tell the user why something was not done or not shown (T30): a trajectory not shown on reopen, a
+ * The lines that tell the user why something was not done or not shown: a trajectory not shown on reopen, a
  * computation stopped, a correlation matrix refused for memory or not saved, a snapshot not loaded, saved frames that
  * fail their check. They are logged under the name NMAnalyst, as the build line is (BuildInfo), not under cz.caver.nma,
  * whose log a release turns off (log.cz.caver.nma=OFF), so that a release's session log keeps them. Every other line

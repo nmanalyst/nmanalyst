@@ -166,7 +166,7 @@ public class SharedMapsSynchronizedTest {
                 "setCorrelationStickBooleanStructMapSilently", new Class<?>[]{Structure.class, boolean.class}, s, true)));
         // the alignment's end: a gap map holding one structure, then ended (its own gap map made again, empty). The end
         // also forgets the session's aligned structures and its kept Mustang output: an aligned structure an earlier
-        // class left stands for them, and this class leaves both as it found them (review R3)
+        // class left stands for them, and this class leaves both as it found them
         Map<Structure, List<String>> gaps = new HashMap<>();
         gaps.put(s, new ArrayList<String>());
         Field alignedField = field(NMAController.class, "alignedStructures");
@@ -276,7 +276,7 @@ public class SharedMapsSynchronizedTest {
     }
 
     /**
-     * (review R1) The end of a load applies the colourings deferred during it, over a copy of the decisions: a
+     * The end of a load applies the colourings deferred during it, over a copy of the decisions: a
      * decision another load defers meanwhile (here put by the preserved colouring's name, read inside the loop) must
      * stay for that load's end, and the decision applied must go.
      */

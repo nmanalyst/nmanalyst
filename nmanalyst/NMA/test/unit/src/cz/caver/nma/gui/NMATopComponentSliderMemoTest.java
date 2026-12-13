@@ -54,7 +54,7 @@ public class NMATopComponentSliderMemoTest {
 
     // ---- the fault ----
     /**
-     * The reproduction from the round: drag [7, 106] to [30, 106] (only the lower thumb moves), then
+     * The reproduction: drag [7, 106] to [30, 106] (only the lower thumb moves), then
      * type 7 into the lower spinner. The handler compared (7, 106) with the memo, which still held the
      * drag START (7, 106), and returned: the widgets read [7, 106] and the active set stayed 30 to 106.
      */

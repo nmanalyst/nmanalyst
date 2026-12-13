@@ -38,12 +38,12 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * A stopped or superseded trajectory request leaves no trace (T6, T9), and both trajectory buttons name the signs their
- * sweep used (T12). Each request is held at a named safe point (SafePoints), so what it has written by then is seen.
+ * A stopped or superseded trajectory request leaves no trace, and both trajectory buttons name the signs their
+ * sweep used. Each request is held at a named safe point (SafePoints), so what it has written by then is seen.
  * The mode panel's request (computeTraj) and the CNMV conformer button's (computeCombineTrajFromChart) are both built on
  * modes 7 and 8 of the outp structure, the signs from a CNMV column.
  * <p>
- * B2c-4 (step 2a) adds the pairing of signs with modes: a CNMV column drawn for the same modes in another order gives
+ * This also covers the pairing of signs with modes: a CNMV column drawn for the same modes in another order gives
  * each mode its own sign, a column of other modes gives none, and a chain change keeps each mode's own phase.
  *
  * @author Pierre Bedoucha
@@ -409,7 +409,7 @@ public class TrajectoryNoTraceTest {
         writesInItsApplyStep(Button.CHART, "nt_c_chart");
     }
 
-    // ---------------------------------------------------------------- e: labels name the signs (T12)
+    // ---------------------------------------------------------------- e: labels name the signs
 
     @Test
     public void eLabelsNameTheSignsTheSweepUsed() throws Exception {
@@ -431,7 +431,7 @@ public class TrajectoryNoTraceTest {
         assertEquals("for the same signs, both buttons' labels are the same text", panel, nma.getActiveTrajectoryModes(c));
     }
 
-    // ---------------------------------------------------------------- g to i: signs paired by mode (B2c-4, step 2a)
+    // ---------------------------------------------------------------- g to i: signs paired by mode
 
     /**
      * g: the combination's modes in another order (8, 7) than the chart the selected column belongs to (7, 8: the CNMV

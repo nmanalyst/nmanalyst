@@ -123,7 +123,7 @@ arrives looking like a regression. The failure message triages on the PATTERN:
 
 **The column count is the discriminator, not the magnitude.** Measured against
 this golden: wrong amplitude 4/4 columns (weakest 0.489), wrong tunnel 4/4
-(0.520), and the genuine `d3dc7bef` radius-convention change 2/4 — moving *harder*
+(0.520), and the genuine radius-convention change 2/4 — moving *harder*
 (0.582) than either operator error. Magnitude alone would have mislabelled it. The
 0.10 floor is only a safety valve so a uniform hairline shift is not shouted at as
 an operator error.
@@ -210,8 +210,8 @@ dumps one file's identity and CRCs (`<file.dat>`).
 
 ### Local shorthand
 
-`build-nma.sh` at the suite root is the developer wrapper, **tracked** since
-`80c75659b`, so a clone gets it. It forwards these environment variables to
+`build-nma.sh` at the suite root is the developer wrapper, **tracked**,
+so a clone gets it. It forwards these environment variables to
 the properties above, and its `list-charts` target is a thin wrapper around the
 `--list` main:
 
@@ -251,9 +251,9 @@ several.
 
 ## Re-verify at any time
 
-1. On a build that contains `712e3a930`, load the manifest's `source.workspace`,
+1. On a build that has the load fix described below, load the manifest's `source.workspace`,
    `NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_6.cws`.
-   `712e3a930` makes a load that restores a stored mode trajectory read one C-alpha
+   The fix makes a load that restores a stored mode trajectory read one C-alpha
    base from the loaded positions and restore the structure reference to the
    zero-coefficient frame; on an older build a chart recomputed after this load
    depends on thread timing and is measured from frame 0, so it cannot reproduce
@@ -270,15 +270,15 @@ several.
    2026-09-28 value, computed after a racing load, and no longer matches. The manifest
    keeps two earlier values for recognition only: `source.workspace.superseded`
    (`..._fixed-sphere-radius_4.cws`, the pre-rebaseline byte source, IDENTICAL at
-   `f05b38a9c`) and `source.workspace.superseded.original`
+   an earlier build) and `source.workspace.superseded.original`
    (`..._SNMV-CNMV_Fig-2_TEST_6-1.cws`, an even earlier value corrected as WRONG,
    overlap maxRel 0.998). Neither is the current source.
 2. Confirm the log reports reference snapshot ID 4 and
    `sphere[0]=(50.137,20.023,71.007,r=3.130)`.
 3. Recompute the CNMV for modes `[10, 21, 22, 29, 48, 73]` at amplitude 6. A compute
    done right after a load returns the CACHED chart, so it does NOT defeat the cache:
-   set the CNMV chart-amplitude to 7 and compute, then back to 6 and compute. Since
-   `d0994a69b` the CNMV has its OWN chart-amplitude field
+   set the CNMV chart-amplitude to 7 and compute, then back to 6 and compute.
+   The CNMV has its OWN chart-amplitude field
    (`NMAController.cnmvChartAmplitude`, default 5.0) that reaches the chart through
    `screeningAmplitudeFor(true)` and therefore `TunnelChartResult`'s cache identity,
    so it MUST read 6, and a fresh compute logs `CNMV amplitude scaling: raw=6.0`
@@ -359,7 +359,7 @@ Exactly **one** `Assume`-based skip now remains, by design: no
    manifest to the new files' values. `record.count` and `record.bytes` move only
    if the chart shape or the record layout changed.
 3. Append a dated note to the manifest saying why the fixture legitimately moved,
-   as the `d3dc7bef` note there does.
+   as the note there does.
 4. Re-run the suite. Nothing in the test source needs editing: there is no
    constant to keep in lockstep, and a manifest updated without a fixture (or the
    reverse) fails with a message naming the disagreeing key.

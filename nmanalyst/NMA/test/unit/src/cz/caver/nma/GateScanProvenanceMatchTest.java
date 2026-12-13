@@ -14,7 +14,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
- * The read-time provenance check (R2): whether a held gate-scan table actually
+ * The read-time provenance check: whether a held gate-scan table actually
  * describes the chart being drawn.
  *
  * <p>WHY THIS IS CHECKED AT READ TIME AND NOT CLEARED ON CHANGE. The controller

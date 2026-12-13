@@ -139,7 +139,7 @@ public class TierValidation {
         }
 
         // Sort common modes by descending |Tier 1 overlap| (Tier 1 is what we are validating); equal scores by
-        // ascending mode number, so a tie at the cut gives one result in every session (T40)
+        // ascending mode number, so a tie at the cut gives one result in every session
         common.sort((a, b) -> {
             int byScore = Double.compare(Math.abs(tier1Scores.get(b)), Math.abs(tier1Scores.get(a)));
             return byScore != 0 ? byScore : Integer.compare(a.getNumber(), b.getNumber());

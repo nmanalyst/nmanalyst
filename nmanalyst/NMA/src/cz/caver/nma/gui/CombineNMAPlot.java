@@ -599,7 +599,7 @@ public class CombineNMAPlot extends MatrixPlot implements DatasetEventListener {
             }
 
             // =============================================================
-            // Option P1: full override of MatrixPlot.draw() for this plot.
+            // Full override of MatrixPlot.draw() for this plot.
             //
             // We inline the drawing loop so that (a) in compact mode the
             // top-axis area is sized to the mini-matrix height rather than

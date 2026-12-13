@@ -101,7 +101,7 @@ public class LocaleWritersTest {
     @Test
     public void theScriptsLinesAndFilesDoNotDependOnTheLocale() throws Exception {
         Map<String, String> english = outputs(Locale.US, "en_US");
-        // B2c-3's two outputs carry numbers, or their comparison could not fail
+        // the two outputs carry numbers, or their comparison could not fail
         for (String key : new String[]{"[JUMP_DIAG] sphere parts of a trajectory", "load-time .dat.sphere.debug.txt"}) {
             assertTrue(key + " holds numbers under en_US: " + clip(english.get(key)),
                     english.get(key) != null && english.get(key).matches("(?s).*\\d\\.\\d.*"));
@@ -197,7 +197,7 @@ public class LocaleWritersTest {
             o.put("TRAJ_FRAME RMSD part", first == null ? "no frame" : (String) declared(NMAController.class, "trajFrameRmsdPart")
                     .invoke(null, made[0], frames.get(first)));
             // the [JUMP_DIAG] lines of the trajectory: the shapes of their formatted sphere parts, "(x,y,z,r=w)" with each
-            // digit run as 9 (B2c-3, finding 9); their values, and the rest of those lines, follow the frames the previous
+            // digit run as 9; their values, and the rest of those lines, follow the frames the previous
             // run left, so only the separators are compared
             java.util.regex.Matcher spheres = java.util.regex.Pattern.compile(
                     "\\(?-?\\d+[.,]\\d{3},-?\\d+[.,]\\d{3},-?\\d+[.,]\\d{3},r=-?\\d+[.,]\\d{3}\\)").matcher(
@@ -219,7 +219,7 @@ public class LocaleWritersTest {
             declared(NMAController.class, "createSphereDebugFile").invoke(NetworkFixture.nma, dat, new File(dat.getPath() + ".sphere"), debug2);
             o.put(".sphere.debug-2.txt", new String(Files.readAllBytes(debug2.toPath()), StandardCharsets.UTF_8)
                     .replaceAll("(?m)^.*(created|Created|Modified|modified|Timestamp|timestamp).*$", "(a time line)"));
-            // the .dat.sphere.debug.txt the chart's load writes (B2c-3, finding 9)
+            // the .dat.sphere.debug.txt the chart's load writes
             cz.caver.nma.SingleNMAChartExport.loadSingleNMAChart(dat.getPath(), structure, 5.0, tunnel.getInternalId(),
                     NetworkFixture.nma);
             o.put("load-time .dat.sphere.debug.txt", new String(Files.readAllBytes(new File(dat.getPath() + ".sphere.debug.txt")

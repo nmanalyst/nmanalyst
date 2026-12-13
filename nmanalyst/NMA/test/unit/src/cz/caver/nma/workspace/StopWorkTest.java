@@ -1295,7 +1295,7 @@ public class StopWorkTest {
         finish("l4 mode load, the application quitting", w);
     }
 
-    // ---------------------------------------------------------------- S2 and S3: a stopped computation's end
+    // ---------------------------------------------------------------- a stopped computation's end
 
     /** Samples, every 50 ms (a dump of every thread pauses the JVM), how many threads are inside compNormalModes at once; keeps the most. */
     static final class SideBySide implements AutoCloseable {
@@ -1342,7 +1342,7 @@ public class StopWorkTest {
         return true;
     }
 
-    /** S3: a second Compute while the first is in the solver; the first ends, the second waits for it, then runs. */
+    /** A second Compute while the first is in the solver; the first ends, the second waits for it, then runs. */
     private void secondComputeWaits(File pdb, String name, int modes, List<Double> eigen, boolean large) throws Exception {
         int before = permits();
         Structure s = open(pdb, name);
@@ -1382,13 +1382,13 @@ public class StopWorkTest {
         }
     }
 
-    /** S3 on outp. */
+    /** On outp. */
     @Test
     public void m9SecondComputeWaitsForTheStoppedOne() throws Exception {
         secondComputeWaits(NetworkFixture.outp(), "stop_m9_", referenceModes, referenceEigen, false);
     }
 
-    /** S3 on 1CQZ: the first is in the 22 s solver, so the second waits for most of it. */
+    /** On 1CQZ: the first is in the 22 s solver, so the second waits for most of it. */
     @Test
     public void m10SecondComputeWaitsForTheStoppedOneOn1CQZ() throws Exception {
         largeWorkspace();
@@ -1396,7 +1396,7 @@ public class StopWorkTest {
     }
 
     /**
-     * S2 on 1CQZ: Cancel while the computation is in the solver. Until its worker ends it shows Stopping, holds its
+     * On 1CQZ: Cancel while the computation is in the solver. Until its worker ends it shows Stopping, holds its
      * permit, and its promise's work has not ended (the window waits for that); then all of it is released.
      */
     @Test

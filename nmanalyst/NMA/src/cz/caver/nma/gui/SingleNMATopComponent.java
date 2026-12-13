@@ -205,7 +205,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         // Derive the min/max labels from the slider model. Set here rather than in
         // the form because the form owns the model and these must follow it: the
         // literals "-10.0" and "10.0" in Bundle.properties went stale the moment the
-        // control was swapped in fcf516b98, and deriving them means that cannot
+        // control was swapped in, and deriving them means that cannot
         // recur. The bundle keys are kept as the design-time placeholder only.
         syncAmplitudeRangeLabels();
         amplitudeLabel2.setText(String.format("%.2f", getAmplitudeSlider2Value()));
@@ -667,7 +667,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     /**
      * Sets the min and max labels flanking the amplitude slider FROM THE SLIDER
      * MODEL, so they cannot go stale the way the hard-coded "-10.0" and "10.0"
-     * literals did when the control was swapped in fcf516b98.
+     * literals did when the control was swapped in.
      */
     private void syncAmplitudeRangeLabels() {
         jLabel1.setText(String.format("%.1f", amplitudeSlider2.getMinimum() / AMPLITUDE_UNITS_PER_STEP));
@@ -1166,7 +1166,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
                     // The first ranked modes the chart does not display, if any: named in the
                     // status text and in the log, with the Mode range value that shows them.
-                    // the notice speaks of the ranking on screen: its own range, whatever its age (S5, F1)
+                    // the notice speaks of the ranking on screen: its own range, whatever its age
                     String rangeNotice = suggestNoticeText(suggestRangeNotice(suggestionResult, dataset), suggestionResult);
                     if (!rangeNotice.isEmpty()) {
                         LOG_NMA.info(rangeNotice);
@@ -1348,7 +1348,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             nmaController.setSorting(false);
             nmaController.setSortingByAverageOverlap(false);
         }
-        // the Computed for label names the range only while the ranking orders the columns (S5, F2)
+        // the Computed for label names the range only while the ranking orders the columns
         refreshRankingTexts();
     }
 
@@ -1383,7 +1383,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         } else {
             nmaController.setHeaderColorMode(NMAController.HeaderColorMode.NONE);
         }
-        // the Computed for label names the range only while the ranking colours the headers (S5, F2)
+        // the Computed for label names the range only while the ranking colours the headers
         refreshRankingTexts();
     }
 
@@ -2158,7 +2158,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     private void updateComputedForLabel() {
         // the shown chart's own record, not the structure's first exploration: the tunnel the chart on screen was
-        // computed for, and none when no chart of the selected structure is shown (B2c-2)
+        // computed for, and none when no chart of the selected structure is shown
         String tunnelName = null;
         Structure structure = getSelectedStructure();
         if (structure != null) {

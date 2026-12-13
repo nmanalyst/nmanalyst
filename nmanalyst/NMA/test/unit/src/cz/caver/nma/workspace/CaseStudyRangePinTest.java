@@ -25,9 +25,9 @@ import static org.junit.Assert.assertTrue;
 /**
  * TxtE's outer third, spheres 38 to 55 of the case-study tunnel (the Single Mode Chart's rows; ranges.py's indices, from
  * the heme end of CAVER's profile), ranked by the application's Full side-chain Suggest: the first six are 21, 61, 64,
- * 134, 199 and 217 (checks 195, 196 and 205 offline), 61 first and 134 second, mode 130 not among them; each of the six
+ * 134, 199 and 217 (offline), 61 first and 134 second, mode 130 not among them; each of the six
  * scores within 1.51e-4 of the offline score by size (the per-sphere half-difference scores, averaged over the 18
- * spheres; S5.2's tolerance). Places 3 to 5 lie within 2e-5 of each other offline, so their order is not pinned.
+ * spheres). Places 3 to 5 lie within 2e-5 of each other offline, so their order is not pinned.
  * <p>
  * The data live in NMA/test/txte_case_study. The public copy keeps the two files this class reads (the structure
  * data/reference/output(1)_4tpo-2-2.pdb and the frozen tunnel_profiles.csv), so the class runs there too; without them

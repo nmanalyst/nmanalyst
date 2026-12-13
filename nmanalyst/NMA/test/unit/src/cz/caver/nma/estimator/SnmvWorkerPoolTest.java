@@ -26,7 +26,7 @@ import org.junit.Test;
  * requested count as maximum and an unbounded {@code LinkedBlockingQueue}. A ThreadPoolExecutor only starts a thread
  * beyond the core size when the queue REFUSES a task, and an unbounded queue never does, so the pool never grows: one
  * worker, {@code SphereChartWorker-1}, runs the batch's tasks in submission order. The log line "Creating thread pool
- * with N threads" and several comments called it parallel, which it never was (core size 1 since commit 6e294fa3a,
+ * with N threads" and several comments called it parallel, which it never was (core size 1 since
  * 2025-05-21).</p>
  *
  * <p>This test pins the real method to that behaviour. If it fails the pool has been widened, and then the SNMV mode

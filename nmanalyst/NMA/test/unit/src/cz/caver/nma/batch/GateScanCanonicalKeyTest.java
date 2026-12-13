@@ -119,7 +119,7 @@ public class GateScanCanonicalKeyTest {
     }
 
     /**
-     * The fold (R1). A column whose first phase is negative has no row of its
+     * The fold. A column whose first phase is negative has no row of its
      * own — the batch never enumerated that half — so it must resolve under its
      * all-negated key, which IS in the table.
      */

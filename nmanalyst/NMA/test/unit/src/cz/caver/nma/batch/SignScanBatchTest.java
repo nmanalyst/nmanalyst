@@ -256,7 +256,7 @@ public class SignScanBatchTest {
     /**
      * Run D is one of the 32 and is reachable by mask, and Run C — recorded with
      * a negative first mode — folds into the set. If either failed, the batch
-     * could not reproduce the seven documented runs and C1 would be unprovable.
+     * could not reproduce the seven documented runs and the reproduction would be unprovable.
      */
     @Test
     public void theSevenDocumentedRunsFoldIntoTheEnumeration() {
@@ -426,7 +426,7 @@ public class SignScanBatchTest {
         assertEquals("K = 1 makes the amplitude the target itself",
                 2.5, SignScanBatch.sweepAmplitudeFor(2.5, 1.0), 1e-6);
 
-        // The property C3 tests against real geometry: tripling the target
+        // The property that is tested against real geometry: tripling the target
         // triples the amplitude, so frame 8 of the 1.0 run and frame 6 of the
         // 3.0 run land on the same coefficient and therefore the same structure.
         float a1 = SignScanBatch.sweepAmplitudeFor(1.0, 0.037);

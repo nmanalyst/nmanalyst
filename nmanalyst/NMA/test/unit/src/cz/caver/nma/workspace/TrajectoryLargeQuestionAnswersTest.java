@@ -15,7 +15,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Each answer to the large-trajectory question at a workspace load does what it did (T27): Load shows the saved frames,
+ * Each answer to the large-trajectory question at a workspace load does what it did: Load shows the saved frames,
  * Recompute rebuilds the trajectory from its record, Skip shows none. outp's saved trajectory, the question's
  * thresholds lowered in the test session.
  */

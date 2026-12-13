@@ -319,7 +319,7 @@ public class CorrelationSticksRefusalTest {
     }
 
     /**
-     * K10: the controls over A and B read pressed exactly when both show their sticks, a computation in flight counting
+     * The controls over A and B read pressed exactly when both show their sticks, a computation in flight counting
      * as not shown, and a press does the opposite of the reading. A shown, B without correlations: not pressed; B
      * computed with its sticks off: not pressed, a press shows B's: pressed; a press then switches both off; a third
      * structure in flight: not pressed, pressed at its end; a fourth cancelled in flight: not pressed.
@@ -445,7 +445,7 @@ public class CorrelationSticksRefusalTest {
     /**
      * Structure A's correlations computed and its sticks drawn; then a request for B that the memory check refuses. B's
      * toggle goes off; A's toggle, correlations, sticks and everything the automatic recomputation reads stay as they
-     * were; no other toggle changes; the listeners hear of B only; the button over both reads off (K10: B shows nothing).
+     * were; no other toggle changes; the listeners hear of B only; the button over both reads off (B shows nothing).
      */
     @Test
     public void aRefusalForBLeavesTheSticksOfADrawn() throws Exception {
@@ -486,7 +486,7 @@ public class CorrelationSticksRefusalTest {
     /**
      * One request for A and B: A computed, B refused by the memory check (A's 25 pairs fit the heap, B's 100 do not).
      * B's toggle goes off; A ends with its toggle on and its correlations shown, as a request for A alone leaves it;
-     * the listeners never hear A switched off; the button over both reads off (K10: B shows nothing).
+     * the listeners never hear A switched off; the button over both reads off (B shows nothing).
      */
     @Test
     public void oneRequestComputingAAndRefusingBLeavesASticksDrawn() throws Exception {

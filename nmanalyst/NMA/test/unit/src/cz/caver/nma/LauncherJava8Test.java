@@ -22,7 +22,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * The packaged launcher finds an installed Java 8 by itself on macOS and Linux (C9). The suite's own launcher script
+ * The packaged launcher finds an installed Java 8 by itself on macOS and Linux. The suite's own launcher script
  * ({@code app.sh}, shipped as {@code bin/nmanalyst}) and its configuration ({@code nmanalyst.conf}, shipped as
  * {@code etc/nmanalyst.conf}, with the build's token replacements) run under {@code sh} in a folder laid out as the zip
  * lays them out, with every outside command stubbed: {@code uname}, {@code java_home}, the Java installs, and the three
@@ -201,7 +201,7 @@ public class LauncherJava8Test {
         assertTrue(some.toString(), some.quiet());
     }
 
-    /** (review T2-1) A full copy of the conf in the user folder does not run the search again after the arguments are read. */
+    /** A full copy of the conf in the user folder does not run the search again after the arguments are read. */
     @Test
     public void aFullCopyOfTheConfInTheUserFolderLeavesTheCommandLinesJdkhome() throws Exception {
         File newer = jdk(JDK17, "17.0.2", true);
@@ -213,7 +213,7 @@ public class LauncherJava8Test {
         assertTrue(r.toString(), r.quiet());
     }
 
-    /** (review T2-2) A --jdkhome in default_options names a Java too, in the conf or in the user folder's copy. */
+    /** A --jdkhome in default_options names a Java too, in the conf or in the user folder's copy. */
     @Test
     public void aJdkhomeInDefaultOptionsWins() throws Exception {
         File newer = jdk(JDK17, "17.0.2", true);
@@ -234,7 +234,7 @@ public class LauncherJava8Test {
         assertTrue(inUserConf.toString(), inUserConf.quiet());
     }
 
-    /** (review T2-2, its edge) export jdkhome=... in the user folder's conf names a Java. */
+    /** export jdkhome=... in the user folder's conf names a Java. */
     @Test
     public void anExportedJdkhomeInTheUserFolderConfigurationWins() throws Exception {
         File newer = jdk(JDK17, "17.0.2", true);
@@ -246,7 +246,7 @@ public class LauncherJava8Test {
         assertTrue(r.toString(), r.quiet());
     }
 
-    /** (review T2-4) A Java 8 of the other architecture that cannot run here is not taken: the message, not a silent stop. */
+    /** A Java 8 of the other architecture that cannot run here is not taken: the message, not a silent stop. */
     @Test
     public void macRefusesAJava8OfTheOtherArchitectureThatCannotRun() throws Exception {
         File temurin = jdk(TEMURIN8, "1.8.0_492", true);
@@ -335,7 +335,7 @@ public class LauncherJava8Test {
         assertTrue(r.toString(), r.quiet());
     }
 
-    /** (review T2-3) Linux, last: the java on the PATH when it is a Java 8 (what the launcher took before), through its links. */
+    /** Linux, last: the java on the PATH when it is a Java 8 (what the launcher took before), through its links. */
     @Test
     public void linuxTakesTheJava8OnThePathLast() throws Exception {
         File onPath = jdk("unpacked-jdk8", "1.8.0_432", false);

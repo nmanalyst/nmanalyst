@@ -13,10 +13,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * WP7: four sweeps that densify the Calpha-RMSD ladder where round 16 could not
+ * Four sweeps that densify the Calpha-RMSD ladder where the earlier sweeps could not
  * resolve the window.
  *
- * <p><b>WHAT ROUND 16 COULD NOT SEE.</b> The verification triple produced seven
+ * <p><b>WHAT THE EARLIER SWEEPS COULD NOT SEE.</b> The verification triple produced seven
  * levels — 0.25, 0.50, 0.75, 1.00, 1.50, 2.25, 3.00 — and every quantity that
  * matters landed in one of its two gaps. {@code a_lin} fell in (1.00, 1.50] with
  * nothing measured inside it. {@code a_geom} fell at 0.16 A, BELOW the lowest
@@ -34,7 +34,7 @@ import java.util.logging.Logger;
  * <p><b>THE DUPLICATED LEVELS ARE NOT REDUNDANT.</b> 0.90 arrives twice (t0.9
  * frame 9, t1.2 frame 8) and so does 1.20 (t1.2 frame 9, t1.6 frame 8). Two runs
  * at different amplitudes landing on the same coefficient must produce the same
- * geometry; round 16 got exactly that check for free at the shared 0.75 level and
+ * geometry; the verification triple got exactly that check for free at the shared 0.75 level and
  * it agreed to 0.000000 A. Removing the duplication as waste would remove the only
  * internal consistency check the ladder has.</p>
  *

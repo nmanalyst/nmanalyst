@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Matches recomputed normal modes to the originals by displacement-field overlap,
- * for the C4 iterated-path probe. Pure arithmetic on aligned Calpha vector sets;
+ * for the iterated-path probe. Pure arithmetic on aligned Calpha vector sets;
  * the NMA-to-array alignment lives in the caller ({@link SignScanChainBatch}).
  *
  * <p><b>WHY THIS EXISTS.</b> After recomputing NMA on a deformed structure, mode 11

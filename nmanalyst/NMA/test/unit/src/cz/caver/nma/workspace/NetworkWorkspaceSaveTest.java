@@ -138,7 +138,7 @@ public class NetworkWorkspaceSaveTest {
 
     /**
      * A save with results writes no CSV of the datasets into extra: NMAController's member holds one file, the build
-     * that saved the workspace (T24); the loader's stays.
+     * that saved the workspace; the loader's stays.
      */
     @Test
     public void extraHoldsNoNmaControllerMember() throws Exception {

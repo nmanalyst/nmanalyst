@@ -46,7 +46,7 @@ import sun.misc.Unsafe;
  * The list holds the modes 7 to 106 (NMA.getNumber() 6 to 105), as getAllModesForAllAvailableModeList builds it.
  * Mode 8 is number 7, list index 1.
  * <p>
- * Current behaviour (16415518a and da12c25ab): the list empties and stays empty, the set is empty. With the guard in
+ * Behaviour before the guard: the list empties and stays empty, the set is empty. With the guard in
  * NMAController.userClearedSelection the SAME NMATopComponent code (no edit) re-selects the list from the active set,
  * because handleTestListSelValueChanged runs updateSharedListSelection and syncSliderFromActiveSelection after it.
  */

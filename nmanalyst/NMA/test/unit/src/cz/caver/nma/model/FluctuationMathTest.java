@@ -10,7 +10,7 @@ import org.junit.Test;
 /**
  * Pins the WEBnma3 v3.6 mean-square fluctuation weighting (1/f^2) and the chart-title rule.
  * The formula case below yields 83.3333 / 16.6667 under the corrected 1/f^2 weighting; the old
- * 1/f weighting of commit 98ee53a2 would give 80 / 20, so this test fails on the old code.
+ * 1/f weighting would give 80 / 20, so this test fails on the old code.
  */
 public class FluctuationMathTest {
 

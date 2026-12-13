@@ -5,7 +5,7 @@ import java.util.Objects;
 /**
  * One reading of the verification session: the step it belongs to, what was read, the value expected and the value
  * read. Its line, {@code SESSION_CHECK <step> <name> expected=<value> read=<value> PASS|FAIL}, goes to the session
- * log and to the output folder; a reading the session only records (the next round decides it) is written with
+ * log and to the output folder; a reading the session only records is written with
  * {@code RECORDED} instead of PASS or FAIL, and a reading whose class or field could not be found (a read by
  * reflection) with {@code NOT_READ}, never PASS.
  */

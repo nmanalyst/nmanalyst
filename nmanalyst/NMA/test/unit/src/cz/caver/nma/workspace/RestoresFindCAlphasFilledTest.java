@@ -27,7 +27,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * A workspace that holds an SNMV and a CNMV chart is opened: its two restores run at once, and each structure's chains
  * fill their list of C-alphas at its first call without a lock (structure module), which two first callers at once can
- * break (an ArrayIndexOutOfBoundsException at a load, three times in applies 143 and 144). At the moment each restore
+ * break (an ArrayIndexOutOfBoundsException at a load, three times). At the moment each restore
  * starts (its first log line, on its own thread), every chain of the structure must already have its list filled.
  * Lines start with "CALPHA|".
  */

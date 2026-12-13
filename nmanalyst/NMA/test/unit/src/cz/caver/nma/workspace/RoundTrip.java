@@ -178,7 +178,7 @@ final class RoundTrip {
         home = TestWorkspace.install(services.toArray(new Class<?>[0]));
         workspace = TestWorkspace.controller();
         // the application's start-up registration (initWorkspace) does not run in a test JVM: the session's workspace is
-        // taken as registered, so that its loads and saves go on (T18)
+        // taken as registered, so that its loads and saves go on
         TestWorkspace.markRegistered(workspace);
         structures = Lookup.getDefault().lookup(StructureController.class);
         loader = Lookup.getDefault().lookup(LoaderController.class);
@@ -237,7 +237,7 @@ final class RoundTrip {
         }
         // The renderer's listeners on the dynamics controller (RenderManager, LSMSurfaceManager), built half in some test
         // JVMs and not in others, fail on its every event; a trajectory's save stops its playback, which tells them, so
-        // that save failed in the JVMs that built them (B2b-6c).
+        // that save failed in the JVMs that built them.
         DynamicsController dynamics = Lookup.getDefault().lookup(DynamicsController.class);
         if (dynamics != null) {
             for (DynamicsListener l : new ArrayList<>(dynamics.getSpecificListeners(DynamicsListener.class))) {
@@ -375,7 +375,7 @@ final class RoundTrip {
         return manifest == null ? null : new String(manifest, StandardCharsets.UTF_8);
     }
 
-    /** A copy of a workspace file without the loader's folder in its extra data, as a save without input files left it before this round. */
+    /** A copy of a workspace file without the loader's folder in its extra data, as an older save without input files left it. */
     static File withoutLoaderFolder(File cws, File out) throws Exception {
         return rewriteExtra(cws, out, (name, bytes) -> name.startsWith("LoaderController/") ? null : bytes);
     }

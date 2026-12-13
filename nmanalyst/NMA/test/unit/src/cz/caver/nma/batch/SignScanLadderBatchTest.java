@@ -93,7 +93,7 @@ public class SignScanLadderBatchTest {
     }
 
     /**
-     * The two gaps round 16 could not resolve are actually covered.
+     * The two gaps that could not be resolved earlier are actually covered.
      *
      * <p>This is the whole point of the run, so it is asserted rather than left to
      * inspection of the target list.</p>
@@ -238,10 +238,10 @@ public class SignScanLadderBatchTest {
     /**
      * The ladder manifest must PARSE, with the level fields spliced in.
      *
-     * <p>Round 15b proved the triple's manifest parses. The ladder adds three
+     * <p>The triple's manifest was shown to parse. The ladder adds three
      * concatenated fields ahead of {@code runs}, which is exactly the kind of edit
-     * that produces a file that looks right and cannot be loaded. Part 3 of this
-     * round reads nothing else, so it is checked before the sweeps are run rather
+     * that produces a file that looks right and cannot be loaded. The reading step reads
+     * nothing else, so it is checked before the sweeps are run rather
      * than after.</p>
      */
     @Test

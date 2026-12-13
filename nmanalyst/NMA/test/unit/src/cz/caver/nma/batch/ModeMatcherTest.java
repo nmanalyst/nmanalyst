@@ -9,7 +9,7 @@ import org.junit.Test;
 /**
  * Calibration of the mode matcher on known-answer cases.
  *
- * <p><b>WHY SYNTHETIC ORTHONORMAL DATA.</b> The round-20 calibration ran the same
+ * <p><b>WHY SYNTHETIC ORTHONORMAL DATA.</b> The offline calibration ran the same
  * arithmetic on the real reference {@code _nma.dat} and returned the identity for
  * modes 11,33,36,61,63,69 (diagonal 1.0, off-diagonal < 1e-6) — that offline result
  * stands. Committing the 14 MB production mode file as a test fixture is not
@@ -110,7 +110,7 @@ public class ModeMatcherTest {
     /**
      * The six originals are hidden in a wide candidate window — reordered, three of
      * them sign-flipped — and must be recovered exactly, with the step-2 sign
-     * flipped for the flipped ones. This is the round-20 "recover exactly those six
+     * flipped for the flipped ones. This is the "recover exactly those six
      * from a wide candidate window" calibration, in logic form.
      */
     @Test

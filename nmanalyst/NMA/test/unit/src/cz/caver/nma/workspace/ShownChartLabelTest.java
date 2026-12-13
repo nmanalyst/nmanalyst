@@ -51,10 +51,10 @@ import static org.junit.Assert.assertTrue;
  * explorations are kept in; follow a replaced chart without a refresh of the window; and name no tunnel when no chart is
  * shown. The window is the real one, allocated without its constructor, with the fields the label reads set.
  * <p>
- * B2c-3 (T39) adds the SNMV header's colours and order and the CNMV gate readouts: each is read over a shown chart,
+ * This also covers the SNMV header's colours and order and the CNMV gate readouts: each is read over a shown chart,
  * then the window's tunnel list makes another tunnel active and keeps the chart; each must read as before.
  * <p>
- * B2c-4 (finding 7) adds a cached chart the repair path shows without a record: the label names it from its cache key.
+ * This also covers a cached chart the repair path shows without a record: the label names it from its cache key.
  *
  * @author Pierre Bedoucha
  */
@@ -129,7 +129,7 @@ public class ShownChartLabelTest {
     }
 
     /**
-     * (B2c-3, T39) The SNMV header's colours and column order read the ranking of the chart on screen, its own tunnel's,
+     * The SNMV header's colours and column order read the ranking of the chart on screen, its own tunnel's,
      * not the active tunnel's: after the window's tunnel list makes another tunnel active and keeps the chart, the header
      * over the chart is unchanged.
      */
@@ -159,7 +159,7 @@ public class ShownChartLabelTest {
     }
 
     /**
-     * (B2c-3, T39) The CNMV gate readouts of a column check the gate-scan table against the shown chart's own tunnel, not
+     * The CNMV gate readouts of a column check the gate-scan table against the shown chart's own tunnel, not
      * the active tunnel's: after the window's tunnel list makes another tunnel active and keeps the chart, a column's
      * readout is unchanged.
      */
@@ -189,7 +189,7 @@ public class ShownChartLabelTest {
     }
 
     /**
-     * (B2c-4, finding 7) A cached SNMV chart put on screen by the repair path (verifyTunnelDatasetPresence), which
+     * A cached SNMV chart put on screen by the repair path (verifyTunnelDatasetPresence), which
      * records nothing on purpose: with no record naming the chart, the "Computed for" label names its tunnel from the
      * cache key of the dataset on screen, and the displayed-variant records stay as they were.
      */

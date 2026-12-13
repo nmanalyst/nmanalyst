@@ -48,7 +48,7 @@ import sun.misc.Unsafe;
  * <ul>
  * <li>a: Compute trajectory, through the window's own step: the frames' replacement on the screen thread (the apply
  * step, EDTStructureModifier through NMAController.showTrajectoryIfLatest);</li>
- * <li>b: a save: the player's stop (frame 0) and the return to the frame shown (T29), on the save's thread;</li>
+ * <li>b: a save: the player's stop (frame 0) and the return to the frame shown, on the save's thread;</li>
  * <li>c: a reopen whose trajectory is rebuilt: the same apply step, then the move to the starting frame on the
  * rebuild's thread.</li>
  * </ul>
@@ -193,7 +193,7 @@ public class StructureWriteLockTest {
         Future<Seen> reader = side.submit(() -> read(s, () -> Float.toString(s.getCurrentFrame()), acquired));
         assertTrue("the reader holds the read lock", acquired.await(120, TimeUnit.SECONDS));
         Future<Boolean> save = side.submit(() -> {
-            // the session listening as a save needs it (as LoadsAtOnce.listen, inline: that class is newer than 73f604e55)
+            // the session listening as a save needs it (as LoadsAtOnce.listen, inline: that class is newer)
             RoundTrip.isolate();
             RoundTrip.structures.addStructureListener(nma);
             RoundTrip.workspace.addWorkspaceListener(nma);

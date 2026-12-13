@@ -62,13 +62,13 @@ public class MustangWrapper {
     /** A test's stand-in for the Mustang executable, run in its place; null in the application. */
     static volatile String executableForTest;
 
-    /** Set once the alignment is no longer wanted (B2m): no process starts after it, and the running one is ended. */
+    /** Set once the alignment is no longer wanted: no process starts after it, and the running one is ended. */
     private boolean stopped;
     private String stopReason;
     private Process process;
 
     /**
-     * Stops the run (B2m): a process not yet started never starts; a running one is ended (destroy, then destroyForcibly
+     * Stops the run: a process not yet started never starts; a running one is ended (destroy, then destroyForcibly
      * if it has not ended within two seconds, on a thread of its own so that the caller does not wait).
      */
     public void stopProcess(String reason) {
@@ -97,7 +97,7 @@ public class MustangWrapper {
         }
     }
 
-    /** A stopped run ends here, with no dialog: its caller logs its stop line (B2m). */
+    /** A stopped run ends here, with no dialog: its caller logs its stop line. */
     private synchronized void stopIfStopped() {
         if (stopped) {
             throw new CancellationException(stopReason != null ? stopReason : "the alignment was stopped");
@@ -456,7 +456,7 @@ public class MustangWrapper {
         ProcessBuilder processBuilder = new ProcessBuilder(command);
         Process process;
         try {
-            // started only while the run is wanted, and kept so that a stop ends it (B2m)
+            // started only while the run is wanted, and kept so that a stop ends it
             synchronized (this) {
                 stopIfStopped();
                 process = processBuilder.start();
@@ -501,7 +501,7 @@ public class MustangWrapper {
             return null;
         }
 
-        // a process ended by a stop is no failure: no dialog (B2m)
+        // a process ended by a stop is no failure: no dialog
         stopIfStopped();
         if (exitCode != 0) {
             LOG_NMA.error("Mustang alignment failed with exit code " + exitCode);

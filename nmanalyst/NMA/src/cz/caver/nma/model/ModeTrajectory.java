@@ -671,7 +671,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             Set<NMA> nmaList, Consumer<Integer> progressCallback, CancellationToken token, RequestInputs inputs)
             throws Exception {
         // one sweep of the structure at a time: a sweep keeps its inputs, token and frames in this trajectory's
-        // fields, and a second sweep beside it overwrote them (B2e-2)
+        // fields, and a second sweep beside it overwrote them
         boolean entered = enterSweep(token);
         sweepToken = token;
         sweepInputs = inputs;
@@ -686,10 +686,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    /** The thread sweeping each structure's trajectories now (B2e-2): two sweeps of one structure never run at once. */
+    /** The thread sweeping each structure's trajectories now: two sweeps of one structure never run at once. */
     private static final ConcurrentHashMap<Structure, Thread> SWEEPING = new ConcurrentHashMap<>();
 
-    /** A finished sweep's frames and record, kept for its own caller until it shows or takes them (B2e-2). */
+    /** A finished sweep's frames and record, kept for its own caller until it shows or takes them. */
     private static final class SweptFrames {
 
         final Map<Integer, Map<Atom, Vector3f>> maps;
@@ -707,7 +707,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     /**
      * Takes the structure's sweep for this thread; false when the thread holds it already (a nested call). Another
-     * thread's sweep of the structure refuses this one (B2e-2): its token is cancelled with the reason, so its request
+     * thread's sweep of the structure refuses this one: its token is cancelled with the reason, so its request
      * ends by its own stop line, or, with no token, the reason is logged; either way a CancellationException.
      */
     private boolean enterSweep(CancellationToken token) {
@@ -804,7 +804,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     /**
      * The frame maps of the last sweep made with its own inputs, taken by a caller that measures them without showing
-     * them (the gate ranking, B2e): the trajectory's own maps and its shown sweep record stay as they were.
+     * them (the gate ranking): the trajectory's own maps and its shown sweep record stay as they were.
      */
     public Map<Integer, Map<Atom, Vector3f>> takeSweepFrames(EDTStructureModifier.TrajectoryModificationResult result) {
         SweptFrames frames = result == null ? null : sweptFrames.remove(result);
@@ -813,7 +813,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
 
     /**
      * The frames and record of the sweep that gave this result become the trajectory's, when its frames are shown: its
-     * own, never another sweep's (B2e-2).
+     * own, never another sweep's.
      */
     public void publishSweepFrames(EDTStructureModifier.TrajectoryModificationResult result) {
         SweptFrames frames = result == null ? null : sweptFrames.remove(result);
@@ -831,7 +831,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    /** The frame maps and sweep record the trajectory shows now (T47, B2-2): kept while a batch shows others. */
+    /** The frame maps and sweep record the trajectory shows now: kept while a batch shows others. */
     public static final class ShownSweep {
 
         private final SweepRecord record;
@@ -843,7 +843,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    /** What the trajectory shows now: its sweep record and a copy of its frame maps (T47, B2-2). */
+    /** What the trajectory shows now: its sweep record and a copy of its frame maps. */
     public ShownSweep shownSweep() {
         Map<Integer, Map<Atom, Vector3f>> maps = new HashMap<>();
         synchronized (currSnapMapBySnapId) {
@@ -862,7 +862,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         }
     }
 
-    /** The trajectory shows again what shownSweep() kept (T47, B2-2). */
+    /** The trajectory shows again what shownSweep() kept. */
     public void restoreShownSweep(ShownSweep shown) {
         shownSweepRecord = shown.record;
         synchronized (currSnapMapBySnapId) {
@@ -1199,11 +1199,11 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
             // that is a factor of two.
             //
             // HISTORY, because the asymmetry is emergent rather than designed:
-            //   - 1c97f4547 (2026-06-09) replaced an UNRESET ACCUMULATOR here. The
+            //   - The commit of 2026-06-09 replaced an UNRESET ACCUMULATOR here. The
             //     old code did divCpt = divCpt + (coeff / nmaList.size()) inside the
             //     per-mode loop without resetting divCpt, giving the k-th mode a
             //     coefficient of k*coeff/M rather than coeff.
-            //   - 476a03c3a (2026-02-22) added the CHART's sqrt(M) division; its
+            //   - The commit of 2026-02-22 added the CHART's sqrt(M) division; its
             //     parent used Float[]{amplitude, -amplitude}, i.e. no scaling.
             // Neither commit touched the other path. Conformers from before
             // 2026-06-09 are NOT comparable to current output and must be
@@ -1280,7 +1280,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         stopIfCancelled("sweep.after-loop");
         if (sweepToken == null && sweepInputs == null) {
             // a sweep no request stops and with no inputs of its own (the batches): its frame maps are the
-            // trajectory's at once; one with its own inputs (the gate ranking, B2e) keeps them to its caller
+            // trajectory's at once; one with its own inputs (the gate ranking) keeps them to its caller
             pendingSweepMaps = sweepMaps;
             publishSweepFrames();
         } else {
@@ -1493,7 +1493,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
      * Builds the per-mode sign map from a combination's phase list.
      * <p>
      * DISCARDING THE PHASE MAGNITUDES IS DELIBERATE, and it predates the
-     * 1c97f4547 refactor that extracted this method (hence the "exact old
+     * refactor that extracted this method (hence the "exact old
      * semantics" note below). The magnitudes carry no per-mode information:
      * the CNMV chart builds every phase list as +/- amplitude / sqrt(M), so
      * every entry has the SAME magnitude and only the sign differs between
@@ -2411,10 +2411,10 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
                 }
 
                 if (!validAlignment) {
-                    // B3: a reference Cα lacked coordinates at the initial snapshot, so no reliable
-                    // rotation can be built. This is the SAME situation as a short window (B2): the
+                    // A reference Cα lacked coordinates at the initial snapshot, so no reliable
+                    // rotation can be built. This is the SAME situation as a short window: the
                     // central residue's backbone WAS computed, only the rotation is unavailable. Translate
-                    // the residue rigidly by its own Cα displacement instead of dropping it, matching B2
+                    // the residue rigidly by its own Cα displacement instead of dropping it, matching the short-window case
                     // and the equivalent branch in NMAController.computeKabschSCRebuild (Tier 2).
                     Vector3f caDispInv = allCalphaDisplacedPositions.get(atom); // central residue's Cα
                     Vector3f caOrigInv = atom.getPosition(initialSnapId);

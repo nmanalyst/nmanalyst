@@ -89,8 +89,8 @@ public class SimpleDataItemCombineNMALabelShape extends RectangularDataItemShape
      * so the full-text mode behaves exactly as before.
      */
     private void drawFullHeader(Graphics2D g2d) {
-        // a CNMV column's header is a combination: no single-mode ranking colours it, so none is read (B2c-4 finding
-        // G, B2e: the fill was this grey whichever ranking was read)
+        // a CNMV column's header is a combination: no single-mode ranking colours it, so none is read (the fill was
+        // this grey whichever ranking was read)
         Color color = new Color(240, 240, 240);
         g2d.setColor(color.toColor());
         g2d.fill(shape);

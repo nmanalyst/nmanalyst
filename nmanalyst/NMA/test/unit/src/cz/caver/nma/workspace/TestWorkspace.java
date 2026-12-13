@@ -95,7 +95,7 @@ final class TestWorkspace {
     }
 
     /**
-     * The workspace's start-up registration taken as ended, as the application's initWorkspace ends it (T18); a tree
+     * The workspace's start-up registration taken as ended, as the application's initWorkspace ends it; a tree
      * without it has nothing to end.
      */
     static void markRegistered(WorkspaceControllerImpl workspace) throws Exception {
@@ -106,8 +106,8 @@ final class TestWorkspace {
     }
 
     /**
-     * The workspace's start-up registration made to run again, held until the returned latch is counted down (T18's
-     * tests); null in a tree without it.
+     * The workspace's start-up registration made to run again, held until the returned latch is counted down (for the
+     * registration's tests); null in a tree without it.
      */
     static java.util.concurrent.CountDownLatch holdRegistration(WorkspaceControllerImpl workspace) throws Exception {
         try {

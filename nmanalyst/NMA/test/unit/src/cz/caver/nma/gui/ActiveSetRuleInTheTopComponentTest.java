@@ -34,7 +34,7 @@ import org.openide.util.Lookup;
  * The top component's side of the one active-set rule. NMATopComponent has three readers that
  * pick between the active single mode and the active combination: activeModeNumbers (slider, spinners, warning),
  * getTargetIndicesForTestListSel (the list after a list event) and updateStoredIndicesOnly (the memo of the list
- * selection). At da12c25ab all three tested the COMBINATION first, while updateTestListSel (next to them) and every
+ * selection). Before the fix all three tested the COMBINATION first, while updateTestListSel (next to them) and every
  * controller reader except refreshHeaderMarks tested the SINGLE MODE first. The rule is the single mode first.
  * <p>
  * The state with both maps set is not reachable through the setters; it is built through the map, so that the rule is

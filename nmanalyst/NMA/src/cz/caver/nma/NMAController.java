@@ -537,7 +537,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private boolean isScRebuildRMS = false;
     private boolean isInitializationCompleted = false;
     private boolean matrixSelectionFilterJButtonState = false;
-    /** The structures an applied alignment includes, by a press or a load's re-apply; each until removed (T53). */
+    /** The structures an applied alignment includes, by a press or a load's re-apply; each until removed. */
     private final Set<Structure> alignedStructures = ConcurrentHashMap.newKeySet();
 
     private Map<Integer, Structure> selectedStructuresForAlignmentMapByIndex = Collections.synchronizedMap(new HashMap<>());
@@ -624,7 +624,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, Map<FluctuationCacheKey, Map<Residue, Double>>> fluctMapDisplayCache = new ConcurrentHashMap<>();
 
     // written by the charts', the Suggest's and the overlay's steps on their own threads and read by others: a
-    // concurrent map (B2c-2 CONTINUE, finding 3), which holds no null structure
+    // concurrent map, which holds no null structure
     private Map<Structure, Map<Vector4f, Set<Residue>>> sphereResidueMapByStruct = new ConcurrentHashMap<>();
     private Map<Structure, List<Integer>> listMissingMap = Collections.synchronizedMap(new HashMap<>());
 
@@ -770,7 +770,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.error("Failed to preload mass data", e);
         } finally {
             // the preload has ended, failed or not: the waits for it end; a structure one of whose nodes then has no
-            // mass keeps no mass map, and what needs it stops with a reason line (B2c-4, finding F)
+            // mass keeps no mass map, and what needs it stops with a reason line
             MASS_DATA_LOADED.set(true);
         }
     }
@@ -1003,7 +1003,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             if (byPromise != null) {
                 byPromise.remove(promise);
             }
-            // last: what waits for this work's end goes on only once nothing of it is left to do (B2-2)
+            // last: what waits for this work's end goes on only once nothing of it is left to do
             ended.complete(null);
         }
     }
@@ -1046,20 +1046,20 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private final Map<Structure, RunningWork> snmvWorkByStruct = new ConcurrentHashMap<>();
     /** The CNMV chart of each structure whose worker has not ended, a stopped one included. */
     private final Map<Structure, RunningWork> cnmvWorkByStruct = new ConcurrentHashMap<>();
-    /** Each structure's gate ranking whose worker has not ended (B2e): a newer request of the structure supersedes it. */
+    /** Each structure's gate ranking whose worker has not ended: a newer request of the structure supersedes it. */
     private final Map<Structure, RunningWork> rankingWorkByStruct = new ConcurrentHashMap<>();
-    /** Each structure's sign-scan batch whose worker has not ended (B2g): batches queue on their worker, none supersedes. */
+    /** Each structure's sign-scan batch whose worker has not ended: batches queue on their worker, none supersedes. */
     private final Map<Structure, RunningWork> signScanWorkByStruct = new ConcurrentHashMap<>();
     /**
-     * Each structure's Suggest Combination and Suggest Modes whose worker has not ended (B2d): a newer request of the
+     * Each structure's Suggest Combination and Suggest Modes whose worker has not ended: a newer request of the
      * structure supersedes the one of its kind still working, which it waits for; only the latest stores its proposal.
      */
     private final Map<Structure, RunningWork> compositionSuggestWorkByStruct = new ConcurrentHashMap<>();
     private final Map<Structure, RunningWork> enhancementSuggestWorkByStruct = new ConcurrentHashMap<>();
-    /** Each structure's correlation drawing whose worker has not ended (B2d, B2a's B2f): a new drawing waits for it. */
+    /** Each structure's correlation drawing whose worker has not ended: a new drawing waits for it. */
     private final Map<Structure, RunningWork> renderWorkByStruct = new ConcurrentHashMap<>();
 
-    /** A correlation request (B2d, S4): its chains' key. */
+    /** A correlation request: its chains' key. */
     private static final class CorrelationRequest {
 
         final String chainKey;
@@ -1069,13 +1069,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /** Each structure's latest correlation request (S4): a request for other chains replaces the running one. */
+    /** Each structure's latest correlation request: a request for other chains replaces the running one. */
     private final Map<Structure, CorrelationRequest> latestCorrelationRequestByStruct = new ConcurrentHashMap<>();
-    /** The chains of each structure's correlation matrix last drawn to its end: what the window's labels name (T39). */
+    /** The chains of each structure's correlation matrix last drawn to its end: what the window's labels name. */
     private final Map<Structure, List<String>> shownCorrelationChainsByStruct = new ConcurrentHashMap<>();
 
     /**
-     * A Mustang alignment request (B2m): numbered, with its structures and their alignment files kept; one handle per
+     * A Mustang alignment request: numbered, with its structures and their alignment files kept; one handle per
      * structure, each stopping on every trigger (its structure's removal, quitting, a promise's cancel on the first),
      * and a stop of any one stops the whole run and ends its process.
      */
@@ -1135,11 +1135,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /** The alignment request still working, or null: a newer request supersedes it (B2m). */
+    /** The alignment request still working, or null: a newer request supersedes it. */
     private final AtomicReference<AlignmentRun> runningAlignment = new AtomicReference<>();
     private final AtomicLong alignmentRequests = new AtomicLong();
 
-    /** An alignment request's own controller: its bar's Cancel cancels that request alone (B2m). */
+    /** An alignment request's own controller: its bar's Cancel cancels that request alone. */
     private class AlignmentController extends AbstractController {
 
         public Promise<List<Void>> runComputation(String message, ListenableRunnable runnable) {
@@ -1147,7 +1147,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /** An alignment's end, on its worker: its stop line if it was stopped, a stopped run's wrapper not kept (B2m). */
+    /** An alignment's end, on its worker: its stop line if it was stopped, a stopped run's wrapper not kept. */
     private void endAlignment(AlignmentRun run) {
         CancellationToken stopped = run.stoppedToken();
         if (stopped != null) {
@@ -1159,7 +1159,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             computationRegistry.unregister(h);
         }
         runningAlignment.compareAndSet(run, null);
-        // last, as endWork does (B2-2)
+        // last, as endWork does
         run.work.end();
     }
 
@@ -1181,7 +1181,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Takes every structure's read lock for the alignment's apply step, none or all (a write step may hold one: then
-     * the taken ones are let go and it is tried again); false if the run is stopped meanwhile (B2m).
+     * the taken ones are let go and it is tried again); false if the run is stopped meanwhile.
      */
     private boolean lockStructuresForApply(AlignmentRun run) throws InterruptedException {
         while (true) {
@@ -1214,7 +1214,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * controller: an SNMV mode and a CNMV combination each hold this lock from the maps' write to their last read, so one
      * waits for the other's step instead of reading its entries. Fair, so neither chart's steps starve the other's.
      * A trajectory frame's write, clearSphereComputationMaps and the Suggest's step (its write to its context read) take
-     * it too (B2c-2). Nothing waits for another thread while holding it.
+     * it too. Nothing waits for another thread while holding it.
      */
     private final ReentrantLock sphereMapsLock = new ReentrantLock(true);
 
@@ -2137,7 +2137,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         computationInProgress.add(structure);
 
         ModeTrajectory modeTraj = getTopCompModeTrajectory(structure);
-        // the request's own copy (R1 to R3): its combination, the column's phases when they fit it (otherwise the
+        // the request's own copy: its combination, the column's phases when they fit it (otherwise the
         // combination's own) and its initial snapshot id; the shared ones are written only when its frames are shown
         final NMACombination requestComb = getActiveCombinationByStruct(structure);
         final boolean chartOverride = phasesOverride(requestComb, getActiveCnmvPhaseSelection(structure));
@@ -2526,7 +2526,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // different mode set cannot be applied, and the panel falls back to
         // all-positive rather than pairing signs with the wrong modes.
         //
-        // The request takes its own copy (R1 to R3): the column's signs are written onto the combination only when
+        // The request takes its own copy: the column's signs are written onto the combination only when
         // this request's frames are shown (showTrajectoryIfLatest's step), so a stopped or superseded request leaves
         // the combination as it was.
         final boolean panelOverride = phasesOverride(activeCombination, getActiveCnmvPhaseSelection(struct));
@@ -2975,7 +2975,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * A CNMV column's signs in the order of the given modes, each paired with its own mode by mode number; null when the
-     * column has no phases or its modes are not these (B2c-4, step 2a: paired by position, a column of a chart drawn for
+     * column has no phases or its modes are not these (paired by position, a column of a chart drawn for
      * the same modes in another order put each sign on another mode, and a column of other modes signed these).
      */
     static List<Float> phasesInOrderOf(NMACombination column, Collection<NMA> modes) {
@@ -3010,7 +3010,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The gate ranking's own inputs for one combination of signs (B2e): the mask's phases, the ranking's amplitude and
+     * The gate ranking's own inputs for one combination of signs: the mask's phases, the ranking's amplitude and
      * the initial snapshot id its sweep would have set, so the sweep reads and writes none of the user's: the live
      * combination's phases, the trajectory's amplitude, the shared snapshot id.
      */
@@ -3021,7 +3021,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * A gate ranking's work, from its request until its worker ends (B2e, as B2c gave the SNMV and CNMV): its handle
+     * A gate ranking's work, from its request until its worker ends: its handle
      * stops on every trigger (its structure's removal, a workspace load, quitting, the bar's Cancel), and the
      * structure's ranking still working is superseded by this newer request. Its worker ends it with
      * endGateRankingWork in its finally.
@@ -3046,15 +3046,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * A sign-scan batch's work on its structure, from its start until its worker ends (B2g, as B2e gave the gate
-     * ranking): its handle stops on every trigger (the structure's removal, a workspace load, quitting, the bar's
+     * A sign-scan batch's work on its structure, from its start until its worker ends: its handle stops on every
+     * trigger (the structure's removal, a workspace load, quitting, the bar's
      * Cancel). Batches run one at a time on their own worker, so none supersedes another. Its worker ends it with
      * endSignScanWork in its finally.
      */
     public ComputationHandle startSignScanWork(Structure structure) {
         ComputationHandle handle = computationRegistry.startComputation("SignScan", structure).stopOnEveryTrigger();
         signScanWorkByStruct.put(structure, new RunningWork(handle));
-        // what the structure shows now, put back at the batch's end; its trajectory controls wait for that end (T47); a
+        // what the structure shows now, put back at the batch's end; its trajectory controls wait for that end; a
         // record an earlier batch keeps for a trajectory still working is kept: it holds what that batch found on screen
         ShownBeforeBatch shown = onScreen(() -> new ShownBeforeBatch(structure));
         if (shown != null) {
@@ -3064,13 +3064,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return handle;
     }
 
-    /** True while a sign-scan batch of the structure has not ended its work, a stopped one included (T47). */
+    /** True while a sign-scan batch of the structure has not ended its work, a stopped one included. */
     public boolean isSignScanRunning(Structure structure) {
         RunningWork work = structure == null ? null : signScanWorkByStruct.get(structure);
         return work != null && !work.ended.isDone();
     }
 
-    /** True while a sign-scan batch of any structure has not ended its work (T47). */
+    /** True while a sign-scan batch of any structure has not ended its work. */
     public boolean isAnySignScanRunning() {
         for (RunningWork work : signScanWorkByStruct.values()) {
             if (!work.ended.isDone()) {
@@ -3080,10 +3080,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return false;
     }
 
-    /** What each structure showed when its sign-scan batch started (T47, B2-2): put back at the batch's end. */
+    /** What each structure showed when its sign-scan batch started: put back at the batch's end. */
     private final Map<Structure, ShownBeforeBatch> shownBeforeBatchByStruct = new ConcurrentHashMap<>();
 
-    /** A structure's frames, its trajectory's frame map, sweep record, base frame, label and record (T47, B2-2). */
+    /** A structure's frames, its trajectory's frame map, sweep record, base frame, label and record. */
     private final class ShownBeforeBatch {
 
         final List<List<Vector3f>> frames = new ArrayList<>();
@@ -3222,7 +3222,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return true;
     }
 
-    /** The structure shows again what it showed when its batch started, frames and tunnel included (T47, B2-2). */
+    /** The structure shows again what it showed when its batch started, frames and tunnel included. */
     private void showAgainAfterBatch(Structure structure) {
         ShownBeforeBatch shown = shownBeforeBatchByStruct.remove(structure);
         if (shown == null || isStructureRemoved(structure)) {
@@ -3268,7 +3268,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + shown.frames.size() + " frame(s)");
     }
 
-    /** The trajectory controls of the windows follow a batch's start and end (T47, B2-2). */
+    /** The trajectory controls of the windows follow a batch's start and end. */
     private void notifySignScanChanged() {
         SwingUtilities.invokeLater(() -> {
             WindowManager wm = Lookup.getDefault().lookup(WindowManager.class);
@@ -3291,7 +3291,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (handle.getToken().isCancelled()) {
             logStopped("sign-scan batch", structure, handle.getToken());
         }
-        // before its work ends: what waits for that end finds the structure showing what it showed before (T47);
+        // before its work ends: what waits for that end finds the structure showing what it showed before;
         // not while the application closes
         if ("application closing".equals(handle.getToken().getCancellationReason())) {
             shownBeforeBatchByStruct.remove(structure);
@@ -3308,7 +3308,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * A Suggest's end, on its worker (B2d): a stop, by its token or from inside it (a CancellationException, such as a
+     * A Suggest's end, on its worker: a stop, by its token or from inside it (a CancellationException, such as a
      * failed mass preload's), ends it as stopped: its handle takes the reason, so its promise ends cancelled and no
      * error report is shown, and its stop line is logged. Its work then ends and its handle goes.
      */
@@ -3323,7 +3323,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         endWork(works, structure, work);
     }
 
-    /** The reason of a stop thrown inside a Suggest (a CancellationException, or one as its cause), or null (B2d). */
+    /** The reason of a stop thrown inside a Suggest (a CancellationException, or one as its cause), or null. */
     private static String stopReasonOf(Throwable e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (t instanceof CancellationException) {
@@ -3333,7 +3333,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return null;
     }
 
-    /** A Suggest promise cancelled before its worker started: it never runs, so its work ends here (B2d). */
+    /** A Suggest promise cancelled before its worker started: it never runs, so its work ends here. */
     private void whenSuggestCancelled(Promise<?> promise, Map<Structure, RunningWork> works, Structure structure,
             RunningWork work, AtomicBoolean started, String what) {
         promise.whenComplete((result, error) -> {
@@ -3347,13 +3347,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    /** True while a gate ranking of the structure has not ended its work, a stopped one included (T46). */
+    /** True while a gate ranking of the structure has not ended its work, a stopped one included. */
     public boolean isGateRankingRunning(Structure structure) {
         RunningWork work = structure == null ? null : rankingWorkByStruct.get(structure);
         return work != null && !work.ended.isDone();
     }
 
-    /** True while the handle's ranking is its structure's latest request and the structure is loaded (B2e). */
+    /** True while the handle's ranking is its structure's latest request and the structure is loaded. */
     public boolean isLatestGateRanking(Structure structure, ComputationHandle handle) {
         RunningWork work = rankingWorkByStruct.get(structure);
         return work != null && work.handle == handle && !isStructureRemoved(structure);
@@ -3429,7 +3429,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Rebuilds a reopened trajectory from its record (T16): the sweep the screen uses (compTrajectoryUnified), with the
+     * Rebuilds a reopened trajectory from its record: the sweep the screen uses (compTrajectoryUnified), with the
      * record's modes in its order, its signs, amplitude, chains, side-chain span and frame count, on the structure's
      * reference as base, on its own structure whatever is selected. It is a trajectory request like the screen's: the
      * structure's request numbering, a handle every stop trigger cancels (a newer request, Cancel, the structure's
@@ -3545,7 +3545,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         if (showTrajectoryIfLatest(struct, request, token, result, sweep, context,
                                 () -> reopenOutcomeByStruct.replace(struct, REBUILDING_ON_REOPEN, record),
                                 record.button)) {
-                            // the screen shows the starting frame, as after a reopen of saved frames (T29), written under
+                            // the screen shows the starting frame, as after a reopen of saved frames, written under
                             // the structure's write lock taken and released here
                             structureController.lockStructureWrite(struct);
                             try {
@@ -3812,7 +3812,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void onWorkspaceLoadStarted() {
-        // the alignment still running is no longer wanted: its process is ended (B2m)
+        // the alignment still running is no longer wanted: its process is ended
         AlignmentRun aligning = runningAlignment.get();
         if (aligning != null) {
             aligning.stop("workspace load");
@@ -3852,7 +3852,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         setDataset(NMADataType.NMA, null);
         setDataset(NMADataType.COMBINE, null);
         setDataset(NMADataType.CORRELATION, null);
-        // the shown matrices' chains go with them (T39)
+        // the shown matrices' chains go with them
         shownCorrelationChainsByStruct.clear();
 
         // Notify rendering manager to suppress rendering during loading
@@ -4008,7 +4008,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /** A Suggest request's own controller: its progress bar's Cancel cancels that request's promise alone (B2d). */
+    /** A Suggest request's own controller: its progress bar's Cancel cancels that request's promise alone. */
     private class SuggestController extends AbstractController {
 
         public Promise<List<Void>> runComputation(String message, ListenableRunnable runnable) {
@@ -4140,7 +4140,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         requestCorrelationRender(structure, dataset, renderingManager, null);
     }
 
-    /** The chains of the structure's correlation matrix last drawn to its end, or null: the window's labels (T39). */
+    /** The chains of the structure's correlation matrix last drawn to its end, or null: the window's labels. */
     public List<String> getShownCorrelationChains(Structure structure) {
         return structure == null ? null : shownCorrelationChainsByStruct.get(structure);
     }
@@ -4202,7 +4202,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return;
             }
             // a stopped drawing of the structure still working draws into the same buffer: the new one is asked for
-            // again, by a repaint, once it has ended (S3, B2a's B2f)
+            // again, by a repaint, once it has ended
             RunningWork drawing = renderWorkByStruct.get(structure);
             if (drawing != null && !drawing.ended.isDone()) {
                 LOG_NMA.info("Render request for " + structure.getName() + " waits for the stopped drawing's end");
@@ -4244,7 +4244,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             RenderingContext context = new RenderingContext(structure, dataset, buffer, offscreen, offscreenArea);
 
             // 2. Create the asynchronous rendering task, with its handle: stopped by its structure's removal, a
-            // workspace load, quitting, and its Cancel (the state's cancel, which every cancel of a drawing calls; B2f)
+            // workspace load, quitting, and its Cancel (the state's cancel, which every cancel of a drawing calls)
             final ComputationHandle drawHandle = computationRegistry.startComputation("Rendering", structure).stopOnEveryTrigger();
             final RunningWork drawWork = new RunningWork(drawHandle);
             renderWorkByStruct.put(structure, drawWork);
@@ -4582,7 +4582,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     LOG_NMA.info("Rendering logic completed for: " + structure.getName() + " in " + duration + "ms");
 
                 } catch (CancellationException stopped) {
-                    // stopped at a check: its promise ends cancelled, so nothing is saved or shown (B2f)
+                    // stopped at a check: its promise ends cancelled, so nothing is saved or shown
                     throw stopped;
                 } catch (Exception e) {
                     LOG_NMA.error("Unhandled exception during correlation rendering for " + structure.getName(), e);
@@ -4593,7 +4593,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         logStopped("correlation rendering", structure, token);
                     }
                     if (isStructureRemoved(structure)) {
-                        // a removed structure keeps no buffer (B2f)
+                        // a removed structure keeps no buffer
                         state.setBuffer(null);
                     }
                     endWork(renderWorkByStruct, structure, work);
@@ -4608,11 +4608,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Attach completion logic to the promise. This will execute on a background thread.
         renderTask.whenComplete((result, error) -> {
             boolean success = (error == null) && !token.isCancelled() && !isStructureRemoved(structure);
-            // a stop is not a failure: its drawing ends without the failure's lines; its stop line is logged (T58 b)
+            // a stop is not a failure: its drawing ends without the failure's lines; its stop line is logged
             boolean stopped = token.isCancelled() || isStructureRemoved(structure) || error instanceof CancellationException
                     || (error != null && error.getCause() instanceof CancellationException);
             if (success && state.getCompletionPercentage() >= 95) {
-                // the matrix drawn to its end: the window's labels name its chains (T39)
+                // the matrix drawn to its end: the window's labels name its chains
                 shownCorrelationChainsByStruct.put(structure, new ArrayList<>(chains));
             }
             // The final state transition and UI update must happen on the Event Dispatch Thread.
@@ -4679,7 +4679,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             double BLOCK_WIDTH, double BLOCK_HEIGHT, int startCell, int endCell, CancellationToken token) {
 
         for (int cellIndex = startCell; cellIndex < endCell; cellIndex++) {
-            // Check for interruption, and for a stop (B2f), occasionally
+            // Check for interruption, and for a stop, occasionally
             if (cellIndex % 500 == 0 && Thread.currentThread().isInterrupted()) {
                 throw new RuntimeException(new InterruptedException("Rendering cancelled"));
             }
@@ -5348,7 +5348,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     : Float.NaN;
             // On TRAJ_FRAME_LOG rather than LOG_NMA, and so ungated: this block
             // is the provenance for refR, and a log-level regression already cost
-            // this project a round of missing markers once.
+            // this project missing markers once.
             TRAJ_FRAME_LOG.info("TRAJ_GATE tunnel=" + tunnel.getName()
                     + " tunnelId=" + tunnel.getInternalId()
                     + " tunnelCaverId=" + tunnel.getId()
@@ -6658,7 +6658,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 && mirroredMidIndex != forwardMidIndex;
 
         OptionalInt reference = getActiveInitialTunnelSnapshotIdByTunnelOptional(tunnel);
-        // snapshots that are the trajectory's frames: the zero-coefficient one, whatever reference a load left (R6-4)
+        // snapshots that are the trajectory's frames: the zero-coefficient one, whatever reference a load left
         OptionalInt own = swept && placedProv != TunnelTrajectoryProvenance.PLACED_AT_UNDEFORMED
                 && tunnelSnapCount == totalStructureFrames ? ownUndeformedSnapshotId(tunnel, modeTraj) : OptionalInt.empty();
         reference = own.isPresent() ? own : reference;
@@ -6977,7 +6977,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The modes in ascending mode number (then internal id): the order a combination's modes are summed in, so that a
      * sum follows neither the HashMap order of the modes' internal ids, which differ from one load of a structure to
-     * another, nor the order the modes were added in (T38).
+     * another, nor the order the modes were added in.
      */
     static List<NMA> inAscendingModeNumber(Collection<NMA> modes) {
         List<NMA> ordered = new ArrayList<>(modes);
@@ -6987,7 +6987,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * A combination of modes rebuilt with the given exploration: the one the CNMV's request took when it was made, or
-     * the overlay's own structure's (B2c-3, T41).
+     * the overlay's own structure's.
      */
     private Map<Atom, Vector3f> computeCombination(ModeExploration rebuild, List<NMA> modes, List<Atom> calphaAtoms,
             List<Float> coefficients) throws IOException, IncompleteDataException {
@@ -7159,7 +7159,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Sort by absolute overlap (ascending: least similar first); equal scores by ascending mode number, so a tie
-        // gives one order in every session, not the modes' hash order (T40)
+        // gives one order in every session, not the modes' hash order
         LinkedHashMap<NMA, Double> linkedMap = new LinkedHashMap<>();
         modeOverlapMap.entrySet().stream()
                 .sorted(Map.Entry.<NMA, Double>comparingByValue(Comparator.comparingDouble(Math::abs))
@@ -7215,7 +7215,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * As above, its context built from the given sphere atoms: the Suggest's own copy, when it runs after the
-     * Suggest's step on the shared maps has ended (B2c-2 CONTINUE, finding 1); null for the shared map, read inside
+     * Suggest's step on the shared maps has ended; null for the shared map, read inside
      * the caller's step.
      */
     public LinkedHashMap<NMA, Double> computeSuggestOverlapTunnel(
@@ -8304,8 +8304,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             if (!validAlignment) {
-                // B3: a reference Cα lacked coordinates, so no reliable rotation is available.
-                // Same situation as the short-window branch (B2) — the central residue's backbone
+                // a reference Cα lacked coordinates, so no reliable rotation is available.
+                // Same situation as the short-window branch — the central residue's backbone
                 // was computed, only the rotation is missing. Translate the residue rigidly by its
                 // own Calpha displacement instead of dropping it. Keeps Tier 2 == Tier 3.
                 Vector3f caDispInv = caDisplacedMap.get(cAlpha);
@@ -8725,7 +8725,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 // the viewport is parked -- and it is printed inside the displayFrame
                 // group with interpolated/dynamic/lastFrame. It is NOT the index handed
                 // to the lining read; that is readSnapshot below. The old name invited
-                // exactly the opposite reading and cost several rounds of diagnosis.
+                // exactly the opposite reading.
                 frame = String.format("%.3f", struct.getCurrentFrame())
                         + " displayKeyframe=" + struct.getCurrentKeyframe()
                         + " interpolated=" + struct.isInterpolationEnabled()
@@ -8964,7 +8964,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         final CancellationToken token = handle.getToken();
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
-        // the request, the structure's latest Suggest Modes: the one still working is superseded and waited for (B2d)
+        // the request, the structure's latest Suggest Modes: the one still working is superseded and waited for
         final RunningWork work = new RunningWork(handle);
         final RunningWork previous = supersedeChart(enhancementSuggestWorkByStruct, structure, work, "Suggest Modes");
         final AtomicBoolean started = new AtomicBoolean(false);
@@ -8987,7 +8987,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } catch (ExecutionException notExpected) {
                         // the previous work's end is a plain completion
                     }
-                    // the masses' preload, waited for with the token: a Cancel ends the wait (B2c-4, finding F)
+                    // the masses' preload, waited for with the token: a Cancel ends the wait
                     awaitMassPreload(token);
                     if (token.isCancelled()) {
                         LOG_NMA.info("Enhancement suggestion cancelled before start: " + token.getCancellationReason());
@@ -9145,7 +9145,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // Also store in legacy map for backward compatibility
                     returnSortedMapSingleModeByStruct.put(structure, overlapResult);
-                    // its proposals, with its result only: a discarded run leaves none (B2d)
+                    // its proposals, with its result only: a discarded run leaves none
                     if (proposals != null) {
                         synchronized (structureMapsLock) { // Suggest Modes' worker; never during a removal's walk
                             nmaCombinationMapByStruct.put(structure, proposals);
@@ -9175,7 +9175,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     computationFuture.complete(null);
 
                 } catch (Exception e) {
-                    // a stop thrown inside it (a failed mass preload's) is a stop, not a failure (B2c-4, finding E)
+                    // a stop thrown inside it (a failed mass preload's) is a stop, not a failure
                     stopReason = stopReasonOf(e);
                     if (token.isCancelled() || stopReason != null) {
                         LOG_NMA.info("Exception during cancelled enhancement suggestion (ignored): " + e.getMessage());
@@ -9288,7 +9288,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
         };
 
-        // its own controller: its bar's Cancel cancels this request alone (B2d)
+        // its own controller: its bar's Cancel cancels this request alone
         Promise<Void> resultPromise = new SuggestController().runComputation("Computing enhancement suggestions", runnable)
                 .thenApply(r -> null);
 
@@ -9464,7 +9464,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Create cancellable computation
         CompletableFuture<Void> computationFuture = new CompletableFuture<>();
         // the request, the structure's latest Suggest Combination: the one still working is superseded and waited for
-        // (B2d)
         final RunningWork work = new RunningWork(handle);
         final RunningWork previous = supersedeChart(compositionSuggestWorkByStruct, structure, work, "Suggest Combination");
         final AtomicBoolean started = new AtomicBoolean(false);
@@ -9491,7 +9490,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } catch (ExecutionException notExpected) {
                         // the previous work's end is a plain completion
                     }
-                    // the masses' preload, waited for with the token: a Cancel ends the wait (B2c-4, finding F)
+                    // the masses' preload, waited for with the token: a Cancel ends the wait
                     awaitMassPreload(token);
                     // ============ MODIFIED: Check token FIRST, before accessing structure ============
                     if (token.isCancelled()) {
@@ -9678,7 +9677,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Update the sphereAtomMap (used by getSphereAtomMap())
                             // From here to the branch's context read, one step under the maps' lock: no chart step or
-                            // frame writes between, and no chart step reads the Suggest's entries (B2c-2)
+                            // frame writes between, and no chart step reads the Suggest's entries
                             if (!lockSphereMaps(token)) {
                                 exitedDueToCancellation = true;
                                 computationFuture.complete(null);
@@ -9695,7 +9694,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 }
                                 sphereResidueMapByStructTemp.put(entry.getKey(), resSet);
                             }
-                            // none kept for a removed structure (B2d)
+                            // none kept for a removed structure
                             if (!isStructureRemoved(structure)) {
                                 sphereResidueMapByStruct.put(structure, sphereResidueMapByStructTemp);
                                 if (isStructureRemoved(structure)) {
@@ -9862,7 +9861,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                             token);
                                     // released before Tier 1, which waits for its workers: Tier 2's context and the Tier 3
                                     // fallbacks, built later, read the step's own copy (newSphereAtomMap), not the shared
-                                    // maps a chart step may have rewritten since (B2c-2 CONTINUE, finding 1)
+                                    // maps a chart step may have rewritten since
                                     releaseSphereMapsIfHeld();
                                     // a test may hold the Suggest here, after its step on the maps
                                     SafePoints.pass("suggest.tier1", structure.getName());
@@ -10198,7 +10197,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             SuggestionResult suggestionResult = resultBuilder.build();
 
-                            // Final structure validity check, before anything is stored (B2d)
+                            // Final structure validity check, before anything is stored
                             if (!isStructureValid(structure) || isStructureRemoved(structure)) {
                                 LOG_NMA.info("Structure was removed during computation - discarding results");
                                 exitedDueToCancellation = true;
@@ -10206,7 +10205,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 return;
                             }
 
-                            // ============ MODIFIED: Final cancellation check before storing results (B2d) ============
+                            // ============ MODIFIED: Final cancellation check before storing results ============
                             if (token.isCancelled()) {
                                 LOG_NMA.info("Composition suggestion cancelled before applying results");
                                 exitedDueToCancellation = true;
@@ -10305,7 +10304,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         return;
                     }
                     // ============ MODIFIED: Check if exception is due to cancellation ============
-                    // a stop thrown inside it (a failed mass preload's) is a stop, not a failure (B2c-4, finding E)
+                    // a stop thrown inside it (a failed mass preload's) is a stop, not a failure
                     stopReason = stopReasonOf(e);
                     if (token.isCancelled() || stopReason != null) {
                         LOG_NMA.info("Exception during cancelled composition suggestion (ignored): " + e.getMessage());
@@ -10360,7 +10359,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         };
 
         // ============ MODIFIED: Set promise on handle ============
-        // its own controller: its bar's Cancel cancels this request alone (B2d)
+        // its own controller: its bar's Cancel cancels this request alone
         Promise<Void> resultPromise = new SuggestController().runComputation("Computing composition suggestions", runnable)
                 .thenApply(r -> {
                     // a refused sphere range fails the request with its own message; otherwise as before
@@ -10941,7 +10940,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // Tracks whether the user selected a specific phase combination from the CNMV chart header
     // null = no column: Compute Trajectories and the 3D overlay both take the combination's own signs
     // non-null = use these specific phases (set when clicking a CNMV column header)
-    // one column selection per structure (B2c-3, T41): a change of one structure's combination clears only its own
+    // one column selection per structure: a change of one structure's combination clears only its own
     private final Map<Structure, NMACombination> activeCnmvPhaseSelectionByStruct = new ConcurrentHashMap<>();
 
     /**
@@ -10985,14 +10984,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             invalidateComboOverlay(structure);
             notifyCnmvPhaseSelectionChanged();
         }
-        // the chart's own selection follows: it shows no column of the structure the controller does not hold (B2e)
+        // the chart's own selection follows: it shows no column of the structure the controller does not hold
         deselectChartColumnsNotHeld(structure);
     }
 
     /**
      * Deselects, on the CNMV chart on screen, every column of the structure other than the one the controller holds:
      * the chart and the controller are the column's two holders, and a clear of the controller's reaches the chart
-     * (B2e: the gate ranking cleared the controller's and the chart went on showing the column). On the screen thread.
+     * (the gate ranking cleared the controller's and the chart went on showing the column). On the screen thread.
      */
     private void deselectChartColumnsNotHeld(Structure structure) {
         if (structure == null) {
@@ -11032,7 +11031,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * True when the CNMV chart on screen shows a column of the structure selected that the controller does not hold:
-     * the conformer button then refuses (B2e). With every clear reaching the chart this should not happen.
+     * the conformer button then refuses. With every clear reaching the chart this should not happen.
      */
     public boolean chartShowsColumnNotHeld(Structure structure) {
         NMADataset shown = getDataset(NMADataType.COMBINE);
@@ -11246,7 +11245,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Map<Integer, NMADataItem> cached = comboOverlayCache.get(key);
         if (cached != null) {
             // its own range made the structure's again only while it is still cached, in one step against the
-            // invalidates: one run since the read above dropped it, and its range does not come back (review C1)
+            // invalidates: one run since the read above dropped it, and its range does not come back
             synchronized (comboOverlayStoreLock) {
                 Range ownRange = comboOverlayRangeByKey.get(key);
                 if (ownRange != null && comboOverlayCache.get(key) == cached) {
@@ -11320,7 +11319,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     static List<Float> ownSignsInOrderOf(NMACombination combination, Collection<NMA> modes) {
         List<Float> phases = combination == null ? null : combination.getPhases();
         List<NMA> own = combination == null || combination.getNmaSet() == null ? null : new ArrayList<>(combination.getNmaSet());
-        // by position, as buildSignMap pairs them (review F2: phasesInOrderOf gave up on the first missing phase)
+        // by position, as buildSignMap pairs them (phasesInOrderOf gave up on the first missing phase)
         boolean byPosition = phases != null && own != null && phases.size() == own.size() && own.equals(new ArrayList<>(modes));
         List<Float> signs = new ArrayList<>(modes.size());
         for (int i = 0; i < modes.size(); i++) {
@@ -11396,7 +11395,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // ============ Include phase info in key ============
-        // the selected column's signs on these modes, by mode, as the overlay applies them (B2c-4, step 2a)
+        // the selected column's signs on these modes, by mode, as the overlay applies them
         List<Float> keyPhases = phasesInOrderOf(getActiveCnmvPhaseSelection(structure), modeSnapshot);
         // with no column, the combination's own signs, as Compute Trajectories takes them; in the key, so that an
         // overlay cached for other signs is never served for these ("ph=allpos" served the all-positive one)
@@ -11452,7 +11451,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             LOG_NMA.info("Combo overlay: waiting for active trajectory computation to finish");
             activeTask.whenComplete((r, t) -> {
                 // Trajectory done: the same computation goes on with its own token, unless an invalidate took it away
-                // meanwhile (review C2: a new token put in a second step let an invalidate between them through)
+                // meanwhile (a new token put in a second step let an invalidate between them through)
                 if (pendingComboOverlays.get(key) == token) {
                     startComboOverlayComputation(struct, tunnel, key, copies, inputs, token);
                 }
@@ -11698,7 +11697,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final Map<NMA, Float> overlayWeights = computeThermalWeightsEnergyNormalized(modeList);
             List<Float> coefficients = new ArrayList<>();
 
-            // the selected column's signs on the overlay's own modes, by mode number (B2c-4, step 2a: by position, a
+            // the selected column's signs on the overlay's own modes, by mode number (by position, a
             // column of a chart drawn for these modes in another order put each sign on another mode)
             // the signs its key names
             final List<Float> columnPhases = copies != null ? copies.phases
@@ -11742,17 +11741,17 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // the overlay's own structure's exploration for its tunnel, as the CNMV's own columns are rebuilt; not the
-            // selected structure's (B2c-3, T41: another structure's, or none with two selected)
+            // selected structure's (another structure's, or none with two selected)
             Map<Atom, Vector3f> snapMap = computeCombination(getOrCreateModeExploration(struct, tunnel, false), modeList,
                     calphaAtoms, coefficients, inputs == null ? null : inputs.chains);
             if (snapMap == null || snapMap.isEmpty()) {
                 return null;
             }
 
-            // the masses its items' fluctuations need, waited for before the maps' lock, never inside it (finding 5)
+            // the masses its items' fluctuations need, waited for before the maps' lock, never inside it
             waitForMassesBeforeMapsStep(struct, null);
             // the shared sphere maps, from their clear to the items' last read: one step under the maps' lock, with no
-            // wait inside, so no chart step or frame rewrites them between (B2c-2 CONTINUE, finding 2); released in
+            // wait inside, so no chart step or frame rewrites them between; released in
             // the finally below
             sphereMapsLock.lock();
             // Clear shared maps before use (same as CNMV loop fix)
@@ -11870,7 +11869,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         precomputedTunnelLiningResidues.put(tunnel, remain);
                     } else {
                         // dataset is already computed
-                        // its one work unit, done (T58 a: it reported the keyframe count past it)
+                        // its one work unit, done (it reported the keyframe count past it)
                         progress(1);
                     }
                 } catch (Exception e) {
@@ -12075,7 +12074,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
             /**
-             * The request's worker: it waits for the structure's superseded CNMV to end (S3), computes and shows its
+             * The request's worker: it waits for the structure's superseded CNMV to end, computes and shows its
              * chart; in its finally it sets its key's state (COMPLETED only for a chart shown or cached), logs its stop
              * and ends its work.
              */
@@ -12200,9 +12199,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // the tooltip AMPLITUDE field, which records this scaled value.
                     //
                     // HISTORY, because the asymmetry is emergent rather than designed:
-                    //   - 476a03c3a (2026-02-22) ADDED this division. Its parent used
+                    //   - The 2026-02-22 commit ADDED this division. Its parent used
                     //     Float[]{amplitude, -amplitude}, i.e. no scaling at all.
-                    //   - 1c97f4547 (2026-06-09) changed the TRAJECTORY coefficient
+                    //   - The 2026-06-09 commit changed the TRAJECTORY coefficient
                     //     from an unreset accumulator, which gave the k-th mode a
                     //     coefficient of k*coeff/M, to the current uniform coeff*sign.
                     // Neither commit touched the other path. Chart values from before
@@ -12249,7 +12248,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     // (also ~ 1/omega) double-counted it (-> 1/omega^2). Combine uniformly; vibVec owns
                     // thermal. Uniform weights keep Sum(w^2)=N (energy budget) intact.
                     // the columns enumerated in the request's own order of its modes, not in the HashMap order of their
-                    // internal ids; each column sums its modes in ascending mode number (T38)
+                    // internal ids; each column sums its modes in ascending mode number
                     HashMap<NMA, List<Float>> input = new LinkedHashMap<>();
                     for (NMA nm : requestModes) {
                         input.put(nm, Arrays.asList(scaledAmplitude, -scaledAmplitude));
@@ -12303,14 +12302,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             // the shared sphere maps, from their clear below to the overlaps' last read: one chart's
                             // step at a time (an SNMV mode waits, or this combination waits for it); released at the
                             // combination's end, or by run()'s finally. The masses its first fluctuation computation
-                            // needs are waited for before, never inside (B2c-2 CONTINUE, finding 5)
+                            // needs are waited for before, never inside
                             waitForMassesBeforeMapsStep(struct, handle.getToken());
                             if (!lockSphereMaps(handle.getToken())) {
                                 return false;
                             }
 
                             // the column's modes in ascending number, each with its own coefficient: the two lists built
-                            // together, mode by mode, from one ordered source, never sorted apart (T38)
+                            // together, mode by mode, from one ordered source, never sorted apart
                             List<NMA> combMapNMAList = new ArrayList<>(modesInSumOrder.size());
                             List<Float> combMapFloatList = new ArrayList<>(modesInSumOrder.size());
                             for (NMA mode : modesInSumOrder) {
@@ -12419,7 +12418,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } else {
                         // dataset is already computed and valid
                         sphereDataset = existingDataset.get();
-                        // its one work unit, done (T58 a: it reported the keyframe count past it)
+                        // its one work unit, done (it reported the keyframe count past it)
                         progress(1);
                     }
 
@@ -12866,7 +12865,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         List<Chain> chains = inputs != null ? inputs.chains : modeExpl.getChains();
 
         // Use a safer stream approach with comprehensive null checking; the modes in ascending number, so the sum
-        // follows neither their internal ids nor the order they were added in (T38)
+        // follows neither their internal ids nor the order they were added in
         return inAscendingModeNumber(modes).stream()
                 .mapToDouble(mode -> {
                     // Check if mode exists in fluctuation map
@@ -14355,7 +14354,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // One SNMV computes at a time (the permit, taken and released by its worker). Another structure's holds it:
-            // refused, as before. This structure's still working is superseded instead, and waited for (S3).
+            // refused, as before. This structure's still working is superseded instead, and waited for.
             RunningWork running = snmvWorkByStruct.get(structure);
             if ((running == null || running.ended.isDone()) && sphereChartComputationLimiter.availablePermits() == 0) {
                 LOG_NMA.info("Too many sphere chart computations are already running. Please wait.");
@@ -14874,7 +14873,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Creates a computation task with improved cancellation handling.
      */
-    /** The SNMV task's work units: the modes it computes (from mode 7 to the requested range), at least 1 (T60). */
+    /** The SNMV task's work units: the modes it computes (from mode 7 to the requested range), at least 1. */
     private static int snmvModeUnits(NMAResult nmaRes, int requestModeRange) {
         int modes = nmaRes == null || nmaRes.getNMAs() == null || nmaRes.getNMAs().getNMAList() == null ? 0
                 : nmaRes.getNMAs().getNMAList().size();
@@ -14917,7 +14916,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             private volatile boolean done = false;
 
             /**
-             * The request's worker: it waits for the structure's superseded SNMV to end (S3), takes the permit, computes
+             * The request's worker: it waits for the structure's superseded SNMV to end, takes the permit, computes
              * and waits for its display step; in its finally it releases the permit, sets its key's state (COMPLETED only
              * for a chart shown or cached), logs its stop and ends its work.
              */
@@ -15139,7 +15138,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int batchEnd = Math.min(batchStart + batchSize, modeList.size());
                             List<NMA> modeBatch = modeList.subList(batchStart, batchEnd);
 
-                            // the modes done before this batch, as its bar's units: only what is new (T60)
+                            // the modes done before this batch, as its bar's units: only what is new
                             progress(batchStart - reportedModes);
                             reportedModes = batchStart;
                             LOG.info("Processing modes " + (batchStart + 1) + " to " + batchEnd
@@ -15552,13 +15551,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      *
      * The idea was batches of the chart appearing as they completed during a long
      * SNMV computation, instead of nothing until the end. It was introduced by
-     * <b>c78c0d869 (10 Apr 2025)</b> and it WORKED: partial charts really were
-     * displayed. <b>66bbb3bd3 (13 Apr 2025)</b> added the
+     * <b>a commit of 10 Apr 2025</b> and it WORKED: partial charts really were
+     * displayed. <b>A commit of 13 Apr 2025</b> added the
      * {@code hasRequiredProperties} gate below, and from that day it displayed
      * nothing at all. Sixteen months of every large computation logging "Skipping
      * progressive update - dataset missing required properties" about 35 times.
      * <p>
-     * Note for anyone re-reading that history: 66bbb3bd3 changed this method
+     * Note for anyone re-reading that history: the 13 Apr 2025 commit changed this method
      * WITHOUT touching a line containing its name, so {@code git log -S} on the
      * method name does not show it.
      *
@@ -16842,7 +16841,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             // the mode's step, from its snapshot rebuild and compSphereVecLocal's write of the shared sphere maps to the
             // overlaps' last read below: one chart's step at a time (a CNMV combination waits, or this mode waits for it)
-            // the masses its first fluctuation computation needs, waited for before the maps' lock (finding 5)
+            // the masses its first fluctuation computation needs, waited for before the maps' lock
             waitForMassesBeforeMapsStep(structure, token);
             mapsLocked = lockSphereMaps(token);
             if (!mapsLocked) {
@@ -17017,7 +17016,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         } catch (CancellationException stopped) {
-            // the mode's step ended where it stopped; its reason line is logged there (B2c-3)
+            // the mode's step ended where it stopped; its reason line is logged there
         } catch (Exception ex) {
             LOG_NMA.error("Error processing mode " + nma.getNumber() + ": " + ex.getMessage(), ex);
         } finally {
@@ -18703,7 +18702,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // ============ CRITICAL FIX: Chain-aware filtering ============
         final List<Structure> allowedStructures = new ArrayList<>();
-        // this request's record of each structure it computes (S4)
+        // this request's record of each structure it computes
         final Map<Structure, CorrelationRequest> batchRequests = new HashMap<>();
         // The structures the request asks to compute, those turned away (debounced or locked) included
         final List<Structure> requestedStructures = new ArrayList<>();
@@ -18722,7 +18721,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Skip if already computing for these chains; a request for other chains replaces the running one, which
-            // stops with a stop line and is waited for (S4)
+            // stops with a stop line and is waited for
             if (correlationManager.isComputationActive(structure)) {
                 CorrelationRequest running = latestCorrelationRequestByStruct.get(structure);
                 RunningWork runningWork = correlationWorkByStruct.get(structure);
@@ -18791,7 +18790,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Once every computation of the request has ended (here, or later on a computation thread), a structure it
         // left without correlations keeps no sticks switched on: the buttons read off for it, and a save stores what
         // they show
-        // A structure whose request a newer one replaced is left to that one (S4)
+        // A structure whose request a newer one replaced is left to that one
         batchFuture.thenAccept(computed -> WindowManager.getDefault().invokeWhenUIReady(
                 () -> switchOffSticksWithNothingToDraw(requestedStructures.stream()
                         .filter(st -> !batchRequests.containsKey(st) || batchRequests.get(st) == latestCorrelationRequestByStruct.get(st))
@@ -18944,7 +18943,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final ComputationHandle handle = computationRegistry.startComputation("Correlations", structure).stopOnEveryTrigger();
         final CancellationToken token = handle.getToken();
         final RunningWork work = new RunningWork(handle);
-        // the structure's computation it replaces, stopped: waited for before this one computes (S4)
+        // the structure's computation it replaces, stopped: waited for before this one computes
         final RunningWork previous = correlationWorkByStruct.put(structure, work);
         // set by the worker when it starts, or by the waiter for a task cancelled before it started
         final AtomicBoolean started = new AtomicBoolean(false);
@@ -19034,7 +19033,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             } finally {
                 // Always clean up resources and check batch completion; a replaced request's task is already gone,
-                // and the newer one's is left to it (S4)
+                // and the newer one's is left to it
                 CorrelationRequest latest = latestCorrelationRequestByStruct.get(structure);
                 if (request == null || latest == null || latest == request) {
                     correlationManager.endComputation(structure, future);
@@ -19235,7 +19234,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         suggestionManager.cancelComputation(structure);
     }
 
-    /** The Suggest window's Cancel: that kind of Suggest of the structure, and only it (B2d). */
+    /** The Suggest window's Cancel: that kind of Suggest of the structure, and only it. */
     public void cancelSuggestionComputation(Structure structure, SuggestionComputationManager.ComputationType type) {
         suggestionManager.cancelComputation(structure, type);
     }
@@ -19785,7 +19784,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         public void updateProgress(int percentage, String message) {
-            // a replaced request's reporter updates neither the structure's newer bar nor its own finished one (S4)
+            // a replaced request's reporter updates neither the structure's newer bar nor its own finished one
             if (!manager.isCurrentProgressHandle(structure, progressHandle)) {
                 return;
             }
@@ -19831,7 +19830,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         reporter.updateProgress(0, "Starting correlation computation");
 
         // what this computation stored, and under which key: on every way out before its result is whole and stored (a
-        // stop, a failure) the finally below discards it, each object only while the key still holds it (card M6);
+        // stop, a failure) the finally below discards it, each object only while the key still holds it;
         // every return marks a normal end
         NMAsCorrelationChartResult storedUnder = null;
         Map<Residue, Map<Residue, Double>> ownCorrelationMap = null;
@@ -21020,7 +21019,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     NMAResult previousResult = latestCompletedNMAResultMap.get(structure);
                     latestCompletedNMAResultMap.put(structure, latestResult);
                     publishModeSignatures(latestResult);
-                    // nothing computed from the structure's old modes is shown, served or combined (T51, B2-2)
+                    // nothing computed from the structure's old modes is shown, served or combined
                     followNewModes(structure, previousResult, latestResult);
 
                     LOG_NMA.debug("Stored NMAResult in latestCompletedNMAResultMap for " + structure.getName()
@@ -21036,7 +21035,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // NOW fire events - correlation computation will see the new result
                     nmaResultSet.forEach(this::updateState);
-                    // after the computation's own status line: the residues the network leaves fixed, if any (K3)
+                    // after the computation's own status line: the residues the network leaves fixed, if any
                     nmaResultSet.forEach(r -> Optional.ofNullable(NetworkNodes.hetatmCaResiduesLine(r.getStructure(),
                             r.getNMAs().getComputedForChainList())).ifPresent(StatusDisplayer.getDefault()::setStatusText));
 
@@ -21190,7 +21189,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private void endWork(Map<Structure, RunningWork> works, Structure structure, RunningWork work) {
         works.remove(structure, work);
         computationRegistry.unregister(work.handle);
-        // last: a superseded work's thread is out of its end when the next request's worker starts (B2-2)
+        // last: a superseded work's thread is out of its end when the next request's worker starts
         work.end();
     }
 
@@ -22628,12 +22627,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     public Map<Residue, Double> getMassesDataByStruct(Structure structure) {
         // the preload's end, waited for here and not inside the map's computeIfAbsent; a step on the shared sphere maps
-        // or under a structure lock waited for it before its lock, so inside the step this does not wait (B2c-3)
+        // or under a structure lock waited for it before its lock, so inside the step this does not wait
         try {
             awaitMassPreload(null);
         } catch (CancellationException stopped) {
             // an interrupted wait computes and keeps nothing: a map built now would hold only the masses the preload
-            // had read, for the rest of the session (B2c-4, finding F)
+            // had read, for the rest of the session
             ReasonLog.info("Stopped a computation of " + structure.getName() + ": " + stopped.getMessage());
             throw stopped;
         }
@@ -22663,8 +22662,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Waits until the static mass preload has ended, the token checked at each turn. Called before a lock step that
      * reaches {@link #getMassesDataByStruct}: the flag never goes back, so inside the step that call does not wait
-     * (B2c-3: no wait inside a locked step). An interrupted wait keeps the interrupt and ends its step as stopped, with
-     * a CancellationException, so that nothing is computed from a preload that has not ended (B2c-4, finding F).
+     * (no wait inside a locked step). An interrupted wait keeps the interrupt and ends its step as stopped, with
+     * a CancellationException, so that nothing is computed from a preload that has not ended.
      */
     public void awaitMassPreload(CancellationToken token) {
         while (!MASS_DATA_LOADED.get()) {
@@ -22708,7 +22707,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         if (!unread.isEmpty()) {
             // a map missing a node's mass would be kept for the session and give wrong results: none is kept, and the
-            // computation that needs it stops (computeIfAbsent keeps nothing when this throws; B2c-4, finding F)
+            // computation that needs it stops (computeIfAbsent keeps nothing when this throws)
             String reason = "the residue masses of " + String.join(", ", unread) + " were not loaded (their preload"
                     + " failed or their files are missing); no mass map is kept";
             ReasonLog.warn("Stopped a computation of " + structure.getName() + ": " + reason);
@@ -25665,7 +25664,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     }
 
                     // re-applied only when the stored structures and the loaded ones match one to one: no two entries
-                    // on one structure, no entry unmatched; otherwise nothing is re-applied and nobody aligned (T57)
+                    // on one structure, no entry unmatched; otherwise nothing is re-applied and nobody aligned
                     String mismatch = oneToOneMismatch(originalOrderPaths, orderedStructureList);
                     if (mismatch != null) {
                         ReasonLog.info("The stored alignment of " + originalOrderPaths.stream().map(p -> extractFilenameFromPath(p))
@@ -25762,7 +25761,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                         // Apply transformations relative to reference
                         alignVisualizedMolecules(alignmentOrderedList, rotationMatrices, translationMatrices, returnAlign);
-                        // the stored transforms re-applied: these structures are aligned, whatever the saved view (T53)
+                        // the stored transforms re-applied: these structures are aligned, whatever the saved view
                         markAligned(alignmentOrderedList);
 
                         // Center the camera on all aligned structures without moving them
@@ -25810,7 +25809,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Why the stored alignment's listed files (paths) and their matched structures (matched, null where none) are not one
-     * to one: an entry no loaded structure matched, or two entries matched to one structure; null when one to one (T57).
+     * to one: an entry no loaded structure matched, or two entries matched to one structure; null when one to one.
      */
     private String oneToOneMismatch(List<String> paths, List<Structure> matched) {
         Map<Structure, List<String>> byStructure = new LinkedHashMap<>();
@@ -26546,7 +26545,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // the request, numbered, with its structures and their files kept; the alignment still working is superseded,
-        // and this one waits for its end (B2m)
+        // and this one waits for its end
         final List<Structure> structures = new ArrayList<>(structList);
         final AlignmentRun run = new AlignmentRun(alignmentRequests.incrementAndGet(), structures, alignmentFiles(structures));
         final AlignmentRun previous = runningAlignment.getAndSet(run);
@@ -26581,7 +26580,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         };
-        // its own controller: its bar's Cancel cancels this alignment alone, and reaches its token (B2m)
+        // its own controller: its bar's Cancel cancels this alignment alone, and reaches its token
         Promise<List<Void>> promise = new AlignmentController().runComputation(
                 "Apply Mustang Multiple Structure Alignment.", runnable);
         run.handles.get(0).setPromise(promise);
@@ -26646,7 +26645,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The alignment of the structures; with a request (B2m), it stops at its checks, ends its process on a stop, and is
+     * The alignment of the structures; with a request, it stops at its checks, ends its process on a stop, and is
      * applied only if it is still the latest request, every structure is still loaded and their files are unchanged,
      * in its own step under the structures' read locks.
      */
@@ -26667,7 +26666,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // Generate a unique subdirectory for this alignment session
         String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
-        // with its request's number (B2g): two alignments started in one second no longer share a folder
+        // with its request's number: two alignments started in one second no longer share a folder
         File alignmentSessionDir = new File(mustangDir, "session_" + timestamp + (run != null ? "_r" + run.number : ""));
         alignmentSessionDir.mkdirs();
 
@@ -26741,7 +26740,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         if (run != null) {
             run.stopIfStopped();
-            // applied only for the latest request whose structures are all loaded and whose files are unchanged (B2m)
+            // applied only for the latest request whose structures are all loaded and whose files are unchanged
             if (runningAlignment.get() != run) {
                 throw new CancellationException("superseded by a newer alignment request");
             }
@@ -26763,14 +26762,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
         try {
         if (run != null && !alignmentFiles(inputStructList).equals(run.files)) {
-            // checked again under the locks: a file may have changed while the apply waited for them (B2-2)
+            // checked again under the locks: a file may have changed while the apply waited for them
             ReasonLog.info("The alignment of " + inputStructList.stream().map(Structure::getName)
                     .collect(Collectors.joining(", ")) + " was not applied: a structure's file changed during the run.");
             return returnAlignment;
         }
         // a test may hold the alignment here, before it is applied
         SafePoints.pass("alignment.apply", inputStructList.get(0).getName());
-        // one alignment at a time (T57): the earlier one ends first, its structures back at their own placement, and this
+        // one alignment at a time: the earlier one ends first, its structures back at their own placement, and this
         // one is applied to its structures from their own placements, no earlier rotation composed in
         endAppliedAlignment("a new alignment of " + names(inputStructList) + " replaces it", null);
 
@@ -26826,7 +26825,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // before its apply leaves the previous one as it was
         setMustangWrapperMapByStructList(inputStructList, ownWrapper);
         returnAlignment = runAlignment == null ? null : Collections.synchronizedMap(runAlignment);
-        // applied: each structure of the alignment is aligned from now on, not before (B2g, T53)
+        // applied: each structure of the alignment is aligned from now on, not before
         markAligned(inputStructList);
         } finally {
             if (run != null) {
@@ -27960,7 +27959,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
             if (!fireEvent && previousCombination != nmaCombination) {
                 // a change without an event (the cross-structure copy, SignScanChainBatch) clears the structure's
-                // column too: it belonged to the combination replaced (B2c-4 finding C, B2e)
+                // column too: it belonged to the combination replaced
                 clearActiveCnmvPhaseSelection(struct);
             }
 
@@ -31220,7 +31219,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The record of the CNMV chart on screen when it is the structure's: the key it was shown with, found as the record
      * whose cached dataset is the one on screen. Null when no CNMV chart of the structure is shown or none of its records
-     * names it (B2c-3, T39: the gate readouts check their table against this chart's tunnel, not the active one).
+     * names it (the gate readouts check their table against this chart's tunnel, not the active one).
      */
     public TunnelChartResult getShownCnmvChartKey(Structure structure) {
         IDataset<? extends IDataItem_OLD> shown = getDataset(NMADataType.COMBINE);
@@ -31242,7 +31241,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The tunnel whose rankings the SNMV chart on screen is read with: its own (its record), or the active tunnel when
-     * no SNMV chart of the structure is shown (B2c-3, T39).
+     * no SNMV chart of the structure is shown.
      */
     private Tunnel shownSnmvTunnelOrActive(Structure structure) {
         TunnelChartResult shown = getShownSnmvChartKey(structure);
@@ -31251,7 +31250,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The Suggest ranking of the SNMV chart on screen (the header's "Avg overlap" colours, its order and legend): the
-     * shown chart's own tunnel's, not the active tunnel's (B2c-3, T39). Null when that tunnel has none.
+     * shown chart's own tunnel's, not the active tunnel's. Null when that tunnel has none.
      */
     public LinkedHashMap<NMA, Double> getRankingForShownSnmvChart(Structure structure) {
         Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
@@ -31271,7 +31270,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The enhancement ranking of the SNMV chart on screen (the header's "Enhance" colours and order): the shown chart's
-     * own tunnel's, for the active mode (B2c-3, T39). Null when there is none.
+     * own tunnel's, for the active mode. Null when there is none.
      */
     public LinkedHashMap<NMA, Double> getEnhancementForShownSnmvChart(Structure structure) {
         Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
@@ -31287,8 +31286,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * The record of the SNMV chart on screen when it is the structure's: the key it was shown with (its tunnel,
      * amplitude, mode range, chains, modes), found by the tunnel its items were computed for. When no record names that
      * tunnel (a repair path, verifyTunnelDatasetPresence, put a cached chart on screen and records nothing on purpose),
-     * the cache key whose dataset is the one on screen, the record left as it is (B2c-4, finding 7). Null when no chart
-     * of the structure is shown, when its items name no single tunnel, or when neither names the chart (B2c-2: the SNMV
+     * the cache key whose dataset is the one on screen, the record left as it is. Null when no chart
+     * of the structure is shown, when its items name no single tunnel, or when neither names the chart (the SNMV
      * window's "Computed for" label reads it, not the structure's latest exploration).
      */
     public TunnelChartResult getShownSnmvChartKey(Structure structure) {
@@ -31309,7 +31308,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (record != null) {
             return record.key;
         }
-        // no record names the chart on screen: the cache key whose dataset is the one shown (finding 7)
+        // no record names the chart on screen: the cache key whose dataset is the one shown
         for (Map.Entry<TunnelChartResult, NMADataset> cached : chartCacheManager.getSnmvDatasetsMap().entrySet()) {
             if (cached.getValue() == shown && structure.equals(cached.getKey().getStructure())) {
                 return cached.getKey();
@@ -31773,8 +31772,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // the sphere's atoms copied under the shared maps' lock, taken only if it is free at once: the screen thread
-        // never waits for a chart's step, and while one holds the maps the click selects nothing (B2c-2 CONTINUE,
-        // finding 2)
+        // never waits for a chart's step, and while one holds the maps the click selects nothing
         List<Atom> sphereAtoms;
         if (!sphereMapsLock.tryLock()) {
             LOG_NMA.info("Sphere " + sphereId + ": the sphere maps are in use by a computation; no residues selected");
@@ -31844,8 +31842,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         // DO NOT REMOVE THIS DEACTIVATION without reading the following.
         //
-        // Rationale restored: it was introduced in 0328d87af (2020-10-29) with the
-        // comment "To avoid adding to the selection", which commit 8cbf6d7799
+        // Rationale restored: it was introduced in a commit of 2020-10-29 with the
+        // comment "To avoid adding to the selection", which a later commit
         // (2025-04-19) dropped while hardening this method. The hazard it guards is
         // real and lives in SelectionController, not here:
         //
@@ -33689,10 +33687,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure removedStructure = e.getStructure();
         // First, so every later step here and any concurrent background task sees it.
         markStructureRemoved(removedStructure);
-        // its aligned state goes with it (T53)
+        // its aligned state goes with it
         alignedStructures.remove(removedStructure);
         // removing a structure of the applied alignment ends it at once: its other structures back at their own
-        // placement, none aligned, nothing of it kept for a save or the aligned view (T56 B, T57)
+        // placement, none aligned, nothing of it kept for a save or the aligned view
         if (isMemberOfAppliedAlignment(removedStructure)) {
             endAppliedAlignment(removedStructure.getName() + " was removed", removedStructure);
         }
@@ -33757,7 +33755,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (removedStructure != null) {
             sphereResidueMapByStruct.remove(removedStructure);
             activeCnmvPhaseSelectionByStruct.remove(removedStructure);
-            // its overlays and range go with it (review F3: a per-structure clear left them for the next global one)
+            // its overlays and range go with it (a per-structure clear left them for the next global one)
             invalidateComboOverlay(removedStructure);
         }
         nmaCombinationMapByStruct.remove(removedStructure);
@@ -34763,7 +34761,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // Sum raw contributions: Σ_k (|u_ki|² / f_k²)
         Map<Residue, Double> summedRaw = new HashMap<>();
 
-        // the modes in ascending number, not in the HashSet order of their internal ids (T38)
+        // the modes in ascending number, not in the HashSet order of their internal ids
         for (NMA mode : inAscendingModeNumber(modes)) {
             Map<Residue, Double> modeContributions = rawFluctMap.get(mode);
             if (modeContributions != null) {
@@ -36364,7 +36362,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Writes one extra entry: the build that saved the workspace (BuildInfo.WORKSPACE_ENTRY, T24), a file of its own, so
+     * Writes one extra entry: the build that saved the workspace (BuildInfo.WORKSPACE_ENTRY), a file of its own, so
      * that an older build (whose loadExtraData reads no file) still opens the workspace. NMA's results are in its own
      * files (save), and the CSV export of the datasets that AbstractVisController.saveExtraData writes is never read
      * back.
@@ -36919,7 +36917,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             }
 
             // Make sure the dynamic trajectory is not playing at saving time; the player's stop puts it on the first
-            // frame, so it is put back on the frame it showed, stopped (T29)
+            // frame, so it is put back on the frame it showed, stopped
             float shownFrame = structure.getCurrentFrame();
             // the stop and the return write the current frame twice: under the structure's write lock, taken and
             // released here, a worker reading the structure under its read lock sees neither half
@@ -37070,7 +37068,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             storableTrajectory.decompressAtomPositionsData();
         }
 
-        // the batches, in a block: the try around them caught only the removed pause's interrupt (B2c-4)
+        // the batches, in a block: the try around them caught only the removed pause's interrupt
         {
             int atomCount = structure.getAtomCount();
             int snapshotCount = storableTrajectory.snapshotCount;
@@ -37160,7 +37158,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                     // Request garbage collection: System.gc() returns once the collection has run (JDK 8's default
                     // collector), so the 500 ms pause after it, held under the structure's write lock, waited for
-                    // nothing and is removed (B2c-4, from dc8b7dc63)
+                    // nothing and is removed
                     System.gc();
                 } else if (batchCount % 5 == 0) {
                     // Periodically request garbage collection
@@ -38304,7 +38302,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     return null;
                 }
 
-                // No structure lock across the waits and the computation's get (T31 a): this step writes no
+                // No structure lock across the waits and the computation's get: this step writes no
                 // structure field (the computation fills the controller's maps, the listeners colour on the screen
                 // thread), and a lock held here made every screen step that takes it wait 30 s or more; a structure
                 // closed meanwhile stops the computation (its handle is cancelled) and leaves nothing locked
@@ -38677,7 +38675,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 );
 
                 // each mode keeps its own phase: the new modes come in the result's list order, not the old
-                // combination's (B2c-4, step 2a: copied by position, a reordered combination's signs moved to other modes)
+                // combination's (copied by position, a reordered combination's signs moved to other modes)
                 Map<Integer, Float> oldPhases = phaseByModeNumber(oldCombination);
                 if (oldPhases != null) {
                     List<Float> kept = new ArrayList<>(newModes.size());
@@ -38688,7 +38686,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
 
                 getActiveCombinationStructMap().put(structure, newCombination);
-                // the structure's column belonged to the combination replaced (B2c-4 finding C, B2e)
+                // the structure's column belonged to the combination replaced
                 clearActiveCnmvPhaseSelection(structure);
                 refreshHeaderMarks(structure);
                 LOG_NMA.info("Restored active combination with " + newModes.size()
@@ -38746,7 +38744,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * computeFluctuationsSequentially; inLockedStep for a call inside a step on the shared sphere maps, whose caller
      * waited for the masses before its lock: here they are not waited for, and when they are missing the step stops
-     * with a reason line and a CancellationException (B2c-3: no wait inside a locked step).
+     * with a reason line and a CancellationException (no wait inside a locked step).
      */
     private Map<NMA, Map<Residue, Double>> computeFluctuationsSequentially(Structure structure, NMAResult nmaRes,
             CancellationToken token, boolean inLockedStep) throws IOException {
@@ -39425,7 +39423,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // inside the workspace's load (its state's step): a test may hold a load here, as one that runs
         SafePoints.pass("workspace.load", "NMA");
         synchronized (loadLock) {
-            // the build that saved this workspace (T24): its own entry, read just before by loadExtraData, or none
+            // the build that saved this workspace: its own entry, read just before by loadExtraData, or none
             String savedBy = loadedBuildRecord;
             loadedBuildRecord = null;
             BuildInfo.logSavedBy(savedBy);
@@ -40098,7 +40096,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         setIsComparativeModeFlucts(sf.comparativeToggleButtonState, false);
 
                         // the fluctuation chart's aligned view as saved, a view preference; whether the structures are
-                        // aligned comes from the stored alignment's re-apply (T53)
+                        // aligned comes from the stored alignment's re-apply
                         setIsStructuralAlignmentToggle(Boolean.TRUE.equals(sf.structuralAlignmentToggleButtonState));
 
                         LOG_NMA.debug("Structure " + structureName + " has fluctuations enabled: " + fluctuationJToggleButtonState);
@@ -40405,7 +40403,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 }
 
                                 // ONLY NOW end the loading context after ALL loading is done; ended only when one was
-                                // started, as the other three ends do: the application's own load starts none (T60)
+                                // started, as the other three ends do: the application's own load starts none
                                 if (loadingContextManager.isLoadingWorkspace()) {
                                     loadingContextManager.endWorkspaceLoading();
                                 }
@@ -41989,7 +41987,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         RequestProcessor.getDefault().post(() -> { // Using RequestProcessor directly for the main task
             boolean success = false;
             try {
-                // the large-trajectory question is asked before the structure's lock is taken (T27): no wait on the
+                // the large-trajectory question is asked before the structure's lock is taken: no wait on the
                 // screen thread while that lock is held; its answer decides what the locked step does
                 final LargeTrajectoryAnswer large = storableTrajectory.persistAtomPositions
                         && !shouldRecomputeTrajectory(structure, storableTrajectory)
@@ -42133,7 +42131,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    /** The answer to the large-trajectory question at a workspace load (T27); NOT_ASKED when it is not due. */
+    /** The answer to the large-trajectory question at a workspace load; NOT_ASKED when it is not due. */
     private enum LargeTrajectoryAnswer {
         NOT_ASKED, LOAD, RECOMPUTE, SKIP
     }
@@ -42141,7 +42139,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The large-trajectory question at a workspace load (Load, Recompute or Skip), for saved frames of a structure above
      * the question's atom or frame count whose memory estimate is above its share of the heap. Asked before the
-     * structure's lock is taken (T27): no wait on the screen thread while that lock is held. Its answer decides what the
+     * structure's lock is taken: no wait on the screen thread while that lock is held. Its answer decides what the
      * load's locked step does (applyTrajectoryDataBatchedOptimized).
      */
     private LargeTrajectoryAnswer askAboutLargeTrajectory(Structure structure, StorableNMATrajectory trajectory) {
@@ -44325,7 +44323,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 } else if (reopened == null && (storableNMAResultsAndActiveModes.nmaTrajectories == null
                         || storableNMAResultsAndActiveModes.nmaTrajectories.get(storableStructureEntry.getKey()) == null)) {
                     // the workspace saved no trajectory for the structure: none is shown, so its labels name none, not
-                    // the restored selection (B2c-3, T39)
+                    // the restored selection
                     removeActiveTrajectoryModes(structure);
                 }
             }
@@ -46034,10 +46032,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return StorableGateScanProvenance.signatureOf(modes);
     }
 
-    /** |cos| at or above which a recomputed mode is the old one, the same way or turned (B2-2). */
+    /** |cos| at or above which a recomputed mode is the old one, the same way or turned. */
     static final double SAME_MODE_COSINE = 0.999;
 
-    /** The computation types of the work done on a structure's modes (B2-2): stopped when new modes are published. */
+    /** The computation types of the work done on a structure's modes: stopped when new modes are published. */
     private static boolean worksOnModes(String type) {
         return type != null && (type.equals("SNMV") || type.equals("CNMV") || type.equals("Trajectory")
                 || type.equals("GateRanking") || type.equals("SignScan") || type.startsWith("Suggestion"));
@@ -46093,7 +46091,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         });
     }
 
-    /** Stops the structure's work on its modes still running, each with its own stop line (B2-2). */
+    /** Stops the structure's work on its modes still running, each with its own stop line. */
     private void stopWorkOnModes(Structure structure) {
         for (ComputationHandle handle : new ArrayList<>(computationRegistry.getComputationsForStructure(structure))) {
             if (!handle.isEnded() && worksOnModes(handle.getType())) {
@@ -46102,7 +46100,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
     }
 
-    /** On the screen thread: what the structure's old modes gave, dropped, and one line saying what (B2-2). */
+    /** On the screen thread: what the structure's old modes gave, dropped, and one line saying what. */
     private void dropWhatOldModesGave(Structure structure) {
         List<String> dropped = new ArrayList<>();
         boolean snmvShown = structure.equals(extractStructureFromDataset(getDataset(NMADataType.NMA)));
@@ -46320,7 +46318,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * On the screen thread: the structure's combination takes the new mode objects, in its order (B2-2). A mode turned
+     * On the screen thread: the structure's combination takes the new mode objects, in its order. A mode turned
      * the other way has its phase turned with it; a mode changed otherwise keeps its phase; the line names both, with
      * the old and the new signed name. Modes equal bit for bit: the objects only, nothing said.
      */
@@ -47311,7 +47309,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * {@code getSuggestionResultForActiveTunnel} will ask for. The ranking is
      * then restored only when the structure's tunnel that carries that id
      * carries the saved name: ids come from one counter of the whole run, so
-     * after a reopen another tunnel can carry the saved id (T2-4).
+     * after a reopen another tunnel can carry the saved id.
      *
      * @return true when a ranking is now available for this structure; false
      * when there was nothing to restore or it could not be re-bound, in which
@@ -47406,7 +47404,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             tunnelId = activeTunnel.getInternalId();
         }
 
-        // only on the tunnel it was computed for: the one that carries the id must carry the saved name (T2-4)
+        // only on the tunnel it was computed for: the one that carries the id must carry the saved name
         Tunnel carrier = findStructureTunnelByInternalId(structure, tunnelId, activeTunnel);
         if (carrier == null || storable.tunnelName == null || !storable.tunnelName.equals(carrier.getName())) {
             LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words + " - it names tunnel "
@@ -48938,7 +48936,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         this.matrixSelectionFilterJButtonState = matrixSelectionFilterJButtonState;
     }
 
-    /** True when the structure is one of the session's applied alignment (its kept output or its gap map, T57). */
+    /** True when the structure is one of the session's applied alignment (its kept output or its gap map). */
     private boolean isMemberOfAppliedAlignment(Structure structure) {
         Map.Entry<List<Structure>, MustangWrapper> kept = mustangWrapperMapByStructList;
         Map<Structure, List<String>> gaps = returnAlignment;
@@ -48947,7 +48945,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Ends the session's one applied alignment (T57): its Mustang output and gap map are no longer kept (a save stores
+     * Ends the session's one applied alignment: its Mustang output and gap map are no longer kept (a save stores
      * none of it), none of its structures is aligned, and each one still loaded goes back to its own placement, as a
      * fresh load places it; one line names its structures and the reason. Nothing when no alignment is applied.
      */
@@ -48981,7 +48979,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + ".");
     }
 
-    /** The structure placed as a fresh load places it: no rotation, no translation, centred on its own box (T57). */
+    /** The structure placed as a fresh load places it: no rotation, no translation, centred on its own box. */
     private boolean returnToOwnPlacement(Structure structure) {
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
         RenderableStructure rs = rm == null ? null : rm.getRenderableStructure(structure);
@@ -49000,12 +48998,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return structures.stream().map(Structure::getName).collect(Collectors.joining(", "));
     }
 
-    /** True once an applied alignment included the structure, by a press or by a load's re-apply (T53). */
+    /** True once an applied alignment included the structure, by a press or by a load's re-apply. */
     public boolean isAligned(Structure structure) {
         return structure != null && alignedStructures.contains(structure);
     }
 
-    /** The structures of an applied alignment, each aligned from now on; no pair is kept (T53). */
+    /** The structures of an applied alignment, each aligned from now on; no pair is kept. */
     private void markAligned(Collection<Structure> structures) {
         for (Structure s : structures) {
             if (s != null && !isStructureRemoved(s)) {
@@ -49016,7 +49014,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * True when the structures the fluctuation window shows (its selection) are two or more, each aligned and each in
-     * the latest alignment's gap map, which the aligned view draws from (T53).
+     * the latest alignment's gap map, which the aligned view draws from.
      */
     public boolean areShownAligned() {
         Set<Structure> shown = getSelectedStructuresFromFirst();
@@ -49032,7 +49030,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return true;
     }
 
-    /** The fluctuation chart draws its aligned view when the user chose it and the shown structures are aligned (T53). */
+    /** The fluctuation chart draws its aligned view when the user chose it and the shown structures are aligned. */
     public boolean drawsAlignedView() {
         return isStructuralAlignmentToggle && areShownAligned();
     }

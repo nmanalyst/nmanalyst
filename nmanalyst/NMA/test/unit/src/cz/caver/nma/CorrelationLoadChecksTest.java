@@ -507,7 +507,7 @@ public class CorrelationLoadChecksTest {
 
     /**
      * A build that runs out of memory fails the load with the memory message; what it built is gone, and the next
-     * load works. (The error is thrown where the build reports a batch; a real one, in a small heap, is the round's
+     * load works. (The error is thrown where the build reports a batch; a real one, in a small heap, is the
      * check outside the suite.)
      */
     @Test

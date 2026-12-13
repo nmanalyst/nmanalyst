@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Properties;
 
 /**
- * The build that made this application (T24), as its build wrote it (NMA/build.xml, target nma-build-info): the
+ * The build that made this application, as its build wrote it (NMA/build.xml, target nma-build-info): the
  * version, the commit it was built from, and whether the tree differed from that commit (the changed tracked files'
  * names and a short hash of the difference; never their content). One line, logged when NMA starts, written into the
  * provenance of the exports that write one, and into every saved workspace as an archive entry of its own.

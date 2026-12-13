@@ -27,12 +27,12 @@ import java.util.logging.Logger;
 import org.openide.util.Lookup;
 
 /**
- * WP6 verification: the three sweeps that check the per-combination amplitude
+ * Verification: the three sweeps that check the per-combination amplitude
  * against the fixed one, produced by a single action with no parameters to type.
  *
- * <p><b>WHY THIS EXISTS AS ITS OWN ENTRY POINT.</b> Round 15 verified C2 (default
- * behaviour unchanged) and C3 (two targets sharing coefficients must give the
- * same geometry) from the code and the arithmetic. Neither was run. Running them
+ * <p><b>WHY THIS EXISTS AS ITS OWN ENTRY POINT.</b> The default behaviour (unchanged)
+ * and the sharing of coefficients by two targets (which must give the
+ * same geometry) were verified from the code and the arithmetic. Neither was run. Running them
  * needs three batches at three settings with nothing touching the structure in
  * between, and the comparison afterwards is a file diff, not an interface task.
  * So the interface part is reduced to one folder chooser and one click, and every
@@ -225,7 +225,7 @@ public final class SignScanVerificationBatch {
         submit(parent, SignScanBatch.BatchRun.withBar("Verification triple"));
     }
 
-    /** The triple with its own run (B2g): its Cancel and every trigger of its sweeps' work stop it, as a stop. */
+    /** The triple with its own run: its Cancel and every trigger of its sweeps' work stop it, as a stop. */
     public static org.openide.util.RequestProcessor.Task submit(final File parent, final SignScanBatch.BatchRun run) {
         return SignScanBatch.postToWorker(new Runnable() {
             @Override
@@ -266,7 +266,7 @@ public final class SignScanVerificationBatch {
      * @param about the manifest's {@code _about} text
      * @param extraManifestFields raw JSON key/value lines to splice into the
      * manifest before {@code runs}, or null; each must end with a comma
-     * @param run the sequence's one run (B2g): a stop ends the run in progress, starts no other, and the manifest says
+     * @param run the sequence's one run: a stop ends the run in progress, starts no other, and the manifest says
      * stopped; nothing of a stopped sequence reads as complete
      */
     static void runSequence(File parent, Run[] runs, String tag, String manifestName,
@@ -325,7 +325,7 @@ public final class SignScanVerificationBatch {
                     + (outcome.completed ? "" : " haltReason=" + outcome.haltReason));
 
             if (outcome.isStopped()) {
-                // a stop, not a finding (B2g): logged as a stop, and the manifest says so
+                // a stop, not a finding: logged as a stop, and the manifest says so
                 stopped = outcome.haltReason;
                 LOG.info(tag + "_STOPPED run " + (i + 1) + "/" + runs.length
                         + " (" + r.dirName + "): " + stopped
@@ -453,7 +453,7 @@ public final class SignScanVerificationBatch {
                 extraFields, null);
     }
 
-    /** The manifest; a stopped sequence's names its stop (B2g), which a completed one does not carry. */
+    /** The manifest; a stopped sequence's names its stop, which a completed one does not carry. */
     static void writeManifest(File manifest, File parent, boolean allCompleted,
             String structureName, String tunnelName, List<Integer> modeNumbers,
             List<String> entries, String about, String extraFields, String stopped) {

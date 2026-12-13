@@ -53,7 +53,7 @@ import org.openide.util.RequestProcessor;
  * called by the CNMV's "Rank by Gate Opening" button and lives here to share
  * the sweep, the guards and the estimator call. This class
  * modifies no existing method — {@code computeCombineFromChart},
- * {@code computeCombine} (removed in B2c-3: it had no caller) and {@code compTrajectoryUnified} are untouched.</p>
+ * {@code computeCombine} (removed: it had no caller) and {@code compTrajectoryUnified} are untouched.</p>
  *
  * <h2>Why it replicates path (a) instead of calling it</h2>
  *
@@ -217,7 +217,7 @@ public final class SignScanBatch {
     }
 
     /**
-     * The batch with its own run (B2g): its Cancel (the bar's) and every trigger of its structure's work stop it; a
+     * The batch with its own run: its Cancel (the bar's) and every trigger of its structure's work stop it; a
      * stop ends it with its stop line, never as "aborted".
      */
     public static RequestProcessor.Task submit(final File batchRoot, final Double targetRmsdCA, final BatchRun run) {
@@ -236,7 +236,7 @@ public final class SignScanBatch {
     }
 
     /**
-     * One batch request's stop (B2g, as RankingRun is the ranking's): its bar's Cancel, and the work handle each of its
+     * One batch request's stop (as RankingRun is the ranking's): its bar's Cancel, and the work handle each of its
      * sweeps of a structure runs under, stopped by that structure's removal, a workspace load and quitting. A
      * sequence of runs (the verification, the ladder) shares one, so a Cancel stops the run in progress and starts no
      * other.
@@ -370,7 +370,7 @@ public final class SignScanBatch {
     public static RequestProcessor.Task submitRanking(final NMAController controller,
             final Structure structure, final Tunnel tunnel, final NMACombination comb,
             final Consumer<String> progress, final RankingRun run) {
-        // its work from the request on (B2e): stopped by every trigger, superseding the structure's ranking still working
+        // its work from the request on: stopped by every trigger, superseding the structure's ranking still working
         final ComputationHandle handle = controller == null || structure == null ? null
                 : controller.startGateRankingWork(structure);
         if (run != null && handle != null) {
@@ -420,7 +420,7 @@ public final class SignScanBatch {
 
         private volatile ComputationHandle handle;
 
-        /** The ranking's work handle (B2e): its stop token, and what its Cancel cancels. */
+        /** The ranking's work handle: its stop token, and what its Cancel cancels. */
         void attach(ComputationHandle handle) {
             this.handle = handle;
         }
@@ -559,7 +559,7 @@ public final class SignScanBatch {
             display[i] = modes.get(i).getNumber() + 1;
         }
 
-        // the user's CNMV column stays selected: the ranking sweeps its own copy of the signs (B2e)
+        // the user's CNMV column stays selected: the ranking sweeps its own copy of the signs
         LOG.info("GATERANK_BEGIN structure=" + structure.getName()
                 + " tunnel=" + tunnel.getName()
                 + " modes=" + Arrays.toString(display)
@@ -636,13 +636,13 @@ public final class SignScanBatch {
             Map<Integer, Map<Atom, Vector3f>> frameMaps;
             // the ranking's own copy of its inputs: the mask's signs and the ranking's amplitude. Nothing of the user's
             // is written: not the live combination's phases, the trajectory's amplitude or frames, the shared snapshot
-            // id, or the CNMV column (B2e: a ranking left its last mask's signs, swept later under the column's name)
+            // id, or the CNMV column (a ranking left its last mask's signs, swept later under the column's name)
             List<Float> phases = new ArrayList<>(signs.length);
             for (float sg : signs) {
                 phases.add(sg);
             }
             ModeTrajectory.RequestInputs inputs = controller.gateRankingInputs(structure, phases, AMPLITUDE);
-            // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3)
+            // the masses' preload waited for before the lock: the step's trajectory reads them
             controller.awaitMassPreload(null);
             structureController.lockStructureWrite(structure);
             try {
@@ -741,7 +741,7 @@ public final class SignScanBatch {
     }
 
     /**
-     * G0 for the ranking (B2e): the combination it ranks is still the structure's active one, with the modes it began
+     * G0 for the ranking: the combination it ranks is still the structure's active one, with the modes it began
      * with in the same order. A mode added in place or another combination made active fails it.
      */
     private static boolean rankedCombinationHolds(NMAController controller, Structure structure, NMACombination comb,
@@ -816,12 +816,12 @@ public final class SignScanBatch {
 
         private boolean stopped;
 
-        /** True when the run was stopped (its Cancel, a trigger of its work), not halted by a guard (B2g). */
+        /** True when the run was stopped (its Cancel, a trigger of its work), not halted by a guard. */
         public boolean isStopped() {
             return stopped;
         }
 
-        /** A run stopped before its end (B2g): not completed, its reason "stopped: ...". */
+        /** A run stopped before its end: not completed, its reason "stopped: ...". */
         static BatchOutcome stopped(String reason) {
             BatchOutcome outcome = halt("stopped: " + reason);
             outcome.stopped = true;
@@ -860,7 +860,7 @@ public final class SignScanBatch {
     }
 
     /**
-     * The batch under its run's stop (B2g): a stop ends it as stopped, with its stop line logged as its work ends and
+     * The batch under its run's stop: a stop ends it as stopped, with its stop line logged as its work ends and
      * nothing of it reading as complete (no END or SUMMARY line, no gate-scan table); each folder written before it is
      * whole.
      */
@@ -925,7 +925,7 @@ public final class SignScanBatch {
             LOG.severe("SIGNSCAN: cannot create batch root " + batchRoot);
             return BatchOutcome.halt("cannot create batch root " + batchRoot);
         }
-        // its work on the structure from here (B2g): stopped by the bar's Cancel and every trigger of the structure
+        // its work on the structure from here: stopped by the bar's Cancel and every trigger of the structure
         run.start(controller, structure);
 
         // Modes in getNmaSet() order. That order is insertion order (the set is
@@ -938,7 +938,7 @@ public final class SignScanBatch {
             display[i] = modes.get(i).getNumber() + 1;
         }
 
-        // the user's CNMV column stays selected: the batch sweeps its own copy of the signs (B2g, as B2e did for the ranking)
+        // the user's CNMV column stays selected: the batch sweeps its own copy of the signs
 
         Optional<NMAResult> nmaRes
                 = controller.getLatestCompletedNMAResultByStructure(structure);
@@ -1046,7 +1046,7 @@ public final class SignScanBatch {
         List<CombinationRecord> records = new ArrayList<>();
 
         for (int mask = 0; mask < totalCombinations; mask++) {
-            // stopped between combinations (B2g): what is written so far is whole, nothing further starts
+            // stopped between combinations: what is written so far is whole, nothing further starts
             run.stopIfStopped();
             run.progress("Combination " + (mask + 1) + " of " + totalCombinations);
             float[] signs = signsForMask(mask, modes.size());
@@ -1090,7 +1090,7 @@ public final class SignScanBatch {
             }
             float sweepAmplitude = derived;
             records.add(new CombinationRecord(mask, label, kForLog, sweepAmplitude));
-            // Load-bearing for WP7: the offline scripts must be able to
+            // Load-bearing for the ladder's offline scripts: they must be able to
             // reconstruct this folder's coefficient grid from the log alone.
             LOG.info(String.format("SIGNSCAN_AMPLITUDE mask=%d folder=%s K=%s"
                     + " targetRmsdCA=%s amplitude=%.6g",
@@ -1107,9 +1107,9 @@ public final class SignScanBatch {
             controller.clearSphereComputationMaps();
 
             EDTStructureModifier.TrajectoryModificationResult result;
-            // the batch's own copy of its inputs (B2g, as B2e gave the ranking): the mask's signs and its amplitude.
+            // the batch's own copy of its inputs (as the ranking has): the mask's signs and its amplitude.
             // Nothing of the user's is written: not the live combination's phases, the trajectory's conformer
-            // amplitude, or the CNMV column (B2e's finding B: the batch left its last mask's signs and cleared the
+            // amplitude, or the CNMV column (the batch left its last mask's signs and cleared the
             // column). The shared initial snapshot id is set as the sweep set it before, since the frames it
             // indexes are the batch's.
             List<Float> phases = new ArrayList<>(signs.length);
@@ -1117,7 +1117,7 @@ public final class SignScanBatch {
                 phases.add(s);
             }
             ModeTrajectory.RequestInputs inputs = controller.gateRankingInputs(structure, phases, sweepAmplitude);
-            // the masses' preload waited for before the lock: the step's trajectory reads them (B2c-3); a stop ends it
+            // the masses' preload waited for before the lock: the step's trajectory reads them; a stop ends it
             controller.awaitMassPreload(run.token());
             structureController.lockStructureWrite(structure);
             try {
@@ -1130,7 +1130,7 @@ public final class SignScanBatch {
                 // iteration.
                 NMACombination live = controller.getActiveCombinationByStruct(structure);
                 if (!activeCombinationUnchanged(comb, live)) {
-                    // the combination gone with its structure's removal or a workspace load: a stop, not a halt (B2g)
+                    // the combination gone with its structure's removal or a workspace load: a stop, not a halt
                     run.stopIfStopped();
                     LOG.severe("SIGNSCAN_HALT G0 supersession at mask=" + mask
                             + " folder=" + label
@@ -1255,7 +1255,7 @@ public final class SignScanBatch {
                 }
             }
 
-            // the folder is written whole or not at all (B2g): under a temporary name, renamed when every file is in
+            // the folder is written whole or not at all: under a temporary name, renamed when every file is in
             run.stopIfStopped();
             File dir = new File(batchRoot, label);
             int written = exportWhole(structure, batchRoot, label, run);
@@ -2135,11 +2135,11 @@ public final class SignScanBatch {
     }
 
     /**
-     * One combination's folder, whole or not at all (B2g): its files are written into a temporary folder beside it
+     * One combination's folder, whole or not at all: its files are written into a temporary folder beside it
      * ("." + label + ".partial", inside the batch's own root), which becomes the folder when every file is in. A stop
      * or a short export removes the temporary folder and its files, so no folder under a combination's name ever holds
      * part of its set. A folder of that name already there (a batch run again into the same root) is replaced whole by
-     * renames (B2-2): set aside as "." + label + ".old", the new one moved in, the old one removed; a stop between the
+     * renames: set aside as "." + label + ".old", the new one moved in, the old one removed; a stop between the
      * renames moves the old one back, whole.
      *
      * @return the files written, as exportSnapshots counts them; the folder exists only when they are all there

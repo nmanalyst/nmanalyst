@@ -87,7 +87,7 @@ public class DatDifferenceVerdictTest {
     // Measured against this golden:
     //   wrong amplitude    4 of 4 columns, weakest relative difference 0.489
     //   wrong tunnel       4 of 4 columns, weakest 0.520
-    //   code change d3dc7bef  2 of 4 columns (radius, radiusChange), weakest 0.582
+    //   radius-convention code change  2 of 4 columns (radius, radiusChange), weakest 0.582
     //   one mutated byte   1 of 4 columns
     //
     // So the COLUMN COUNT is the discriminator, not the magnitude: the real code
@@ -106,7 +106,7 @@ public class DatDifferenceVerdictTest {
     }
 
     /**
-     * The d3dc7bef radius-convention change: a genuine code change, larger than
+     * The radius-convention change: a genuine code change, larger than
      * either parameter mismatch, but confined to two columns. It must NOT be
      * triaged as an operator error.
      */

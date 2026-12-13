@@ -14,12 +14,12 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * The C4 chain probe's decidable pieces: the chain plan, the amplitude rule, the
+ * The chain probe's decidable pieces: the chain plan, the amplitude rule, the
  * sign/order-driven folder name, and the refusal to overwrite.
  *
  * <p>Not tested here: the load/recompute/sweep orchestration, which drives the
- * platform loader and NMA compute from a background task. Round 21 Phase A confirmed
- * each primitive is reachable off the EDT, but the combination has not run before; it
+ * platform loader and NMA compute from a background task. Each primitive was confirmed
+ * reachable off the EDT, but the combination has not run before; it
  * is validated at RUNTIME by the null control, which must reproduce a known one-step
  * frame or halt the sequence. The matcher it relies on is calibrated in
  * {@link ModeMatcherTest}.</p>
@@ -36,8 +36,8 @@ public class SignScanChainBatchTest {
     @Test
     public void theFirstFiveChainsAreUnchangedNullControlFirst() {
         SignScanChainBatch.Chain[] cs = SignScanChainBatch.chains();
-        // Round 27 added 2 additivity controls; round 28 added 2 small-step (C) and
-        // round 29 added 2 smallest-step (D) comparisons. Originals unchanged.
+        // Added to the originals: 2 additivity controls, 2 small-step (C) and
+        // 2 smallest-step (D) comparisons. Originals unchanged.
         assertEquals("eleven chains (5 original + 2 additivity + 2 C + 2 D)", 11, cs.length);
         assertEquals("the null control must be first", "null_control", cs[0].name);
         assertNull("the null control has no explicit step target (uses target 1.00)",
@@ -147,7 +147,7 @@ public class SignScanChainBatchTest {
         // success -> null, no throw
         assertNull("clean disposal returns null", SignScanChainBatch.disposeSafely(() -> {
         }));
-        // the round-28 disposal throws are captured, never propagated
+        // the disposal throws are captured, never propagated
         Throwable ise = SignScanChainBatch.disposeSafely(() -> {
             throw new IllegalStateException("This must happen in the event thread!");
         });
@@ -219,9 +219,9 @@ public class SignScanChainBatchTest {
     @Test
     public void comparisonOneStepEndpointsAreTheOpeningLadderFrames() {
         SignScanChainBatch.Chain[] cs = SignScanChainBatch.chains();
-        // OPENING branch (round 24): the gate opens on the NEGATIVE coefficient, so
+        // OPENING branch: the gate opens on the NEGATIVE coefficient, so
         // the one-step endpoints are frame 1 (-A) of the ladders, NOT frame 9 (+A,
-        // the closing direction round 23 mistakenly stepped).
+        // the closing direction an earlier version mistakenly stepped).
         // A/headline compares against the 1.00 A open frame; B/headline against 0.50 A open.
         assertTrue(cs[2].oneStepEndpoint.endsWith("wp6_t1.0/"
                 + SignScanChainBatch.HEADLINE + "/outp_0001.pdb"));
@@ -282,7 +282,7 @@ public class SignScanChainBatchTest {
         assertEquals("gate tolerance is 0.05 A", 0.05, SignScanChainBatch.NULL_GATE_TOL, 1e-12);
     }
 
-    // -------- 25 B3/B4: the null-gate discriminator (pass only on the true open peak)
+    // -------- the null-gate discriminator (pass only on the true open peak)
 
     @Test
     public void nullGateOkPassesOnlyOnTheOpenPeakAndCatchesTheCorruption() {
@@ -292,7 +292,7 @@ public class SignScanChainBatchTest {
         assertTrue("open extreme ~1.4317 passes", SignScanChainBatch.nullGateOk(
                 AllAtomGateEstimator.Result.peak(-8.63, 1.4317, 156.7, "LYS67:O", true, true),
                 t, tol));
-        // the round-25 corruption value (1.2005 / PHE68:CA) is 0.23 A off -> must fail.
+        // the corruption value (1.2005 / PHE68:CA) is 0.23 A off -> must fail.
         // This is the assertion that would have caught the bug at runtime.
         assertFalse("the corrupted 1.2005 must fail", SignScanChainBatch.nullGateOk(
                 AllAtomGateEstimator.Result.peak(-4.31, 1.2005, 115.2, "PHE68:CA", false, false),
@@ -338,9 +338,9 @@ public class SignScanChainBatchTest {
     }
 
     /**
-     * The null-control fixed amplitude on the reference K matches round 20's number:
+     * The null-control fixed amplitude on the reference K matches the reference number:
      * 1.00 / 0.1159081 = 8.6275. That is exactly 2 x the 0.50-step amplitude, which is
-     * why the two-step additivity round 20 verified holds.
+     * why the two-step additivity holds.
      */
     @Test
     public void nullControlAmplitudeMatchesTheReferenceNumber() {
@@ -402,7 +402,7 @@ public class SignScanChainBatchTest {
         assertNotNull(SignScanChainBatch.describeDirectoryRefusal(null));
     }
 
-    // -------------------------------------------- B3: the amplitude fallback
+    // -------------------------------------------- the amplitude fallback
 
     @Test
     public void nullControlUsesReferenceKByDesign() {
@@ -423,7 +423,7 @@ public class SignScanChainBatchTest {
     @Test
     public void comparisonFallsBackToReferenceKWhenDeformedKUnusable() {
         SignScanChainBatch.Chain a = SignScanChainBatch.chains()[2];   // A_headline, 0.50
-        // deformed K is NaN (the round-22 failure) -> fall back to reference K
+        // deformed K is NaN -> fall back to reference K
         SignScanChainBatch.AmpChoice ac = SignScanChainBatch.resolveAmplitude(a, Double.NaN, 0.1159081);
         assertEquals("must fall back, not skip", "reference-K-fallback", ac.rule);
         assertEquals("fallback amplitude is target/refK", (float) (0.50 / 0.1159081), ac.amp, 1e-4);
@@ -437,7 +437,7 @@ public class SignScanChainBatchTest {
         assertEquals("unusable", ac.rule);
     }
 
-    // ----------------------- B2: matcher detail survives a downstream failure
+    // ----------------------- matcher detail survives a downstream failure
 
     @Test
     public void chainDetailCarriesMatcherOutputAndAmplitudeRule() {

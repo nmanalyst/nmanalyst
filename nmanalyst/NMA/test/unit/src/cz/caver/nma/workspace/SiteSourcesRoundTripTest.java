@@ -151,7 +151,7 @@ public class SiteSourcesRoundTripTest {
         assertNotNull("no tunnel set was opened", sets);
         assertEquals("tunnel sets after the open", 1, sets.size());
         // the open rebuilds a tunnel set's starting site from its source, atoms, residues and position (its external id
-        // is stored but not read back, at 4178d27b7 as before)
+        // is stored but not read back, as before)
         Site opened = sets.get(0).getBindingSite();
         Expected csa = expected.get(SiteSource.CSA);
         assertEquals("the starting site's source", SiteSource.CSA, opened.getSource());

@@ -16,7 +16,7 @@ import java.util.stream.Collectors;
  * of {@link NMA#omegaSqToLambda(java.util.ArrayList)} (the same quantity WEBnma3 calls
  * omega_to_lambda). Because f_k is the frequency, dividing by its square gives 1 / omega_k^2, the
  * classical equipartition mean-square fluctuation; the k_B*T prefactor is a global constant that
- * cancels under the sum-to-100 normalization. This is the correction of commit 98ee53a2, which
+ * cancels under the sum-to-100 normalization. This is the correction of an earlier version, which
  * divided by f_k once.</p>
  */
 public final class FluctuationMath {

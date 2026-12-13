@@ -98,7 +98,7 @@ public class ModeIndexManagerTest {
         assertEquals(100, got.size());
         assertEquals(Integer.valueOf(7), got.get(0));
         assertEquals(Integer.valueOf(106), got.get(got.size() - 1));
-        // The exact holes Pierre saw (display modes 8, 9, 10, 12..32) are now PRESENT.
+        // The exact holes seen in a session (display modes 8, 9, 10, 12..32) are now PRESENT.
         assertTrue(got.contains(8));
         assertTrue(got.contains(9));
         assertTrue(got.contains(10));

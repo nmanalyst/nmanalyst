@@ -18,7 +18,7 @@ import org.junit.Test;
 
 /**
  * Who reads a vector per residue. Arrows: drawn on the nodes, each from its own vector. Their render needs GL, so what
- * they draw on is read through the test of which atom gets an arrow; the drawing itself is stage C's, in the application.
+ * they draw on is read through the test of which atom gets an arrow; the drawing itself is done in the application.
  * The other two readers by residue id are not reachable: NMAVectorfieldStrategy is registered and never activated, and the
  * mass-weighted branch of the overlap (NMAController around 15395) runs only under a flag that is frozen off.
  */

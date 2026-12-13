@@ -21,7 +21,7 @@ public class NMAExport {
             writer.write("Row 6: Sequence according to input PDB file (e.g., A.Gly123)\n");
             writer.write("Row 7 to last row: Normal modes vectors (columns: modes index, rows: vectors X1,Y1,Z1, ..., Xn,Yn,Zn where n is the number of atoms)\n");
 
-            // Write trivial and actual eigenvalues, each as text that reads back to the same double (T33)
+            // Write trivial and actual eigenvalues, each as text that reads back to the same double
             List<Double> eigenvalues = nmaResult.getNMAs().getEigenvalues();
             for (Double val : eigenvalues) {
                 writer.write(Double.toString(val) + " ");
@@ -78,7 +78,7 @@ public class NMAExport {
                             default:
                                 throw new IllegalStateException("Unexpected coordinate index: " + coord);
                         }
-                        // text that reads back to the same float (T33); was six decimals
+                        // text that reads back to the same float; was six decimals
                         writer.write(Float.toString(value) + " ");
                     }
                     writer.newLine();

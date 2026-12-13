@@ -230,7 +230,7 @@ public class NMACombination extends DefaultDataItem_OLD implements Iterable<NMAC
 
     /**
      * Deselects this column on the chart without its selection event, as the controller's clear of the structure's
-     * column reaches the chart (B2e: the chart showed a column the controller no longer held).
+     * column reaches the chart (the chart showed a column the controller no longer held).
      */
     public void deselectQuietly() {
         selectedObj.remove(this);

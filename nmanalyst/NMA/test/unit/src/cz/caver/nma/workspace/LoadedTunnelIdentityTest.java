@@ -43,11 +43,11 @@ import static org.junit.Assert.assertTrue;
  * A workspace load gives a saved result to the tunnel it was saved for, never to
  * another tunnel that happens to share its name, its CAVER id or this run's internal id:
  * <ul>
- * <li>T1-1: a saved ranking is restored only on the tunnel the load bound the saved chart's active tunnel to, not on a
+ * <li>a saved ranking is restored only on the tunnel the load bound the saved chart's active tunnel to, not on a
  * tunnel of another set with the same name (CAVER names tunnels by priority, so every set has a tun_cl_001_1);</li>
- * <li>T1-2: a chart file is never taken by this run's internal id, which a file of another tunnel can carry by its
+ * <li>a chart file is never taken by this run's internal id, which a file of another tunnel can carry by its
  * CAVER id;</li>
- * <li>T1-3: without the load's binding, the saved active tunnel is looked for only in its own structure's tunnel sets,
+ * <li>without the load's binding, the saved active tunnel is looked for only in its own structure's tunnel sets,
  * by its CAVER id and its saved name, and only when one tunnel matches.</li>
  * <li>a chart file named without a tunnel set goes to a tunnel only when exactly
  * one of the structure's tunnels can take it, in the load's binding and in the directory scan; a tunnel of another
@@ -84,7 +84,6 @@ public class LoadedTunnelIdentityTest {
         ChartStopTest.waitForCharts();
     }
 
-    // ---------------------------------------------------------------- T1-1
 
     /**
      * The ranking saved for A (set A); after a reopen the display tunnel is B, set B's tunnel with A's very name, and
@@ -124,7 +123,6 @@ public class LoadedTunnelIdentityTest {
         assertEquals("no WARN", new ArrayList<String>(), warnings(from));
     }
 
-    // ---------------------------------------------------------------- T1-2
 
     /** A file named by a number that is this run's internal id of the tunnel, and another tunnel's CAVER id, is not its file. */
     @Test
@@ -147,7 +145,6 @@ public class LoadedTunnelIdentityTest {
         assertEquals(s.getName() + "_combine-nma_tunnel_3.dat", locate("locateCnmvFileForTunnel", s, x, dir).getName());
     }
 
-    // ---------------------------------------------------------------- T1-3
 
     /** With no binding from the load, a tunnel of another structure with the saved CAVER id and name is not the saved one. */
     @Test
@@ -176,7 +173,7 @@ public class LoadedTunnelIdentityTest {
         assertEquals("one WARN says so: " + RoundTrip.linesWith("stored active tunnel"), 1, warningsWith(from, "stored active tunnel").size());
     }
 
-    /** (review F5) A saved tunnel renamed since: no name matches, its own tunnel with the CAVER id is taken, with one WARN. */
+    /** A saved tunnel renamed since: no name matches, its own tunnel with the CAVER id is taken, with one WARN. */
     @Test
     public void aRenamedSavedActiveTunnelIsFoundInItsOwnSetsByItsId() throws Exception {
         Structure s = NetworkFixture.open(NetworkFixture.outp(), "ident_renamed");
@@ -188,7 +185,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (review F3, F6) Called from the load with no bound tunnel (the load bound the saved chart's active tunnel to none,
+     * Called from the load with no bound tunnel (the load bound the saved chart's active tunnel to none,
      * or the bound tunnel is not the one displayed): no ranking is restored, even on a tunnel that carries the saved
      * name and id, and one WARN says why.
      */
@@ -225,7 +222,7 @@ public class LoadedTunnelIdentityTest {
     private static final String[] KINDS = {"single-nma", "combine-nma"};
 
     /**
-     * (review F1) A chart file named without a tunnel set (the first set's name, and every file of a workspace saved
+     * A chart file named without a tunnel set (the first set's name, and every file of a workspace saved
      * before files were named by set) that two of the structure's bound tunnels could take goes to neither: the second
      * set's tunnel, whose own file is missing, does not take the first set's file, and the first set's tunnel, which
      * cannot be told from a former save's, does not keep it either. One WARN for each, naming it.
@@ -253,7 +250,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (review F1, the control) Each tunnel takes its own set's file; a former save's file, named without a set, goes to
+     * (the control) Each tunnel takes its own set's file; a former save's file, named without a set, goes to
      * the one bound tunnel that can take it (the saved map holds only the tunnels whose charts were saved).
      */
     @Test
@@ -357,7 +354,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (review F2) The directory scan (a workspace with no saved datasets map, or none of whose entries bound): a file
+     * The directory scan (a workspace with no saved datasets map, or none of whose entries bound): a file
      * named by a CAVER id two of the structure's tunnels share goes to neither, with one WARN naming the file and both
      * tunnels; a file of a CAVER id one tunnel has goes to it.
      */
@@ -391,7 +388,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (review F4) A saved chart's datasets map holds the datasets of every structure's tunnels: a tunnel of another
+     * A saved chart's datasets map holds the datasets of every structure's tunnels: a tunnel of another
      * structure takes no chart file of this one, even one named by its CAVER id; this structure's own tunnel keeps it.
      */
     @Test

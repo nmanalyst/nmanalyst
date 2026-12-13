@@ -69,10 +69,10 @@ import static org.junit.Assert.fail;
  * its spheres), the fixture's modes 7 to {@link #MODE_RANGE} for the SNMV and the combination of its modes 7 to 12 (64
  * sign combinations) for the CNMV. It
  * finds the worker from outside by its stack, inside SNMV's per-mode function (processModeForLocalSpheresChart) or
- * CNMV's combination loop (computeCombination), raises one trigger as the application raises it, and checks what the
- * B2c brief asks: the worker ends, its stop seen (its "Stopped" line); nothing displayed, stored or cached for it; no
+ * CNMV's combination loop (computeCombination), raises one trigger as the application raises it, and checks
+ * that the worker ends, its stop seen (its "Stopped" line); nothing displayed, stored or cached for it; no
  * exception; the chart permit back to 1 and never above; the state COMPLETED only after a finished run; a superseded
- * run ends before the new one works (S3) and only the new one's chart is shown, with its labels. A chart's labels are
+ * run ends before the new one works and only the new one's chart is shown, with its labels. A chart's labels are
  * the request's own: its tunnel, amplitude and modes, read from the displayed items, the displayed chart's record and,
  * for the CNMV, the structure's column list. "The bar's Cancel" is the progress bar's own Cancel, found by its text in
  * the platform's progress model. Every check is made and listed, one row per test in the file named by -Dchart.out or
@@ -122,7 +122,7 @@ public class ChartStopTest {
     private static String referenceCnmv;
 
     /**
-     * A test that may hang runs alone (the B2c rule): CHART_STOP_ONLY names the tests to run, CHART_STOP_SKIP those to
+     * A test that may hang runs alone: CHART_STOP_ONLY names the tests to run, CHART_STOP_SKIP those to
      * leave, each a comma-separated list of method names. Unset, every test runs.
      */
     @Rule
@@ -131,7 +131,7 @@ public class ChartStopTest {
     private final List<Structure> opened = new ArrayList<>();
     private final List<String> checks = new ArrayList<>();
     private final List<String> failed = new ArrayList<>();
-    /** The holds this test set (B2d's tests): each released at the test's end, reached or not. */
+    /** The holds this test set: each released at the test's end, reached or not. */
     private final List<SafePoints.Hold> holds = new ArrayList<>();
     /** The SNMV window this test showed (h tests): no longer found by its id once the test ends. */
     private boolean snmvWindowShown;
@@ -1343,7 +1343,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The structure's own chart of other modes on screen at a combination's kept chart (review F4): CNMV for modes 7 to 11
+     * The structure's own chart of other modes on screen at a combination's kept chart: CNMV for modes 7 to 11
      * shown, then a request for 7 to 12 and mode 13 added mid-run. The chart on screen is not the current combination's:
      * it stays, and the dialog names its modes and does not call it the current combination's.
      */
@@ -1535,8 +1535,8 @@ public class ChartStopTest {
     /**
      * New modes published and not yet followed (computeNormalModesAsync's end puts the
      * latest modes before followNewModes stops the structure's work): an SNMV on 1T3R's [A, B] modes reaching its display
-     * step then. Modes that are no kept chain set's are followNewModes' to stop and drop: the chart is shown as before
-     * this round, and no modes dialog opens.
+     * step then. Modes that are no kept chain set's are followNewModes' to stop and drop: the chart is shown as before,
+     * and no modes dialog opens.
      */
     @Test
     public void h14SnmvFreshModesNotYetFollowed() throws Exception {
@@ -3260,7 +3260,7 @@ public class ChartStopTest {
         } finally {
             retire(w);
         }
-        // the review's T2-1: the gate ranking work this test started is gone at its end (rule 6: a test removes what it made)
+        // the gate ranking work this test started is gone at its end (a test removes what it made)
         check("the gate ranking work started here has ended", !NetworkFixture.nma.isGateRankingRunning(p.structure));
         quiet();
         finish("b267 the readout shows a column only while it is selected", null);
@@ -3599,7 +3599,7 @@ public class ChartStopTest {
         finish("i1 the chart sweep holds no structure lock", r);
     }
 
-    // ---------------------------------------------------------------- j to m, the gate ranking (B2e)
+    // ---------------------------------------------------------------- j to m, the gate ranking
 
     /** The column the tests select: modes 7 to 12, alternate signs (7 +, 8 -, ...). */
     private static final String ALTERNATE = "7,-8,9,-10,11,-12";
@@ -3700,7 +3700,7 @@ public class ChartStopTest {
         finish("j3 the ranking stops when its combination is replaced", null);
     }
 
-    /** k1 (B2c's a): the structure removed mid-run. */
+    /** k1: the structure removed mid-run. */
     @Test
     public void k1RankingStructureRemoved() throws Exception {
         Prepared p = prepare("rank_k1");
@@ -3712,7 +3712,7 @@ public class ChartStopTest {
     }
 
     /**
-     * k2 (B2c's b): a superseding request while the ranking runs: the first ends before the second starts, and only the
+     * k2: a superseding request while the ranking runs: the first ends before the second starts, and only the
      * second's table is stored, made with the second's own combination (its labels).
      */
     @Test
@@ -3745,7 +3745,7 @@ public class ChartStopTest {
         finish("k2 ranking, superseded", null);
     }
 
-    /** k3 (B2c's c): quitting mid-run. */
+    /** k3: quitting mid-run. */
     @Test
     public void k3RankingQuit() throws Exception {
         Prepared p = prepare("rank_k3");
@@ -3756,7 +3756,7 @@ public class ChartStopTest {
         finish("k3 ranking, quit", null);
     }
 
-    /** k4 (B2c's c): a workspace load mid-run. */
+    /** k4: a workspace load mid-run. */
     @Test
     public void k4RankingWorkspaceLoad() throws Exception {
         Prepared p = prepare("rank_k4");
@@ -3779,7 +3779,7 @@ public class ChartStopTest {
         finish("k4 ranking, workspace load", null);
     }
 
-    /** k5 (B2c's d): the bar's Cancel stops only that ranking: another structure's ranking queued behind it runs. */
+    /** k5: the bar's Cancel stops only that ranking: another structure's ranking queued behind it runs. */
     @Test
     public void k5RankingBarCancel() throws Exception {
         Prepared p = prepare("rank_k5");
@@ -3964,7 +3964,7 @@ public class ChartStopTest {
     }
 
     /**
-     * n1 (B2e-2, B2e's finding A): the conformer button pressed while a gate ranking of the same structure sweeps its
+     * n1: the conformer button pressed while a gate ranking of the same structure sweeps its
      * trajectory. A trajectory keeps its running sweep's inputs, token and frames in its own fields, so two sweeps at
      * once overwrote each other's. The ranking's table equals its run alone, bit for bit, and the conformer is refused
      * with a stop line, nothing of it shown.
@@ -4016,7 +4016,7 @@ public class ChartStopTest {
     }
 
     /** A gate ranking of the structure's active combination through submitRanking, held at a combination until released. */
-    // ---------------------------------------------------------------- o, the Suggest (B2d): Combination and Modes
+    // ---------------------------------------------------------------- o, the Suggest: Combination and Modes
 
     static final String SUGGEST_BAR = "Computing composition suggestions";
     static final String COMPOSITION = "Suggestion-COMPOSITION_SUGGESTION";
@@ -4024,7 +4024,7 @@ public class ChartStopTest {
     /** Suggest Combination held before Tier 1 and inside Tier 2's loop; Suggest Modes before its loop. */
     static final String[] SUGGEST_POINTS = {"suggest.tier1", "suggest.tier2", "suggest.modes"};
 
-    /** o1 (B2c's a): the structure removed mid-run. */
+    /** o1: the structure removed mid-run. */
     @Test
     public void o1SuggestStructureRemoved() throws Exception {
         for (String point : SUGGEST_POINTS) {
@@ -4039,7 +4039,7 @@ public class ChartStopTest {
     }
 
     /**
-     * o2 (B2c's b): a superseding request. Suggest Combination: an Automatic request held, then a Cα-only one; Suggest
+     * o2: a superseding request. Suggest Combination: an Automatic request held, then a Cα-only one; Suggest
      * Modes: mode 11's held, then mode 12's. The first ends before the second works, and only the second's proposal is
      * stored, with its own inputs' labels.
      */
@@ -4114,7 +4114,7 @@ public class ChartStopTest {
         return false;
     }
 
-    /** o3 (B2c's c): quitting mid-run. */
+    /** o3: quitting mid-run. */
     @Test
     public void o3SuggestQuit() throws Exception {
         for (String point : new String[]{"suggest.tier1", "suggest.modes"}) {
@@ -4126,7 +4126,7 @@ public class ChartStopTest {
         finish("o3 Suggest, quit", null);
     }
 
-    /** o4 (B2c's c): a workspace load mid-run; nothing is stored after it. */
+    /** o4: a workspace load mid-run; nothing is stored after it. */
     @Test
     public void o4SuggestWorkspaceLoad() throws Exception {
         Prepared p = prepare("sug_o4");
@@ -4150,7 +4150,7 @@ public class ChartStopTest {
     }
 
     /**
-     * o5 (B2c's d): the bar's Cancel of one Suggest Combination ends that one only: another structure's Suggest Modes,
+     * o5: the bar's Cancel of one Suggest Combination ends that one only: another structure's Suggest Modes,
      * running beside it, gives its proposal.
      */
     @Test
@@ -4177,7 +4177,7 @@ public class ChartStopTest {
     }
 
     /**
-     * o6 (B2c-4, finding F): a Cancel while the Suggest waits for the residue masses' preload ends the wait, the preload
+     * o6: a Cancel while the Suggest waits for the residue masses' preload ends the wait, the preload
      * still running; no interrupt.
      */
     @Test
@@ -4212,7 +4212,7 @@ public class ChartStopTest {
     }
 
     /**
-     * o7 (B2c-4, finding E): after a preload that failed, the Suggest stops with its reason line and ends as stopped,
+     * o7: after a preload that failed, the Suggest stops with its reason line and ends as stopped,
      * not as a failed computation with an error report.
      */
     @Test
@@ -4252,7 +4252,7 @@ public class ChartStopTest {
         finish("o7 Suggest, a failed preload", null);
     }
 
-    /** o8 (B2c's g): a Suggest stopped mid-way (in Tier 2), then the same request: equal to its clean run, bit for bit. */
+    /** o8: a Suggest stopped mid-way (in Tier 2), then the same request: equal to its clean run, bit for bit. */
     @Test
     public void o8SuggestStoppedThenSame() throws Exception {
         Prepared p = prepare("sug_o8");
@@ -4270,7 +4270,7 @@ public class ChartStopTest {
     }
 
     /**
-     * o9 (B2c's h): a proposal requested for one tunnel and finished after the user made another tunnel active is stored
+     * o9: a proposal requested for one tunnel and finished after the user made another tunnel active is stored
      * only under its own tunnel, with its own labels, or not at all; nothing under the new tunnel.
      */
     @Test
@@ -4402,7 +4402,7 @@ public class ChartStopTest {
         quiet();
     }
 
-    /** B2c's e for the Suggest: no Suggest handle left, none tracked, the chart permit and the maps' lock free. */
+    /** For the Suggest: no Suggest handle left, none tracked, the chart permit and the maps' lock free. */
     private void suggestState(Prepared p, String t) throws Exception {
         check(t + "no Suggest handle left", handle(p.structure, COMPOSITION) == null && handle(p.structure, ENHANCEMENT) == null);
         int tracked = NetworkFixture.nma.getSuggestionManager().getActiveComputationCount();
@@ -4529,7 +4529,7 @@ public class ChartStopTest {
                 }
                 boolean atWork = false;
                 for (int i = 0; i < run; i++) {
-                    // the worker's started flag, checked before its wait, is not work (B2g: a sample there counted a
+                    // the worker's started flag, checked before its wait, is not work (a sample there counted a
                     // second worker not yet in waitForStoppedWork as working beside the held first)
                     String c = stack[i].getClassName();
                     atWork |= !stack[i].getMethodName().startsWith("access$") && !c.startsWith("java.util.concurrent.atomic.")
@@ -4573,10 +4573,10 @@ public class ChartStopTest {
         }
     }
 
-    // ---------------------------------------------------------------- q, the correlations (B2d): S4, the rendering, the labels
+    // ---------------------------------------------------------------- q, the correlations: a request for other chains, the rendering, the labels
 
     /**
-     * q1 (S4): a correlation request for other chains while one runs ends the running one with a stop line; the new one
+     * q1: a correlation request for other chains while one runs ends the running one with a stop line; the new one
      * runs, and its matrix is the one kept. A request for the same chains while one runs is turned away, as before.
      */
     @Test
@@ -4640,7 +4640,7 @@ public class ChartStopTest {
     }
 
     /**
-     * q2 (B2a's B2f): the correlation matrix's drawing, held before its first batch, stops for its structure's removal,
+     * q2: the correlation matrix's drawing, held before its first batch, stops for its structure's removal,
      * quitting, a workspace load and its bar's Cancel: its job ends without drawing on, with a stop line; no image is
      * saved and its state is not complete. After the load a new drawing runs to its end.
      */
@@ -4938,7 +4938,7 @@ public class ChartStopTest {
     }
 
     /**
-     * q3 (T39): the correlation window's axis labels and its "Computed for Chain(s)" label, after the live chains change
+     * q3: the correlation window's axis labels and its "Computed for Chain(s)" label, after the live chains change
      * while a matrix is shown, name the shown matrix's own chains.
      */
     @Test
@@ -4953,7 +4953,7 @@ public class ChartStopTest {
         SwingUtilities.invokeAndWait(() -> {
         });
         assertTrue("the matrix of A to D is shown", g.state.getStatus() == cz.caver.nma.gui.correlation.StructureRenderingState.RenderingStatus.COMPLETED);
-        // the live chains change while the matrix is shown: modes computed for chains A and B (S5's C2 and C3)
+        // the live chains change while the matrix is shown: modes computed for chains A and B
         NetworkFixture.choose(s, "A", "B");
         NetworkFixture.modes(s);
         assertTrue("the live chains are A and B", NetworkFixture.nma.getTempComputedForChainListByStruct(s).equals(Arrays.asList("A", "B")));
@@ -5095,7 +5095,7 @@ public class ChartStopTest {
         }
     }
 
-    // ---------------------------------------------------------------- r, Mustang's alignment (B2m)
+    // ---------------------------------------------------------------- r, Mustang's alignment
 
     static final String ALIGN_BAR = "Apply Mustang Multiple Structure Alignment.";
 
@@ -5263,7 +5263,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r10 (B2-2, B2g's F2): the second structure's alignment file changed while the apply waits for the structures'
+     * r10: the second structure's alignment file changed while the apply waits for the structures'
      * locks (a write step holds one): checked again once the locks are held, nothing is applied and one line says why.
      */
     @Test
@@ -5340,7 +5340,7 @@ public class ChartStopTest {
             // at the tip only: the block a structure's addition lifts, as the application's window does on structureAdded
             cz.caver.nma.NMAController.class.getMethod("setIsAlignmentButtonActivable", boolean.class).invoke(NetworkFixture.nma, true);
         } catch (NoSuchMethodException noBlock) {
-            // after T53 there is no block
+            // in the current code there is no block
         }
         java.util.concurrent.atomic.AtomicReference<cz.caver.nma.gui.fluctuation.FluctuationTopComponent> w
                 = new java.util.concurrent.atomic.AtomicReference<>();
@@ -5411,7 +5411,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r11 (T53 a, T57): two structures aligned, then Align pressed again on the same selection: enabled, computed,
+     * r11: two structures aligned, then Align pressed again on the same selection: enabled, computed,
      * applied; the first alignment ended (one line) and the second applied from their own placements, so each is where
      * the first put it, bit for bit.
      */
@@ -5444,7 +5444,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r12 (T53 b, T57): A and B aligned, then B and C: enabled and applied; B and C aligned and superimposed (each where
+     * r12: A and B aligned, then B and C: enabled and applied; B and C aligned and superimposed (each where
      * the B and C alignment puts it on fresh structures, bit for bit), A back at its own placement and not aligned; no
      * pair kept.
      */
@@ -5489,7 +5489,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r13 (T53 c): the state is set by the apply step only: a stopped alignment (a structure removed) and a refused one
+     * r13: the state is set by the apply step only: a stopped alignment (a structure removed) and a refused one
      * (a structure busy) leave it as it was; a removed structure's state goes with it; the button stays usable.
      */
     @Test
@@ -5541,7 +5541,7 @@ public class ChartStopTest {
             NetworkFixture.close(pair[1]);
             flushScreen();
             check("r13: the removed B's state went with it (" + aligned(pair[1]) + ")", !aligned(pair[1]));
-            // T57 rule 3: the removal ends the alignment: A not aligned, back at its own placement, one line
+            // the removal ends the alignment: A not aligned, back at its own placement, one line
             String ca = compared(freshA.get(pair[0].getSources().get(0)), placement(pair[0]));
             check("r13: B's removal ended the alignment: A not aligned (" + aligned(pair[0]) + ")", !aligned(pair[0]));
             check("r13: A back at its own placement (" + ca + ")", "equal".equals(ca));
@@ -5583,7 +5583,7 @@ public class ChartStopTest {
     }
 
     /**
-     * One save and reopen in the test home (T53 d, e): a pair with fluctuations (a save keeps the view flag only for a
+     * One save and reopen in the test home: a pair with fluctuations (a save keeps the view flag only for a
      * structure that has them), aligned or not, the view on or off. Returns what the reopen shows: transforms re-applied,
      * each structure's aligned state, the view flag, and what the chart draws.
      */
@@ -5682,7 +5682,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r14 (T53 d): the load by a real save and reopen. Saved aligned with the view on: re-applied, aligned, view on (as
+     * r14: the load by a real save and reopen. Saved aligned with the view on: re-applied, aligned, view on (as
      * today). Saved aligned with the view off: re-applied, aligned, view off (today: not aligned). Saved without an
      * alignment, the view on: not aligned, the view as saved.
      */
@@ -5703,14 +5703,14 @@ public class ChartStopTest {
     }
 
     /**
-     * r15 (T53 e): reopening the window keeps the view flag as the user set it (an aligned pair, the view off), and the
+     * r15: reopening the window keeps the view flag as the user set it (an aligned pair, the view off), and the
      * aligned view is offered only when the shown structures are aligned; what the chart draws otherwise.
      */
     @Test
     public void r15TheViewIsAPreference() throws Exception {
         Structure[] pair = alignmentPair("aln_r15");
         Structure c = third("aln_r15_c", 'A');
-        // a save keeps the view flag only for a structure with fluctuations (T56 C's save below)
+        // a save keeps the view flag only for a structure with fluctuations (the save below)
         NMAResult fluctuations = NetworkFixture.modes(c);
         NetworkFixture.nma.computeFluctuationsSequentially(c, fluctuations);
         NetworkFixture.nma.setFluctuationBooleanStructMap(c, true);
@@ -5801,7 +5801,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r16 (T53 f): an aligned pair's fluctuations and the alignment's gap map, the aligned view's inputs, digested
+     * r16: an aligned pair's fluctuations and the alignment's gap map, the aligned view's inputs, digested
      * (compared across runs, tip against the change; r8 digests the transforms).
      */
     @Test
@@ -5840,7 +5840,7 @@ public class ChartStopTest {
         finish("r16 the aligned chart's inputs", null);
     }
 
-    // ---------------------------------------------------------------- r17 and r18, one alignment at a time (T56, T57)
+    // ---------------------------------------------------------------- r17 and r18, one alignment at a time
 
     /**
      * Each atom's frame-0 position where the scene puts the structure: its renderable's centering translation, then its
@@ -5907,7 +5907,7 @@ public class ChartStopTest {
         waitForCharts();
     }
 
-    /** T57's rule 4 lines so far: an alignment ended, its structures and the reason named. */
+    /** The alignment-end lines so far: an alignment ended, its structures and the reason named. */
     private static int endedLines() {
         int n = 0;
         for (String line : new ArrayList<>(RoundTrip.log.lines)) {
@@ -5995,9 +5995,9 @@ public class ChartStopTest {
     }
 
     /**
-     * One case of T57: (1) on screen now, each member of the current alignment (members) where the same request puts it on
+     * One case: (1) on screen now, each member of the current alignment (members) where the same request puts it on
      * freshly loaded structures (current), every other structure where its fresh load puts it (fresh), bit for bit, and
-     * aligned exactly when a member; (3) the rule 4 lines since the case began; then a real save and reopen in the test
+     * aligned exactly when a member; (3) the alignment-end lines since the case began; then a real save and reopen in the test
      * home, (2) each structure's placement and aligned state after it as at the save. Returns the case's table row.
      */
     private String t57Case(String tag, Map<File, List<javax.vecmath.Point3f>> fresh, Map<File, List<javax.vecmath.Point3f>> current,
@@ -6195,7 +6195,7 @@ public class ChartStopTest {
         finish("r17 one alignment at a time", null);
     }
 
-    /** A field of the controller set, as an older version's session left it (r18 forges e464d053f's saves). */
+    /** A field of the controller set, as an older version's session left it (r18 forges its saves). */
     private static void setControllerField(String name, Object value) throws Exception {
         Field f = cz.caver.nma.NMAController.class.getDeclaredField(name);
         f.setAccessible(true);
@@ -6336,7 +6336,7 @@ public class ChartStopTest {
 
     /** 1T3R's chains A and B, each its own file and structure, both selected. */
     /**
-     * r9 (5a, B2m's finding): the window's Align pressed, then the alignment stopped by one of its structures' removal:
+     * r9: the window's Align pressed, then the alignment stopped by one of its structures' removal:
      * the controller's Align state and the window's Align toggle are as before the press (the press flipped the state,
      * and it stayed flipped after the stop).
      */
@@ -6551,7 +6551,7 @@ public class ChartStopTest {
             quiet();
         }
 
-        /** B2c's e for the alignment: no Mustang process, no handle, the wrapper not kept for a stopped run, permits. */
+        /** For the alignment: no Mustang process, no handle, the wrapper not kept for a stopped run, permits. */
         void finishState(String t) throws Exception {
             List<String> left = mustangProcesses();
             check(t + ": no Mustang or stand-in process left " + left, left.isEmpty());
@@ -6643,7 +6643,7 @@ public class ChartStopTest {
         }
     }
 
-    // ---------------------------------------------------------------- s, the sign-scan batches (B2g)
+    // ---------------------------------------------------------------- s, the sign-scan batches
 
     /** The column the batch tests select over modes 7, 8 and 9 (alternate signs): a batch of four combinations. */
     private static final String THREE_ALTERNATE = "7,-8,9";
@@ -6934,7 +6934,7 @@ public class ChartStopTest {
     }
 
     /**
-     * s8 (B2-2): a batch run again into the same root replaces each combination's folder whole, by renames (the old one
+     * s8: a batch run again into the same root replaces each combination's folder whole, by renames (the old one
      * set aside, the new one in, the old one removed), never file by file: no file of the old folder is left in it, and
      * nothing set aside stays; a stop between the renames leaves the old folder whole under its name.
      */
@@ -7284,7 +7284,7 @@ public class ChartStopTest {
         quiet();
     }
 
-    /** B2c's e for the ranking: no ranking work or handle left, the chart permit and the maps' lock free. */
+    /** For the ranking: no ranking work or handle left, the chart permit and the maps' lock free. */
     private void rankingState(Prepared p, String test) throws Exception {
         check(test + ": no gate-ranking handle left", handle(p.structure, "GateRanking") == null);
         permits("after " + test);
@@ -7489,7 +7489,7 @@ public class ChartStopTest {
     }
 
     /**
-     * t1 (T51 a, b): after new modes are published, the combination holds the new result's mode objects; an SNMV and a
+     * t1: after new modes are published, the combination holds the new result's mode objects; an SNMV and a
      * CNMV with the keys they had before are computed anew, not served from the cache; and that CNMV equals, bit for
      * bit, the same request on a structure that only ever had the new modes.
      */
@@ -7527,7 +7527,7 @@ public class ChartStopTest {
     }
 
     /**
-     * t2 (T51 c): what the old modes gave is neither shown nor kept: the shown SNMV and CNMV charts and their records,
+     * t2: what the old modes gave is neither shown nor kept: the shown SNMV and CNMV charts and their records,
      * the gate table, the trajectory record and its label, the selected column; one line names the structure and
      * what was dropped.
      */
@@ -7586,7 +7586,7 @@ public class ChartStopTest {
     }
 
     /**
-     * t5: the tunnel's fix after a drop (d2e61065e) applies only while its drop is the structure's
+     * t5: the tunnel's fix after a drop applies only while its drop is the structure's
      * latest request. Held before it runs, a trajectory then requested and shown with its own tunnel frames, the drop's
      * fix let go: it does not run (a fix of the dropped trajectory over a later one's frames, which could overlap that
      * one's own fix), and the tunnel keeps the later trajectory's frames.
@@ -7678,7 +7678,7 @@ public class ChartStopTest {
         finish("u2 SNMV progress within its units", null);
     }
 
-    /** t3 (T51 f): modes computed again equal bit for bit keep everything, and no drop is said. Guards the choice. */
+    /** t3: modes computed again equal bit for bit keep everything, and no drop is said. Guards the choice. */
     @Test
     public void t3ModesEqualBitForBitKeepEverything() throws Exception {
         Prepared p = prepare("rc_t3");
@@ -7700,7 +7700,7 @@ public class ChartStopTest {
     }
 
     /**
-     * t4 (T51 d): a mode that only turned (its new vector opposite to the old one) has its phase turned too, so the
+     * t4: a mode that only turned (its new vector opposite to the old one) has its phase turned too, so the
      * combination's trajectory after the recompute has the frames it had before, bit for bit; the label shows the new
      * signed numbers and one line gives the old and the new name. A mode changed otherwise keeps its phase, and the
      * line says which.
@@ -7748,7 +7748,7 @@ public class ChartStopTest {
         finish("t4 the combination's signs follow the modes", null);
     }
 
-    /** t5 (T51 e): an SNMV of the structure running when its new modes are published stops and shows nothing. */
+    /** t5: an SNMV of the structure running when its new modes are published stops and shows nothing. */
     @Test
     public void t5AnSnmvRunningWhenNewModesArePublished() throws Exception {
         Prepared p = prepare("rc_t5");
@@ -7762,7 +7762,7 @@ public class ChartStopTest {
         finish("t5 an SNMV running when new modes are published", r);
     }
 
-    /** t6 (T51 e): the conformer's trajectory of the structure, running when its new modes are published, stops. */
+    /** t6: the conformer's trajectory of the structure, running when its new modes are published, stops. */
     @Test
     public void t6ATrajectoryRunningWhenNewModesArePublished() throws Exception {
         Prepared p = prepare("rc_t6");
@@ -8394,8 +8394,8 @@ public class ChartStopTest {
 
     /**
      * Until no chart worker runs (two minutes at most), the shared pool is quiet and the screen's queue is done. A worker
-     * or task still running at the two minutes fails the test: it returned as if the charts had ended (B2c-4, step 2d:
-     * only SphereMapsUsersTest i reached it, waiting for its own held Suggest).
+     * or task still running at the two minutes fails the test: it returned as if the charts had ended
+     * (only SphereMapsUsersTest i reached it, waiting for its own held Suggest).
      */
     static void waitForCharts() throws Exception {
         long end = System.currentTimeMillis() + 120_000;

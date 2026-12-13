@@ -724,7 +724,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
 
             Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(selectedStructure);
             if (nmaResult.isPresent()) {
-                // the shown matrix's own chains, once one was drawn; else the modes' (T39)
+                // the shown matrix's own chains, once one was drawn; else the modes'
                 List<String> shownChains = nmaController.getShownCorrelationChains(selectedStructure);
                 List<String> computedForChainList = shownChains != null && !shownChains.isEmpty()
                         ? shownChains : nmaResult.get().getNMAs().getComputedForChainList();

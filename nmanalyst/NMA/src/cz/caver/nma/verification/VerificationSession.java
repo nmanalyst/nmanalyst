@@ -110,7 +110,7 @@ import org.openide.windows.WindowManager;
  * field it cannot find gives NOT_READ, never PASS. It works on copies of the study workspaces in the output folder,
  * saves only under _BZ12 names there, never over an original, and writes under ~/nmanalyst only the prepared
  * config.txt files of the plan. It never creates the Tunnel window: it opens it through the user's action only
- * where that action is registered (Pierre's local build) and otherwise skips the tunnel steps. A FAIL does not stop
+ * where that action is registered (a local build) and otherwise skips the tunnel steps. A FAIL does not stop
  * it; a step that depends on a failed one is skipped and logged.
  * <p>
  * The NMA module sees only the public packages of the modules it depends on, so the tunnel panel, its colour swatch
@@ -368,7 +368,7 @@ final class VerificationSession implements Runnable {
             png("2", "tunnel_window", openedTc(TUNNEL_TC));
         }
         recordLogCount("2", "log_propertyChange_clusteringThreshold", "propertyName=clusteringThreshold", mark);
-        // apply 8e step 11: the NMA window, closed at start-up, opened after the load
+        // the NMA window, closed at start-up, opened after the load
         if (openWindowByName("Normal Mode Analysis", NMA_TC)) {
             TopComponent nma = openedTc(NMA_TC);
             AtomicReference<String> label = new AtomicReference<>();
@@ -731,8 +731,8 @@ final class VerificationSession implements Runnable {
                 result.getComputationTimestamp() >= t0 ? SessionCheck.Verdict.PASS : SessionCheck.Verdict.FAIL, null));
         rec.check(SessionCheck.compare(step, "suggest_algorithm_mode", SuggestionSettings.AlgorithmMode.FULL_SIDECHAIN, result.getAlgorithmMode()));
         rec.check(SessionCheck.compare(step, "suggest_ranked_modes", 1215, result.getRankedModes().size()));
-        // the ranking as RANK_DUMP writes it (rank 1 is the last entry of the ascending map); the next round compares
-        // it with run H's 1,215 lines
+        // the ranking as RANK_DUMP writes it (rank 1 is the last entry of the ascending map); it is written for
+        // comparison, outside the session, with run H's 1,215 lines
         List<Map.Entry<NMA, Double>> entries = new ArrayList<>(result.getRankedModes().entrySet());
         StringBuilder dump = new StringBuilder();
         int rank = 1;

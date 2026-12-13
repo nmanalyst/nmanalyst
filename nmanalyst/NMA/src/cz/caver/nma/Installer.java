@@ -33,9 +33,9 @@ public class Installer extends ModuleInstall {
         }
         // the default locale pinned to en_US first: the numbers the case study's scripts read (the log markers, the
         // charts' debug files) and the correlation spinners' text keep their '.'. Until now only CAVER Analyst's
-        // SettingsController set it, as a side effect of its first lookup (B2c-2)
+        // SettingsController set it, as a side effect of its first lookup
         pinLocale();
-        // the build that made the application, in the session log (T24)
+        // the build that made the application, in the session log
         BuildInfo.log();
         RenderManager rm = Lookup.getDefault().lookup(RenderManager.class);
         rm.registerRenderingStrategy(NMARenderingType.NMA_VECTORFIELD, new NMAVectorfieldStrategy(5, 20, true));

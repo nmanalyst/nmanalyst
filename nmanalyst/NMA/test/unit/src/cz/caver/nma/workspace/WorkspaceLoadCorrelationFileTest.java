@@ -82,7 +82,7 @@ public class WorkspaceLoadCorrelationFileTest {
         CrossPlatformWorkspaceManager.getInstance().registerStructureDirectories(Collections.<String, File>emptyMap(), null);
     }
 
-    /** W9b: workspace A, then a copy of it, B, with its own correlation file; the cache holds A's. */
+    /** Workspace A, then a copy of it, B, with its own correlation file; the cache holds A's. */
     @Test
     public void aWorkspaceBeingLoadedReadsItsOwnCorrelationFileBeforeTheCache() throws Exception {
         String name = "outpown";

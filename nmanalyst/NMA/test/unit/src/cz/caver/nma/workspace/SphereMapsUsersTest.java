@@ -65,7 +65,7 @@ import static org.junit.Assert.assertTrue;
  * itself after, its cached chart dropped first. A's own run, not another structure's: the CNMV sums a column's modes in
  * the HashMap order of their internal ids, so two structures' charts of one request can differ in their last bits.
  * <p>
- * B2c-2 CONTINUE adds the maps' last gaps: the Suggest's reads after its step (i), the CNMV overlay's step from its clear
+ * It also covers the maps' last gaps: the Suggest's reads after its step (i), the CNMV overlay's step from its clear
  * to its last read (j), a click on a sphere on the screen thread (k), and a chart's wait for its masses before its step
  * (l).
  *
@@ -145,7 +145,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (B2c-2 CONTINUE, finding 1) B's Suggest ranking (AUTOMATIC), held after its step on the maps while A's CNMV
+     * B's Suggest ranking (AUTOMATIC), held after its step on the maps while A's CNMV
      * rewrites them, builds its Tier 2 context, or its Tier 3 fallback's, from its own step's copy: its scores equal its
      * own run alone.
      */
@@ -166,7 +166,7 @@ public class SphereMapsUsersTest {
             RoundTrip.structures.clearActiveStructures();
             RoundTrip.structures.setActiveStructure(a.structure);
             // A's CNMV to its end: its promise, then its own cache entry. Not waitForCharts, which waits for every
-            // controller task and so waited out its two minutes, twice, for B's held Suggest (B2c-4, finding E)
+            // controller task and so waited out its two minutes, twice, for B's held Suggest
             ChartContextTest.cnmv(a, 5f).get(300, TimeUnit.SECONDS);
             long end = System.currentTimeMillis() + 300_000;
             while (cached(a.structure, true) == null && System.currentTimeMillis() < end) {
@@ -184,7 +184,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (finding 2) B's CNMV overlay, held between its write of the maps and its items' reads while A's CNMV takes its
+     * B's CNMV overlay, held between its write of the maps and its items' reads while A's CNMV takes its
      * step, holds the maps from its clear to its last read: its items, and A's chart, equal their runs alone.
      */
     @Test
@@ -240,7 +240,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (finding 2) A click on a sphere, on the screen thread, while A's CNMV holds the maps inside its step: it does not
+     * A click on a sphere, on the screen thread, while A's CNMV holds the maps inside its step: it does not
      * wait, and selects nothing from the maps in use; once they are free, the same click selects the sphere's residues.
      */
     @Test
@@ -284,7 +284,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (finding 5) Frames of B's trajectory, on the screen thread, while A's SNMV waits for its structure's masses: the
+     * Frames of B's trajectory, on the screen thread, while A's SNMV waits for its structure's masses: the
      * wait comes before A's step takes the maps, so the frames do not wait for it.
      */
     @Test
@@ -319,7 +319,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (B2c-3, T41, finding B) B's CNMV overlay is built with B's own exploration: with A selected, and with A and B both
+     * B's CNMV overlay is built with B's own exploration: with A selected, and with A and B both
      * selected, it equals B's overlay with B alone selected (it used the selected structure's exploration, or none).
      */
     @Test
@@ -353,7 +353,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (B2c-3, T41, finding C) A change of A's combination leaves B's selected CNMV column, and B's overlay, as they were
+     * A change of A's combination leaves B's selected CNMV column, and B's overlay, as they were
      * (one column selection served every structure, and any structure's combination change cleared it).
      */
     @Test
@@ -386,7 +386,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (B2c-4, finding F) B's Suggest, stopped while it waits for the residue masses' preload (held, half of its masses
+     * B's Suggest, stopped while it waits for the residue masses' preload (held, half of its masses
      * read): its Cancel, and its worker interrupted as an executor's shutdownNow interrupts its workers (no Cancel or
      * superseding request interrupts a worker in this code: their stop is the token). The stopped wait computes and
      * keeps no mass map; once the preload has ended, the same Suggest equals its run alone, bit for bit, and B's mass
@@ -435,7 +435,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (B2c-4, finding F) After a preload that failed (it ended, its finally ending the waits, with half of its masses
+     * After a preload that failed (it ended, its finally ending the waits, with half of its masses
      * read), A's SNMV, which reads A's masses in its step, stops with a reason line naming A; no mass map of A is kept
      * and no chart of A is computed from part of its masses.
      */
@@ -547,7 +547,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (B2e, 2f) The overlay with a column of another order than the combination (B2c-4's by-mode helper): it equals the
+     * The overlay with a column of another order than the combination (the by-mode helper): it equals the
      * overlay of the same signs in the combination's own order, and differs from the all-positive overlay.
      */
     @Test
@@ -684,7 +684,7 @@ public class SphereMapsUsersTest {
             failed.add("the overlay for the signs + - was not computed (" + (again == null ? "none" : "the old one") + ")");
         } else {
             compare("the overlay served for + -, against the overlay of + -", overlayRows(b), rowsOf(again), failed);
-            // and the cached path against the column [11, -14]'s overlay (review F7: only the direct path was compared)
+            // and the cached path against the column [11, -14]'s overlay (only the direct path was compared)
             NetworkFixture.nma.setActiveCnmvPhaseSelection(signed(b, combination, 1f, -1f));
             List<String> column = overlayRows(b);
             NetworkFixture.nma.clearActiveCnmvPhaseSelection(b.structure);
@@ -813,7 +813,7 @@ public class SphereMapsUsersTest {
         Map<Integer, NMADataItem> items = cachedOverlay(b);
         assertNotNull("the overlay", items);
         List<String> failed = new ArrayList<>();
-        // its items in its property and its own range, both taken here, not from the getters the strategy reads (review F7)
+        // its items in its property and its own range, both taken here, not from the getters the strategy reads
         compare("no column", expectedColours(b, items, fluctuation, selfRange(items, fluctuation)), colours(b), failed);
         ChartStopTest.settle(ChartContextTest.cnmv(b, 5f));
         ChartStopTest.waitForCharts();

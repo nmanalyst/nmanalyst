@@ -18,7 +18,7 @@ import org.junit.Test;
 import org.openide.awt.StatusDisplayer;
 
 /**
- * What the user is told about a structure whose file is missing (item B4): the dialog names the stored file and the
+ * What the user is told about a structure whose file is missing: the dialog names the stored file and the
  * folder it was saved from, its picker opens in the workspace file's folder, and after Cancel the status and the log
  * say that the workspace opened without that structure, and name it.
  *

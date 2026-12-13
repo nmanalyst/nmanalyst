@@ -984,7 +984,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
         // 1) Build chain list and flatten residues (unchanged)
         AtomicReference<List<String>> tempComputedChains = new AtomicReference<>();
-        // the drawn matrix's own chains: its buffer's, else the matrix last drawn to its end, else the live list (T39)
+        // the drawn matrix's own chains: its buffer's, else the matrix last drawn to its end, else the live list
         List<String> shownChains = renderingManager.getState(structure).getComputedChains();
         if (shownChains == null || shownChains.isEmpty()) {
             shownChains = nmaController.getShownCorrelationChains(structure);
@@ -2638,7 +2638,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     }
 
     /**
-     * The chains of the structure's matrix: those of the matrix drawn to its end (as its axes name them, T39), else the
+     * The chains of the structure's matrix: those of the matrix drawn to its end (as its axes name them), else the
      * modes' computed-for list. A chain set taken back after the matrix was drawn leaves its indices on its own chains.
      */
     static List<String> matrixChains(Structure structure) {

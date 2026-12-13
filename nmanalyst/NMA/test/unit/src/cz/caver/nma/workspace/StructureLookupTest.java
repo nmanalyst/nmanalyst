@@ -17,7 +17,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Where the loader looks for a structure the workspace does not hold, and what it takes there (item B2): never the
+ * Where the loader looks for a structure the workspace does not hold, and what it takes there: never the
  * system temp folder, and in the places it keeps only a file of the stored file's own name.
  *
  * <p>A workspace saved without its input files, opened in another home where the recorded

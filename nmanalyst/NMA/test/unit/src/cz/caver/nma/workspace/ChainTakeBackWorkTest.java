@@ -300,7 +300,7 @@ public class ChainTakeBackWorkTest {
     }
 
     /**
-     * B with a ticked chain that has no node (the review's finding 1): 1T3R with inhibitor 017 in a chain of its own (X),
+     * B with a ticked chain that has no node: 1T3R with inhibitor 017 in a chain of its own (X),
      * chains A and X ticked, Compute Modes: the modes are on chain A's nodes; the SNMV and CNMV charted; the workspace
      * saved: the file holds both charts (a chart of the latest modes is never left out).
      */

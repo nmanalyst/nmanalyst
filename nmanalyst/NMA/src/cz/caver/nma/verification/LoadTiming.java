@@ -6,7 +6,7 @@ package cz.caver.nma.verification;
  * on one thread while, when the workspace carries a mode trajectory, applyTrajectoryDataBatchedOptimized replaces the
  * structure's position store on another ("Successfully applied trajectory data"); a fill still running at the swap
  * reads the atoms after it from the trajectory's frame 0. The times are those at which the session's log observer
- * received the two lines (it is called as the line is logged). Since 712e3a930 the loader also fills the base from the
+ * received the two lines (it is called as the line is logged). The loader also fills the base from the
  * loaded positions just before the swap, without a log line: a trajectory load without an SNMV file logs only the swap.
  */
 final class LoadTiming {

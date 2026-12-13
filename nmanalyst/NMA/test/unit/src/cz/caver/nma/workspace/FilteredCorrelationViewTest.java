@@ -34,7 +34,7 @@ import org.junit.Test;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The correlation chart's filtered view (T62): every cell shows the pair its two axis labels name, as the full view
+ * The correlation chart's filtered view: every cell shows the pair its two axis labels name, as the full view
  * does. For outp with the selection A:66 to 68 and A:175 to 177, and for 1BL8's chains A and B with A:33 to 35 and
  * B:33 to 35: the correlations computed and the filter applied as the window's button applies it, the filtered view
  * drawn off screen, and each cell's colour read at its centre against the colour the plot gives the dataset's own item

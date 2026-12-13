@@ -23,7 +23,7 @@ import org.junit.Test;
  * shown for the other, and one structure loaded from two copies of its file gets one key.
  *
  * <p>Real files: two of the 300 models of the 4TPO loop ensemble, 4tpo.BL00010001.pdb and 4tpo.BL00020001.pdb, read
- * from the ensemble's folder under user.home (each JVM of the round's runs has a fake home with the two files linked
+ * from the ensemble's folder under user.home (each JVM of the runs has a fake home with the two files linked
  * into it; without them the tests are skipped, saying so). MODELLER's header (three lines whose scores differ from
  * model to model) is the only difference in their first hundred kilobytes: the atoms, in the same order, have the same
  * coordinates up to Tyr175. A file of a model without that header, as a tool that keeps the coordinates writes it,

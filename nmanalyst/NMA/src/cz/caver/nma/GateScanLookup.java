@@ -111,7 +111,6 @@ public final class GateScanLookup {
         }
         // the shown CNMV chart's own tunnel (its display record), not the active tunnel: a tunnel switch that keeps the
         // chart on screen leaves its readouts as they were; the active tunnel only when no record names the chart
-        // (B2c-3, T39)
         cz.caver.nma.model.TunnelChartResult shown = controller.getShownCnmvChartKey(structure);
         Tunnel tunnel = shown != null && shown.getTunnel() != null ? shown.getTunnel()
                 : controller.getActiveTunnelByStruct(structure);

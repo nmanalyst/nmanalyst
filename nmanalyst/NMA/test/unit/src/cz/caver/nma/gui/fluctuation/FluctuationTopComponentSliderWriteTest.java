@@ -42,10 +42,10 @@ import org.junit.Test;
  * moves the range from [7, 20] to [40, 60] (wholly to the right), except the last, which covers the
  * moves that always worked.
  * <p>
- * B2c-3 (T39) adds the window's texts: its title names the structure the panel draws, the chart's title names none
+ * It also covers the window's texts: its title names the structure the panel draws, the chart's title names none
  * once no curve is drawn, and the comparative title names each structure with its own modes.
  * <p>
- * B2c-4 (finding C) adds the Align button: on the screen thread it does not wait for a structure a step writes.
+ * It also covers the Align button: on the screen thread it does not wait for a structure a step writes.
  */
 public class FluctuationTopComponentSliderWriteTest {
 
@@ -72,9 +72,9 @@ public class FluctuationTopComponentSliderWriteTest {
         fixture.dispose();
     }
 
-    // ---- B2c-3 (T39): the texts that describe the curves name the curves' own structure and modes ----
+    // ---- the texts that describe the curves name the curves' own structure and modes ----
 
-    /** F1: with two structures selected the panel draws the previous one; the window's title names the one drawn. */
+    /** With two structures selected the panel draws the previous one; the window's title names the one drawn. */
     @Test
     public void theWindowTitleNamesTheStructureDrawn() throws Exception {
         List<Structure> both = named(fixture.structure, fixture.addSecondStructure(7, 20));
@@ -98,7 +98,7 @@ public class FluctuationTopComponentSliderWriteTest {
                 fixture.component.getName().endsWith("(" + a.getName() + ")"));
     }
 
-    /** F2: once no curve is drawn, the chart's title names no structure (it kept the last one's). */
+    /** Once no curve is drawn, the chart's title names no structure (it kept the last one's). */
     @Test
     public void theChartTitleNamesNoStructureOnceNoneIsDrawn() throws Exception {
         Structure a = named(fixture.structure).get(0);
@@ -113,7 +113,7 @@ public class FluctuationTopComponentSliderWriteTest {
         assertTrue("with no curve drawn the title names no structure: " + none, !none.contains(a.getName()));
     }
 
-    /** F3: the comparative title names each structure with its own modes (it gave one structure's for all). */
+    /** The comparative title names each structure with its own modes (it gave one structure's for all). */
     @Test
     public void theComparativeTitleNamesEachStructuresOwnModes() throws Exception {
         List<Structure> both = named(fixture.structure, fixture.addSecondStructure(7, 12));
@@ -136,10 +136,10 @@ public class FluctuationTopComponentSliderWriteTest {
         assertTrue("the comparative title names b with its modes: " + title, title.contains(b.getName() + " Mode(s): " + modesB));
     }
 
-    // ---- B2c-4 (finding C): the screen thread does not wait for a structure a step writes ----
+    // ---- the screen thread does not wait for a structure a step writes ----
 
     /**
-     * C: the Align button on the screen thread, with two structures selected while a step holds the second structure's
+     * The Align button on the screen thread, with two structures selected while a step holds the second structure's
      * write lock: the screen thread does not wait for that lock (it took each selected structure's read lock in turn,
      * holding the ones before), and nothing is changed while the structure is busy (the button's state, the structures
      * stored for the alignment).

@@ -29,7 +29,7 @@ import org.junit.Test;
  * such a file one column right, and Mustang aligned wrong coordinates and reported success. Here the model is aligned
  * with a copy of itself the test writes in the format's columns: the same atoms turned by a known rotation and moved by a
  * known translation. Mustang must pair every residue and superpose them exactly, in either order. Then the model is
- * aligned with 1Z8O (the pair of Jan's report, P450s both): most residues paired, a P450's RMSD.
+ * aligned with 1Z8O (the pair of a reported case, P450s both): most residues paired, a P450's RMSD.
  * <p>
  * From Mustang's own output: the pairs are the .afasta's columns where both structures have a residue; the RMSD is over
  * the pairs' C-alpha atoms in Mustang's superposed .pdb. Lines start with "TRUTH|".
@@ -198,7 +198,7 @@ public class MustangTruthTest {
             assertTrue("Mustang's superposition RMSD below 0.05 A: " + x[1], x[1] < 0.05);
             assertTrue("Mustang's printed RMSD at most 0.05 A: " + x[2], x[2] <= 0.05);
             // the 3D view places the pair as Mustang superposes it: here the centre it turns about and Mustang's core
-            // centre are nearly one point (on Jan's pair they are not: about 1.6 A apart after the turn)
+            // centre are nearly one point (on the reported pair they are not: about 1.6 A apart after the turn)
             assertTrue("the 3D view's placement RMSD below 0.05 A: " + x[3], x[3] < 0.05);
         }
         assertEquals("both orders: the same superposition RMSD", ab[1], ba[1], 0.01);

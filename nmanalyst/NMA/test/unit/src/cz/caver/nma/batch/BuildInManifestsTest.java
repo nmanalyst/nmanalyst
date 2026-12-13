@@ -15,7 +15,7 @@ import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.assertEquals;
 
 /**
- * The exports that write provenance carry the build that made them (T24): the sign-scan verification manifest (the
+ * The exports that write provenance carry the build that made them: the sign-scan verification manifest (the
  * triple's and the ladder's) and the chain probe's manifest.
  */
 public class BuildInManifestsTest {

@@ -21,7 +21,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * T46 (B2d): the CNMV window's conformer button is disabled while its structure's gate ranking runs, as the rank button
+ * The CNMV window's conformer button is disabled while its structure's gate ranking runs, as the rank button
  * is, and enabled again when the ranking ends, finished or stopped. The real window (allocated by the fixture) over the
  * real controller's ranking work; the chart shows the fixture's combination selected, with a clean gate peak.
  */

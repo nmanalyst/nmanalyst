@@ -44,7 +44,7 @@ import static org.junit.Assert.assertTrue;
 
 /**
  * A saved workspace records the trajectory that was shown (ShownTrajectory); a reopen shows saved frames only when
- * they match that record, with the labels as shown (T7, T16, T17). Each case shows a trajectory on outp, saves, and
+ * they match that record, with the labels as shown. Each case shows a trajectory on outp, saves, and
  * reopens it in a fresh session. A reopen that rebuilds the trajectory from its record is TrajectoryRebuildTest's.
  */
 public class TrajectoryReopenRecordTest {
@@ -277,7 +277,7 @@ public class TrajectoryReopenRecordTest {
         Frames reference;
         File cws;
         String name;
-        /** The structure's frame right after the save, and whether the player still played (T29). */
+        /** The structure's frame right after the save, and whether the player still played. */
         float frameAfterSave;
         boolean playingAfterSave;
     }
@@ -450,8 +450,8 @@ public class TrajectoryReopenRecordTest {
     }
 
     /**
-     * (B2c-3, T39) A workspace saved with mode 7 selected and no trajectory ever computed: on reopen no trajectory is
-     * shown, so the NMA window's trajectory tooltip ("Active mode(s) for the current trajectory") names no mode. B2c-2
+     * A workspace saved with mode 7 selected and no trajectory ever computed: on reopen no trajectory is
+     * shown, so the NMA window's trajectory tooltip ("Active mode(s) for the current trajectory") names no mode. A previous version
      * inferred it named the restored selection.
      */
     @Test
@@ -508,7 +508,7 @@ public class TrajectoryReopenRecordTest {
         assertTrue("a line says why", lines(NOT_SHOWN) > notShownBefore && lines.contains(why));
     }
 
-    /** B2b-6a's saves (made at a62e3ea95, before records), from the fixtures, copied into the test home. */
+    /** The old saves (made before records), from the fixtures, copied into the test home. */
     static File oldSave(String tag) throws Exception {
         File fixture = new File(System.getProperty("user.home"), "nmanalyst/b2b6a-saved/" + tag + ".cws");
         if (!fixture.isFile()) {
