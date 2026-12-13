@@ -167,7 +167,7 @@ final class VerificationSession implements Runnable {
     private final File home = new File(System.getProperty("user.home"));
     private final File workspaceDir = new File(home, "nmanalyst/workspace");
     private final File caverConfig = new File(home, "nmanalyst/caver3/config.txt");
-    private final File prepared = new File(home, "bz_scratch/apply12/app");
+    private final File prepared = new File(home, "nmanalyst/verification/prepared");
 
     private SessionRecorder rec;
     private SessionGuard guard;
@@ -335,7 +335,7 @@ final class VerificationSession implements Runnable {
     // ---- step 1 ----------------------------------------------------------------------------------------------------
 
     private boolean step1Start() throws Exception {
-        rec.step("1", "start (apply 10 A, after a start; apply 8e step 11 needs the NMA window closed at start-up)");
+        rec.step("1", "start (the NMA window stays closed at start-up; it is opened after the first load)");
         rec.check(SessionCheck.compare("1", "nma_window_open_at_start", false, openedTc(NMA_TC) != null));
         rec.check(SessionCheck.compare("1", "tunnel_window_open_at_start", false, openedTc(TUNNEL_TC) != null));
         if (tunnelAction() == null) {
@@ -355,7 +355,7 @@ final class VerificationSession implements Runnable {
     // ---- step 2 ----------------------------------------------------------------------------------------------------
 
     private boolean step2LoadH(boolean tunnel) throws Exception {
-        rec.step("2", "load _H with the Tunnel window open (apply 10 A; apply 11 check 1, load 1; apply 8e step 11)");
+        rec.step("2", "load _H with the Tunnel window open (load 1; the NMA window opened after it)");
         long mark = logSeq.get();
         boolean loaded = load("2", WS_H);
         if (!loaded) {
@@ -394,7 +394,7 @@ final class VerificationSession implements Runnable {
     // ---- step 3 ----------------------------------------------------------------------------------------------------
 
     private boolean step3Load6(boolean tunnel) throws Exception {
-        rec.step("3", "close the Tunnel window, load _6, open the Tunnel window (apply 10 A again; apply 11 check 1, load 2)");
+        rec.step("3", "close the Tunnel window, load _6, open the Tunnel window (load 2)");
         if (tunnel) {
             rec.check(SessionCheck.compare("3", "tunnel_window_closed_before_load", true, setTunnelWindowOpen(false)));
         }
@@ -418,7 +418,7 @@ final class VerificationSession implements Runnable {
     // ---- step 4 ----------------------------------------------------------------------------------------------------
 
     private void step4Cnmv(boolean six) throws Exception {
-        rec.step("4", "the golden candidate on _6 (apply 9 checks 3 and 4; apply 11 check 1, a swatch in the second workspace)");
+        rec.step("4", "the golden candidate on _6 (a swatch in the second workspace)");
         if (!six) {
             rec.skip("4", "the golden candidate on _6", "the _6 load failed");
             return;
@@ -490,7 +490,7 @@ final class VerificationSession implements Runnable {
         if (!ok) {
             rec.skip("4-save", "save " + stripCws(workspace) + "_BZ12", "a CNMV compute failed");
         } else {
-            save("4", new File(out, stripCws(workspace) + "_BZ12.cws"), "the golden candidate (apply 9 check 3)");
+            save("4", new File(out, stripCws(workspace) + "_BZ12.cws"), "the golden candidate");
         }
         if (full) {
             cnmvHeaderClick(cnmv, active);
@@ -575,7 +575,7 @@ final class VerificationSession implements Runnable {
     // ---- step 5 ----------------------------------------------------------------------------------------------------
 
     private boolean step5NoSnmv() throws Exception {
-        rec.step("5", "load _noSNMV; SNMV, save, Suggest, header click, mode-list click (apply 9 checks 1, 2, 4; apply 11 checks 1, 3)");
+        rec.step("5", "load _noSNMV; SNMV, save, Suggest, header click, mode-list click");
         if (!load("5", WS_NOSNMV)) {
             rec.skip("5-after", "SNMV, Suggest and clicks", "the _noSNMV load failed");
             return false;
@@ -606,7 +606,7 @@ final class VerificationSession implements Runnable {
         boolean snmvOk = tunnel != null && snmvCompute(snmv, outp, tunnel);
         png("5", "snmv_window", snmv);
         if (snmvOk) {
-            save("5", new File(out, stripCws(WS_NOSNMV) + "_BZ12.cws"), "run H's SNMV recomputed (apply 9 check 1)");
+            save("5", new File(out, stripCws(WS_NOSNMV) + "_BZ12.cws"), "run H's SNMV recomputed");
             suggest(snmv, outp);
             if (full) {
                 snmvHeaderClick(snmv, tunnel);
@@ -897,7 +897,7 @@ final class VerificationSession implements Runnable {
     // ---- step 6 ----------------------------------------------------------------------------------------------------
 
     private void step6Load1cqw() throws Exception {
-        rec.step("6", "load 1cqw_roundtrip (apply 11 check 2)");
+        rec.step("6", "load 1cqw_roundtrip");
         long mark = logSeq.get();
         if (load("6", WS_1CQW)) {
             recordLogLines("6", "log_found_original_pdb", "Found original PDB for placeholder structure [1cqw]", mark);
@@ -912,17 +912,17 @@ final class VerificationSession implements Runnable {
     private void step7Optional() {
         String why = "optional; the plan's workspaces for it do not exist on disk (no 4TPO workspace with two structures, "
                 + "no workspace with a two-chain structure), and it needs NMA and fluctuation computations whose completion "
-                + "signals round BZ apply 13 did not read";
-        rec.leaveOut("7-O1", "apply 8e O1, structure switch keeps the dragged range", why);
-        rec.leaveOut("7-O2", "apply 8e O2, comparative mode and the Fluctuation window", why);
-        rec.leaveOut("7-O3", "apply 8e O3, cached restore that drops the active set", why);
-        rec.leaveOut("7-O4", "apply 8e O4, header list after a cached restore", why);
+                + "signals this session does not read";
+        rec.leaveOut("7-O1", "structure switch keeps the dragged range", why);
+        rec.leaveOut("7-O2", "comparative mode and the Fluctuation window", why);
+        rec.leaveOut("7-O3", "cached restore that drops the active set", why);
+        rec.leaveOut("7-O4", "header list after a cached restore", why);
     }
 
     // ---- step 8 ----------------------------------------------------------------------------------------------------
 
     private void step8TunnelRuns(boolean tunnel, boolean h) throws Exception {
-        rec.step("8", "the tunnel computation, last; nothing is saved from here on (apply 10 B and C; apply 12's reload checks)");
+        rec.step("8", "the tunnel computation, last; nothing is saved from here on (with the reload checks)");
         if (!tunnel) {
             rec.skip("8", "tunnel computation", "the Tunnel window is not registered in this build");
             return;
@@ -2019,7 +2019,7 @@ final class VerificationSession implements Runnable {
     }
 
     private void recordLogCount(String step, String name, String marker, long since) {
-        rec.check(new SessionCheck(step, name, "(decided_by_the_next_round)", logCount(marker, since),
+        rec.check(new SessionCheck(step, name, "(recorded)", logCount(marker, since),
                 SessionCheck.Verdict.RECORDED, "log lines containing '" + marker + "'"));
     }
 
@@ -2058,7 +2058,7 @@ final class VerificationSession implements Runnable {
                 lines.add(line[1]);
             }
         }
-        rec.check(new SessionCheck(step, name, "(decided_by_the_next_round)", lines.size(), SessionCheck.Verdict.RECORDED,
+        rec.check(new SessionCheck(step, name, "(recorded)", lines.size(), SessionCheck.Verdict.RECORDED,
                 lines.isEmpty() ? "no line" : String.join(" || ", lines)));
     }
 

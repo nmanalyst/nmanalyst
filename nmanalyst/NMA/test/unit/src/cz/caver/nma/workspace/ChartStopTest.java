@@ -3236,16 +3236,16 @@ public class ChartStopTest {
             flushScreen();
             columnSelected(p);
             flushScreen();
-            check("check 266's sequence: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
+            check("select, gate ranking: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
             cz.caver.nma.computation.ComputationHandle ranking = NetworkFixture.nma.startGateRankingWork(p.structure);
             waitForCharts();
             NetworkFixture.nma.endGateRankingWork(p.structure, ranking);
             NetworkFixture.nma.clearActiveCnmvPhaseSelection(p.structure);
             flushScreen();
-            check("check 266's sequence: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
+            check("select, gate ranking: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
             columnSelected(p);
             flushScreen();
-            check("apply 263's sequence: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
+            check("select, trajectory: the readout shows the selected column (" + readout(w) + ")", readout(w).startsWith("showing"));
             SwingUtilities.invokeAndWait(() -> {
                 javax.swing.AbstractButton b = (javax.swing.AbstractButton) fieldOrNull(w, "computeTrajectoryJButton");
                 if (b != null && b.isEnabled()) {
@@ -3256,7 +3256,7 @@ public class ChartStopTest {
             flushScreen();
             NetworkFixture.nma.clearActiveCnmvPhaseSelection(p.structure);
             flushScreen();
-            check("apply 263's sequence: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
+            check("select, trajectory: after the deselect the readout is not showing (" + readout(w) + ")", readout(w).startsWith("hidden"));
         } finally {
             retire(w);
         }

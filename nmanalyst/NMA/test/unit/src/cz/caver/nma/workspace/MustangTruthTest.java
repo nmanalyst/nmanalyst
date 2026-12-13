@@ -208,7 +208,7 @@ public class MustangTruthTest {
     public void the4tpoModelAnd1z8oArePairedAsTwoP450s() throws Exception {
         Structure model = open(NetworkFixture.outp(), "jan_4tpo_model");
         Structure z8o = open(NetworkFixture.z8o(), "jan_1z8o");
-        double[] x = align("Jan's pair", model, z8o);
+        double[] x = align("the reported pair", model, z8o);
         assertTrue("at least 350 residue pairs: " + (int) x[0], x[0] >= 350);
         assertTrue("Mustang's superposition RMSD below 3.5 A: " + x[1], x[1] < 3.5);
     }

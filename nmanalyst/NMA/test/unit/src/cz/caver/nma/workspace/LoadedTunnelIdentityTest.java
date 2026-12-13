@@ -168,7 +168,7 @@ public class LoadedTunnelIdentityTest {
         register(s, 3, "SET#3", tunnel(s, 60, "tun_cl_025_1"));
         int from = RoundTrip.log.lines.size();
         Tunnel taken = find(s, stored(60, "tun_cl_025_1"), new LoadContext());
-        assertNotNull("two match: the structure's charts still load (review F5), on one of its own tunnels with the id", taken);
+        assertNotNull("two match: the structure's charts still load, on one of its own tunnels with the id", taken);
         assertEquals(60, taken.getId());
         assertEquals("one WARN says so: " + RoundTrip.linesWith("stored active tunnel"), 1, warningsWith(from, "stored active tunnel").size());
     }
