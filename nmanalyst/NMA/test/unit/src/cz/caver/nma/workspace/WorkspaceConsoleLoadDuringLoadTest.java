@@ -15,8 +15,8 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * After the start-up registration, a console load (load on the screen thread) while a File load runs (apply 116, step
- * 3d). Before the change the two deadlocked (T18's test b of apply 115): the console load waited on the screen thread for
+ * After the start-up registration, a console load (load on the screen thread) while a File load runs.
+ * Before the change the two deadlocked: the console load waited on the screen thread for
  * a structure the File load was reading, which waited for the screen thread. Now the console load is refused at once with
  * a message, and the File load ends as alone. A hang test: it runs alone.
  */

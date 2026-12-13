@@ -53,7 +53,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The full correlation matrix's kept picture belongs to the data it was drawn from (round BZ apply 165): it is painted
+ * The full correlation matrix's kept picture belongs to the data it was drawn from: it is painted
  * only when it was rendered from the dataset the controller holds now for the structure's present modes and chains,
  * and it is reused, from memory or from its copy on disk, exactly when the data are the same. Read on a plot built as
  * the Correlation window's and painted through its own drawContent: what a paint drew is told by the plot's own line
@@ -508,7 +508,7 @@ public class KeptMatrixPictureTest {
         assertTrue("b0 its picture on disk", mine != null && mine.length == 1);
         File oldNaming = new File(pictures, "kmp_b_A.png");
         if (!oldNaming.exists()) {
-            Files.copy(mine[0].toPath(), oldNaming.toPath()); // kmp_b's picture under the naming before apply 165
+            Files.copy(mine[0].toPath(), oldNaming.toPath()); // kmp_b's picture under the earlier naming
         }
         System.out.println("KEPT|b0|pictures on disk " + Arrays.toString(pictures.list((d, n) -> n.startsWith("kmp_b"))));
         close(s);
@@ -585,10 +585,10 @@ public class KeptMatrixPictureTest {
     }
 
     /**
-     * h (apply 226, card R233): two render requests back to back, the second while the first render's task has ended
+     * h: two render requests back to back, the second while the first render's task has ended
      * but its end has not yet reached the screen's thread, its state still RENDERING. The request's own check let the
      * second one through, started its task and only then was refused by the state; that task overwrote the first
-     * render's progress, and the first render ended cancelled, its matrix not kept (apply 225, case b3). Both requests
+     * render's progress, and the first render ended cancelled, its matrix not kept (case b3). Both requests
      * are sent from one task of the screen's thread, which holds the first render's end back until both are sent. The
      * first render must end COMPLETED, with its matrix kept, and no second render may begin.
      */
@@ -641,7 +641,7 @@ public class KeptMatrixPictureTest {
     }
 
     /**
-     * i (apply 226's review, R2): a request whose task cannot be started (here the controller's pool refuses it) frees
+     * i: a request whose task cannot be started (here the controller's pool refuses it) frees
      * the rendering state and ends the drawing work it registered, so that the next request renders. The work stayed
      * registered and never ended, and every later request waited for that drawing's end: the structure never rendered
      * again.
@@ -702,7 +702,7 @@ public class KeptMatrixPictureTest {
     }
 
     /**
-     * j (apply 239, card R253): Compute Modes again as its button does it, through the application's own task, so
+     * j: Compute Modes again as its button does it, through the application's own task, so
      * that the new modes go through the new-modes handler (case g's helper puts them in place without it), with the
      * matrix shown: no render after the first, at most one load from the disk, every cell the present dataset's.
      */

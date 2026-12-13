@@ -5,7 +5,7 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 /**
- * The structure reference snapshot after a workspace load that restores a stored mode trajectory (round BZ apply 16).
+ * The structure reference snapshot after a workspace load that restores a stored mode trajectory.
  * <p>
  * The load replaces the structure's positions by the stored frames (applyTrajectoryDataBatchedOptimized): frame 0 is
  * then the sweep's most negative conformer, and the zero-coefficient conformer is frame ceil(trajRange / 4) (4 of 17),

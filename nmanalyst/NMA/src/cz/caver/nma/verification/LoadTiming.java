@@ -1,7 +1,7 @@
 package cz.caver.nma.verification;
 
 /**
- * When a workspace load's C-alpha base fill ran against the trajectory's store swap (round BZ apply 16). The load fills
+ * When a workspace load's C-alpha base fill ran against the trajectory's store swap. The load fills
  * the base (NMAController.getInitialPositionMapByStruct, right after its log line "Starting to load Single NMA file")
  * on one thread while, when the workspace carries a mode trajectory, applyTrajectoryDataBatchedOptimized replaces the
  * structure's position store on another ("Successfully applied trajectory data"); a fill still running at the swap

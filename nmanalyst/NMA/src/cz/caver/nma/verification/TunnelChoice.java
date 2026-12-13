@@ -4,10 +4,10 @@ import java.util.regex.Pattern;
 
 /**
  * A tunnel the session works on, named by its result and its own name, never by its name alone: every tunnel set of
- * the study holds a tunnel named tun_cl_025_1 (round BZ apply 14). A result is named by its output folder when it has
+ * the study holds a tunnel named tun_cl_025_1. A result is named by its output folder when it has
  * one: a workspace load resolves it to the original folder when it exists, and otherwise to the newest copy
  * {@code <folder>_<14 digits>} a load made (Caver3OutputDirResolver), so that copy matches too. A set of separated
- * tunnels loaded from a PDB has no output folder (round BZ apply 15); it is named as that separated set.
+ * tunnels loaded from a PDB has no output folder; it is named as that separated set.
  */
 final class TunnelChoice {
 

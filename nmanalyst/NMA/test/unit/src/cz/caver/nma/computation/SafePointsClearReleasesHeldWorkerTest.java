@@ -8,7 +8,7 @@ import org.junit.Test;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 233's review, R3) SafePoints.clear, a test's end, lets every held worker go: also one already held at a safe
+ * SafePoints.clear, a test's end, lets every held worker go: also one already held at a safe
  * point, which pass took out of the waiting holds when it reached it. Before, clear released only the holds no worker
  * had reached, so a worker held when its test ended stayed held. A worker held at a point ends within two seconds of
  * clear. The class releases its own hold at its end, whatever the result.

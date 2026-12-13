@@ -46,7 +46,7 @@ public class SuggestSphereRangeTest {
 
     static final SuggestionSettings CALPHA = SuggestionSettings.calphaOnly();
 
-    /** Every record at SEVERE or above, from any logger, while this class runs (apply 212). */
+    /** Every record at SEVERE or above, from any logger, while this class runs. */
     static final List<LogRecord> SEVERE = new CopyOnWriteArrayList<>();
     static final Handler SEVERE_RECORDS = new Handler() {
         @Override
@@ -209,7 +209,7 @@ public class SuggestSphereRangeTest {
     }
 
     /**
-     * (apply 212) No refused range reaches the platform's task runner or a SEVERE record. The task runner logs "The
+     * No refused range reaches the platform's task runner or a SEVERE record. The task runner logs "The
      * asynchronous task failed" at SEVERE for a run that throws; a refusal is never thrown out of the run. Four of the
      * controller's refusals, in the C-alpha tier: before the run (a range beyond the tunnel), and inside it (the
      * reference snapshot shortened while the run waits before the shared maps; a sphere repeated outside the range; no

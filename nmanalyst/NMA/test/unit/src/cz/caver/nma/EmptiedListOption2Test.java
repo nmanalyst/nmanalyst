@@ -32,7 +32,7 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * OPTION 2 of Round BZ check 10 part B2 (chosen on 29 Sep 2026): the last active mode cannot be removed by emptying
+ * The last active mode cannot be removed by emptying
  * the Mode Selection list. The guard is at the top of NMAController.userClearedSelection, the one method
  * NMATopComponent's list listener calls when the list holds no selection. Two gestures reach it: a Cmd-click (Ctrl-click
  * off macOS) on the last selected list item, and an Option-click on the header of the last active mode (NMA.toggleSelect flips the mode's flag,

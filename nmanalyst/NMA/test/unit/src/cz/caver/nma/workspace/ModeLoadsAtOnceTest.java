@@ -30,7 +30,7 @@ import static org.junit.Assert.assertTrue;
  * Two structures' mode files loaded at once, as a workspace load or the mode-file wizard loads them: the second load
  * begins while the first builds its modes' atom maps. NMAController's map of mode files is replaced by one that holds
  * the first walk of it until another thread puts into it (the second load's Loading constructor), so a walk and a put
- * always meet. Both loads must give their modes, with no residue skipped and nothing logged at SEVERE. (Apply 125: in a
+ * always meet. Both loads must give their modes, with no residue skipped and nothing logged at SEVERE. (In a
  * reopen of ChartStopTest's r17 that walk met such a put; its ConcurrentModificationException skipped one residue, and
  * the load failed at NMA.setX with "Failed to load NMA file".)
  */

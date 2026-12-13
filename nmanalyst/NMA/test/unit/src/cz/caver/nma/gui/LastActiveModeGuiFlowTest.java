@@ -37,7 +37,7 @@ import org.openide.util.Lookup;
 import sun.misc.Unsafe;
 
 /**
- * The GUI half of Option (2) of Round BZ check 10 part B2: what the Mode Selection list and the controller
+ * The GUI half of the rule that the last active mode cannot be removed: what the Mode Selection list and the controller
  * look like after the user empties the list, with the REAL NMATopComponent.handleTestListSelValueChanged (private,
  * reached by reflection on a component allocated without its constructor and given real Swing widgets) wired to a
  * real JList exactly as the component's own listener is: the listener calls handleTestListSelValueChanged for the

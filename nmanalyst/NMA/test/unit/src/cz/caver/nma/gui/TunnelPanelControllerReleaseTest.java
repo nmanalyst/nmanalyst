@@ -29,7 +29,7 @@ import org.junit.Test;
  * A TunnelPanel registers itself with the TunnelController (as a tunnel listener) and with the TunnelGraphController
  * (as a graph listener) in its constructor, and nothing released either registration, so both controllers kept every
  * panel of every earlier workspace, and through each panel its tunnel and its structure, for the whole session (about
- * 25 to 30 MB per workspace load). Round BZ apply 11 released the panel's color swatch when its tunnel or its tunnel
+ * 25 to 30 MB per workspace load). The panel's color swatch is now released when its tunnel or its tunnel
  * result is removed; the two registrations are now released on the same events.
  * <p>
  * The TunnelController notifies its listeners by index, so a panel that unregisters itself while it is notified must

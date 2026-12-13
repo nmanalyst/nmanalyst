@@ -39,7 +39,7 @@ import static org.junit.Assert.assertTrue;
  * What is on screen after the reopen of a shown trajectory saved with the NMA window open, as in the application: mode
  * 7's trajectory shown on outp with its active tunnel, then the window's amplitude slider moved to 12.5 (a), or t3r's
  * trajectory of chains A and B shown, then a structure of one chain selected in the window (b); saved; reopened. By
- * apply 115's design the file keeps the window's amplitude and chains and the record alone decides the rebuild: the
+ * By design the file keeps the window's amplitude and chains and the record alone decides the rebuild: the
  * reopened structure shows the frames shown before the save, its active tunnel the snapshots shown before the save, and
  * the reopened window trajectory holds the window's values of the save. Lines start with "SAVESHOWN|".
  */

@@ -126,7 +126,7 @@ public class CorrelationSticksFlowTest {
 
     // --- whether a toggle should read as on ------------------------------------
 
-    /** K10 (apply 159): pressed only when every consulted structure shows its sticks; one showing them is not enough. */
+    /** Pressed only when every consulted structure shows its sticks; one showing them is not enough. */
     @Test
     public void aToggleReadsOnWhenAnyStructureWithDataHasItsIntentOn() {
         Structure off = structureWithId(8301);
@@ -164,7 +164,7 @@ public class CorrelationSticksFlowTest {
     public void aStructureStillComputingReadsOn() {
         Structure computing = structureWithId(8502);
 
-        // K10 (apply 159): a structure still being computed shows nothing yet, so the controller passes it as not
+        // a structure still being computed shows nothing yet, so the controller passes it as not
         // shown and the toggle reads off until the computation has ended well
         assertFalse(CorrelationSticksFlow.shouldShowToggleOn(
                 setOf(computing), s -> true, s -> false));
@@ -184,7 +184,7 @@ public class CorrelationSticksFlowTest {
         Structure withoutData = structureWithId(8602);
         Predicate<Structure> hasData = s -> s.equals(withData);
 
-        // K10 (apply 159): the consulted ones are those the controller passes (with normal modes); the one left out does not
+        // the consulted ones are those the controller passes (with normal modes); the one left out does not
         // count either way
         assertTrue("the one consulted shows its sticks", CorrelationSticksFlow.shouldShowToggleOn(
                 setOf(withData, withoutData), hasData, s -> s.equals(withData)));

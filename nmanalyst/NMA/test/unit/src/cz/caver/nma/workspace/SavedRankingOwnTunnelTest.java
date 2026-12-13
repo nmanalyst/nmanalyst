@@ -26,7 +26,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (T2-4, check 213 R1) A saved ranking is restored only on the tunnel it was computed for. A tunnel's internal id comes
+ * A saved ranking is restored only on the tunnel it was computed for. A tunnel's internal id comes
  * from one counter of the whole run, so after a reopen another tunnel of the structure can carry the id a ranking was
  * saved with. After the renumbering by name, the restore finds the structure's tunnel that carries the id and restores
  * the ranking only when that tunnel carries the saved name; otherwise one WARN names both and nothing is restored. Two

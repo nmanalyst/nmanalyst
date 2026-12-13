@@ -192,7 +192,7 @@ public class TunnelSetsSharingCaverIdTest {
                 items.add((NMADataItem) i);
             }
             if (items.isEmpty()) {
-                // (apply 223) an empty dataset is no chart: what a computation that gave no data leaves in the cache
+                // an empty dataset is no chart: what a computation that gave no data leaves in the cache
                 continue;
             }
             out.add(describe(e.getKey().getTunnel()) + " -> " + ChartStopTest.fingerprint(items));
@@ -222,7 +222,7 @@ public class TunnelSetsSharingCaverIdTest {
     }
 
     /**
-     * (apply 223) The tunnel's SNMV over the six rigid-body modes only (a mode range of 6): the computation gives no data
+     * The tunnel's SNMV over the six rigid-body modes only (a mode range of 6): the computation gives no data
      * and leaves an empty dataset in the cache, as the application does, so that the save puts the tunnel into its SNMV
      * map with no items and writes no chart file for it. No CNMV is made for it.
      */
@@ -415,7 +415,7 @@ public class TunnelSetsSharingCaverIdTest {
             int renamed = renameInZips(cws, toOpen, n -> n.replace("_set2_tunnel_", "_tunnel_"));
             record(tag + "|chart files given their former names: " + renamed);
         } else if (renameAfterSave != null) {
-            // apply 222 (review R3): chart files given other names after the save, as the case asks
+            // chart files given other names after the save, as the case asks
             toOpen = new File(cws.getParentFile(), tag + "-renamed.cws");
             int renamed = renameInZips(cws, toOpen, renameAfterSave);
             record(tag + "|chart files renamed after the save: " + renamed);
@@ -516,7 +516,7 @@ public class TunnelSetsSharingCaverIdTest {
         record(tag + "|gate table after reopen " + tableTo);
 
         if (noChartExpected) {
-            // apply 222 (review R3): the file named without a set could be either tunnel's: neither gets a chart from
+            // the file named without a set could be either tunnel's: neither gets a chart from
             // it, the load says so for each tunnel and kind, and the directory scan after it for each kind
             int perTunnel = linesSince(logAtLoad, "could take it").size();
             int perFile = linesSince(logAtLoad, "none of them gets a chart").size();
@@ -632,7 +632,7 @@ public class TunnelSetsSharingCaverIdTest {
     static boolean noChartExpected;
 
     /**
-     * (apply 222, review R3) Through the load itself: charts on both sets' tunnels (CAVER id 60), the second set's own
+     * Through the load itself: charts on both sets' tunnels (CAVER id 60), the second set's own
      * files moved to another name after the save, so that its tunnel can take only the file named without a set, which
      * is the first set's. Neither tunnel gets a chart from it (the load cannot tell a former save's file from the first
      * set's own), one WARN for each tunnel and kind, one for each kind from the directory scan that follows, and no
@@ -654,7 +654,7 @@ public class TunnelSetsSharingCaverIdTest {
     static boolean otherWithoutData;
 
     /**
-     * (apply 223, review R2) A chart on the first set's tunnel only; the later set's tunnel (CAVER id 60 too) has an
+     * A chart on the first set's tunnel only; the later set's tunnel (CAVER id 60 too) has an
      * empty saved dataset, its computation having given no data, and so no file of its own. After the reopen the first
      * set's tunnel keeps its own chart and the later set's tunnel has none.
      */
@@ -669,7 +669,7 @@ public class TunnelSetsSharingCaverIdTest {
     }
 
     /**
-     * (apply 223) The same with the chart on the later set's tunnel only: it keeps its own chart, and the first set's
+     * The same with the chart on the later set's tunnel only: it keeps its own chart, and the first set's
      * tunnel, with an empty saved dataset, has none.
      */
     @Test
@@ -683,7 +683,7 @@ public class TunnelSetsSharingCaverIdTest {
     }
 
     /**
-     * (apply 223) k as a former save (its chart files named without a set): the file named without a set is the later
+     * k as a former save (its chart files named without a set): the file named without a set is the later
      * set's tunnel's, the one tunnel whose saved dataset holds data; the first set's tunnel, whose saved dataset is
      * empty, takes nothing although the file has its name.
      */

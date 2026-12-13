@@ -650,7 +650,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Every Suggest ranking of the session by structure, tunnel and sphere range; each tunnel's shown one is
-     * {@link #suggestionResultsByStructAndTunnel}'s (apply 211).
+     * {@link #suggestionResultsByStructAndTunnel}'s.
      */
     private final SuggestionResultStore suggestionResults = new SuggestionResultStore(suggestionResultsByStructAndTunnel);
 
@@ -1153,7 +1153,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (stopped != null) {
             logStopped("alignment", run.structures.get(0), stopped);
             // a save copies no output of a run stopped before its apply: it was never kept; one stopped after its apply
-            // is on screen and stays kept (T56 A, apply 123)
+            // is on screen and stays kept
         }
         for (ComputationHandle h : run.handles) {
             computationRegistry.unregister(h);
@@ -2142,7 +2142,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final NMACombination requestComb = getActiveCombinationByStruct(structure);
         final boolean chartOverride = phasesOverride(requestComb, getActiveCnmvPhaseSelection(structure));
         final ModeTrajectory.RequestInputs inputs = requestInputs(structure, requestComb, chartOverride);
-        // its bar counts the sweep's percentage (T58 a, apply 123)
+        // its bar counts the sweep's percentage
         ListenableRunnable runnable = new ListenableRunnable(SWEEP_PERCENT_UNITS) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
@@ -2546,7 +2546,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         ModeTrajectory modeTraj = getTopCompModeTrajectory(struct);
         LOG_NMA.info("ModeTrajectory created: " + modeTraj);
 
-        // its bar counts the sweep's percentage (T58 a, apply 123)
+        // its bar counts the sweep's percentage
         ListenableRunnable runnable = new ListenableRunnable(SWEEP_PERCENT_UNITS) {
             @Override
             public void run() throws InterruptedException, IncompleteDataException, IOException, Exception {
@@ -3515,7 +3515,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + record.signedModes() + ", amplitude " + record.amplitude + ", chains " + record.chains
                 + ", side-chain span " + record.sideChainSpan + ", base frame " + inputs.initialSnapshotId);
 
-        // its bar counts the sweep's percentage (T58 a, apply 123)
+        // its bar counts the sweep's percentage
         ListenableRunnable runnable = new ListenableRunnable(SWEEP_PERCENT_UNITS) {
             @Override
             public void run() throws Exception {
@@ -4215,7 +4215,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return;
             }
             // the state refuses a second render by its own rule (RENDERING until the last render's end reaches the
-            // screen's thread, its task ended or not) before anything is started, in one step under its lock (apply 226)
+            // screen's thread, its task ended or not) before anything is started, in one step under its lock
             if (!state.beginRendering(null)) {
                 LOG_NMA.info("Render request for " + structure.getName() + " ignored; the last render has not ended yet.");
                 return;
@@ -9434,7 +9434,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure structure = nmaRes.getStructure();
 
         // a sphere range the tunnel's reference snapshot does not hold is refused before anything starts; it is checked
-        // again on the snapshot the run reads (apply 211)
+        // again on the snapshot the run reads
         final SphereRange sphereRange = settings.getSphereRange();
         if (sphereRange != null && tunnel != null) {
             TunnelSnapshot reference = tunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(tunnel));
@@ -9469,7 +9469,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         final RunningWork previous = supersedeChart(compositionSuggestWorkByStruct, structure, work, "Suggest Combination");
         final AtomicBoolean started = new AtomicBoolean(false);
         // a sphere range refused inside the run: given to the caller by the returned promise, not thrown out of the run,
-        // whose task runner would report it as a failed task (apply 211)
+        // whose task runner would report it as a failed task
         final AtomicReference<SphereRangeRefusedException> rangeRefusal = new AtomicReference<>();
 
         ListenableRunnable runnable = new ListenableRunnable(1) {
@@ -9608,10 +9608,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                             // Sphere atom detection
                             List<Atom> tunnelAllAtomList = new ArrayList<>(tunnelAllAtomMap.keySet());
-                            // a test may hold the Suggest here, before its first step on the shared maps (apply 211)
+                            // a test may hold the Suggest here, before its first step on the shared maps
                             SafePoints.pass("suggest.maps", structure.getName());
                             // the range against the snapshot this run reads, before the shared maps are touched, so a
-                            // refusal leaves them as they were (apply 211)
+                            // refusal leaves them as they were
                             if (sphereRange != null) {
                                 TunnelSnapshot readNow = tunnel.getTunnelSnapshotById(tunnelSnapshotId);
                                 int known = readNow == null || readNow.getSpheres() == null ? 0 : readNow.getSpheres().size();
@@ -9706,7 +9706,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             int totalPairs = sphereAtomMap.values().stream().mapToInt(List::size).sum();
                             LOG_NMA.info("Sphere-atom detection: " + totalPairs + " pairs across "
                                     + spheres.size() + " spheres");
-                            // the range's own spheres: a refusal leaves the shared maps as a finished run does (apply 211)
+                            // the range's own spheres: a refusal leaves the shared maps as a finished run does
                             if (sphereRange != null) {
                                 refuseRangeWithoutWallAtoms(structure, tunnel, sphereRange, spheres, newSphereAtomMap, modeTraj.getChains());
                                 LOG_NMA.info("Suggest ranking over " + sphereRange.label() + " of the " + spheres.size()
@@ -9765,7 +9765,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             double calphaFraction = 0;
 
                             // the spheres scored: the whole tunnel, or the range's; the protected Full side-chain path takes
-                            // the range as a sphere-atom map holding only the range's spheres (apply 211)
+                            // the range as a sphere-atom map holding only the range's spheres
                             final List<Vector4f> rankSpheres = sphereRange == null ? spheres
                                     : spheres.subList(sphereRange.getFirst(), sphereRange.getLast() + 1);
                             final Map<Vector4f, List<Atom>> rankSphereAtoms = sphereRange == null ? null
@@ -10144,7 +10144,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                                 return;
                             }
                             // a range whose spheres the tier found nothing in is refused, not stored as an empty
-                            // ranking (apply 211)
+                            // ranking
                             if (sphereRange != null && sortedOverlapMap.isEmpty()) {
                                 throw new SphereRangeRefusedException("Suggest refused for " + structure.getName() + ": "
                                         + sphereRange.label() + " of tunnel " + tunnel.getName() + " hold no wall atom the "
@@ -10297,7 +10297,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 } catch (Exception e) {
                     // a refused sphere range: the user's message, at WARN, nothing stored, given to the caller as itself
-                    // (apply 211)
                     SphereRangeRefusedException refused = SphereRangeRefusedException.in(e);
                     if (refused != null && !token.isCancelled()) {
                         LOG_NMA.warn(refused.getMessage());
@@ -10364,7 +10363,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // its own controller: its bar's Cancel cancels this request alone (B2d)
         Promise<Void> resultPromise = new SuggestController().runComputation("Computing composition suggestions", runnable)
                 .thenApply(r -> {
-                    // a refused sphere range fails the request with its own message (apply 211); otherwise as before
+                    // a refused sphere range fails the request with its own message; otherwise as before
                     SphereRangeRefusedException refused = rangeRefusal.get();
                     if (refused != null) {
                         throw refused;
@@ -10378,7 +10377,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return resultPromise;
     }
 
-    /** The refusal of a sphere range the tunnel does not hold (apply 211). */
+    /** The refusal of a sphere range the tunnel does not hold. */
     private static SphereRangeRefusedException rangeDoesNotFit(Structure structure, Tunnel tunnel, SphereRange range, int sphereCount) {
         return new SphereRangeRefusedException("Suggest refused for " + structure.getName() + ": " + range.label()
                 + " do not fit tunnel " + tunnel.getName() + ", whose spheres are "
@@ -10388,7 +10387,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Refuses a range none of whose spheres holds a wall atom of the computed chains, and a range that meets a sphere
      * repeated outside it: the Full side-chain path looks spheres up by value, so the outside copy would be scored too
-     * (apply 211).
      */
     private static void refuseRangeWithoutWallAtoms(Structure structure, Tunnel tunnel, SphereRange range, List<Vector4f> spheres,
             Map<Vector4f, ? extends List<Atom>> sphereAtoms, List<Chain> chains) {
@@ -10419,7 +10417,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The run's sphere-atom map cut to the range's spheres: the protected Full side-chain path finds every other sphere
-     * empty and skips it, so its score is the mean over the range's non-empty spheres (apply 211).
+     * empty and skips it, so its score is the mean over the range's non-empty spheres.
      */
     static Map<Vector4f, List<Atom>> rangeSphereAtoms(Map<Vector4f, ? extends List<Atom>> sphereAtoms, List<Vector4f> rangeSpheres) {
         Map<Vector4f, List<Atom>> cut = new LinkedHashMap<>();
@@ -10543,7 +10541,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         rankDumpDirectionalScores.put(structure, directional);
     }
 
-    /** The RANK_DUMP header's last field, written only for a range: " | sphereRange=38-55" (apply 211). */
+    /** The RANK_DUMP header's last field, written only for a range: " | sphereRange=38-55". */
     static String rankDumpRangeField(SphereRange range) {
         return range == null ? "" : String.format(java.util.Locale.ROOT, " | sphereRange=%d-%d", range.getFirst(), range.getLast());
     }
@@ -10606,7 +10604,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         Structure structure = result.getStructure();
         int tunnelId = result.getTunnelInternalId();
 
-        // under its tunnel and range, each kept apart; the one its tunnel shows (apply 211)
+        // under its tunnel and range, each kept apart; the one its tunnel shows
         suggestionResults.store(result, MAX_CACHED_RESULTS_PER_STRUCTURE);
 
         LOG_NMA.info("Stored suggestion result for " + structure.getName()
@@ -10643,11 +10641,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (structure == null) {
             return null;
         }
-        // the ranking the tunnel shows, whole tunnel or a range: its labels read its own range (apply 211)
+        // the ranking the tunnel shows, whole tunnel or a range: its labels read its own range
         return suggestionResults.shown(structure, tunnelInternalId);
     }
 
-    /** ", spheres 38 to 55" for a range, nothing for the whole tunnel: the log lines that name a ranking (apply 211). */
+    /** ", spheres 38 to 55" for a range, nothing for the whole tunnel: the log lines that name a ranking. */
     static String rangeWords(SphereRange range) {
         return range == null ? "" : ", " + range.label();
     }
@@ -10687,8 +10685,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return;
         }
 
-        // every ranking of the tunnel, whole and ranges (apply 211); the line, as before, only when the tunnel showed a
-        // ranking, not for one the store kept after the tunnel stopped showing it (apply 212)
+        // every ranking of the tunnel, whole and ranges; the line, as before, only when the tunnel showed a
+        // ranking, not for one the store kept after the tunnel stopped showing it
         boolean showed;
         synchronized (suggestionResults) {
             showed = suggestionResults.shown(structure, tunnelInternalId) != null;
@@ -10927,15 +10925,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     // Computed async when active combination changes, before user clicks "Compute Combined Mode Chart"
     private final ConcurrentHashMap<String, Map<Integer, NMADataItem>> comboOverlayCache = new ConcurrentHashMap<>();
     // each overlay computation in flight, by its key, with its own token: an invalidate takes the key away, and a
-    // computation stores its result only while its own token is still there (apply 265: one ending after its
+    // computation stores its result only while its own token is still there (one ending after its
     // structure's removal put the structure back)
     private final Map<String, Object> pendingComboOverlays = new ConcurrentHashMap<>();
     // a computation's test of its token and its stores, and the invalidates' removals, are each one step under it
     private final Object comboOverlayStoreLock = new Object();
-    // each structure's overlay's colour range, its own overlay's (B2c-3, T41: one range served every structure), keyed
-    // as the cache is, by the structure's identity hash (overlayPrefix), so that it keeps no structure (apply 265)
+    // each structure's overlay's colour range, its own overlay's (not one range for every structure), keyed
+    // as the cache is, by the structure's identity hash (overlayPrefix), so that it keeps no structure
     private final Map<String, Range> comboOverlayRangeByStruct = new ConcurrentHashMap<>();
-    // each cached overlay's own range, by its key: a cache hit makes it its structure's range again (review F1: a hit
+    // each cached overlay's own range, by its key: a cache hit makes it its structure's range again (a hit
     // kept the range of whichever overlay of the structure was computed last)
     private final Map<String, Range> comboOverlayRangeByKey = new ConcurrentHashMap<>();
 
@@ -11401,7 +11399,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // the selected column's signs on these modes, by mode, as the overlay applies them (B2c-4, step 2a)
         List<Float> keyPhases = phasesInOrderOf(getActiveCnmvPhaseSelection(structure), modeSnapshot);
         // with no column, the combination's own signs, as Compute Trajectories takes them; in the key, so that an
-        // overlay cached for other signs is never served for these (apply 264: "ph=allpos" served the all-positive one)
+        // overlay cached for other signs is never served for these ("ph=allpos" served the all-positive one)
         List<Float> ownSigns = keyPhases != null ? null : ownSignsInOrderOf(comb, modeSnapshot);
         if (keyPhases != null) {
             sb.append("ph=");
@@ -11493,7 +11491,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 NMACombination currentPhaseSelection = getActiveCnmvPhaseSelection(struct);
                 if (currentPhaseSelection != null) {
-                    // the CNMV chart on screen only when it is this structure's (apply 264: another's gave its range)
+                    // the CNMV chart on screen only when it is this structure's (another's gave its range)
                     NMADataset combDataset = getCombineDatasetOf(struct);
                     if (combDataset != null && !combDataset.getDataItems().isEmpty() && prop != null) {
                         try {
@@ -11532,7 +11530,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
                 // stored only while its own token is still under its key: an invalidate since its trigger (its structure
                 // removed, its column or combination changed) took the key away, and what it computed is dropped, so
-                // that no late overlay puts a removed structure back (apply 265); the test and the stores are one step
+                // that no late overlay puts a removed structure back; the test and the stores are one step
                 boolean stored;
                 synchronized (comboOverlayStoreLock) {
                     stored = pendingComboOverlays.get(key) == token;
@@ -11580,7 +11578,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The CNMV chart on screen when it is the structure's, else null: a tunnel's colouring and its overlay's range read
-     * only their own structure's chart (apply 264; B2c-3, T41 meant every reader per structure).
+     * only their own structure's chart (every reader works per structure).
      */
     public NMADataset getCombineDatasetOf(Structure structure) {
         NMADataset shown = getDataset(NMADataType.COMBINE);
@@ -11589,7 +11587,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * Computes per-sphere NMADataItems for the active combination with
-     * the selected column's signs, or with none the combination's own (apply 264; all-positive before). Reuses
+     * the selected column's signs, or with none the combination's own (all-positive before). Reuses
      * the same pipeline as computeCompositionChart_2 but for a single phase
      * combination only.
      */
@@ -11706,7 +11704,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             final List<Float> columnPhases = copies != null ? copies.phases
                     : phasesInOrderOf(getActiveCnmvPhaseSelection(struct), modeList);
             boolean usingExplicitPhases = columnPhases != null;
-            // with no column, the combination's own signs (its key's), as Compute Trajectories takes them (apply 264)
+            // with no column, the combination's own signs (its key's), as Compute Trajectories takes them
             final List<Float> ownSigns = usingExplicitPhases ? null
                     : copies != null ? copies.ownSigns : ownSignsInOrderOf(activeComb, modeList);
 
@@ -13887,7 +13885,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // TODO With memoization: removeFirstActiveModeExplorationByStruct(struct)
         singleModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
         combinedModeExplorationByStructAndTunnel.keySet().removeIf(k -> k.equals(struct));
-        synchronized (structureMapsLock) { // reached from workers; apart from the removal's walk (apply 223)
+        synchronized (structureMapsLock) { // reached from workers; apart from the removal's walk
             nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
         activeInitialStructureSnapshotIdMapByStruct.keySet().removeIf(k -> k.equals(struct));
@@ -14884,7 +14882,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * A correlation batch's bar reported forward only (T60, apply 125): under the bar's lock, the batch's count as it
+     * A correlation batch's bar reported forward only: under the bar's lock, the batch's count as it
      * is now, so that a report made after a higher one never goes below it (the platform throws on a decrease, and a
      * skip reports from the request's own loop).
      */
@@ -14903,7 +14901,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             long request, RunningWork work, RunningWork previous, AtomicBoolean started,
             ComputationStateNormalModeView state, float requestAmplitude, int requestModeRange, RequestInputs requestInputs) {
 
-        // its bar counts the modes computed (T60, apply 125)
+        // its bar counts the modes computed
         return new ListenableRunnable(snmvModeUnits(nmaRes, requestModeRange)) {
             private MemoryMonitor memoryMonitor;
             /** The modes reported done on its bar so far: its progress adds what it is given. */
@@ -17388,7 +17386,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * A chart request's own fluctuation inputs, taken once when the request is made, never the structure's active set
-     * afterwards (R103: a chart computed across a chain set taken back mid-run held the new set's fluctuations and
+     * afterwards (a chart computed across a chain set taken back mid-run held the new set's fluctuations and
      * masses under its own chains): its modes (their masses), its modes' own fluctuation map (fluctuationsOf: never
      * another chain set's) and its chains.
      */
@@ -17420,7 +17418,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The fluctuation map of these modes, found by its keys (the modes, as the per-mode lookups find them): the
      * structure's map when it holds them, else the one kept for their chain set; null when neither does yet. Never another
-     * chain set's map (a chain set taken back puts its own map before or after a request, apply 249's review F1).
+     * chain set's map (a chain set taken back puts its own map before or after a request).
      */
     private Map<NMA, Map<Residue, Double>> fluctuationsOf(Structure structure, NMAResult modes) {
         List<NMA> own = modes == null || modes.getNMAs() == null ? null : modes.getNMAs().getNMAList();
@@ -18902,7 +18900,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " with chains: " + ChainKeyHelper.getSortedChainKey(requestedChains));
             correlationManager.endComputation(structure);
             int completed = completedTasks.incrementAndGet();
-            // a test may hold the skip here, between its count and its report (apply 125)
+            // a test may hold the skip here, between its count and its report
             SafePoints.pass("correlations.batch-skip", structure.getName());
             progressForward(batchProgress, structure.getName() + " - skipped (no NMA result for chains)", completedTasks);
             if (completed >= totalStructures) {
@@ -20072,7 +20070,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             // A structure over 1,000 residues has its lists stored by processCorrelationMatrixInBatches
             if (chainListResidues.size() <= 1000) {
                 // sorted before the lock, which the screen's thread takes too: the lists are this computation's own
-                // until they are put, and the lock is held for map work only (apply 223)
+                // until they are put, and the lock is held for map work only
                 SafePoints.pass("correlations.lists-sort", struct.getName());
                 subListCorrValuesPos.sort(Comparator.comparingDouble(Math::abs));
                 subListCorrValuesNeg.sort(Comparator.comparingDouble(Math::abs));
@@ -22598,7 +22596,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } else {
                         // StrictMath, not Math: its result is defined bit for bit, so every platform gets the same
                         // constants and so the same modes and signs. Math.pow differed from it in the last bit for
-                        // about 10 % of these arguments on x86_64, which flipped 135 of outp's modes (check 96)
+                        // about 10 % of these arguments on x86_64, which flipped 135 of outp's modes
                         double rConstC = (1.28 * 100) * StrictMath.pow(r, -6);
                         ks[i][j] = rConstC;
                     }
@@ -22616,7 +22614,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     } else {
                         // StrictMath, not Math: its result is defined bit for bit, so every platform gets the same
                         // constants and so the same modes and signs. Math.pow differed from it in the last bit for
-                        // about 10 % of these arguments on x86_64, which flipped 135 of outp's modes (check 96)
+                        // about 10 % of these arguments on x86_64, which flipped 135 of outp's modes
                         double rConstC = (1.28 * 100) * StrictMath.pow(r, -6);
                         ks[i][j] = rConstC;
                     }
@@ -22701,7 +22699,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 myMassValuesMap.put(res, mass);
             } else if (res.isAminoAcid()) {
                 // each of the 20 has its mass file, and the six extra types (ASH, GLH, HIE, HID, HIP, LYN) read their
-                // parent's by its name: the preload failed, or the file is missing (check 119, finding D: the extra
+                // parent's by its name: the preload failed, or the file is missing (the extra
                 // types were only warned and left out)
                 unread.add(residueKey);
             } else {
@@ -26606,7 +26604,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * A sweep's progress, a percentage of its steps (ModeTrajectory.sweepUnified), as the work units a task of
      * SWEEP_PERCENT_UNITS adds up (ListenableCallable.progress adds what it is given): only what is new, never past
-     * 100, so the platform's bar is never asked past its total (T58 a, apply 123).
+     * 100, so the platform's bar is never asked past its total.
      */
     static java.util.function.Consumer<Integer> percentAsUnits(java.util.function.IntConsumer units) {
         int[] reported = {0};
@@ -26687,7 +26685,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Mustang alignment output directory: " + alignmentSessionDir.getAbsolutePath());
         StatusDisplayer.getDefault().setStatusText("Computing structural alignment...");
 
-        // kept (for a save) only once applied, below (T56, apply 123)
+        // kept (for a save) only once applied, below
         MustangWrapper ownWrapper = mustangWrapper;
         if (run != null) {
             // a stop from here on ends the process (or keeps it from starting)
@@ -26825,7 +26823,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         CenteringUtils.centerStructures(inputStructList);
         // the applied alignment is the one kept for a save and drawn from by the aligned view; a request that ends
-        // before its apply leaves the previous one as it was (T56 A, B, apply 123)
+        // before its apply leaves the previous one as it was
         setMustangWrapperMapByStructList(inputStructList, ownWrapper);
         returnAlignment = runAlignment == null ? null : Collections.synchronizedMap(runAlignment);
         // applied: each structure of the alignment is aligned from now on, not before (B2g, T53)
@@ -28557,7 +28555,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 removed = true;
             }
         }
-        // After the lock (apply 230): the clearing, the event and the repaint reach the windows, the charts and the
+        // After the lock: the clearing, the event and the repaint reach the windows, the charts and the
         // renderer, which must not run while this map's lock is held.
         if (removed) {
             // Fire event if required
@@ -31263,7 +31261,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The sphere range of the ranking {@link #getRankingForShownSnmvChart} serves, the one its labels must name; null for
-     * the whole tunnel or when there is no ranking (apply 211).
+     * the whole tunnel or when there is no ranking.
      */
     public SphereRange getRankingRangeForShownSnmvChart(Structure structure) {
         Tunnel tunnel = structure == null ? null : shownSnmvTunnelOrActive(structure);
@@ -32495,7 +32493,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         }
-        // After the lock (apply 230): the stable state runs the waiters' callbacks, which take other map locks (the
+        // After the lock: the stable state runs the waiters' callbacks, which take other map locks (the
         // chain list's among them) and do Swing work. This change's own end, whatever change began meanwhile.
         if (change != null) {
             getAsyncStateHandler().signalStateStable(change); // The state is stable
@@ -32800,7 +32798,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 setGuiStateByStruct(updatedState, struct);
             }
         }
-        // After the lock (apply 230): the stable state runs the waiters' callbacks, which take map locks
+        // After the lock: the stable state runs the waiters' callbacks, which take map locks
         getAsyncStateHandler().signalStateStable(change);
     }
 
@@ -32822,7 +32820,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
         }
-        // After the lock (apply 230): the stable state runs the waiters' callbacks, which take map locks
+        // After the lock: the stable state runs the waiters' callbacks, which take map locks
         if (change != null) {
             getAsyncStateHandler().signalStateStable(change);
         }
@@ -33870,10 +33868,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         SharedMaps.removeKeysIf(selTunnelChartMapByStruct, k -> k.equals(struct));
 
-        synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
+        synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map
             nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
-        synchronized (structureMapsLock) { // apart from the CNMV's writers on workers (apply 223)
+        synchronized (structureMapsLock) { // apart from the CNMV's writers on workers
             nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
 
@@ -33907,10 +33905,10 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         SharedMaps.removeKeysIf(guiStateMapByStruct, k -> k.equals(struct));
         SharedMaps.removeKeysIf(previousGuiStateMapByStruct, k -> k.equals(struct));
 
-        synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map (apply 223)
+        synchronized (structureMapsLock) { // apart from the mode load's worker, which writes the map
             nmasMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
-        synchronized (structureMapsLock) { // apart from the CNMV's writers on workers (apply 223)
+        synchronized (structureMapsLock) { // apart from the CNMV's writers on workers
             nmaCombinationsMapByStruct.keySet().removeIf(k -> k.equals(struct));
         }
 
@@ -37626,8 +37624,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     /**
      * The masses a step on the shared sphere maps needs for its first fluctuation computation (a structure with no
-     * fluctuations yet), waited for before the step takes the maps' lock, never inside it (B2c-2 CONTINUE, finding
-     * 5): inside the step that computation then finds them loaded and does not wait.
+     * fluctuations yet), waited for before the step takes the maps' lock, never inside it:
+     * inside the step that computation then finds them loaded and does not wait.
      */
     private void waitForMassesBeforeMapsStep(Structure structure, CancellationToken token) {
         // the static preload first: the step's snapshot rebuild reads the masses (getMassesDataByStruct)
@@ -38753,7 +38751,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     private Map<NMA, Map<Residue, Double>> computeFluctuationsSequentially(Structure structure, NMAResult nmaRes,
             CancellationToken token, boolean inLockedStep) throws IOException {
         LOG_NMA.info("Starting fluctuation computation for structure: " + structure.getName());
-        // a test may hold the computation here, as a long one (apply 117, step 3)
+        // a test may hold the computation here, as a long one
         SafePoints.pass("fluctuations.compute", structure.getName());
 
         // Wait for and validate mass data; inside a locked step, no wait: a stop when they are missing
@@ -39806,7 +39804,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             } else if (fileNameLower.matches(".*_" + baseType.toLowerCase() + "_set[0-9]+_tunnel_[0-9]+\\.dat")) {
                 // a file named for a tunnel set (from the second set on): this scan matches files to tunnels by CAVER
-                // id alone, which cannot tell sets apart, so it does not read it (apply 222 review R6)
+                // id alone, which cannot tell sets apart, so it does not read it
                 LOG_NMA.warn("The directory scan does not read " + fileName + ", a chart file named for a tunnel set:"
                         + " its chart is not restored; compute it again.");
             } // Check for legacy format (single file without tunnel suffix) - case-insensitive
@@ -44760,7 +44758,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return Promises.success(null);
             }
             // the tunnel the load bound the saved chart's active tunnel to, whose ranking was saved; null when it bound
-            // none (apply 220 review F3)
+            // none
             final Tunnel boundActiveTunnel = storableNMAChart.activeTunnel.isPresent() && loadContext != null
                     ? loadContext.getObject(storableNMAChart.activeTunnel.get(), Tunnel.class) : null;
 
@@ -45023,14 +45021,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return caverIdCandidate;
         }
         // never by this run's internal id: it changes from run to run, and another tunnel's file can carry that number
-        // as its CAVER id (apply 219 review T1-2)
+        // as its CAVER id
         return null;
     }
 
     /**
      * The structure's tunnels by CAVER 3 id, every tunnel of every set of the structure under its id. Used by the
      * directory-scan fallback path to match file names to tunnels without going through internalId (which drifts
-     * across loads); a CAVER id repeats across a structure's sets (apply 220 review F2).
+     * across loads); a CAVER id repeats across a structure's sets.
      */
     private Map<Integer, List<Tunnel>> tunnelsOfStructureByCaverId(Structure structure) {
         Map<Integer, List<Tunnel>> byCaverId = new HashMap<>();
@@ -45080,7 +45078,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Whether a saved chart dataset holds data. The save writes every cached chart of a tunnel into the chart's map, an
      * empty one too (a computation that gave no data), and the export writes no file for an empty one: an entry without
-     * items says that its tunnel had no chart when the workspace was saved (apply 223, review R2). The items are
+     * items says that its tunnel had no chart when the workspace was saved. The items are
      * StorableDataset's own field, which has no getter: read by reflection; if that fails, the dataset counts as holding
      * data, as before this rule.
      */
@@ -45100,7 +45098,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * The chart files of the tunnels the load bound a saved chart's datasets to (apply 220 review F1, F4):
+     * The chart files of the tunnels the load bound a saved chart's datasets to:
      * <ul>
      * <li>only the structure's own tunnels: a saved chart's datasets map holds every structure's tunnels, and another
      * structure's tunnel would take this structure's file of its CAVER id;</li>
@@ -45109,7 +45107,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * <li>a file named without a tunnel set (the first set's name, and every file of a workspace saved before files
      * were named by set) only when exactly one of these tunnels takes it; otherwise none of them gets it, one WARN for
      * each, and the user computes its chart again;</li>
-     * <li>(apply 223, review R2) a tunnel in withoutData, whose saved dataset holds no items, had no chart when the
+     * <li>a tunnel in withoutData, whose saved dataset holds no items, had no chart when the
      * workspace was saved, as far as the saved map says: it takes no file named without a set that a tunnel with data
      * takes, so that it keeps no other tunnel from its own file and never shows another tunnel's chart. The map keeps
      * one variant per tunnel, so such a tunnel's file may have been written from another of its variants: when no
@@ -45193,7 +45191,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The directory scan's chart files (keyed by the CAVER id in their names, named without a tunnel set) matched to the
      * structure's tunnels by CAVER id, only when exactly one of its tunnels has that id; otherwise none, with one WARN
-     * naming the file and the tunnels (apply 220 review F2). A tunnel the load already bound keeps its own file.
+     * naming the file and the tunnels. A tunnel the load already bound keeps its own file.
      */
     private Map<Tunnel, File> chartFilesByCaverId(Structure structure, Map<Integer, File> filesBySuffix,
             Set<Tunnel> alreadyBound, boolean combined) {
@@ -45304,7 +45302,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                         }
 
                         // Apply chart configuration only for displayed dataset
-                        // the saved ranking only on the displayed tunnel when it is the bound one (apply 220 review F6)
+                        // the saved ranking only on the displayed tunnel when it is the bound one
                         configureChartProperties(structure, loadedDataset, storableNMAChart, boundTunnel == tunnel ? boundTunnel : null);
                         ensureChartRendering(structure);
                         addRangeValidationBeforeRendering(loadedDataset, structure);
@@ -45654,7 +45652,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (caverIdCandidate.isFile()) {
             return caverIdCandidate;
         }
-        // never by this run's internal id, as locateSnmvFileForTunnel (apply 219 review T1-2)
+        // never by this run's internal id, as locateSnmvFileForTunnel
         return null;
     }
 
@@ -45993,7 +45991,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // a table saved before the sign guard has no signature: it takes the modes loaded beside it, the ones it was
-        // made with, so a later Compute normal modes that turns a sign is caught (apply 97 B2-1)
+        // made with, so a later Compute normal modes that turns a sign is caught
         if (prov.modeSignature == null && prov.modes != null) {
             prov.modeSignature = signatureOfLoadedModes(structure, prov.modes);
         }
@@ -46046,7 +46044,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * New normal modes computed for a structure that had modes (T51, apply 97 B2-2): nothing computed from the old ones
+     * New normal modes computed for a structure that had modes: nothing computed from the old ones
      * is shown, served or combined. Modes equal bit for bit (vectors and eigenvalues) keep everything, since nothing
      * they gave would differ: the combination only takes the new objects. Otherwise the structure's work on its modes
      * stops at once, each with its own stop line, so that none shows a result after this; then, in one screen step,
@@ -46165,7 +46163,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (trajectoryLabel) {
             dropped.add("the trajectory's label");
         }
-        // the old trajectory's frames go too: the structure shows its base frame alone, and its tunnel follows (apply 122)
+        // the old trajectory's frames go too: the structure shows its base frame alone, and its tunnel follows
         boolean framesDropped = showBaseFrameAlone(structure);
         if (framesDropped) {
             dropped.add("the trajectory's frames");
@@ -46230,7 +46228,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * On the screen thread, the structure's write lock taken and released here: a structure showing a trajectory's
      * frames shows its base frame alone (the positions the modes were computed on), its trajectory no sweep; then, off
-     * the screen thread, its tunnel's frames follow (apply 122, B2-2's F1). False when it showed one frame.
+     * the screen thread, its tunnel's frames follow. False when it showed one frame.
      */
     private boolean showBaseFrameAlone(Structure structure) {
         AtomPositions positions = structure.getAtomPositions();
@@ -46268,12 +46266,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         if (trajectory != null) {
             trajectory.clearShownSweep();
             // the drop is the structure's latest trajectory request: its tunnel fix applies only while it still is, so
-            // the frames a later trajectory request or a later drop sets are never fixed by it (apply 123)
+            // the frames a later trajectory request or a later drop sets are never fixed by it
             final long request = trajectoryRequests.incrementAndGet();
             latestTrajectoryRequestByStruct.put(structure, request);
             // the tunnel's frames follow, off the screen thread as a trajectory's do
             CompletableFuture.runAsync(() -> {
-                // a test may hold the fix here, before it runs (apply 123)
+                // a test may hold the fix here, before it runs
                 SafePoints.pass("trajectory.drop-tunnel-fix", structure.getName());
                 // as the structure's trajectory work: ordered with a trajectory working or requested after the drop
                 tunnelFixAsTrajectoryWork(structure, request, true,
@@ -46381,7 +46379,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + (changed.isEmpty() ? "" : "; modes " + changed + " changed otherwise, their phases kept") + ".");
     }
 
-    /** Each published mode's signature (StorableGateScanProvenance.signatureOf), computed once (apply 97 B2-1). */
+    /** Each published mode's signature (StorableGateScanProvenance.signatureOf), computed once. */
     private final Map<NMA, Integer> modeSignatures = Collections.synchronizedMap(new java.util.WeakHashMap<NMA, Integer>());
 
     /** Where modes are published, computed or loaded: each mode's signature, once. */
@@ -47289,7 +47287,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         storable.snapshotId = result.getSnapshotId();
         storable.totalModesScanned = result.getTotalModesScanned();
         storable.computationTimestamp = result.getComputationTimestamp();
-        // written only for a range: a whole-tunnel ranking is saved as before (apply 211)
+        // written only for a range: a whole-tunnel ranking is saved as before
         storable.sphereRange = result.getSphereRange() == null ? null : new ArrayList<>(result.getSphereRange().toStored());
         for (Map.Entry<NMA, Double> entry : ranked.entrySet()) {
             if (entry.getKey() != null) {
@@ -47326,7 +47324,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * The load's restore: boundTunnel is the tunnel the load bound the saved chart's active tunnel to, when it is the
      * tunnel displayed; the saved ranking was that tunnel's. Null (nothing bound, or not the displayed tunnel): no
-     * ranking is restored (apply 220 review F3, F6).
+     * ranking is restored.
      */
     private boolean restoreSuggestionResult(Structure structure, StorableSuggestionResult storable, Tunnel boundTunnel) {
         return restoreSuggestionResult(structure, storable, boundTunnel, true);
@@ -47347,7 +47345,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                     + " The ranking flags stay off.");
             return false;
         }
-        // the spheres it was ranked over: none stored is the whole tunnel; a malformed one is not restored (apply 211)
+        // the spheres it was ranked over: none stored is the whole tunnel; a malformed one is not restored
         SphereRange range;
         try {
             range = SphereRange.fromStored(storable.sphereRange);
@@ -47418,7 +47416,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return false;
         }
         // the load bound the saved chart's active tunnel, whose ranking this is: only that tunnel may carry it, not a
-        // tunnel of another set with the same name (apply 219 review T1-1)
+        // tunnel of another set with the same name
         if (boundTunnel != null && carrier != boundTunnel) {
             LOG_NMA.warn("Cannot restore SNMV ranking for " + structure.getName() + words + " - it was saved for tunnel "
                     + boundTunnel.getName() + " of set " + (boundTunnel.getTunnelResult() == null ? "none"
@@ -47428,7 +47426,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             return false;
         }
 
-        // a range the reopened tunnel does not hold is not restored, never cut to fit (apply 211)
+        // a range the reopened tunnel does not hold is not restored, never cut to fit
         if (range != null) {
             Tunnel rankedTunnel = activeTunnel != null && activeTunnel.getInternalId() == tunnelId ? activeTunnel : null;
             TunnelSnapshot snapshot = rankedTunnel == null ? null : rankedTunnel.getTunnelSnapshotById(storable.snapshotId);
@@ -47436,7 +47434,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 snapshot = rankedTunnel.getTunnelSnapshotById(getActiveInitialTunnelSnapshotIdByTunnel(rankedTunnel));
             }
             if (rankedTunnel == null) {
-                // checked only against the active tunnel's spheres: the line says why not (apply 212)
+                // checked only against the active tunnel's spheres: the line says why not
                 LOG_NMA.info("Restoring SNMV ranking for " + structure.getName() + words + ": " + (activeTunnel == null
                         ? "no tunnel is active, so the range is not checked against tunnel " + storable.tunnelName + "'s spheres."
                         : "tunnel " + storable.tunnelName + " is not the active tunnel (" + activeTunnel.getName()
@@ -47545,7 +47543,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return bound;
             }
             // without the load's binding: only the structure's own sets, by the saved CAVER id and name, and only when
-            // one tunnel matches; a CAVER id repeats across sets and structures (apply 219 review T1-3)
+            // one tunnel matches; a CAVER id repeats across sets and structures
             List<TunnelResult> own = structure == null ? null : tunnelController.getTunnelResults(structure);
             StorableTunnel saved = activeTunnel.get();
             Tunnel match = null;
@@ -47574,7 +47572,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 return match;
             }
             if (firstById != null) {
-                // the charts still load, each on its own bound tunnel; no ranking is restored (apply 220 review F5)
+                // the charts still load, each on its own bound tunnel; no ranking is restored
                 LOG_NMA.warn("The stored active tunnel " + saved.name + " (CAVER id " + saved.id + ") of " + structure.getName()
                         + " was bound by the load to none of its tunnels and matches " + matches + " of the " + byId
                         + " with that id: " + firstById.getName() + " is taken, and no saved ranking is restored.");

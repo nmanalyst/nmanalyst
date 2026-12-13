@@ -14,10 +14,10 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * Route A: mode arithmetic the same on every platform. The force constants' r^-6 by StrictMath.pow (Pierre's T49), whose
- * result Java defines bit for bit; Math.pow may differ from it in the last bit on x86_64 once compiled (check 96). One
- * hash per item, on both JDKs: the values arm64 gave before the change, which StrictMath.pow keeps (check 120; round BZ
- * apply 97 B2-1). Stage A wrote this class for plain multiplication; its pins and its form check follow StrictMath.pow.
+ * Route A: mode arithmetic the same on every platform. The force constants' r^-6 by StrictMath.pow, whose
+ * result Java defines bit for bit; Math.pow may differ from it in the last bit on x86_64 once compiled. One
+ * hash per item, on both JDKs: the values arm64 gave before the change, which StrictMath.pow keeps.
+ * This class was first written for plain multiplication; its pins and its form check follow StrictMath.pow.
  */
 public class RouteATest {
 

@@ -269,7 +269,7 @@ final class FluctuationTopComponentFixture {
             controller.removeListener(component);
             workspaceController.removeWorkspaceStateListener(component);
         });
-        // its FluctuationPanel too, which registers itself when built (apply 223, A15)
+        // its FluctuationPanel too, which registers itself when built
         cz.caver.nma.workspace.FluctuationWindows.close(component);
         structureController.getStructures().remove(structure);
         if (second != null) {

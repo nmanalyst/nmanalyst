@@ -30,7 +30,7 @@ import org.openide.util.Lookup;
 
 /**
  * ONE rule for "the active set" of a structure: the active single mode if set, else the modes of the active
- * combination, else none (round BZ check 10, B3).
+ * combination, else none.
  * <p>
  * The controller holds the active single mode and the active combination in two maps that setActiveModeByStruct and
  * setActiveCombinationByStruct keep mutually exclusive. Readers disagreed on which of the two wins if both are set:

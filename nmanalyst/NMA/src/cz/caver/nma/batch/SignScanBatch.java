@@ -1925,7 +1925,7 @@ public final class SignScanBatch {
         prov.gateSphereIndex = gateIndex;
         prov.refBaseR = refBaseR;
         prov.rederiveSha256 = ESTIMATOR_IDENTITY;
-        // the signs of the modes it swept (apply 97 B2-1): modes with the other sign do not read the table
+        // the signs of the modes it swept: modes with the other sign do not read the table
         prov.modeSignature = StorableGateScanProvenance.signatureOf(sweptModes);
 
         // made for this tunnel: a tunnel of another tunnel set with the same name and CAVER id does not read it

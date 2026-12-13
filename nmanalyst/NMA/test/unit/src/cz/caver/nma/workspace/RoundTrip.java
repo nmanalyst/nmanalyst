@@ -40,7 +40,7 @@ import org.openide.util.Lookup;
  */
 final class RoundTrip {
 
-    /** The residues of the test structures: a short chain whose middle residue the decoy changes, as in check 42. */
+    /** The residues of the test structures: a short chain whose middle residue the decoy changes. */
     private static final String[] RESIDUES = {"ALA", "GLN", "GLY"};
     private static final String[] BACKBONE = {"N", "CA", "C", "O"};
     private static final String[] GLN_SIDE = {"CB", "CG", "CD", "OE1", "NE2"};

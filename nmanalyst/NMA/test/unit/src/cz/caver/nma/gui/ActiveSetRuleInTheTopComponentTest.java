@@ -31,7 +31,7 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * The top component's side of the one active-set rule (round BZ check 10, B3). NMATopComponent has three readers that
+ * The top component's side of the one active-set rule. NMATopComponent has three readers that
  * pick between the active single mode and the active combination: activeModeNumbers (slider, spinners, warning),
  * getTargetIndicesForTestListSel (the list after a list event) and updateStoredIndicesOnly (the memo of the list
  * selection). At da12c25ab all three tested the COMBINATION first, while updateTestListSel (next to them) and every

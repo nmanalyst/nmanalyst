@@ -99,17 +99,17 @@ import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
- * The verification session of round BZ apply 13: apply 12's plan for the final application session, run inside the
+ * The verification session: the plan for the final application session, run inside the
  * application by the {@link VerificationSessionHook}, then the application quits without saving.
  * <p>
- * Rules it keeps (round BZ apply 13): it acts through the code a user's action runs (an action object, or a synthetic
+ * Rules it keeps: it acts through the code a user's action runs (an action object, or a synthetic
  * event dispatched on the event thread to the real component: a button's doClick, a spinner editor's commit, a
  * mouse event); it bypasses only modal dialogs (the file choosers of Load and Save Workspace, the colour chooser,
  * "Reload results?"), by calling the method the dialog's button calls, and notes it each time; it never sets in a
  * controller what a user could only set through a window; what it reads by reflection it only reads, and a class or
  * field it cannot find gives NOT_READ, never PASS. It works on copies of the study workspaces in the output folder,
  * saves only under _BZ12 names there, never over an original, and writes under ~/nmanalyst only the prepared
- * config.txt files of apply 12's plan. It never creates the Tunnel window: it opens it through the user's action only
+ * config.txt files of the plan. It never creates the Tunnel window: it opens it through the user's action only
  * where that action is registered (Pierre's local build) and otherwise skips the tunnel steps. A FAIL does not stop
  * it; a step that depends on a failed one is skipped and logged.
  * <p>
@@ -130,7 +130,7 @@ final class VerificationSession implements Runnable {
     static final String WS_4
             = "NMAnalyst_4TPO_FG-BC-Loops_modes_10_21_-22_-29_-48_-73_tun_cl_002_SNMV_CNMV-amplitude-6_new-build_fixed-sphere-radius_4.cws";
 
-    // Tunnels by their result and their name (round BZ apply 15, 3(a); apply 16, 2): every set of the study holds a
+    // Tunnels by their result and their name: every set of the study holds a
     // tun_cl_025_1; the study's is the frozen run's, named by its output folder. The golden's tunnel belongs to the set of
     // separated tunnels of _6 and _4, loaded from a PDB, whose result has no output folder.
     static final TunnelChoice STUDY_TUNNEL = new TunnelChoice("out_20260815230618_outp", "tun_cl_025_1");
@@ -149,7 +149,7 @@ final class VerificationSession implements Runnable {
     static final String DYNAMICS_TC = "DynamicsTopComponent";
     static final String DYNAMICS_ACTION = "cz.caver.gui.structure.dynamics.DynamicsTopComponent";
 
-    // Checked against the session logs (round BZ apply 14, 2(a)): each timeout is at least three times the longest
+    // Checked against the session logs: each timeout is at least three times the longest
     // logged duration of its task (load 31 s + 19 s, save 13 s, SNMV at range 106 8 s, Suggest 2 s, CNMV 7 s, tunnel
     // run 15 s). No log times the watcher; it polls every 10 s, so its timeout is three polls.
     private static final long LOAD_TIMEOUT = 150_000L;
@@ -248,7 +248,7 @@ final class VerificationSession implements Runnable {
         }
     }
 
-    /** The full plan (plan F): round BZ apply 12's session, steps 1 to 8. */
+    /** The full plan (plan F): the session's steps 1 to 8. */
     private void runFullPlan() throws Exception {
         boolean tunnel = step1Start();
         boolean h = step2LoadH(tunnel);
@@ -298,7 +298,7 @@ final class VerificationSession implements Runnable {
                 rec.check(new SessionCheck("0", "original_present:" + name, true, false, SessionCheck.Verdict.FAIL, null));
                 continue;
             }
-            // round BZ apply 13, 2(g): a copy resolves every file as the original does (nothing in a load depends on
+            // a copy resolves every file as the original does (nothing in a load depends on
             // the .cws folder), so the session loads copies in its output folder
             File copy = new File(copyDir, name);
             if (!copy.isFile()) {
@@ -479,7 +479,7 @@ final class VerificationSession implements Runnable {
         }
         boolean ok;
         if (WS_4.equals(workspace)) {
-            // as on 27 September (round BZ apply 15, 2(a)): the SNMV window opened and its screening amplitude set to
+            // as on 27 September: the SNMV window opened and its screening amplitude set to
             // 7.0 before the CNMV at 7, then to 6.0 before the CNMV at 6
             ok = setScreeningAmplitude(14, "7.00") && showAndCompute(cnmv, 14, "7.0", outp, active)
                     && setScreeningAmplitude(12, "6.00") && showAndCompute(cnmv, 12, "6.0", outp, active);
@@ -937,13 +937,13 @@ final class VerificationSession implements Runnable {
         waitForTunnelSpinner("8a", "2.5");
         readTunnelSpinner("8a", "2.5");
 
-        // 8b: the factory text while the window is open (apply 10 B)
+        // 8b: the factory text while the window is open
         if (writeConfig("8b", "factory_config.txt")) {
             waitForTunnelSpinner("8b", "3.5");
             readTunnelSpinner("8b", "3.5");
             png("8b", "tunnel_window", openedTc(TUNNEL_TC));
         }
-        // 8c: included residue types from the file (apply 12)
+        // 8c: included residue types from the file
         if (writeConfig("8c", "r1_include_config.txt")) {
             SessionUi.waitFor(() -> caverParams() != null && caverParams().getIncludedResidueTypes().contains("ALA"), WATCHER_TIMEOUT);
             rec.check(SessionCheck.compare("8c", "params_included_residue_types", "[ALA,_GLY]",
@@ -954,7 +954,7 @@ final class VerificationSession implements Runnable {
             }
             png("8c", "tunnel_window", openedTc(TUNNEL_TC));
         }
-        // 8d: excluded residues and atoms from the file (apply 12)
+        // 8d: excluded residues and atoms from the file
         if (writeConfig("8d", "r2_exclude_config.txt")) {
             waitForTunnelSpinner("8d", "3.0");
             readTunnelSpinner("8d", "3.0");
@@ -971,7 +971,7 @@ final class VerificationSession implements Runnable {
             readDetailedList("8d-reopened");
             pngIncludedItems("8d-reopened");
         }
-        // 8e: one tunnel computation with the spinner at 2.7 (apply 10 C)
+        // 8e: one tunnel computation with the spinner at 2.7
         TunnelResult result = tunnelRun();
         if (result != null) {
             // 8f: the run rewrites config.txt without the exclusions; a key the file does not state changes nothing
@@ -981,7 +981,7 @@ final class VerificationSession implements Runnable {
             rec.check(SessionCheck.compare("8f", "params_excluded_residues_after_run", "[A:176,_A:67]",
                     new TreeSet<>(caverParams().getExcludedResidues())));
             png("8f", "tunnel_window", openedTc(TUNNEL_TC));
-            // 8g: a swatch of the new tunnel set (apply 11 check 1, new tunnels)
+            // 8g: a swatch of the new tunnel set (new tunnels)
             Structure outp = selectedStructure();
             if (outp != null && !result.getTunnels().isEmpty()) {
                 Set<Tunnel> fresh = new HashSet<>(result.getTunnels());
@@ -1380,7 +1380,7 @@ final class VerificationSession implements Runnable {
     }
 
     /**
-     * Writes one of apply 12's prepared config files into ~/nmanalyst/caver3/config.txt (the plan's cp), with a
+     * Writes one of the prepared config files into ~/nmanalyst/caver3/config.txt (the plan's cp), with a
      * modification time at least two seconds after the previous one: the watcher polls and compares whole seconds.
      */
     private boolean writeConfig(String step, String preparedName) throws Exception {
@@ -1466,7 +1466,7 @@ final class VerificationSession implements Runnable {
         if (!panel.found()) {
             return;
         }
-        // round BZ apply 15, 3(c): a list rebuilt while its window's tab was hidden kept children of no size and painted
+        // a list rebuilt while its window's tab was hidden kept children of no size and painted
         // blank; the window is brought to the front and the list painted only once it is laid out
         showTunnelWindow();
         Container list = (Container) panel.value;
@@ -1500,7 +1500,7 @@ final class VerificationSession implements Runnable {
     /**
      * Types the frozen run's starting point into the Tunnel window's Absolute position fields, as a user does: the
      * "Absolute position:" radio first (the fields are enabled only with it), then X, Y and Z. Read back from the
-     * fields and from the current site, read only (round BZ apply 15, 3(b)).
+     * fields and from the current site, read only.
      */
     private void typeStartingPoint(String step) throws Exception {
         showTunnelWindow();
@@ -1603,7 +1603,7 @@ final class VerificationSession implements Runnable {
 
     /**
      * After each load: the listener counts of TunnelController and TunnelGraphController, read only, in place of
-     * apply 12's panels.sh. A tunnel panel whose tunnel is not in a loaded tunnel result belongs to an earlier
+     * an external listing. A tunnel panel whose tunnel is not in a loaded tunnel result belongs to an earlier
      * workspace.
      */
     private void panelCounts(String step) throws Exception {
@@ -1665,7 +1665,7 @@ final class VerificationSession implements Runnable {
      * Makes the chosen tunnel (its result's output folder and its name, never its name alone) the active one the way a
      * click on its row in the structure window does (a mouse press on the panel's row), only when it is not already
      * the sole active tunnel: a plain click on the sole active tunnel would deactivate it. Records the tunnel's IDs,
-     * folder and the tunnels of the same name (round BZ apply 15, 3(a)).
+     * folder and the tunnels of the same name.
      */
     private Tunnel activateTunnel(String step, Structure structure, TunnelChoice choice) throws Exception {
         TunnelController tc = TunnelController.getDefault();
@@ -1737,7 +1737,7 @@ final class VerificationSession implements Runnable {
     }
 
     /**
-     * Before an SNMV or CNMV compute, what the chart will read, read only (round BZ apply 15, 3(d)): the tunnel's
+     * Before an SNMV or CNMV compute, what the chart will read, read only: the tunnel's
      * identity, the reference snapshot and its sphere count, the structure's reference snapshot and displayed frame, and
      * each sphere's reference radius (written with its centre to a file of the output folder).
      */
@@ -1776,8 +1776,8 @@ final class VerificationSession implements Runnable {
                 SessionCheck.Verdict.RECORDED, file.getName()));
         rec.output(file, "each sphere's centre and reference radius before the " + label + " compute");
         // the C-alpha base the deformations start from (NMAController.posInitMapByStruct, read only): how many of its
-        // atoms hold the structure's current frame 0 rather than the positions the load started from (round BZ apply
-        // 15, 2(a): a fill that overlaps the trajectory's store swap mixes the two)
+        // atoms hold the structure's current frame 0 rather than the positions the load started from
+        // (a fill that overlaps the trajectory's store swap mixes the two)
         SessionUi.Read base = SessionUi.onEdt(() -> SessionUi.read(nmac, "posInitMapByStruct"));
         if (!base.found() || !(base.value instanceof Map)) {
             rec.check(SessionCheck.notRead(step, prefix + "base_positions_at_frame_0", "(recorded)",
@@ -1990,13 +1990,13 @@ final class VerificationSession implements Runnable {
             if (replay.getAndSet(false)) {
                 return;
             }
-            // the session's own lines quote the markers (round BZ apply 14 counted them): they are not the application's
+            // the session's own lines quote the markers: they are not the application's
             if (message == null || SessionRecorder.isOwnLogLine(message)) {
                 return;
             }
             for (String marker : LOG_MARKERS) {
                 if (message.contains(marker)) {
-                    // with the time the observer received it: it is called as the line is logged (round BZ apply 16)
+                    // with the time the observer received it: it is called as the line is logged
                     logLines.add(new String[]{Long.toString(logSeq.incrementAndGet()), message,
                         Long.toString(System.currentTimeMillis())});
                     return;
@@ -2025,7 +2025,7 @@ final class VerificationSession implements Runnable {
 
     /**
      * After a load: when its C-alpha base fill started against the trajectory's store swap, from the times the log
-     * observer received the two lines (round BZ apply 16). The base fingerprint recorded before a compute says what the
+     * observer received the two lines. The base fingerprint recorded before a compute says what the
      * fill read.
      */
     private void recordLoadTiming(String step, long since) {

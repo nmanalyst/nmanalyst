@@ -14,7 +14,7 @@ import org.junit.Test;
  * <p>
  * {@code RangeSlider.setLowerValue} clamps to the current upper thumb and {@code setUpperValue} to
  * the current lower one, so writing "lower, then upper" leaves the wrong lower thumb whenever the
- * new range lies wholly to the right of the old one. The method wrote the slider that way. (Check 10
+ * new range lies wholly to the right of the old one. The method wrote the slider that way. (The test
  * also tested {@code syncComparativeSliderFromFluctuationTopComp}, which had the same fault; it had no
  * caller and was deleted, with its cases.)
  * <p>

@@ -19,11 +19,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 227, card R236; apply 226's review, R4) The controller's maps of each structure's active chains and of the
+ * The controller's maps of each structure's active chains and of the
  * chains its fluctuation chart shows are read by one get without a lock, while other structures' lists are put. A put
  * that makes a plain map grow moves every entry to a larger table, and a get in between finds nothing for a structure
  * whose list is there; the readers then fall back to the chains the modes were computed for, or leave the structure
- * out, without saying so. As apply 226's ModeMapReadWhileGrowingTest: a reader reads one present structure's list
+ * out, without saying so. As in ModeMapReadWhileGrowingTest: a reader reads one present structure's list
  * through the controller's getter without a pause while the test puts 8,192 other structures' lists into a fresh map
  * of the kind the controller holds, round after round, and counts the reads that found nothing: there must be none.
  * The puts go straight into the map (the chain setter also fires an event to the windows each time). The present

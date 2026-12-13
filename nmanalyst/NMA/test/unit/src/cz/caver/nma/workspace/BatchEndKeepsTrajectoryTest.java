@@ -37,7 +37,7 @@ import static org.junit.Assert.assertTrue;
  * before the batch's start that ended during it is the latest one the user asked for, and stays on screen after the
  * batch's end, structure and tunnel. A trajectory still held when the batch ends is not cancelled by that end and shows
  * itself once it goes on. On outp with the case study's tunnel active: mode 7's trajectory, then mode 9's; each state
- * against the same trajectories computed alone (built from check 132's round-only probe). Lines start with "BATCHEND|".
+ * against the same trajectories computed alone (built from a probe). Lines start with "BATCHEND|".
  */
 public class BatchEndKeepsTrajectoryTest {
 

@@ -26,7 +26,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * The heat map a workspace being loaded shows comes from that workspace's own correlation file (round BZ apply 40c):
+ * The heat map a workspace being loaded shows comes from that workspace's own correlation file:
  * the file it brought, in the folder the load moved its data to, comes before the correlation cache, and a file found
  * only by name outside the workspace's own folders (another workspace's, side by side in the caver3 folder) is not
  * taken.

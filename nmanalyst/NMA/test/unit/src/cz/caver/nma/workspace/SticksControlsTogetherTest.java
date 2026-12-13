@@ -269,7 +269,7 @@ public class SticksControlsTogetherTest {
     /**
      * c: the active structures change on another thread while the screen thread runs the sticks notices (as when a
      * computation's end posts them): the three controls read the active set, and nothing escapes on the screen thread
-     * (apply 160 X1: a ConcurrentModificationException there broke ChartStopTest's o5 once in the slow tier).
+     * (a ConcurrentModificationException there broke ChartStopTest's o5 once in the slow tier).
      */
     @Test
     public void c_activeSetChangedOnAnotherThreadDuringTheNoticesEscapesNothing() throws Exception {

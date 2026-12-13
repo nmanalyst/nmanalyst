@@ -43,7 +43,7 @@ public class FluctuationSeriesColoursTest {
 
     @AfterClass
     public static void uninstall() throws Exception {
-        // the fluctuation windows this class built, closed and off the shared controllers (apply 223, A15)
+        // the fluctuation windows this class built, closed and off the shared controllers
         FluctuationWindows.closeAll();
         NetworkFixture.nma.isComparativeModeFlucts = false;
         NetworkFixture.uninstall();

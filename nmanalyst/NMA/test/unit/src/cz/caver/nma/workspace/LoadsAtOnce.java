@@ -10,7 +10,7 @@ import java.util.function.BooleanSupplier;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Two workspace loads at once, or a save while a load runs, after the start-up registration (apply 116, step 3d): two
+ * Two workspace loads at once, or a save while a load runs, after the start-up registration: two
  * small saved workspaces (1T3R's chain A, under two names), and a load held at NMA's state step (the safe point
  * workspace.load), as one that runs.
  */

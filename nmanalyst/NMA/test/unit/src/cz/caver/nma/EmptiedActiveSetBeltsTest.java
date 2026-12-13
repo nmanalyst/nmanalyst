@@ -30,7 +30,7 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * The belts that go with "the last active mode cannot be removed" (round BZ check 10 part B2, belts 1a, 1b, 1c).
+ * The belts that go with "the last active mode cannot be removed".
  * The user can no longer empty the active set from the list or a header, but other paths still empty it, and each
  * must end in a state the rest of the application is told about, without throwing.
  * <ul>

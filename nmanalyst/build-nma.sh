@@ -507,7 +507,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   fi
 
   # 5b) The timing tier asserts elapsed times, and the fast and slow tiers measure each class's time (its tier follows
-  #     it), so each runs alone: it refuses while another test JVM runs (commit-check refuses beside them too). The
+  #     it), so each runs alone: it refuses while another test JVM runs. The
   #     timing tier's load average at its start goes into the log and the ledger row.
   LOAD_NOTE=""
   if [ "$TIER" = "timing" ] || [ "$TIER" = "fast" ] || [ "$TIER" = "slow" ] || [ -n "$NAMED_TIMING" ]; then

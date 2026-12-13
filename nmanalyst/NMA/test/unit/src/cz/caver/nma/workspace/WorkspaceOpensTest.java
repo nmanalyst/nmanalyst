@@ -185,7 +185,7 @@ public class WorkspaceOpensTest {
         assertOpens(source, structureName, atoms, false);
     }
 
-    /** The guard's reason lines from the line numbered from on (apply 97 B2-1): a table said to meet modes of the other sign. */
+    /** The guard's reason lines from the line numbered from on: a table said to meet modes of the other sign. */
     private static int guardLines(int from) {
         int n = 0;
         for (String line : logFrom(from)) {
@@ -248,7 +248,7 @@ public class WorkspaceOpensTest {
             assertEquals(what + "the NMA result's end", failedBefore, count(NMA_FAILED + structureName));
             assertTrue(what + "the NMA result loaded", NetworkFixture.nma.getLatestCompletedNMAResultByStructure(s).isPresent());
             assertEquals(what + "error lines other than the known ones", new ArrayList<String>(), unknownErrors(from));
-            // the gate table's sign guard (apply 97 B2-1): saved before it, the workspace opens as today. Figure 2's stored
+            // the gate table's sign guard: saved before it, the workspace opens as today. Figure 2's stored
             // table is restored and reads beside the loaded combination, the structure selected as a user selects it to
             // see its CNMV; no table is said to meet modes of the other sign
             // Headless, the loader brings back no tunnels, so the CNMV chart's restore stops at its stored tunnel and no
@@ -286,7 +286,7 @@ public class WorkspaceOpensTest {
             System.out.println("WorkspaceOpensTest: " + source.getName() + " opened: " + s.getName() + ", "
                     + s.getAtomCount() + " atoms, NMA result loaded; " + errors + " known error lines; dialogs " + DIALOGS
                     + "; records no build: " + (count("The workspace records no build") - noBuildBefore));
-            // the Align control's two flags after the load (apply 122, T53): each structure's aligned state, the view
+            // the Align control's two flags after the load: each structure's aligned state, the view
             String alignedState;
             try {
                 alignedState = String.valueOf(NMAController.class.getMethod("isAligned", Structure.class).invoke(NetworkFixture.nma, s));
@@ -303,7 +303,7 @@ public class WorkspaceOpensTest {
         }
     }
 
-    /** The known lines are recognised as they are logged (Figure 2's, check 111), and nothing else is. */
+    /** The known lines are recognised as they are logged (Figure 2's), and nothing else is. */
     @Test
     public void onlyTheKnownLinesAreAllowed() {
         List<String> logged = java.util.Arrays.asList(
@@ -336,8 +336,8 @@ public class WorkspaceOpensTest {
     }
 
     /**
-     * T51 (apply 97 B2-2): Figure 2 opened, then its modes computed again by the application's own Compute path. Its
-     * stored modes 11, 69 and 130 come out turned the other way on this platform (check 120), its other modes the same
+     * Figure 2 opened, then its modes computed again by the application's own Compute path. Its
+     * stored modes 11, 69 and 130 come out turned the other way on this platform, its other modes the same
      * way: the combination takes the new mode objects with the phases of its turned modes turned, so it is the same
      * deformation, and nothing the stored modes gave is kept (the trajectory's record and label, the gate table, the
      * selected column, the charts on screen); one line says what was dropped and one how the combination's name changed.
@@ -414,7 +414,7 @@ public class WorkspaceOpensTest {
             SwingUtilities.invokeAndWait(() -> {
             });
         }
-        // the three modes check 120 found turned, turned again here, whatever the combination holds
+        // the three modes found turned, turned again here, whatever the combination holds
         for (int k : new int[]{11, 69, 130}) {
             double c = cosine(NetworkFixture.mode(stored, k), NetworkFixture.mode(fresh, k));
             assertTrue("mode " + k + " turned the other way (cos " + c + ")", c <= -0.999);
@@ -481,7 +481,7 @@ public class WorkspaceOpensTest {
     }
 
     /**
-     * (apply 211) A ranking stored before the sphere range existed reopens as the whole tunnel: no range on the
+     * A ranking stored before the sphere range existed reopens as the whole tunnel: no range on the
      * restored ranking, and no ranking line of the load names one.
      */
     private static void wholeTunnelRanking(Structure s, int from) {

@@ -29,14 +29,14 @@ import org.junit.runners.MethodSorters;
 import sun.misc.Unsafe;
 
 /**
- * The reopen's fluctuation restore and the structure's lock (apply 117, step 3; T31 a). A workspace saved with the
+ * The reopen's fluctuation restore and the structure's lock. A workspace saved with the
  * Fluctuations toggle on is reopened; its restore (NMAController.computeFluctuationsAsync) is held at the start of the
  * computation (the safe point fluctuations.compute), as a long computation is. Then: a screen step that takes the
  * structure's lock (the vector toggle, NMATopComponent.jToggleVectorsActionPerformed) does not wait for the restore;
  * and closing the structure while the restore runs applies no result to the closed structure and leaves nothing
  * locked. A hang test: run alone; a screen thread that does not answer within 2 s is reported with its stack.
  *
- * <p>(apply 212) The announcements are recorded by structure, not by name, from the start of the screen-thread step that
+ * <p>The announcements are recorded by structure, not by name, from the start of the screen-thread step that
  * closes the structure: every announcement reaches the listeners on the screen thread, so one the load made while the
  * structure was open is delivered before that step, and one made by the close itself or after it is recorded. Each test ends when its restore has
  * ended, so no restore of it runs on into the next test.</p>
@@ -179,7 +179,7 @@ public class FluctuationRestoreLockTest {
         hold.release();
         LoadsAtOnce.waitUntil(() -> waited[0] >= 0, 120);
         assertTrue("the reopen", load.get(300, TimeUnit.SECONDS));
-        // the restore let go runs on after the reopen: the test ends when it has ended (apply 212), or the close after
+        // the restore let go runs on after the reopen: the test ends when it has ended, or the close after
         // the test stops it midway
         assertTrue("the restore ends", restoreEnded(s));
         record("vector toggle during the restore: the screen thread answers within 2 s " + answers + "; the toggle's"
@@ -195,8 +195,8 @@ public class FluctuationRestoreLockTest {
         Future<Boolean> load = heldRestore(hold);
         Structure s = RoundTrip.structure(NAME);
         assertTrue("the reopened structure", s != null);
-        // the close button's own call, on the screen thread; the record starts at the start of that same step (apply
-        // 212): an announcement the load made while the structure was open is delivered before it; one made by the close
+        // the close button's own call, on the screen thread; the record starts at the start of that same step:
+        // an announcement the load made while the structure was open is delivered before it; one made by the close
         // itself, or after it, is recorded
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             COMPUTED.clear();

@@ -85,7 +85,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
             // that the lightweight overlay may skip.
             if (phaseSelection != null) {
                 // the CNMV chart on screen only when it is this tunnel's structure's, and that structure's property
-                // (apply 264; B2c-3, T41: another structure's chart and the selected structure's property were read)
+                // (before, another structure's chart and the selected structure's property were read)
                 NMADataset combDataset = nmaController.getCombineDatasetOf(struct);
                 if (combDataset != null && !combDataset.getDataItems().isEmpty()) {
                     PropertyValue_OLD rowKey = new PropertyValue_OLD((double) index);
@@ -117,7 +117,7 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
             Map<Integer, NMADataItem> overlay = nmaController.getComboOverlayForTunnel(struct, tunnel);
             if (overlay != null && overlay.containsKey(index)) {
                 NMADataItem item = overlay.get(index);
-                // this tunnel's structure's property and its own overlay's range (apply 264: the selected structure's
+                // this tunnel's structure's property and its own overlay's range (not the selected structure's
                 // property and the range of whichever overlay was computed last)
                 GenericProperty selProp = nmaController.getSelGenericPropCombinedByStruct(struct);
                 if (selProp == null) {
@@ -137,8 +137,8 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
         }
 
         // ============ Single mode path ============
-        // the SNMV chart's cell only when it is this tunnel's structure's, in that structure's property (apply 265, D;
-        // apply 264's review F8: the one chart on screen, whichever structure's, and the selected structure's property)
+        // the SNMV chart's cell only when it is this tunnel's structure's, in that structure's property
+        // (before, the one chart on screen was read, whichever structure's, with the selected structure's property)
         NMADataset dataset = nmaController.getDataset(NMADataType.NMA);
         if (dataset != null) {
             NMA activeMode = nmaController.getActiveModeByStruct(struct);
@@ -161,11 +161,11 @@ public class TunnelNMAColoringStrategy extends AbstractTunnelColoringStrategy {
     }
 
     /**
-     * Whether a chart's cell may colour this tunnel: the chart was computed for it (apply 267: every tunnel of a structure
+     * Whether a chart's cell may colour this tunnel: the chart was computed for it (every tunnel of a structure
      * took the active tunnel's cells by sphere number). A cell that names no tunnel (a computed CNMV chart's, a loaded SNMV
      * chart's with no stored tunnel): the tunnel the CNMV chart on screen was computed for, as its record names it (the
-     * review's T1-1: a chart kept on screen after the active tunnel changed), else the structure's active tunnel. Tunnels
-     * by internal id (the review's T2-2: Tunnel.equals reads the tunnel's result, which may be null).
+     * a chart kept on screen after the active tunnel changed), else the structure's active tunnel. Tunnels
+     * by internal id (Tunnel.equals reads the tunnel's result, which may be null).
      */
     private static boolean computedForThisTunnel(NMADataItem item, Tunnel tunnel, Structure struct, NMAController c,
             boolean combined) {

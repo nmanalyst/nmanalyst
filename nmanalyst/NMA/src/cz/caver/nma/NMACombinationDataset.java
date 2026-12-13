@@ -755,7 +755,7 @@ public class NMACombinationDataset extends NMADataset {
                 return false;
             }
         }
-        // the signs (apply 97 B2-1): the rows are named by the signs of the modes the table was made with, so modes with
+        // the signs: the rows are named by the signs of the modes the table was made with, so modes with
         // the other sign at a stored row would read rows of other combinations; the table is not read, and why is said
         // once per table (a repaint reads it on every column)
         if (prov.modeSignature != null && prov.modeSignature.size() == prov.modes.size()) {
@@ -779,7 +779,7 @@ public class NMACombinationDataset extends NMADataset {
         return true;
     }
 
-    /** The tables whose sign mismatch has been said (apply 97 B2-1): once each. */
+    /** The tables whose sign mismatch has been said: once each. */
     private static final Set<GateScanTable> SIGN_REPORTED = Collections.synchronizedSet(
             Collections.newSetFromMap(new WeakHashMap<GateScanTable, Boolean>()));
 

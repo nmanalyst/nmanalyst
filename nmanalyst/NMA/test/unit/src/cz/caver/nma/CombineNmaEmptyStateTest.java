@@ -29,8 +29,8 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 
 /**
- * The Combine NMA window's empty chart area says what Compute Combined Mode Chart waits for (round BZ apply 264, C; check
- * 265 found a user following the guide stopped with no reason given): while the bar is inert, the area names the first
+ * The Combine NMA window's empty chart area says what Compute Combined Mode Chart waits for, so that a user following the guide is not stopped with no reason given:
+ * while the bar is inert, the area names the first
  * condition not met and what to do, in the order a user meets them: the structure's computed modes, an active tunnel,
  * two modes or more in the active combination, a combined property. With all four met, the bar is enabled as before and
  * the area shows its own text again. The window's own code (CnmvWindowFixture's window, its bar, property box and chart
@@ -115,7 +115,7 @@ public class CombineNmaEmptyStateTest {
         // the property box is inert too while no property is set: the text must not send the user to it (review F4)
         assertEquals("the property box inert", false, box.isEnabled());
         assertEquals("the text asks for nothing the inert box would take", false, text("waitsForProperty").contains("Please choose"));
-        // the text approved on card R319 (apply 265, E): the user selects the modes again, and the window then sets one
+        // the approved text: the user selects the modes again, and the window then sets one
         assertEquals("the fourth text", "There are no data items to display: no property is set for this structure yet."
                 + " Please select the modes again in the Normal Mode Analysis panel; this window then sets one.",
                 text("waitsForProperty"));

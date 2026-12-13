@@ -41,12 +41,12 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (card R242) The maps the NMA controller and the correlation loader share between threads, apply 228's inventory
+ * The maps the NMA controller and the correlation loader share between threads,
  * less residueMassMap (no field) and byKey (a batch window's own map): each is a synchronized map, or a concurrent one,
  * never a plain map whose get can miss a present key while another thread's put makes it grow. Checked once the
  * controller is built, after each place that makes one of them again (each setter or method that puts a new map in
  * the field, run with a plain map where it takes one), after a workspace save and load, and on the correlation load's
- * result. The fluctuation window's and panel's maps are FluctuationMapsSynchronizedTest's. Then apply 226's
+ * result. The fluctuation window's and panel's maps are FluctuationMapsSynchronizedTest's. Then a
  * read-while-growing test on two of them: a reader reads one present key through the controller's getter without a
  * pause while the test puts 8,192 other keys into a fresh map of the kind the controller holds, 30 rounds: no read may
  * find nothing. Every map the class puts in a field is taken out again and the controller's own put back.

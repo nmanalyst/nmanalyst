@@ -72,7 +72,7 @@ public class RankingRangeLabelsTest {
     @Test
     public void theWindowsTextsNameTheRangeAndTheWholeTunnelsReadAsBefore() throws Exception {
         // the two combos' items: the closed box (open false) keeps one line; the open list shows a range's entry on two
-        // lines (apply 212); with the whole tunnel every item reads as before, open or closed
+        // lines; with the whole tunnel every item reads as before, open or closed
         for (boolean open : new boolean[]{false, true}) {
             for (String item : Arrays.asList("Mode number", "Avg overlap", "Enhance", "Default")) {
                 assertEquals("whole tunnel, open " + open, item, SingleNMATopComponent.rankingItemText(item, null, open));
@@ -154,7 +154,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (apply 212) The combos' own renderer, built as the window builds it (here with its own range and usable inputs):
+     * The combos' own renderer, built as the window builds it (here with its own range and usable inputs):
      * the closed box (index -1) keeps one line, "Avg
      * overlap, spheres 38 to 55"; the open list (index 0 and up) shows a range ranking's entry on two lines, "Avg
      * overlap" and "spheres 38 to 55" under it, about twice a one-line row's height; every other item, and every item
@@ -197,7 +197,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (apply 212) The open list measures its rows again when it opens after the shown ranking's range changed. A list
+     * The open list measures its rows again when it opens after the shown ranking's range changed. A list
      * keeps its rows' heights until its model, renderer or font changes, and the range changes none of them: without
      * this the list opened after a range ranking would draw the two-line entry in a one-line row, cut. So: measured with
      * the whole tunnel, every row one line, and opened twice with it, the renderer never replaced; opened with a range,
@@ -242,7 +242,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (apply 212, from the review) An open list stays open: a new renderer closes an open list, so while the list shows,
+     * An open list stays open: a new renderer closes an open list, so while the list shows,
      * a change of the range replaces nothing; the list is measured again when it next opens. The list's showing is the
      * combo's own question to its look and feel, answered here by a stand-in (no window on the screen).
      */
@@ -284,7 +284,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (apply 212, from the review) A range change met off the screen thread (the window's refresh can be called from a
+     * A range change met off the screen thread (the window's refresh can be called from a
      * listener on another thread) replaces the renderer on the screen thread: while the screen thread is held, the
      * renderer is the old one; once it runs, the new one.
      */
@@ -326,7 +326,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (apply 212, F4) "Cleared suggestion result for tunnel ID" is logged only for a tunnel that shows a ranking, as
+     * "Cleared suggestion result for tunnel ID" is logged only for a tunnel that shows a ranking, as
      * before the range option: with ten tunnels ranked over the whole tunnel and one of them ranked again, the oldest
      * tunnel's ranking is no longer shown (the limit of ten), and removing that tunnel logs no such line.
      */
@@ -354,7 +354,7 @@ public class RankingRangeLabelsTest {
     }
 
     /**
-     * (apply 212, F9) A refused range is logged once, at WARN, where it is refused: the controller's line. The window,
+     * A refused range is logged once, at WARN, where it is refused: the controller's line. The window,
      * which shows the refusal on the status line, logs it no more. Here the refusal before the run (a range beyond the
      * tunnel), then the window's own handling of the failed request, as the window's completion step calls it.
      */

@@ -143,7 +143,7 @@ public class WorkspaceStartupTest {
     }
 
     /**
-     * A registration that throws (apply 116, step 2): every load and save after it is refused at once, with a message
+     * A registration that throws: every load and save after it is refused at once, with a message
      * saying that the workspace types could not be registered at start-up and that the application should be restarted;
      * the log holds the error; nothing is written or marked saved.
      */

@@ -19,7 +19,7 @@ import org.junit.Test;
 /**
  * The C-alpha base of the deformations (getInitialPositionMapByStruct) must be read from ONE position store.
  * <p>
- * Round BZ apply 15: a workspace load fills the base on one thread while the trajectory it restores replaces the
+ * A workspace load fills the base on one thread while the trajectory it restores replaces the
  * structure's position store on another (applyTrajectoryDataBatchedOptimized). Read atom by atom through the structure,
  * the base took the loaded positions for the atoms read before the swap and the trajectory's frame 0 for the atoms read
  * after it; the golden CNMV of 27 September carries such a mixed base. The swap is replayed here deterministically: a

@@ -14,8 +14,8 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * A test class that builds an NMAController before any colours folder exists, as the first class of its JVM (apply
- * 117, step 6a). The colour controllers are there after it, and the controller holds them: the test bootstrap made them,
+ * A test class that builds an NMAController before any colours folder exists, as the first class of its JVM.
+ * The colour controllers are there after it, and the controller holds them: the test bootstrap made them,
  * with a colours folder, before any class could build a controller. Without that, the controller's lookup was the
  * JVM's first, failed for want of a colours folder, and the platform's lookup kept them as not creatable for every later
  * class. Run alone (after the bootstrap) to be the first class of a fresh JVM.

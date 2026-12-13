@@ -18,7 +18,7 @@ import org.openide.util.Lookup;
 import org.openide.util.SharedClassObject;
 
 /**
- * A first start on a fresh user folder (apply 117, step 5): a CAVER home with no colours folder and no settings file,
+ * A first start on a fresh user folder: a CAVER home with no colours folder and no settings file,
  * so CAVER_COLORS_DIR is not set until the color module's Installer sets it. In the application the module system
  * starts color before structure, tunnel and NMA (they depend on it), and NMA's Installer builds the first NMAController.
  * Here the color Installer runs as at a start, then NMAController is built first of all, before the structure and

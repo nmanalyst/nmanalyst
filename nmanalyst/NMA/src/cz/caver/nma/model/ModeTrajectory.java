@@ -854,7 +854,7 @@ public class ModeTrajectory implements Comparable<ModeTrajectory> {
         return new ShownSweep(shownSweepRecord, maps);
     }
 
-    /** The trajectory shows no sweep: its sweep record and frame maps go with the frames they described (apply 122). */
+    /** The trajectory shows no sweep: its sweep record and frame maps go with the frames they described. */
     public void clearShownSweep() {
         shownSweepRecord = null;
         synchronized (currSnapMapBySnapId) {

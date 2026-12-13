@@ -1,7 +1,7 @@
 package cz.caver.nma.verification;
 
 /**
- * The plan a verification session runs, selected by the system property {@value #PROPERTY} (round BZ apply 15).
+ * The plan a verification session runs, selected by the system property {@value #PROPERTY}.
  * Without the property the full plan runs; an unknown name runs nothing.
  */
 enum SessionPlan {
@@ -14,7 +14,7 @@ enum SessionPlan {
     G1B("G1b"),
     /** The copy of _noSNMV alone: the study's tunnel, the SNMV at mode range 106 and amplitude 5.0, saved, Suggest. */
     S1("S1"),
-    /** The full plan of round BZ apply 12, steps 1 to 8. */
+    /** The full plan, steps 1 to 8. */
     F("F");
 
     static final String PROPERTY = "nma.verification.plan";

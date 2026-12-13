@@ -2775,7 +2775,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         List<String> computedChains = compForChainList.stream().map(Chain::getIdentifier).collect(Collectors.toList());
         if (chIndex != null && computedChains != null && computedChains.size() > 1) {
             // several chains computed: the index counts the amino acids of the structure's chains before this one, then
-            // the sequence number from the chain's first amino acid (resolveResidueSequence); its inverse (T60, apply 125)
+            // the sequence number from the chain's first amino acid (resolveResidueSequence); its inverse
             r = residueOfIndex(structure, structure.getChain(chIndex), i);
         } else if (chIndex != null && chainIndexInComputed && computedChains != null && computedChains.size() == 1) {
             // one chain computed: the index counts from the chain's first amino acid (resolveResidueSequence), so its
@@ -2819,7 +2819,7 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
 
     /**
      * The residue of a chain whose index, as resolveResidueSequence gives it for several chains computed, is i: the
-     * amino acids of the structure's chains before it counted first (T60, apply 125). Null when there is none.
+     * amino acids of the structure's chains before it counted first. Null when there is none.
      */
     static Residue residueOfIndex(Structure structure, Chain chain, int i) {
         return residueOfIndex(structure, chain, i, true);

@@ -52,7 +52,7 @@ import sun.misc.Unsafe;
 
 /**
  * The structure lock in the Normal Mode Analysis window's trajectory and fluctuation steps and in the Fluctuations
- * menu action (apply 116, T31 b and c): the screen thread does not wait for a structure lock a worker holds, and no
+ * menu action: the screen thread does not wait for a structure lock a worker holds, and no
  * step leaves a structure lock held for a later step, also when it returns early.
  *
  * <p>The steps under test are the window's and the action's own, on the services of the slider tests' fixture: the

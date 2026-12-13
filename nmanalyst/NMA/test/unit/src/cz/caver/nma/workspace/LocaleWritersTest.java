@@ -34,8 +34,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * The lines and files the case study's scripts read are written the same under every default locale (round BZ apply 102
- * B2c-2, step 7): the TRAJ_FRAME, TRAJ_GATE, TRAJ_GATE_SPHERE, RANK_DUMP and [CONFORMER_PROVENANCE] lines, the SNMV
+ * The lines and files the case study's scripts read are written the same under every default locale: the TRAJ_FRAME, TRAJ_GATE, TRAJ_GATE_SPHERE, RANK_DUMP and [CONFORMER_PROVENANCE] lines, the SNMV
  * chart's .dat.debug.txt and the charts' .sphere.debug-2.txt. Each is produced under en_US, nb_NO and cs_CZ (whose
  * decimal separator is a comma) by the application's own writer: the formatters directly, the TRAJ_GATE lines and the
  * provenance lines from a real trajectory on outp with the case study's tunnel, the debug files from a real SNMV chart.

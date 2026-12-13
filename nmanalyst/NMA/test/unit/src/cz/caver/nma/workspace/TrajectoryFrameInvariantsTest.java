@@ -446,7 +446,7 @@ public class TrajectoryFrameInvariantsTest {
     }
 
     /**
-     * Stage C item 11 (apply 97 B2-2): in the frames the Suggest ranking and the SNMV read (localCompSnapshotRebuildSC),
+     * In the frames the Suggest ranking and the SNMV read (localCompSnapshotRebuildSC),
      * the merged residue moves as one too: its second CA, no node, with the rest of it (it stayed at its initial place).
      */
     @Test

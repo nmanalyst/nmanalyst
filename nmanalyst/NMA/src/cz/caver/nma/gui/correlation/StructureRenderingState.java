@@ -265,7 +265,7 @@ public class StructureRenderingState {
         this.cancelHook = hook;
     }
 
-    /** A stopped rendering ends CANCELLED, with no failure line (T58 b, apply 123). */
+    /** A stopped rendering ends CANCELLED, with no failure line. */
     public void endStopped() {
         stateLock.lock();
         try {

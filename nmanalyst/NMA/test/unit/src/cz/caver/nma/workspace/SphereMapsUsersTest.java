@@ -51,7 +51,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The shared sphere maps' other users take turns with the charts (round BZ apply 102 B2c-2, step 2), as B2c's f1 showed
+ * The shared sphere maps' other users take turns with the charts, as shown
  * for an SNMV beside a CNMV: an SNMV, and a CNMV, run at the same time as each of a trajectory writing its tunnel frames,
  * a gate ranking, the clear the gate ranking and the sign-scan batch make (clearSphereComputationMaps), and a Suggest
  * ranking. Each result (the chart, the frames, the ranking's table, the Suggest's scores) must equal, bit for bit, the
@@ -582,7 +582,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, A) With no CNMV column selected, the overlay takes the combination's own signs, as Compute Trajectories
+     * With no CNMV column selected, the overlay takes the combination's own signs, as Compute Trajectories
      * does: modes 11 and 14, the column [11, -14]'s signs written onto the combination as a column's trajectory writes
      * them (requestInputs, then showRequestInputs), the column then deselected. The overlay equals, bit for bit, the one
      * with the column [11, -14] selected, and differs from the all-positive one.
@@ -615,7 +615,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, A) A fresh combination of modes 11 and 14 (no signs stored), and the same with its signs stored all
+     * A fresh combination of modes 11 and 14 (no signs stored), and the same with its signs stored all
      * positive: the overlay equals, bit for bit, today's all-positive overlay (the one with the column [11, 14] selected).
      */
     @Test
@@ -647,7 +647,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, A) The overlay's cache: asked twice for one combination and its signs, it computes once; once the
+     * The overlay's cache: asked twice for one combination and its signs, it computes once; once the
      * combination's own signs change (with no column selected), the overlay cached for the old signs is never served:
      * the one served is computed again, equals the overlay of the new signs and differs from the old one.
      */
@@ -697,7 +697,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, B) A tunnel takes its own structure's colour property: structures A and B, A selected, B's property
+     * A tunnel takes its own structure's colour property: structures A and B, A selected, B's property
      * sphere fluctuation and A's sphere overlap: B's tunnel is coloured with B's property (its overlay's items, its range).
      */
     @Test
@@ -724,7 +724,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, B) A tunnel's colour range is its own structure's overlay's range, whichever overlay was computed last:
+     * A tunnel's colour range is its own structure's overlay's range, whichever overlay was computed last:
      * B's overlay (modes 11 and 14) computed, then A's (modes 7 to 12), A selected: B's tunnel keeps B's range.
      */
     @Test
@@ -755,7 +755,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, B) The CNMV chart's cell is read only when the chart on screen is the tunnel's own structure's: a column
+     * The CNMV chart's cell is read only when the chart on screen is the tunnel's own structure's: a column
      * selected on B while A's CNMV is on screen colours B's tunnel from B's own overlay with B's column's signs (A is outp
      * moved 0.5 A along x, so A's chart differs from B's); with B's own CNMV on screen, from B's chart's cell as today.
      */
@@ -799,7 +799,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, B) One structure: its tunnel draws as before the colouring was made per structure, bit for bit: with no
+     * One structure: its tunnel draws as before the colouring was made per structure, bit for bit: with no
      * column (its overlay, its property, its range), and with a column while its own CNMV is on screen (the chart's cells).
      */
     @Test
@@ -1203,7 +1203,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, review F1) An overlay served from the cache is coloured in its own range: the combination's own signs
+     * An overlay served from the cache is coloured in its own range: the combination's own signs
      * + -, then + +, then + - again (the first overlay served from the cache): the structure's range is the first
      * overlay's own, not the range of the overlay computed last, and its tunnel's colours follow.
      */
@@ -1243,7 +1243,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, review F2) A missing phase counts +1 for its own mode only, as ModeTrajectory.buildSignMap counts it:
+     * A missing phase counts +1 for its own mode only, as ModeTrajectory.buildSignMap counts it:
      * modes 11 and 14 with phases [none, -], no column: the overlay equals the column [11, -14]'s, bit for bit.
      */
     @Test
@@ -1264,7 +1264,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 264, review F3) A removed structure's overlays and range go with it (the per-structure clear left them for
+     * A removed structure's overlays and range go with it (the per-structure clear left them for
      * the next global one): its overlay computed, the structure closed, no cache key or range of it is left.
      */
     @Test
@@ -1477,12 +1477,12 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, C) An overlay that ends after its structure's removal puts nothing of it back: B's overlay held at
+     * An overlay that ends after its structure's removal puts nothing of it back: B's overlay held at
      * "overlay.maps" while B is closed on another thread (the removal takes B's pending overlay away meanwhile), then let
      * go, and its thread waited for: no field of the overlay (its cache, its ranges, its pending computations) holds B,
-     * and no key of them begins with B's identity hash (apply 264's range map held B as a key, and the late overlay
+     * and no key of them begins with B's identity hash (an earlier range map held B as a key, and the late overlay
      * stored its result and ranges again). That B can then be collected is not asserted: holders outside this change
-     * keep a removed structure (apply 265's report).
+     * keep a removed structure.
      */
     @Test
     public void zeLateOverlayPutsNoRemovedStructureBack() throws Exception {
@@ -1533,7 +1533,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, C) The overlay is still computed once for one structure, combination and signs: asked twice, the second
+     * The overlay is still computed once for one structure, combination and signs: asked twice, the second
      * answer is the first overlay, with one computation, and the structure's range is that overlay's own.
      */
     @Test
@@ -1568,9 +1568,9 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, C) No map of the overlay holds a structure: B's overlay computed and served from the cache (which
+     * No map of the overlay holds a structure: B's overlay computed and served from the cache (which
      * makes its range the structure's again), no field of the controller whose name begins with comboOverlay, nor the
-     * overlay's pending computations, holds B as a key, a value or an element (apply 264's range map held B as a key).
+     * overlay's pending computations, holds B as a key, a value or an element (an earlier range map held B as a key).
      */
     @Test
     public void zgOverlayMapsHoldNoStructure() throws Exception {
@@ -1637,7 +1637,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, D; apply 264's review F8) The single-mode colouring takes its own structure's colour property: B's SNMV
+     * The single-mode colouring takes its own structure's colour property: B's SNMV
      * chart on screen with A and B both selected (the controller then names no selected structure, and refuses no chart),
      * B with one active mode, B's property sphere fluctuation and A's sphere overlap: B's tunnel is coloured from B's cells
      * in B's property (the selected structure's property was read: with two selected, none, so sphere overlap).
@@ -1682,7 +1682,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, D; apply 264's review F8) The SNMV chart's cell is read only when the chart on screen is the tunnel's own
+     * The SNMV chart's cell is read only when the chart on screen is the tunnel's own
      * structure's: B with one active mode while A's SNMV is on screen (A is outp moved 0.5 A along x): B's tunnel takes
      * no colour from A's chart (the default colour, as with no chart); with B's own SNMV on screen, B's cells as today.
      */
@@ -1720,7 +1720,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, D) One structure: its tunnel's single-mode colouring as before the colouring was made per structure,
+     * One structure: its tunnel's single-mode colouring as before the colouring was made per structure,
      * bit for bit: its SNMV on screen, one active mode, its property: each sphere its chart cell in that property and the
      * chart's range.
      */
@@ -1802,7 +1802,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, review C1) A cached overlay's range does not come back after an invalidate that runs between the cache
+     * A cached overlay's range does not come back after an invalidate that runs between the cache
      * hit's read of the range and its write of the structure's range: the range map by key is replaced for the test by
      * one whose read of B's key runs B's invalidate first (as another thread would at that moment); after the hit, B has
      * no range and no range key.
@@ -1852,7 +1852,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 265, review C2) An overlay that waited for its structure's trajectory goes on with its own token: a trajectory
+     * An overlay that waited for its structure's trajectory goes on with its own token: a trajectory
      * task held open for B, B's overlay asked for (it waits), the pending map replaced for the test by one whose
      * putIfAbsent of B's key runs B's invalidate first (as another thread would between a re-trigger's two steps), the
      * trajectory then ended: the overlay goes on without a second put of its key, and is computed and stored; had a
@@ -1924,7 +1924,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 267, A) A Single NMA chart colours only the tunnel it was computed for: B's chart for its first tunnel, B with
+     * A Single NMA chart colours only the tunnel it was computed for: B's chart for its first tunnel, B with
      * one active mode, a second tunnel of B (the case study's tunnel 1): the second tunnel takes no cell of that chart (the
      * default colour, as a tunnel with no chart); the first colours from the chart's cells, as before.
      */
@@ -1948,7 +1948,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 267, A) A Combine NMA chart's column colours only the tunnel the chart was computed for: B's CNMV for its first
+     * A Combine NMA chart's column colours only the tunnel the chart was computed for: B's CNMV for its first
      * tunnel on screen, a column selected, a second tunnel of B: the second tunnel takes its own overlay with the column's
      * signs (as a structure with no chart of its own on screen); the first colours from the chart's cells, as before.
      */
@@ -1982,7 +1982,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 267, the review's T1-1) A Combine NMA chart kept on screen after the active tunnel changed colours only the
+     * A Combine NMA chart kept on screen after the active tunnel changed colours only the
      * tunnel it was computed for: B's CNMV for its first tunnel, a column selected, then the second tunnel made active as
      * the window's tunnel list makes it (the chart stays on screen): the first tunnel keeps the chart's cells, the second
      * takes its own overlay with the column's signs. A computed CNMV chart's cells name no tunnel.
@@ -2025,7 +2025,7 @@ public class SphereMapsUsersTest {
     }
 
     /**
-     * (apply 267, the review's T2-2) A tunnel that belongs to no run's result colours without an exception (Tunnel.equals
+     * A tunnel that belongs to no run's result colours without an exception (Tunnel.equals
      * reads the result): zn's chart and column, the first tunnel's result taken away for the calls, given back after:
      * its spheres take the chart's cells.
      */

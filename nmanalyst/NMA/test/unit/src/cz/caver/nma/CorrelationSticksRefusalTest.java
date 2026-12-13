@@ -479,7 +479,7 @@ public class CorrelationSticksRefusalTest {
         togglesAfter.remove(b);
         assertEquals("a toggle other than B's changed", togglesBefore, togglesAfter);
         assertEquals(listener.changes.toString(), Collections.emptyList(), changesOf(a, mark));
-        // K10 (apply 159): B shows nothing, so the button over both reads off
+        // B shows nothing, so the button over both reads off
         assertFalse(CorrelationPairsFixture.controller.shouldCorrelationToggleShowOn(new HashSet<>(Arrays.asList(a, b))));
     }
 
@@ -515,7 +515,7 @@ public class CorrelationSticksRefusalTest {
         assertEquals(Boolean.FALSE, aAfter.get(7));
         assertFalse(listener.changes.toString(), changesOf(a, mark).contains(a.getName() + " off on the event thread"));
         assertTrue(listener.changes.toString(), changesOf(b, mark).contains(b.getName() + " off on the event thread"));
-        // K10 (apply 159): B shows nothing, so the button over both reads off
+        // B shows nothing, so the button over both reads off
         assertFalse(CorrelationPairsFixture.controller.shouldCorrelationToggleShowOn(new HashSet<>(Arrays.asList(a, b))));
     }
 

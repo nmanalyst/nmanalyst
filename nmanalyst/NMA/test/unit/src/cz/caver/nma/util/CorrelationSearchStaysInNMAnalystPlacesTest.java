@@ -37,14 +37,14 @@ import org.openide.util.Lookup;
  * The search for a structure's correlation file looks only where NMAnalyst writes correlation files: its home folder
  * (the CAVER home, by default nmanalyst in the user's home), which holds every computation's folder and receives the
  * data of a loaded workspace, and the folder a workspace being loaded is extracted into; never in the home's Desktop,
- * Documents, Downloads, Pictures or Library (round BZ apply 40b; the path settings' base folders, apply 40c).
+ * Documents, Downloads, Pictures or Library (the path settings' base folders included).
  *
  * <p>Real files in a home of the test's own (user.home set to it and the CAVER home to its nmanalyst folder, both put
  * back after): NMAnalyst's copy of the correlation file where a workspace load puts it, and a file of the same name
  * in each of those five folders, at the places the search used to look (the workspace's relative path under
  * Library/Application Support/nmanalyst and Documents/nmanalyst, the folder itself, a folder named after the
- * structure, an "out_" folder). The workspace recorded the computation folder of another machine's home, as W1 of
- * round BZ apply 40 did. While the search runs, a security manager of the test's own, which allows everything,
+ * structure, an "out_" folder). The workspace recorded the computation folder of another machine's home, as a real
+ * workspace did. While the search runs, a security manager of the test's own, which allows everything,
  * records every file check.</p>
  */
 public class CorrelationSearchStaysInNMAnalystPlacesTest {
@@ -129,7 +129,7 @@ public class CorrelationSearchStaysInNMAnalystPlacesTest {
      * The path settings the search's places come from list base folders outside NMAnalyst's places: the default one in
      * the home's Documents (as the defaults the loader writes at start-up do) and one a user chose (the missing-file
      * dialog of a normal-mode file adds the picked file's folder). Both are kept as the settings give them, so a later
-     * save writes them back, and neither is looked at when the settings are read (round BZ apply 40c).
+     * save writes them back, and neither is looked at when the settings are read.
      */
     @Test
     public void settingsBaseFoldersOutsideNMAnalystsPlacesAreKeptUnreadAndSavedBack() throws Exception {

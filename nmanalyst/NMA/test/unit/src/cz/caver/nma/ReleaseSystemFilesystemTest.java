@@ -34,8 +34,8 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 /**
- * The release registers no development action or window; a development build keeps them all (rounds BZ apply 22 and
- * 23, Pierre's requirement: while the work is being finished everything may be available, in the release nothing
+ * The release registers no development action or window; a development build keeps them all
+ * (while the work is being finished everything may be available; in the release nothing
  * development-related is registered or findable).
  * <p>
  * What is development follows a rule, computed here and not listed, so that a development action added later is
@@ -46,10 +46,9 @@ import org.xml.sax.InputSource;
  * <li>it has no menu shadow at all and its instance class sits in a package named {@code devel},
  * {@code pdbdbtester} or {@code bioprodict}, the 3DM vendor's, or</li>
  * <li>its instance class sits in a package named {@code batch}, whatever menu it is on: the batch tools, the
- * "Phase scan batch" entries of the NMA menu, are kept for work on the application and are not shipped (Pierre's
- * decision of 3 October 2026).</li>
+ * "Phase scan batch" entries of the NMA menu, are kept for work on the application and are not shipped.</li>
  * </ol>
- * The six windows of round BZ apply 22 are development by name, whatever the rule says about them. With each
+ * The six windows listed below are development by name, whatever the rule says about them. With each
  * selected entry go its shadows, the separators its registration put beside them, and the {@code Windows2}
  * entries of the window it opens.
  * <p>
@@ -63,8 +62,8 @@ import org.xml.sax.InputSource;
  * <p>
  * The test reads what is built rather than running it: every module jar of the cluster (the layer its manifest
  * names and its generated layer) and the files of the {@code config/} directory, with the platform's rule that
- * {@code NAME_hidden} in any layer hides {@code NAME}, a folder with its content. Rounds BZ apply 22 and 23 checked
- * that rule against the platform's own SessionManager on the packaged clusters. By default the release is the built
+ * {@code NAME_hidden} in any layer hides {@code NAME}, a folder with its content. That rule was checked
+ * against the platform's own SessionManager on the packaged clusters. By default the release is the built
  * cluster with {@code release-config/} laid over it, as the two targets lay it out; with
  * {@code -Dnma.release.cluster=<dir>} (RELEASE_CLUSTER in build-nma.sh) it is a packaged artifact's own cluster,
  * which is the gate of RELEASING.md 3.5.
@@ -86,7 +85,7 @@ public class ReleaseSystemFilesystemTest {
     /** What {@code @ActionReference(separatorBefore/separatorAfter)} names the separator it puts beside a shadow. */
     private static final String[] SEPARATOR_SUFFIXES = {"-separatorBefore.instance", "-separatorAfter.instance"};
 
-    /** Development by name, whatever the rule says: the six windows of round BZ apply 22. */
+    /** Development by name, whatever the rule says: the six windows. */
     private static final String[] DEVELOPMENT_WINDOWS = {
         "Caver2TopComponent",
         "DevelTestTopComponent",
@@ -215,7 +214,7 @@ public class ReleaseSystemFilesystemTest {
     }
 
     /**
-     * No module's build folder keeps a moved shadow (round BZ apply 23's case). NetBeans' annotation processor merges
+     * No module's build folder keeps a moved shadow. NetBeans' annotation processor merges
      * into the {@code META-INF/generated-layer.xml} a module's build folder already holds, so after an
      * {@code @ActionReference} changes its path an incremental build keeps the old shadow beside the new one, and the
      * rule above then reads both. Which annotation a class carries now cannot be read from the build: the registration

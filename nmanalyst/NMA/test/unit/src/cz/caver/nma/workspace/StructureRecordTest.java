@@ -23,7 +23,7 @@ import org.junit.Test;
  * workspace's own copy, or picked by the user, is compared with it, and on a mismatch it is not loaded and the
  * missing-file dialog says that the file differs and how. A workspace saved before records still loads as before.
  *
- * <p>The real workspace controller and loader on real files in a home of the test's own. The decoy is check 42's in
+ * <p>The real workspace controller and loader on real files in a home of the test's own. The decoy is a
  * small: the same file name, the same atom count, a glutamate where the saved file has a glutamine.</p>
  */
 public class StructureRecordTest {
@@ -69,7 +69,7 @@ public class StructureRecordTest {
     }
 
     /**
-     * Check 42's W6: the right file name with other content where the lookup looks (the recorded path). A workspace
+     * The right file name with other content where the lookup looks (the recorded path). A workspace
      * saved before records takes it as before; one saved with its record refuses it and the dialog says how it differs.
      */
     @Test

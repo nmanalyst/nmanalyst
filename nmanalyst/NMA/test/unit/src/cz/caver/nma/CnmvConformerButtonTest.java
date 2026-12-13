@@ -97,7 +97,7 @@ public class CnmvConformerButtonTest {
     }
 
     /**
-     * T47 (apply 97 B2-2): while a sign-scan batch runs on the column's structure, the conformer and rank buttons are
+     * While a sign-scan batch runs on the column's structure, the conformer and rank buttons are
      * disabled, and enabled again at its end, finished or stopped. The batch's start and end reach the window by the
      * controller's own notification (the fixture's window manager hands it the window): no refresh by the test.
      */

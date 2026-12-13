@@ -1545,7 +1545,7 @@ public final class CombineNMATopComponent extends TopComponent implements NMALis
     static final String CHART_NO_DATA_TEXT = "There are no data items to display, please either compute some data first"
             + " or select the correct structure context.";
 
-    /** The Bundle keys of what the bar waits for, in the order a user meets them (apply 264, check 265). */
+    /** The Bundle keys of what the bar waits for, in the order a user meets them. */
     static final String[] BAR_WAITS_FOR = {"CombineNMATopComponent.waitsForModes", "CombineNMATopComponent.waitsForTunnel",
         "CombineNMATopComponent.waitsForTwoModes", "CombineNMATopComponent.waitsForProperty"};
 

@@ -95,7 +95,7 @@ public class StorableGateScanProvenance {
     public String rederiveSha256;
 
     /**
-     * The sign of each of {@link #modes} as the modes the table was made with had it (apply 97 B2-1): per mode, the
+     * The sign of each of {@link #modes} as the modes the table was made with had it: per mode, the
      * 1-based row of its largest component, negative when that component is negative. The rows are named by signs, so
      * modes with the other sign at a stored row describe other combinations and must not read the table. Only that
      * sign is compared, so a file's six-decimal modes cannot trip it. Absent (null) in a workspace saved before it:

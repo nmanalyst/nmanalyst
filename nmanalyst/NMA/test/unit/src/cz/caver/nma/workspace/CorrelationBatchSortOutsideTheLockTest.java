@@ -29,15 +29,15 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 233, card R244; apply 232's review, R6) A structure over 1,000 residues has its two correlation value lists
+ * A structure over 1,000 residues has its two correlation value lists
  * stored by the batch path, which sorted each list by absolute value while holding that list map's lock. Since the maps
- * are synchronized maps (apply 232), every read of them, the screen's thread's included, takes that lock, so a read
+ * are synchronized maps, every read of them, the screen's thread's included, takes that lock, so a read
  * waited for the sort of a list of millions of values. Each list is now sorted before its lock is taken, and only the
  * put happens under it. The test runs the batch path on an ordinary structure (the size test is its caller's), holds
  * it where each list is about to be sorted (the safe points correlations.batch-sort-positive and
  * correlations.batch-sort-negative) and reads that list's map from another thread meanwhile: the read must end within
- * two seconds. The safe points are passed inside the sort's own helper, so they move with the sort (apply 233's review,
- * R2). While a list is sorted neither list is stored yet: both are sorted first and put one after the other (R1). The
+ * two seconds. The safe points are passed inside the sort's own helper, so they move with the sort.
+ * While a list is sorted neither list is stored yet: both are sorted first and put one after the other. The
  * stored lists hold the positive and the negative values, each sorted by absolute value, one for each pair of the
  * made-up matrix more than 8 A apart (R8). The class removes what it put in the maps and the structure it opened.
  */

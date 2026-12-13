@@ -38,7 +38,7 @@ import static org.junit.Assert.assertTrue;
  * does. For outp with the selection A:66 to 68 and A:175 to 177, and for 1BL8's chains A and B with A:33 to 35 and
  * B:33 to 35: the correlations computed and the filter applied as the window's button applies it, the filtered view
  * drawn off screen, and each cell's colour read at its centre against the colour the plot gives the dataset's own item
- * for the pair its labels name (the row its y label, the column its x label). Apply 125's C1 measured the view drawing
+ * for the pair its labels name (the row its y label, the column its x label). An earlier measurement showed the view drawing
  * every cell's mirrored pair under these labels. With FILTERED_VIEW_PICTURES set to a folder, the drawing is also
  * written there as a PNG.
  */

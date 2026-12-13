@@ -82,7 +82,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (apply 234's review R3) A stop at the last check, the one before the dataset is stored, leaves none of the
+     * A stop at the last check, the one before the dataset is stored, leaves none of the
      * computation's objects: neither its map nor its two lists (before, the whole map and both lists stayed).
      */
     @Test
@@ -109,7 +109,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (apply 234's review R4) A stop inside the batch method (a structure over 1,000 residues, at its first batch's
+     * A stop inside the batch method (a structure over 1,000 residues, at its first batch's
      * check) leaves no correlation map the computation made (before, the empty map it made stayed).
      */
     @Test
@@ -128,7 +128,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (apply 234's review R5) An exception inside the loop (thrown here by the progress reporter's manager at row 21 of
+     * An exception inside the loop (thrown here by the progress reporter's manager at row 21 of
      * 150, the test's own code) leaves no map the computation made, and reaches the caller as before: the very exception.
      */
     @Test
@@ -275,7 +275,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (apply 236's review R1) The same on the batch path (1,001 residues), which fills the map since apply 236: stopped
+     * The same on the batch path (1,001 residues), which now fills the map: stopped
      * at its first check once it wrote into the found map (after its first batch), it keeps the map and the lists.
      */
     @Test
@@ -318,7 +318,7 @@ public class StoppedCorrelationKeepsNewerResultsTest {
     }
 
     /**
-     * (apply 236's review R1) The same on the batch path (1,001 residues): a newer map published at the batch method's
+     * The same on the batch path (1,001 residues): a newer map published at the batch method's
      * first check gets none of the rows of its first batch, and stays after the stop at the next check.
      */
     @Test

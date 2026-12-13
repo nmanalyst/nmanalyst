@@ -11,7 +11,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 223's review, R4) FluctuationWindows closes a window on the screen's thread: when that thread is blocked (the
+ * FluctuationWindows closes a window on the screen's thread: when that thread is blocked (the
  * very symptom the class guards against, a panel's timer waiting for a fluctuation computation), the close fails within
  * its limit and says why, instead of hanging the class's clean-up. The screen's thread is let go at the end.
  */

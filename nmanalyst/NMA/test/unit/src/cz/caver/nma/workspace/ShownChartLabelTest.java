@@ -44,8 +44,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The SNMV window's "Computed for" label names the tunnel of the chart on screen, read from that chart's record (round
- * BZ apply 102 B2c-2, step 5).
+ * The SNMV window's "Computed for" label names the tunnel of the chart on screen, read from that chart's record.
  * <p>
  * On outp with its modes, two tunnels each get their SNMV chart; each chart is then shown in turn, by making its tunnel
  * active, as a user does. The label must name the shown chart's tunnel each time, whatever order the structure's

@@ -17,7 +17,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 223's review, R2) The controller's lock of the per-structure maps is held for map work only: the screen's thread
+ * The controller's lock of the per-structure maps is held for map work only: the screen's thread
  * takes it too (a structure's removal, a chain change writing the structure's mode list), so a worker must not compute
  * inside it. The correlation computation's worker sorted its two value lists inside it; it now sorts them before. The
  * test holds the worker where the lists are about to be sorted (the safe point correlations.lists-sort) and takes the

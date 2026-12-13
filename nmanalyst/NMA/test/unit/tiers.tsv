@@ -13,7 +13,7 @@ cz.caver.nma.workspace.StopWorkTest	timing
 # timing: the worker ends within 500 ms of the pool being free; 2 s.
 cz.caver.nma.workspace.ModeLoadSetupStopTest	timing
 
-# slow: CorrelationLoadChecksTest took 35.6 s in the fast tier (apply 123's proof, over 30 s; apply 125).
+# slow: CorrelationLoadChecksTest took 35.6 s in the fast tier (over 30 s).
 cz.caver.nma.CorrelationLoadChecksTest	slow
 # slow: WorkspaceOpensTest opens copies of the SI workspaces (and the frozen one when named), about 7 s each.
 cz.caver.nma.workspace.WorkspaceOpensTest	slow
@@ -54,7 +54,7 @@ cz.caver.nma.workspace.TrajectoryRebuildTest	slow
 # slow: the large-trajectory question's tests (T27) save and reopen outp's trajectory.
 cz.caver.nma.workspace.TrajectoryLargeQuestionLockTest	slow
 cz.caver.nma.workspace.TrajectoryLargeQuestionAnswersTest	slow
-# slow: BuildRecordTest loads an older outp workspace and saves and loads 1T3R's (123 s in apply 115's fast tier).
+# slow: BuildRecordTest loads an older outp workspace and saves and loads 1T3R's (123 s in the fast tier).
 cz.caver.nma.workspace.BuildRecordTest	slow
 # slow: ModeSumOrderTest computes outp CNMVs on four structures and sixteen sign patterns of radii, about 40 s (B2c-2 CONTINUE, T38).
 cz.caver.nma.workspace.ModeSumOrderTest	slow
@@ -104,7 +104,7 @@ cz.caver.nma.workspace.CorrelationsFollowModesTest	slow
 cz.caver.nma.workspace.CaseStudyRankingPinTest	slow
 # slow: ShownChartRankTest computes outp's SNMV with two Suggests and a Suggest Modes on two tunnels, about 40 s.
 cz.caver.nma.workspace.ShownChartRankTest	slow
-# slow: SuggestSphereRangeTest prepares outp with its modes for each of its seven tests and runs up to seven Suggests in one, about 60 s (apply 211).
+# slow: SuggestSphereRangeTest prepares outp with its modes for each of its seven tests and runs up to seven Suggests in one, about 60 s.
 cz.caver.nma.workspace.SuggestSphereRangeTest	slow
-# slow: CaseStudyRangePinTest computes outp's modes and a Full side-chain Suggest over spheres 38 to 55 of all of them (golden data, apply 211).
+# slow: CaseStudyRangePinTest computes outp's modes and a Full side-chain Suggest over spheres 38 to 55 of all of them (golden data).
 cz.caver.nma.workspace.CaseStudyRangePinTest	slow

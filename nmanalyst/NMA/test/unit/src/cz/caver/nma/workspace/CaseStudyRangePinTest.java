@@ -26,7 +26,7 @@ import static org.junit.Assert.assertTrue;
  * TxtE's outer third, spheres 38 to 55 of the case-study tunnel (the Single Mode Chart's rows; ranges.py's indices, from
  * the heme end of CAVER's profile), ranked by the application's Full side-chain Suggest: the first six are 21, 61, 64,
  * 134, 199 and 217 (checks 195, 196 and 205 offline), 61 first and 134 second, mode 130 not among them; each of the six
- * scores within 1.51e-4 of the offline score by size (check 195's per-sphere half-difference scores, averaged over the 18
+ * scores within 1.51e-4 of the offline score by size (the per-sphere half-difference scores, averaged over the 18
  * spheres; S5.2's tolerance). Places 3 to 5 lie within 2e-5 of each other offline, so their order is not pinned.
  * <p>
  * The data live in NMA/test/txte_case_study. The public copy keeps the two files this class reads (the structure
@@ -38,7 +38,7 @@ public class CaseStudyRangePinTest {
     private static final SphereRange OUTER_THIRD = SphereRange.of(38, 55);
     private static final List<Integer> SIX = Arrays.asList(21, 61, 64, 134, 199, 217);
 
-    /** The offline scores of the six over spheres 38 to 55 (check 195's per_sphere_central_7_1221.npy). */
+    /** The offline scores of the six over spheres 38 to 55 (per_sphere_central_7_1221.npy). */
     private static final Map<Integer, Double> OFFLINE = new LinkedHashMap<>();
 
     static {

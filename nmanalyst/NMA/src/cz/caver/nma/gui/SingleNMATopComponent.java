@@ -259,12 +259,12 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 SingleNMATopComponent.class, "SingleNMATopComponent." + componentName + ".toolTipText");
     }
 
-    // ==================== The texts that name the ranking's sphere range (apply 211) ====================
+    // ==================== The texts that name the ranking's sphere range ====================
 
     /**
      * A Column order or Header color item as the combo shows it: "Avg overlap" names the range of the ranking it would
      * use, on one line in the closed box ("Avg overlap, spheres 38 to 55") and on two in the open list, "Avg overlap" and
-     * "spheres 38 to 55" under it (apply 212); every other item, and "Avg overlap" with the whole tunnel, read as before.
+     * "spheres 38 to 55" under it; every other item, and "Avg overlap" with the whole tunnel, read as before.
      */
     public static String rankingItemText(String item, cz.caver.nma.computation.SphereRange range, boolean openList) {
         if (range == null || !(ORDER_AVG_OVERLAP.equals(item) || COLOR_AVG_OVERLAP.equals(item))) {
@@ -274,8 +274,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     /**
-     * The combo's open list measures its rows again each time it opens after the shown ranking's range changed (apply
-     * 212). A list keeps its rows' heights until its model, renderer or font changes, and a range changes none of them,
+     * The combo's open list measures its rows again each time it opens after the shown ranking's range changed.
+     * A list keeps its rows' heights until its model, renderer or font changes, and a range changes none of them,
      * so the two-line entry would be drawn in a one-line row: the combo is handed a new renderer, which makes the list
      * measure its rows again. With the whole tunnel throughout nothing is handed over, and the list is as before.
      */
@@ -369,7 +369,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
     /**
      * The texts that name the shown ranking's range: the Computed for label, the two combos' tooltips, and their open
-     * lists' rows, measured again when the range changed (apply 212).
+     * lists' rows, measured again when the range changed.
      */
     private void refreshRankingTexts() {
         if (computedForLabel != null) {
@@ -692,8 +692,8 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
             return;
         }
 
-        // a refused sphere range: its message on the status line, no dialog (apply 211); the controller that refused it
-        // has logged it, once (apply 212)
+        // a refused sphere range: its message on the status line, no dialog; the controller that refused it
+        // has logged it, once
         cz.caver.nma.computation.SphereRangeRefusedException refused
                 = cz.caver.nma.computation.SphereRangeRefusedException.in(throwable);
         if (refused != null) {
@@ -1079,7 +1079,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
 
         // Show dialog
         Frame parentFrame = WindowManager.getDefault().getMainWindow();
-        // the tunnel the Suggest ranks and its spheres, the numbers the chart gives its rows (apply 211)
+        // the tunnel the Suggest ranks and its spheres, the numbers the chart gives its rows
         com.caversoft.tunnel.model.TunnelSnapshot reference = activeTunnel.getTunnelSnapshotById(
                 nmaController.getActiveInitialTunnelSnapshotIdByTunnel(activeTunnel));
         int sphereCount = reference == null || reference.getSpheres() == null ? -1 : reference.getSpheres().size();
@@ -1172,7 +1172,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                         LOG_NMA.info(rangeNotice);
                     }
 
-                    // the range of this run's own ranking: an older one, still shown after a stop, names none (apply 211)
+                    // the range of this run's own ranking: an older one, still shown after a stop, names none
                     cz.caver.nma.computation.SphereRange ownRange = suggestionResult != null
                             && suggestionResult.getComputationTimestamp() >= runStart ? suggestionResult.getSphereRange() : null;
                     StatusDisplayer.getDefault().setStatusText(
@@ -1959,7 +1959,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
     }
 
     /**
-     * The two combos' renderer (apply 211; a static class since apply 212, so a test can build it): "Avg overlap" names
+     * The two combos' renderer (a static class, so a test can build it): "Avg overlap" names
      * the sphere range of the ranking the chart shows, on one line in the closed box (index -1) and on two in the open
      * list; every other item, and every item with the whole tunnel, as before. An item the chart cannot use is muted.
      */
@@ -1991,7 +1991,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 Object value, int index, boolean isSelected, boolean cellHasFocus) {
             java.awt.Component c = super.getListCellRendererComponent(
                     list, value, index, isSelected, cellHasFocus);
-            // "Avg overlap" names the sphere range of the ranking it uses (apply 211)
+            // "Avg overlap" names the sphere range of the ranking it uses
             if (c instanceof javax.swing.JLabel && value instanceof String) {
                 ((javax.swing.JLabel) c).setText(rankingItemText((String) value, range.get(), index >= 0));
             }
@@ -2167,7 +2167,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
                 tunnelName = shown.getTunnel().getName();
             }
         }
-        // the range the chart's order was taken over, on a second line (apply 211)
+        // the range the chart's order was taken over, on a second line
         boolean inUse = rankingInUse(nmaController.getSorting(), nmaController.getSortingByAverageOverlap(),
                 nmaController.getHeaderColorMode());
         computedForLabel.setText(computedForText(tunnelName,

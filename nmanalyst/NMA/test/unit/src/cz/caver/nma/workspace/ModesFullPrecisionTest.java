@@ -22,7 +22,7 @@ import org.junit.Test;
 import org.junit.runners.MethodSorters;
 
 /**
- * Modes at full precision (apply 117, T33): the modes file holds text that reads back to the same numbers, so a save and
+ * Modes at full precision: the modes file holds text that reads back to the same numbers, so a save and
  * reopen gives the session's modes bit for bit (every eigenvalue, every component of every mode), and the fluctuations
  * computed from the reopened modes equal the session's to the last digit, mode by mode and residue by residue. The real
  * writer and reader; the reopen is a new structure from the same file under the same name, as a workspace's load makes

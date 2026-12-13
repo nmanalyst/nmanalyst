@@ -215,7 +215,7 @@ public class ModeSignatureGuardTest {
         assertEquals(signature(), f.get(restored.getProvenance()));
     }
 
-    /** The guard's reason lines (apply 97 B2-1): they name the gate-scan table and a sign. */
+    /** The guard's reason lines: they name the gate-scan table and a sign. */
     private static List<String> reasonLines() {
         List<String> lines = new ArrayList<>();
         for (String l : RoundTrip.log.lines) {

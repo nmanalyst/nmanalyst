@@ -22,7 +22,7 @@ import org.openide.awt.StatusDisplayer;
  * folder it was saved from, its picker opens in the workspace file's folder, and after Cancel the status and the log
  * say that the workspace opened without that structure, and name it.
  *
- * <p>Check 42's W2 and W3 in small: a workspace saved without input files, opened from another folder of another
+ * <p>A workspace saved without input files, opened from another folder of another
  * home where the file is gone. The real workspace controller (its asynchronous open, as File, Load Workspace runs it)
  * and loader, on real files in a home of the test's own.</p>
  */

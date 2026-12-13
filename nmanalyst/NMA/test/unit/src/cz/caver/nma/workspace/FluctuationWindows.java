@@ -15,11 +15,11 @@ import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
 
 /**
- * (apply 223, to-do A15) The fluctuation windows a test builds, closed and taken off the shared controllers at the
+ * The fluctuation windows a test builds, closed and taken off the shared controllers at the
  * class's end. A FluctuationTopComponent and the FluctuationPanel inside it register themselves with the structure,
  * selection, workspace, colour and NMA controllers when they are built, and nothing takes them off: a window a class
  * left answered the events of every later class of the JVM, and its panel's timer then waited on the screen's thread
- * for a fluctuation computation a later test held (apply 211's red of FluctuationRestoreLockTest). They are taken off the
+ * for a fluctuation computation a later test held (the failure seen in FluctuationRestoreLockTest). They are taken off the
  * controllers they hold in their own fields (those they registered with, whatever the lookup holds by then) and the
  * lookup's present ones; their timers are stopped.
  */
@@ -70,7 +70,7 @@ public final class FluctuationWindows {
         if (SwingUtilities.isEventDispatchThread()) {
             now.run();
         } else {
-            // a blocked screen's thread fails the close instead of hanging the class's clean-up (apply 223's review)
+            // a blocked screen's thread fails the close instead of hanging the class's clean-up
             java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
             SwingUtilities.invokeLater(() -> {
                 try {

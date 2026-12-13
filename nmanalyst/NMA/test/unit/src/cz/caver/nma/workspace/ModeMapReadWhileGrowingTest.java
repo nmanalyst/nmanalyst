@@ -19,7 +19,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 226, card R232; apply 225's review, R3) A structure's mode list, and its list of mode combinations, are read
+ * A structure's mode list, and its list of mode combinations, are read
  * by one get without the controller's lock, while other structures' lists are put under it. A put that makes the map
  * grow moves every entry to a larger table; a plain map shows the larger table before it has moved the entries, so a
  * get in between finds nothing for a structure whose list is there. The test reads one present structure's list
@@ -114,7 +114,7 @@ public class ModeMapReadWhileGrowingTest {
                     }
                     putting.set(false);
                 } finally {
-                    done.set(true); // a round that fails stops its reader too (apply 226's review, R5)
+                    done.set(true); // a round that fails stops its reader too
                     reader.join(10_000);
                 }
                 assertTrue("the reader ended", !reader.isAlive());

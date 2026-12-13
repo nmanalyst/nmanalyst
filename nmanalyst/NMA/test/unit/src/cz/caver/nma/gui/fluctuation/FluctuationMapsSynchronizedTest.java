@@ -19,7 +19,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (card R242) The fluctuation window's and panel's maps of apply 228's inventory, and the two maps of the panel's
+ * The fluctuation window's and panel's maps, and the two maps of the panel's
  * residue axis: each is a synchronized map, never a plain one, once the window and its panel are built, and after
  * each of the axis's two places that make its maps again (its configuration for no structure and for one). The
  * controller's maps are SharedMapsSynchronizedTest's. The window is the fixture's, disposed at the end.

@@ -241,7 +241,7 @@ public class VerificationSessionPartsTest {
 
     @Test
     public void aTunnelOfASeparatedSetIsChosenByThatSetNotByAFolder() {
-        // round BZ apply 15: the golden tunnel belongs to a set of separated tunnels loaded from a PDB, whose result has
+        // the golden tunnel belongs to a set of separated tunnels loaded from a PDB, whose result has
         // no computation directory
         TunnelChoice golden = TunnelChoice.separated("outp_tun_cl_002_1");
         assertTrue(golden.matches(null, "outp_tun_cl_002_1"));
@@ -268,7 +268,7 @@ public class VerificationSessionPartsTest {
 
     @Test
     public void aTrajectoryLoadWithoutAnSnmvFileSaysTheLoaderFilledTheBase() {
-        // since 712e3a930 the loader fills the base before the swap without a log line (round BZ apply 18)
+        // since 712e3a930 the loader fills the base before the swap without a log line
         assertEquals("no SNMV file: the loader filled the base before the store swap, without a log line",
                 LoadTiming.describe(null, 1000L));
     }

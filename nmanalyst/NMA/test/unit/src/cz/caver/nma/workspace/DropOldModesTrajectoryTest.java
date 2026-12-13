@@ -26,7 +26,7 @@ import static org.junit.Assert.assertNull;
 
 /**
  * New normal modes that differ from the shown ones drop what the old modes gave: the structure shows its base frame alone,
- * no label, its tunnel follows (apply 122, T51). A sign-scan batch's end afterwards puts nothing of the old modes back; a
+ * no label, its tunnel follows. A sign-scan batch's end afterwards puts nothing of the old modes back; a
  * batch run after the drop leaves the structure and its tunnel as the drop left them; and the drop of one structure's
  * modes leaves another structure untouched while the NMA window shows that other one. On outp with the case study's
  * tunnel active; the new modes come through the Compute path after one stored mode is turned the other way in place

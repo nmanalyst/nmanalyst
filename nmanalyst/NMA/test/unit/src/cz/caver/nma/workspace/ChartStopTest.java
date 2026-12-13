@@ -63,7 +63,7 @@ import static org.junit.Assert.fail;
 
 /**
  * The SNMV and CNMV charts stop when no longer wanted, and a chart is shown only for its own request, with its own
- * labels (round BZ apply 102 B2c).
+ * labels.
  * <p>
  * Each test starts a real chart computation on outp, with its normal modes and the case study's tunnel (ReferenceNetData:
  * its spheres), the fixture's modes 7 to {@link #MODE_RANGE} for the SNMV and the combination of its modes 7 to 12 (64
@@ -342,7 +342,7 @@ public class ChartStopTest {
         if (out != null) {
             out.close();
         }
-        // the fluctuation windows this class built, closed and off the shared controllers (apply 223, A15)
+        // the fluctuation windows this class built, closed and off the shared controllers
         FluctuationWindows.closeAll();
         NetworkFixture.nma.setDataset(NMADataType.NMA, null);
         NetworkFixture.nma.setDataset(NMADataType.COMBINE, null);
@@ -608,8 +608,8 @@ public class ChartStopTest {
     }
 
     /**
-     * A chart served from the cache while the same structure's SNMV still runs, then the old worker ends (apply 246's
-     * review, F10): T1's chart computed; T2 made active and its request held mid-run; T1 made active again and the window's
+     * A chart served from the cache while the same structure's SNMV still runs, then the old worker ends:
+     * T1's chart computed; T2 made active and its request held mid-run; T1 made active again and the window's
      * Compute serves T1's chart from the cache, which supersedes T2's request; then T2's worker ends. T1's chart stays shown,
      * the window as after a shown chart.
      */
@@ -1092,7 +1092,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The rule (apply 245) for a CNMV whose selection changed mid-run: no chart of the structure shown, its request's cache
+     * The rule for a CNMV whose selection changed mid-run: no chart of the structure shown, its request's cache
      * entry (T1, its modes) holding its chart with its labels, and the structure's column list not set from it.
      */
     private void keptNotShown(Prepared p, String change) throws Exception {
@@ -1144,7 +1144,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The cache kept (R103): after the tunnel changed mid-run, going back to the earlier tunnel and asking for the chart
+     * The cache kept: after the tunnel changed mid-run, going back to the earlier tunnel and asking for the chart
      * again shows the chart the request kept, with no new computation; for SNMV, then CNMV, on one structure.
      */
     @Test
@@ -1388,7 +1388,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The modes changed mid-run (apply 247's probe): SNMV on 1T3R's [A, B] modes; chain A chosen alone mid-run and Compute
+     * The modes changed mid-run: SNMV on 1T3R's [A, B] modes; chain A chosen alone mid-run and Compute
      * Modes, which takes chain A's kept modes from the memoization cache. The chart is not shown, it is kept under its
      * request's key (chains A and B) with its labels, one dialog says the modes changed; back to [A, B] (Compute Modes takes
      * them from the cache) and the window's Compute shows the kept chart with no new computation.
@@ -1448,7 +1448,7 @@ public class ChartStopTest {
     }
 
     /**
-     * An SNMV that ends after another structure was selected (apply 246's review, F1): its chart is cached under its key
+     * An SNMV that ends after another structure was selected: its chart is cached under its key
      * and its key done, not shown, and no dialog opens; the other structure's chart stays on screen with its own text and
      * cursors; back to the structure, the window's Compute shows the kept chart with no computation.
      */
@@ -1533,7 +1533,7 @@ public class ChartStopTest {
     }
 
     /**
-     * New modes published and not yet followed (apply 248's review, finding 2: computeNormalModesAsync's end puts the
+     * New modes published and not yet followed (computeNormalModesAsync's end puts the
      * latest modes before followNewModes stops the structure's work): an SNMV on 1T3R's [A, B] modes reaching its display
      * step then. Modes that are no kept chain set's are followNewModes' to stop and drop: the chart is shown as before
      * this round, and no modes dialog opens.
@@ -1566,7 +1566,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The tunnel and the modes both changed mid-run (apply 248's review, finding 3): SNMV on [A, B] for the site tunnel; a
+     * The tunnel and the modes both changed mid-run: SNMV on [A, B] for the site tunnel; a
      * second tunnel made active and chain A's kept modes taken. The chart is kept under its request's key (the site
      * tunnel, chains A and B), and the one dialog is the modes dialog, as CNMV's: the chains come first.
      */
@@ -1711,7 +1711,7 @@ public class ChartStopTest {
         check(what + ": the kept chart's numbers equal the clean chart's, F included (" + k + " against " + clean + ", F in "
                 + withFluctuation(kept) + " of " + kept.size() + " items)", !kept.isEmpty() && clean.equals(k));
         check(what + ": the chart served from the cache equals the clean chart (" + s + ")", !served.isEmpty() && clean.equals(s));
-        // served from the cache, not computed again: the kept chart's own items (apply 249's review, F6)
+        // served from the cache, not computed again: the kept chart's own items
         Set<NMADataItem> keptOwn = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         keptOwn.addAll(kept);
         check(what + ": the chart served is the kept chart's own items", !served.isEmpty() && keptOwn.containsAll(served));
@@ -1924,7 +1924,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The review's F1 (apply 249): the request made after Compute Modes took chain A's kept modes back and before the window
+     * The request made after Compute Modes took chain A's kept modes back and before the window
      * restored their fluctuations (the structure's map still the [A, B] set's when the request is made: the window's chain
      * state set, restoreCachedFluctuations not yet run); the [A] fluctuations restored mid-run. The [A] chart's numbers, F
      * included, equal a clean [A] chart's on another structure.
@@ -1969,7 +1969,7 @@ public class ChartStopTest {
     }
 
     /**
-     * The review's F2 (apply 249): the structure's fluctuation map empty when an [A, B] SNMV is requested, and chain A's kept
+     * The structure's fluctuation map empty when an [A, B] SNMV is requested, and chain A's kept
      * modes and fluctuations taken back before its first step. The [A, B] chart leaves the structure's fluctuations chain A's
      * (no [A, B] fluctuations computed into the structure's map), and its own numbers equal a clean [A, B] chart's.
      */
@@ -2005,7 +2005,7 @@ public class ChartStopTest {
         finish("v9 SNMV, an empty map at the request, then a chain switch", r);
     }
 
-    // ---------------------------------------------------------------- w, the chain set as a chart's context (apply 251)
+    // ---------------------------------------------------------------- w, the chain set as a chart's context
 
     /** Modes 7 to 12 of the given modes made the structure's active combination (a chain switch leaves none). */
     private static void sixOf(Prepared p, NMAResult modes) {
@@ -2024,7 +2024,7 @@ public class ChartStopTest {
         return values(cached(ref.structure, true));
     }
 
-    /** V1 (apply 250's P1a): an SNMV on [A]; [A, B]'s kept modes taken back; an [A, B] CNMV with no change mid-run. */
+    /** An SNMV on [A]; [A, B]'s kept modes taken back; an [A, B] CNMV with no change mid-run. */
     @Test
     public void w1CnmvAfterAnSnmvOfOtherChains() throws Exception {
         String clean = cleanCnmv("chart_w1_ref");
@@ -2041,7 +2041,7 @@ public class ChartStopTest {
         finish("w1 CNMV after an SNMV of other chains", null);
     }
 
-    /** V1 (apply 250's P1b): an [A, B] CNMV; [A]'s kept modes taken back and SNMV's exploration step mid-run; served back. */
+    /** An [A, B] CNMV; [A]'s kept modes taken back and SNMV's exploration step mid-run; served back. */
     @Test
     public void w2CnmvWithTheExplorationsChainsChangedMidRun() throws Exception {
         String clean = cleanCnmv("chart_w2_ref");
@@ -2134,7 +2134,7 @@ public class ChartStopTest {
         finish("w4 the masses of the request's chain set", null);
     }
 
-    /** V3 (apply 250's P4): chain A's kept modes taken back while an [A, B] fluctuation computation runs: kept maps clean. */
+    /** Chain A's kept modes taken back while an [A, B] fluctuation computation runs: kept maps clean. */
     @Test
     public void w5FluctuationsKeptUnderTheirOwnChains() throws Exception {
         Prepared ref = prepareKeptChains("chart_w5_ref", true);
@@ -2204,7 +2204,7 @@ public class ChartStopTest {
         return o;
     }
 
-    /** V6 (apply 250's P2): the overlay after [A]'s kept modes are taken back, no CNMV column selected, against a clean [A] one. */
+    /** The overlay after [A]'s kept modes are taken back, no CNMV column selected, against a clean [A] one. */
     @Test
     public void w6OverlayOfTheTakenBackChainSet() throws Exception {
         Prepared ref = prepareKeptChains("chart_w6_ref", true);
@@ -2231,7 +2231,7 @@ public class ChartStopTest {
         finish("w6 the overlay of the taken-back chain set", null);
     }
 
-    /** V7 (apply 250's P6): T1's CNMV only, T2 made active, T1 again: T1's chart shown and no uncaught exception. */
+    /** T1's CNMV only, T2 made active, T1 again: T1's chart shown and no uncaught exception. */
     @Test
     public void w7TunnelAgainWithACnmvChartOnly() throws Exception {
         Prepared p = prepare("chart_w7");
@@ -2250,7 +2250,7 @@ public class ChartStopTest {
         finish("w7 the tunnel again with a CNMV chart only", null);
     }
 
-    // ---------------------------------------------------------------- x, apply 251's review and V5 (apply 252)
+    // ---------------------------------------------------------------- x
 
     /** The log lines of fluctuation computations of the structure so far. */
     private static int fluctuationRuns(Structure s) {
@@ -2258,7 +2258,7 @@ public class ChartStopTest {
     }
 
     /**
-     * Apply 251's review, its tier 1: no fluctuations of the structure when an [A, B] SNMV is requested, and chain A's kept
+     * No fluctuations of the structure when an [A, B] SNMV is requested, and chain A's kept
      * modes taken back, with none, before its first step: its step computes the [A, B] modes' fluctuations once and uses
      * them though they are not made the structure's. Its numbers, F included, equal a clean [A, B] chart's.
      */
@@ -2291,7 +2291,7 @@ public class ChartStopTest {
     }
 
     /**
-     * Apply 251's review, its finding 2: a fluctuation computation of the [A, B] modes ending after chain A's kept modes and
+     * A fluctuation computation of the [A, B] modes ending after chain A's kept modes and
      * fluctuations were taken back marks nothing of the structure: its "complete" and "enabled" flags as the take-back
      * left them (cleared here before the end).
      */
@@ -2324,7 +2324,7 @@ public class ChartStopTest {
     }
 
     /**
-     * Apply 251's review, its finding 3: a fluctuation computation of the [A, B] modes started after chain A's kept modes
+     * A fluctuation computation of the [A, B] modes started after chain A's kept modes
      * were taken back is kept under the modes' own chains A and B, never under the structure's [A]: chain A's kept map as
      * it was, the [A, B] one the run's.
      */
@@ -2348,7 +2348,7 @@ public class ChartStopTest {
     }
 
     /**
-     * Apply 251's review, its finding 4: the overlay's key built at the CNMV amplitude and its computation held (it waits
+     * The overlay's key built at the CNMV amplitude and its computation held (it waits
      * for a trajectory task of the structure, as it does in the application); the exploration's amplitude halved before
      * it computes, then set back: the overlay under its key is computed at its key's amplitude, equal to a clean one.
      */
@@ -2398,7 +2398,7 @@ public class ChartStopTest {
     }
 
     /**
-     * Apply 251's review, its finding 5: chain A's kept modes taken back, then a combination of the [A, B] modes made
+     * Chain A's kept modes taken back, then a combination of the [A, B] modes made
      * active: its overlay is the [A, B] modes', on their own chains, equal to a clean [A, B] overlay.
      */
     @Test
@@ -2419,7 +2419,7 @@ public class ChartStopTest {
     }
 
     /**
-     * V5 (apply 250's map, its reviewer 24): an [A, B] correlation matrix drawn to its end (its chains recorded as the
+     * An [A, B] correlation matrix drawn to its end (its chains recorded as the
      * drawing's end records them), then chain A's kept modes taken back: the plot gives each chain's first, middle and
      * last residue the index it gave under [A, B], and resolves that index back to the residue.
      */
@@ -2460,7 +2460,7 @@ public class ChartStopTest {
     }
 
     /**
-     * V4 (apply 251), through the NMA window: its Compute Modes for chain A of 1T3R, as its button runs it. From the start
+     * Through the NMA window: its Compute Modes for chain A of 1T3R, as its button runs it. From the start
      * of the modes computation until the modes are the structure's latest, the window's chain boxes are disabled at every
      * look: no tick can change the chains the modes are kept under while they compute.
      */
@@ -2532,7 +2532,7 @@ public class ChartStopTest {
         finish("x7 the chain boxes disabled while Compute Modes runs", null);
     }
 
-    // ---------------------------------------------------------------- y, the panes after a chain take-back (apply 252)
+    // ---------------------------------------------------------------- y, the panes after a chain take-back
 
     /** The NMA window, made on the screen's thread; its 3D calls' failures not counted while it lives (windowGuest). */
     private static cz.caver.nma.gui.NMATopComponent window() throws Exception {
@@ -2626,7 +2626,7 @@ public class ChartStopTest {
     }
 
     /**
-     * P (apply 250's P3 as asserts): 1T3R's [A, B] SNMV and CNMV shown, their overlay computed, a column selected, a gate
+     * P: 1T3R's [A, B] SNMV and CNMV shown, their overlay computed, a column selected, a gate
      * table, a trajectory shown with its frames, the Suggest's results and an [A, B] correlation matrix drawn; chain A's
      * kept modes taken back by the NMA window's Compute Modes. No [A] chart is kept: no SNMV or CNMV chart of the
      * structure shown, no record of one; the overlay cleared and the column unselected; the gate table, the Suggest's
@@ -2756,7 +2756,7 @@ public class ChartStopTest {
 
     /**
      * P with a chart running: [A, B]'s SNMV shown; another [A, B] SNMV (amplitude B) held at its first mode while chain A's
-     * kept modes are taken back by the window, then let go. It follows apply 248's rule (kept under [A, B], not shown);
+     * kept modes are taken back by the window, then let go. It follows the rule (kept under [A, B], not shown);
      * the SNMV pane shows no chart of the structure (none of [A] is kept) instead of the old [A, B] one.
      */
     @Test
@@ -2826,7 +2826,7 @@ public class ChartStopTest {
         return null;
     }
 
-    // ---------------------------------------------------------------- J, the chain journey (apply 252)
+    // ---------------------------------------------------------------- J, the chain journey
 
     /** A clean computation's numbers for one chain set's context, on its own structure. */
     private static final class Clean {
@@ -2942,7 +2942,7 @@ public class ChartStopTest {
     }
 
     /**
-     * J (apply 252), the chain journey on 1T3R through the application's own paths: the NMA window's Compute Modes (modes,
+     * J, the chain journey on 1T3R through the application's own paths: the NMA window's Compute Modes (modes,
      * then their fluctuations), the SNMV and CNMV windows' requests, the overlay as the 3D view asks for it, the
      * correlations' computation. [A, B] then [A] computed and charted, back to [A, B], back to [A], another tunnel,
      * another structure and back, a save and a reopen (a copy in the test home). At each step what each pane shows, and
@@ -3051,7 +3051,7 @@ public class ChartStopTest {
 
     /**
      * J's step 7: a save and a reopen of a copy of the journey's chain state, in the test home. A chart on a test tunnel
-     * makes the save refuse (apply 250, "Duplicate UUID"), so the session is closed and a fresh 1T3R walks the journey's
+     * makes the save refuse ("Duplicate UUID"), so the session is closed and a fresh 1T3R walks the journey's
      * Compute Modes alone ([A, B], [A], back to [A, B], back to [A], each with its fluctuations, by the window), is saved
      * and reopened; then its SNMV and CNMV on the site tunnel. Returns what the reopen shows; checks each value against
      * the clean [A] computation and the journey's own [A] modes.
@@ -3217,11 +3217,11 @@ public class ChartStopTest {
     }
 
     /**
-     * (apply 267, B) The NMA window's Combine Chart phases readout shows a CNMV column only while it is selected, on the real
-     * window: check 266's sequence (a column selected, Rank by Gate Opening's work started for the structure, the column
-     * deselected as the chart's second header click deselects it, clearActiveCnmvPhaseSelection) and apply 263's (a
+     * The NMA window's Combine Chart phases readout shows a CNMV column only while it is selected, on the real
+     * window: one sequence (a column selected, Rank by Gate Opening's work started for the structure, the column
+     * deselected as the chart's second header click deselects it, clearActiveCnmvPhaseSelection) and another (a
      * column selected, the window's Compute Trajectories, the column deselected): showing with the column's list while
-     * selected, not showing after each deselect (the label keeps its last text while hidden, which check 266's walk read).
+     * selected, not showing after each deselect (the label keeps its last text while hidden).
      */
     @Test
     public void b267ReadoutShowsAColumnOnlyWhileSelected() throws Exception {
@@ -3284,7 +3284,7 @@ public class ChartStopTest {
         }
     }
 
-    // ---------------------------------------------------------------- z, rc252's reviews (apply 252)
+    // ---------------------------------------------------------------- z
 
     /** Modes from..to (by number) of the given modes made the structure's active combination. */
     private static void combine(Prepared p, NMAResult modes, int from, int to) {
@@ -3377,7 +3377,7 @@ public class ChartStopTest {
     }
 
     /**
-     * A CNMV that ends after another structure was selected (apply 248's review, its "no F1 path"): nothing of it appears
+     * A CNMV that ends after another structure was selected: nothing of it appears
      * on the other structure: its chart stays in the chart area and its column list is left as it was.
      */
     @Test
@@ -3605,7 +3605,7 @@ public class ChartStopTest {
     private static final String ALTERNATE = "7,-8,9,-10,11,-12";
 
     /**
-     * j1 (check 119, finding A): a CNMV column selected, a gate ranking that finishes, then the conformer button: it sweeps
+     * j1: a CNMV column selected, a gate ranking that finishes, then the conformer button: it sweeps
      * the selected column's own signs (it swept the ranking's last mask, the combination's leftover phases).
      */
     @Test
@@ -3864,7 +3864,7 @@ public class ChartStopTest {
     }
 
     /**
-     * t63 (apply 126, T63): the gate ranking's sign twins. A fresh ranking of a prepared outp with its CNMV chart on
+     * t63: the gate ranking's sign twins. A fresh ranking of a prepared outp with its CNMV chart on
      * screen and the gate order on: of two columns with one gate-scan row (sign twins: one key, one opening) the one
      * whose lowest mode number has the positive sign stands first, as the paper names combinations; every other tie
      * stands by ascending signed mode list. Two runs give one order. A digest over every column's signed modes, gate
@@ -4513,7 +4513,7 @@ public class ChartStopTest {
             StringBuilder seen = new StringBuilder();
             for (Map.Entry<Thread, StackTraceElement[]> t : Thread.getAllStackTraces().entrySet()) {
                 if (t.getKey() == worker && workEnded != null && workEnded.isDone()) {
-                    // the held worker after its work's end: only its log lines are left (apply 125: it was counted
+                    // the held worker after its work's end: only its log lines are left (it was counted
                     // while one of them waited on the test's long log list, beside the next worker at work)
                     continue;
                 }
@@ -4648,7 +4648,7 @@ public class ChartStopTest {
     public void q2CorrelationRenderingStops() throws Exception {
         for (String trigger : new String[]{"removal", "quit", "load", "Cancel"}) {
             Structure s = NetworkFixture.open(NetworkFixture.outp(), "corr_q2_" + trigger.toLowerCase());
-            // T58 b (apply 123): a stop is not a failure: no "Rendering failed" and no ERROR state written for it
+            // a stop is not a failure: no "Rendering failed" and no ERROR state written for it
             Records failedLines = new Records("Rendering failed for structure: " + s.getName(),
                     "State for " + s.getName() + " transitioned to ERROR.");
             opened.add(s);
@@ -4730,7 +4730,7 @@ public class ChartStopTest {
     }
 
     /**
-     * q4 (T58 b, apply 123): a correlation drawing that really fails (its plot cannot be had) still says so: one
+     * q4: a correlation drawing that really fails (its plot cannot be had) still says so: one
      * "Rendering failed" line and one ERROR state line, its state ERROR. Guards the stop's change from hiding failures.
      */
     @Test
@@ -4782,7 +4782,7 @@ public class ChartStopTest {
     }
 
     /**
-     * q5 (T60 1, apply 125): the correlation batch's bar is never reported backwards. Three structures, the second
+     * q5: the correlation batch's bar is never reported backwards. Three structures, the second
      * skipped (no normal modes for its chains) and held between its count and its report (a test hook); the first's
      * computation ends meanwhile and reports the higher count. The second's report must then not go below it: the
      * platform throws on a decrease, and the skip runs in the request's own loop, so the third would never be computed.
@@ -4841,7 +4841,7 @@ public class ChartStopTest {
     }
 
     /**
-     * v1 (T60 2, apply 125): a workspace load ends without the WARNING "Attempted to end workspace loading but it was not
+     * v1: a workspace load ends without the WARNING "Attempted to end workspace loading but it was not
      * active" (its post-load step ended a context that only a test starts).
      */
     @Test
@@ -4863,7 +4863,7 @@ public class ChartStopTest {
     }
 
     /**
-     * q6 (T60 3, apply 125): a correlation cell resolves to the residue whose pair it shows. On 1BL8, its four chains
+     * q6: a correlation cell resolves to the residue whose pair it shows. On 1BL8, its four chains
      * computed together: each chain's first, middle and last residue, its index as the plot gives it
      * (resolveResidueSequence), resolved back (resolveUniqueResidue) to itself. On outp (one chain): every residue back
      * to itself, the chain's last one (A:406, index 407) included; and every other index's residue as it was before:
@@ -5085,7 +5085,7 @@ public class ChartStopTest {
         }
 
         File image() throws Exception {
-            // the picture's file is named after the drawn dataset's fingerprint since apply 165
+            // the picture's file is named after the drawn dataset's fingerprint
             Method name = state.getClass().getDeclaredMethod("getBufferFileName", String.class);
             Method fingerprint = state.getClass().getDeclaredMethod("fingerprintOf", CorrelationDataset.class);
             name.setAccessible(true);
@@ -5314,9 +5314,9 @@ public class ChartStopTest {
         return false;
     }
 
-    // ---------------------------------------------------------------- r11 to r16, the Align control (T53, apply 122)
+    // ---------------------------------------------------------------- r11 to r16, the Align control
 
-    /** A structure's aligned state: the controller's own per structure (apply 122), at the tip its one global flag. */
+    /** A structure's aligned state: the controller's own per structure, at the tip its one global flag. */
     private static boolean aligned(Structure s) throws Exception {
         try {
             return (Boolean) cz.caver.nma.NMAController.class.getMethod("isAligned", Structure.class).invoke(NetworkFixture.nma, s);
@@ -5325,7 +5325,7 @@ public class ChartStopTest {
         }
     }
 
-    /** Whether the fluctuation chart draws its aligned view (apply 122), at the tip the view flag it reads. */
+    /** Whether the fluctuation chart draws its aligned view, at the tip the view flag it reads. */
     private static boolean drawsAlignedView() throws Exception {
         try {
             return (Boolean) cz.caver.nma.NMAController.class.getMethod("drawsAlignedView").invoke(NetworkFixture.nma);
@@ -5673,7 +5673,7 @@ public class ChartStopTest {
         return out.toString();
     }
 
-    /** The session's structures removed as the application removes them: the controller told of each (apply 123). */
+    /** The session's structures removed as the application removes them: the controller told of each. */
     private static void closeAsTheApplication() throws Exception {
         for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
             NetworkFixture.close(s);
@@ -5747,7 +5747,7 @@ public class ChartStopTest {
             refresh(w);
             check("r15: and the aligned view is not offered (" + viewToggle(w).isEnabled() + ")", !viewToggle(w).isEnabled());
 
-            // T56 C (apply 123): the toggle shows what the chart draws, the preference kept meanwhile
+            // the toggle shows what the chart draws, the preference kept meanwhile
             NetworkFixture.nma.setIsStructuralAlignmentToggle(true);
             select(pair[0], c);
             SwingUtilities.invokeAndWait(() -> {
@@ -5845,7 +5845,7 @@ public class ChartStopTest {
     /**
      * Each atom's frame-0 position where the scene puts the structure: its renderable's centering translation, then its
      * rotation (stored transposed), then its translation, as CenteringUtils.getStructureViewMatrix places a structure;
-     * the scene centre and the camera, the same for every structure, left out (apply 123).
+     * the scene centre and the camera, the same for every structure, left out.
      */
     private static List<javax.vecmath.Point3f> placement(Structure s) throws Exception {
         renderable(s);
@@ -6055,7 +6055,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r17 (T57, T56 A, apply 123): one alignment at a time. A new alignment's apply first ends the earlier one (its
+     * r17: one alignment at a time. A new alignment's apply first ends the earlier one (its
      * structures back at their own placement), a removal ends the alignment it belongs to, a stopped or refused request
      * ends nothing; a reopen shows each structure where the save showed it. The eleven cases a to m, each by placements.
      */
@@ -6203,7 +6203,7 @@ public class ChartStopTest {
     }
 
     /**
-     * r18 (T57 rule 5, apply 123): a stored alignment whose listed structures and the loaded ones do not match one to
+     * r18: a stored alignment whose listed structures and the loaded ones do not match one to
      * one is not re-applied: nobody aligned, each structure where the save showed it, one line saying why. The session
      * an older version saved in cases g and h (its kept alignment outliving a removed structure) is forged here by
      * putting the kept alignment back after the removal.
@@ -6271,7 +6271,7 @@ public class ChartStopTest {
         finish("r18 the load re-applies only a one-to-one match", null);
     }
 
-    /** The JDK log's records whose message holds one of the fragments, kept while installed on the root logger (apply 123). */
+    /** The JDK log's records whose message holds one of the fragments, kept while installed on the root logger. */
     private static final class Records extends Handler implements AutoCloseable {
 
         final List<String> seen = new CopyOnWriteArrayList<>();
@@ -6383,7 +6383,7 @@ public class ChartStopTest {
         ((cz.caver.controller.selection.SelectionController) field(w, "selectionController")).removeSelectionListener(w);
         ((cz.caver.nma.NMAController) field(w, "nmaController")).removeListener(w);
         ((cz.caver.workspace.WorkspaceController) field(w, "workspaceController")).removeWorkspaceStateListener(w);
-        // and its fluctuation panel's own registrations, so that no panel of a test reacts in a later one (apply 123: a
+        // and its fluctuation panel's own registrations, so that no panel of a test reacts in a later one (a
         // left panel read the active structures on the screen thread while r5's load changed them)
         cz.caver.nma.gui.fluctuation.FluctuationPanel panel = w.getFluctuationPanel();
         if (panel != null) {
@@ -6808,7 +6808,7 @@ public class ChartStopTest {
     }
 
     /**
-     * s7 (T47, apply 97 B2-2): while a batch runs on the structure, the mode panel's trajectory button is disabled, and
+     * s7: while a batch runs on the structure, the mode panel's trajectory button is disabled, and
      * enabled again at its end; after the batch, finished or stopped by its bar's Cancel, the structure shows again the
      * trajectory it showed before it, frames bit for bit, with its label and record, its tunnel's frames with it; and a
      * structure that showed none shows none again, its one frame as before.
@@ -7381,7 +7381,7 @@ public class ChartStopTest {
         return rows.size() + " rows " + hex;
     }
 
-    // ---------------------------------------------------------------- t, new normal modes (T51, apply 97 B2-2)
+    // ---------------------------------------------------------------- t, new normal modes
 
     /**
      * Turns a mode the other way, in place: its vector (shared with its atom maps) and, when already computed, its
@@ -7416,7 +7416,7 @@ public class ChartStopTest {
         return result;
     }
 
-    /** One frame of the structure, every amino-acid atom, bit for bit: a digest (apply 122). */
+    /** One frame of the structure, every amino-acid atom, bit for bit: a digest. */
     private static String frameDigest(Structure s, int frame) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         for (com.caversoft.structure.primary.Atom a : s.getAtoms()) {
@@ -7569,7 +7569,7 @@ public class ChartStopTest {
         check("no trajectory label (" + NetworkFixture.nma.getActiveTrajectoryModes(p.structure) + ")",
                 NetworkFixture.nma.getActiveTrajectoryModes(p.structure) == null);
         check("no selected column", NetworkFixture.nma.getActiveCnmvPhaseSelection(p.structure) == null);
-        // apply 122, B2-2's F1: the old frames go, the structure shows its base frame alone and the tunnel follows
+        // the old frames go, the structure shows its base frame alone and the tunnel follows
         waitUntil(() -> p.tunnel.getTunnelSnapshots().size() == p.structure.getSnapshotCount(), 60);
         flushScreen();
         check("the structure shows one frame (" + p.structure.getSnapshotCount() + ")", p.structure.getSnapshotCount() == 1);
@@ -7586,7 +7586,7 @@ public class ChartStopTest {
     }
 
     /**
-     * t5 (apply 123, step 6): the tunnel's fix after a drop (d2e61065e) applies only while its drop is the structure's
+     * t5: the tunnel's fix after a drop (d2e61065e) applies only while its drop is the structure's
      * latest request. Held before it runs, a trajectory then requested and shown with its own tunnel frames, the drop's
      * fix let go: it does not run (a fix of the dropped trajectory over a later one's frames, which could overlap that
      * one's own fix), and the tunnel keeps the later trajectory's frames.
@@ -7629,7 +7629,7 @@ public class ChartStopTest {
     }
 
     /**
-     * u1 (T58 a, apply 123): a trajectory's sweep reports its progress within its bar's work units: the platform's
+     * u1: a trajectory's sweep reports its progress within its bar's work units: the platform's
      * progress handle writes no "Cannot process more work than scheduled" record (with its IllegalArgumentException)
      * for the conformer trajectory (computeCombineTrajFromChart) or the mode panel's (computeTraj).
      */
@@ -7656,7 +7656,7 @@ public class ChartStopTest {
     static final int U2_MODE_RANGE = 60;
 
     /**
-     * u2 (T60 1, apply 125): an SNMV over more modes than one batch holds reports its progress within its bar's work
+     * u2: an SNMV over more modes than one batch holds reports its progress within its bar's work
      * units: no "Cannot process more work than scheduled" record (each with an IllegalArgumentException).
      */
     @Test

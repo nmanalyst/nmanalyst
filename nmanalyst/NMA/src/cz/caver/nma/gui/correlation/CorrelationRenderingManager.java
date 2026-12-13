@@ -649,7 +649,6 @@ public class CorrelationRenderingManager {
     /**
      * Ends a rendering that was stopped (its bar's Cancel, its structure's removal, quitting, a workspace load): its
      * state CANCELLED, its progress ended, without the lines of a failure; the stop itself is logged where it ends
-     * (T58 b, apply 123).
      */
     public void endStoppedRendering(Structure structure) {
         if (structure == null) {

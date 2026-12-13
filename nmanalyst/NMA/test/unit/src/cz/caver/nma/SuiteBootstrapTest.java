@@ -70,7 +70,7 @@ import org.openide.util.Lookup;
 public class SuiteBootstrapTest {
 
     private static final Throwable BOOTSTRAP_FAILURE;
-    /** Why the colour controllers could not be made, or null (apply 117, step 6a). */
+    /** Why the colour controllers could not be made, or null. */
     private static final Throwable COLOURS_FAILURE;
 
     static {

@@ -29,7 +29,7 @@ import org.junit.Test;
 
 /**
  * The colour restore at a workspace load's end does not wait for a structure's write lock while its thread holds the
- * structure's read lock (item D2). In check 42's W4 the event thread held the read lock through updateStructure, a
+ * structure's read lock. In one case the event thread held the read lock through updateStructure, a
  * modal dialog's event loop ran the restore inside the structure event, and the restore asked for the write lock: a
  * read lock never upgrades, so the window froze.
  *

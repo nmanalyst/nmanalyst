@@ -27,7 +27,7 @@ import org.netbeans.api.progress.ProgressHandle;
 import org.netbeans.api.progress.ProgressHandleFactory;
 
 /**
- * (apply 235's review R8) A computed structure over 1,000 residues, whose matrix the batch path processes, has its
+ * A computed structure over 1,000 residues, whose matrix the batch path processes, has its
  * correlation map filled as the computation runs, with the values the computation found: the sticks read each pair
  * from that map. For one positive and one negative pair over their thresholds (more than 8 A apart), the value read is
  * the computation's own double, bit for bit, right after the computation and after its result is processed. Before,

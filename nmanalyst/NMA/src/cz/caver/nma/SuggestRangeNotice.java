@@ -136,7 +136,7 @@ public final class SuggestRangeNotice {
     /**
      * @param range the spheres the ranking was taken over, or null for the whole tunnel
      * @return {@link #text()}, naming the range when there is one: "Ranked among the first 6 over spheres 38 to 55 but
-     * not displayed: ..." (apply 211)
+     * not displayed: ..."
      */
     public String text(cz.caver.nma.computation.SphereRange range) {
         String text = text();

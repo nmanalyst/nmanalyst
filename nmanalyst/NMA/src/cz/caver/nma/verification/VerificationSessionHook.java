@@ -7,7 +7,7 @@ import org.openide.windows.OnShowing;
 /**
  * Starts the verification session once the window system is showing, and only when the application was started with
  * the system property {@value #PROPERTY} set to an output folder, for example
- * {@code -J-Dnma.verification.session=/Users/me/bz_scratch/session}, and optionally {@code -J-Dnma.verification.plan=G1}
+ * {@code -J-Dnma.verification.session=/path/to/session}, and optionally {@code -J-Dnma.verification.plan=G1}
  * to run one plan of {@link SessionPlan} instead of the full one. Without the first property it returns at once and
  * the application behaves as it always does.
  */

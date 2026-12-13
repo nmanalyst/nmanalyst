@@ -744,7 +744,7 @@ public class TrajectoryRebuildTest {
 
     // ---------------------------------------------------------------- i, saved while the player shows another frame
 
-    /** The chain selection of the structure's loaded modes, as a load leaves it for a new NMA (as check 113 set it). */
+    /** The chain selection of the structure's loaded modes, as a load leaves it for a new NMA. */
     @SuppressWarnings("unchecked")
     private static void chooseTheModesChains(Structure s) throws Exception {
         NMAResult loaded = nma.getLatestCompletedNMAResultByStructure(s).get();
@@ -879,7 +879,7 @@ public class TrajectoryRebuildTest {
     // ---------------------------------------------------------------- k, the margin at the screen's largest amplitude
 
     /**
-     * Case k (apply 115 A3): the margin at the largest amplitude the mode panel allows (25 A: its slider spans -50 to 50
+     * Case k: the margin at the largest amplitude the mode panel allows (25 A: its slider spans -50 to 50
      * in steps of 0.5 A), on outp (3,173 atoms, 407 network nodes: the largest structure the fixtures hold with a saved
      * NMA; 1z8o has 3,168 protein atoms, 402 nodes), for one mode and for a signed pair: the rebuild's largest
      * displacement from the frames shown, and the record's check. Above 0.0002 A (a margin under 5) is a finding.

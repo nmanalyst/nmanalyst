@@ -42,7 +42,7 @@ import org.openide.util.Lookup;
 import sun.misc.Unsafe;
 
 /**
- * The structure's write lock over the steps that write the structure (apply 117, step 2). A worker that reads the
+ * The structure's write lock over the steps that write the structure. A worker that reads the
  * structure under its read lock, as an export does (GUI Functions' exports, the correlation loader), sees each write
  * wholly before or wholly after, never part of it, while the write runs:
  * <ul>

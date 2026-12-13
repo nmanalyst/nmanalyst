@@ -40,7 +40,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 219's review, T1-1 to T1-3) A workspace load gives a saved result to the tunnel it was saved for, never to
+ * A workspace load gives a saved result to the tunnel it was saved for, never to
  * another tunnel that happens to share its name, its CAVER id or this run's internal id:
  * <ul>
  * <li>T1-1: a saved ranking is restored only on the tunnel the load bound the saved chart's active tunnel to, not on a
@@ -49,7 +49,7 @@ import static org.junit.Assert.assertTrue;
  * CAVER id;</li>
  * <li>T1-3: without the load's binding, the saved active tunnel is looked for only in its own structure's tunnel sets,
  * by its CAVER id and its saved name, and only when one tunnel matches.</li>
- * <li>(apply 220's review, F1, F2 and F4) a chart file named without a tunnel set goes to a tunnel only when exactly
+ * <li>a chart file named without a tunnel set goes to a tunnel only when exactly
  * one of the structure's tunnels can take it, in the load's binding and in the directory scan; a tunnel of another
  * structure takes no chart file of this one.</li>
  * </ul>
@@ -220,7 +220,7 @@ public class LoadedTunnelIdentityTest {
         assertSame(bound, find(s, st, context));
     }
 
-    // ---------------------------------------------------------------- apply 220's review, F1, F2 and F4
+    // ---------------------------------------------------------------- chart files named without a tunnel set
 
     private static final String[] KINDS = {"single-nma", "combine-nma"};
 
@@ -284,7 +284,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (apply 223, review R2) A tunnel whose saved dataset holds no items had no chart when the workspace was saved: it
+     * A tunnel whose saved dataset holds no items had no chart when the workspace was saved: it
      * takes no file named without a set unless it is its own and no tunnel with data reaches it, and it keeps no other
      * tunnel from its own. The first set's tunnel keeps its file beside a later set's tunnel without data; that later
      * tunnel alone takes nothing; a former save's file goes to the one tunnel with data, not to the first set's tunnel
@@ -313,7 +313,7 @@ public class LoadedTunnelIdentityTest {
                     former.get(second) == null ? null : former.get(second).getName());
             assertEquals(1, former.size());
             assertEquals("no WARN", new ArrayList<String>(), warningsWith(from, "named without a tunnel set"));
-            // (apply 223's review, R1) alone, the later set's tunnel without data takes nothing, and the user is told
+            // alone, the later set's tunnel without data takes nothing, and the user is told
             int fromAlone = RoundTrip.log.lines.size();
             Map<Tunnel, File> alone = bound(s, Arrays.asList(second), Collections.singleton(second), dir, combined);
             assertTrue("alone, the later set's tunnel without data takes nothing: " + alone, alone.isEmpty());
@@ -324,7 +324,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (apply 223's review, R1) A saved chart map keeps one dataset per tunnel, whichever variant the save met last: a
+     * A saved chart map keeps one dataset per tunnel, whichever variant the save met last: a
      * tunnel with an empty variant beside one with data can be saved without data while its file was written. So two
      * tunnels without saved data that reach one file named without a set cannot be told apart: neither gets it, one WARN
      * each. One such tunnel alone keeps the file when it has its own name (the first set's).
@@ -416,7 +416,7 @@ public class LoadedTunnelIdentityTest {
     }
 
     /**
-     * (apply 222's review, R6) The directory scan reads only files named without a set: a file named for a tunnel set
+     * The directory scan reads only files named without a set: a file named for a tunnel set
      * (from the second set on) is given to no tunnel there, and one WARN names it.
      */
     @Test

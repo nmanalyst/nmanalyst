@@ -17,7 +17,7 @@ import org.junit.Test;
  * loader's list of archive copies, the folder of the last extra data and the path engine's cache are cleared at the
  * start of every load.
  *
- * <p>Check 42's W5 in small. Workspace one holds its structure "outp" (a file whose x coordinates are moved). Workspace
+ * <p>Workspace one holds its structure "outp" (a file whose x coordinates are moved). Workspace
  * two names a structure "outp" too, saved without input files by an earlier build (no loader folder in its extra data)
  * and its file is gone. Opened one after the other by the real workspace controller and loader, on real files in a
  * home of the test's own; the second load must ask for its file, and Cancel leaves it without the structure.</p>

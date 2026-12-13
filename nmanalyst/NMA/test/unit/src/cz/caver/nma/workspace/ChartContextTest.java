@@ -26,7 +26,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /**
- * A stopped chart leaves what is shown, and what is cached, as it was (round BZ apply 102 B2c-2, steps 3 and 4).
+ * A stopped chart leaves what is shown, and what is cached, as it was.
  * <p>
  * On outp with its modes and the case study's tunnel (as ChartStopTest), a chart request is held at its safe point
  * (snmv.mode, cnmv.combination), stopped by its bar's Cancel, then released. A stopped SNMV of one structure leaves the

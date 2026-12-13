@@ -122,7 +122,7 @@ final class TestWorkspace {
     }
 
     /**
-     * The held start-up registration ended as a registration that throws ends it (step 2 of apply 116): through the
+     * The held start-up registration ended as a registration that throws ends it: through the
      * workspace's own failure path, registrationFailed. A tree without that path leaves the registration held, as a
      * throwing initWorkspace leaves it there. Returns whether the failure path exists.
      */

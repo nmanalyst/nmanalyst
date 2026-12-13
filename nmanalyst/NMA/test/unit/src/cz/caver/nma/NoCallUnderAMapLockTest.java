@@ -37,9 +37,9 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * (apply 230, card R240) A block that holds one of the controller's shared maps' own lock must not call out while it
+ * A block that holds one of the controller's shared maps' own lock must not call out while it
  * holds it: no event to the windows, no chart repaint, no callback of another component, no lock taken by code the
- * block does not control. Apply 230's reading by eye found five blocks that did; these tests hold them to it.
+ * block does not control. A reading by eye found five blocks that did; these tests hold them to it.
  * <p>
  * (a) Removing the active combination: the combination event reaches its listeners, and the NMA chart is repainted,
  * after activeCombinationStructMap's lock is released (the clearing of the CNMV column selection runs there too).
@@ -57,12 +57,12 @@ import org.openide.util.Lookup;
  * the indices, and a callback registered meanwhile sets the chain list (the chain list's value-changed callback does
  * so), which takes the chain list's lock. While the indices' setter ran its callbacks inside its own lock, the two
  * threads waited for each other: the test fails on its time limit. Fresh maps of the kind the controller holds
- * (synchronized maps since apply 232, whose own get and put take the lock the setters' blocks take) and a handler of the
+ * (synchronized maps now, whose own get and put take the lock the setters' blocks take) and a handler of the
  * test's own stand in the controller's fields for that test, so threads that cannot end hold none of the controller's
  * own locks.
  * <p>
  * (g) The handler keeps one current future for the whole application. With the stable state signalled after the map's
- * lock, another change can begin between a setter's change and its stable state (apply 230's review, T2-1): each
+ * lock, another change can begin between a setter's change and its stable state: each
  * setter must then end its own change, so the waiters registered during it run and the other change's waiters wait for
  * that change's own end. The test runs the other change in between on the same thread, from the setter's second request
  * for the state handler (the one for its stable state), through a hook of the class's controller.

@@ -31,7 +31,7 @@ import org.openide.NotifyDescriptor;
  * A structure whose normal modes fail to load is reported once (item D1): one message at the load's end, through the
  * dialog displayer, and never as a failed asynchronous task (the SEVERE record the platform shows as its "Unexpected
  * Error" dialog); the getter every window refresh calls, getLatestCompletedNMAResultByStructure, shows no dialog, and
- * the load's two chart steps do not add a failure of their own. In check 42's W4 the same failure gave about 27
+ * the load's two chart steps do not add a failure of their own. In one case the same failure gave about 27
  * identical messages and two "Unexpected Error" dialogs.
  *
  * <p>A real structure file read by the loader, a real file of normal modes that cannot be read, the application's

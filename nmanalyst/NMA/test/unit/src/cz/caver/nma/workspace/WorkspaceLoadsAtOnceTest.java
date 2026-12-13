@@ -15,7 +15,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * After the start-up registration, a load or a save asked while a workspace load runs (apply 116, step 3d): refused at
+ * After the start-up registration, a load or a save asked while a workspace load runs: refused at
  * once with a message, the screen thread not held, nothing written or marked saved; the running load ends as alone.
  * The first load is held at NMA's state step. (A console load during a load is WorkspaceConsoleLoadDuringLoadTest's: it
  * hung before the change, so it runs alone.)

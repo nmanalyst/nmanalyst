@@ -141,7 +141,7 @@ public class ChartPropertyLoadTest {
     }
 
     /**
-     * Apply 72's restore of a saved ranking still holds: the order stays "Gate opening (rank)", its flag is written
+     * The restore of a saved ranking still holds: the order stays "Gate opening (rank)", its flag is written
      * once, the displayed chart is the same, and the CNMV shows its stored property.
      */
     @Test

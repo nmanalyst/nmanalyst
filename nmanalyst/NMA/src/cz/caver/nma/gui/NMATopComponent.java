@@ -3062,7 +3062,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      * cancellation, caching, progress tracking, and async execution.
      */
     /**
-     * A computation's bar reported forward only (T60, apply 125): under the bar's lock, the count as it is now, so that a
+     * A computation's bar reported forward only: under the bar's lock, the count as it is now, so that a
      * report made after a higher one, from another thread or the screen thread, never goes below it (the platform throws
      * on a decrease, and nothing here catches it).
      */
@@ -6057,7 +6057,7 @@ public class NMATopComponent extends TopComponent implements NMAListener, NMACom
      *
      * <p>ABSENT, NOT BLANK, when no column is selected. With no column, this
      * panel's trajectory button and the 3D overlay both take the combination's
-     * own signs (apply 264; the overlay took all-positive signs before), so
+     * own signs (the overlay took all-positive signs before), so
      * there is no column's state to report and the row is not there at all.</p>
      *
      * <p>The readout shows the selected column's signs, which the trajectory

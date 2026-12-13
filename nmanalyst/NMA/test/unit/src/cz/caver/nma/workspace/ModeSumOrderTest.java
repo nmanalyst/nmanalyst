@@ -45,8 +45,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 /**
- * A combination's modes are summed in ascending mode number, each with its own coefficient (round BZ apply 102 B2c-2
- * CONTINUE, T38).
+ * A combination's modes are summed in ascending mode number, each with its own coefficient.
  * <p>
  * The CNMV summed a column's modes in the HashMap order of the modes' internal ids, so the same request could differ in
  * its last bits from one load of a structure to another, or with the order the modes were added. On outp with the case

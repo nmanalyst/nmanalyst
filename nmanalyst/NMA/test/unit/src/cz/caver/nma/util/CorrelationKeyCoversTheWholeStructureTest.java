@@ -18,8 +18,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 /**
- * The correlation cache's key covers the whole structure its file holds, never a part of the file (round BZ apply
- * 40b): two different structures loaded under one name get two keys, so the correlation file cached for one is never
+ * The correlation cache's key covers the whole structure its file holds, never a part of the file:
+ * two different structures loaded under one name get two keys, so the correlation file cached for one is never
  * shown for the other, and one structure loaded from two copies of its file gets one key.
  *
  * <p>Real files: two of the 300 models of the 4TPO loop ensemble, 4tpo.BL00010001.pdb and 4tpo.BL00020001.pdb, read
@@ -34,7 +34,7 @@ public class CorrelationKeyCoversTheWholeStructureTest {
     private static final String ENSEMBLE = "nma-txte-validation/loop/models/ensemble_300";
     private static final String FIRST = "4tpo.BL00010001.pdb";
     private static final String SECOND = "4tpo.BL00020001.pdb";
-    /** The file name both workspaces give their structure, as in check 42's case of two files of one name. */
+    /** The file name both workspaces give their structure, as in the case of two files of one name. */
     private static final String FILE_NAME = "output(1)_4tpo-2-2.pdb";
     private static final List<String> CHAINS = Collections.singletonList("A");
     /** The number of bytes the previous key read. */

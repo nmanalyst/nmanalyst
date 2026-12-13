@@ -30,7 +30,7 @@ import org.netbeans.junit.MockServices;
 import org.openide.util.Lookup;
 
 /**
- * The invariant the one active-set rule rests on (round BZ check 10, B3): at the return of every public entry point that
+ * The invariant the one active-set rule rests on: at the return of every public entry point that
  * changes the active set, the structure holds AT MOST ONE of {active single mode, active combination}, and the header
  * marks equal the active set (the single mode, else the combination's modes). A random walk over the public setters,
  * seeded, 4000 steps. It passes before and after the rule was unified: the two maps are never both set at a return.

@@ -245,7 +245,7 @@ public class ChainTakeBackWorkTest {
     // ---------------------------------------------------------------- B, the save after a take-back
 
     /**
-     * B (apply 253's G2): [A] computed and charted, [A, B] computed, its kept modes taken back and charted, [A] taken back
+     * B: [A] computed and charted, [A, B] computed, its kept modes taken back and charted, [A] taken back
      * again, the workspace saved: the file holds [A]'s SNMV and no [A, B] chart (the CNMV cached is [A, B]'s alone).
      */
     @Test
@@ -505,7 +505,7 @@ public class ChainTakeBackWorkTest {
     // ---------------------------------------------------------------- C, the columns of a kept CNMV the refresh shows
 
     /**
-     * C (apply 252's review b4): [A, B] computed; [A] computed, its CNMV on the site tunnel; [A, B] taken back, its CNMV
+     * C: [A, B] computed; [A] computed, its CNMV on the site tunnel; [A, B] taken back, its CNMV
      * on a second tunnel; [A] taken back, its modes 7 to 12 combined, the site tunnel made active again: the refresh shows
      * [A]'s kept CNMV, and the structure's column list is that chart's own columns (it was [A, B]'s chart's).
      */
@@ -758,7 +758,7 @@ public class ChainTakeBackWorkTest {
     }
 
     /**
-     * F4 (apply 256's review): a Suggest Modes (Enhance selected mode, on mode 7) running on [A, B]'s modes while the
+     * A Suggest Modes (Enhance selected mode, on mode 7) running on [A, B]'s modes while the
      * window takes [A] back keeps no ranking for [A]: afterwards the tunnel's ranking for mode 7 is nothing, or, bit for
      * bit, that of a session that computed [A] alone. The Suggest is held before its loop over the modes (suggest.modes)
      * until the take-back has ended.
@@ -1081,7 +1081,7 @@ public class ChainTakeBackWorkTest {
     }
 
     /**
-     * The journey to a take-back, as a user walks it (apply 253's G4): [A, B] computed by the window, the site tunnel
+     * The journey to a take-back, as a user walks it: [A, B] computed by the window, the site tunnel
      * made active, modes 7 to 12 charted (SNMV, CNMV); [A] computed and charted; [A, B] taken back by the window and
      * charted again. Returns the tunnel; [A, B]'s kept modes are the latest.
      */
@@ -1110,7 +1110,7 @@ public class ChainTakeBackWorkTest {
      * The window's trajectory chain list after newly computed modes: every chain of the new modes ticked, the window's own
      * step (refreshDefaultSelectionChainList, which its nmaResultAdded makes in the application once the list holds the
      * new modes' chains; a test JVM's window never reaches it, its list having no selection). In the application the
-     * trajectory chains follow new modes so (apply 253: a ranking after a fresh [A, B] computation ran, 32 rows).
+     * trajectory chains follow new modes so (a ranking after a fresh [A, B] computation ran, 32 rows).
      */
     private static void trajectoryChainsFollowNewModes(NMATopComponent w, Structure s) throws Exception {
         Method step = NMATopComponent.class.getDeclaredMethod("refreshDefaultSelectionChainList", Structure.class, boolean.class);

@@ -7,7 +7,7 @@ import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
 /**
- * The file compAlign gives Mustang for a structure (round BZ apply 18; Pierre's decision of 30 September 2026: Mustang
+ * The file compAlign gives Mustang for a structure (Mustang
  * aligns the input structure).
  * <p>
  * A mode sweep (ModeTrajectory.compTrajectoryUnified) keeps the structure's sources and appends, for each forward

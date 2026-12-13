@@ -16,16 +16,16 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 /**
- * The tracked build registers no console or script command that computes tunnels (round BZ apply 19; Pierre's
+ * The tracked build registers no console or script command that computes tunnels (following the
  * decision of 30 September 2026: the release has no tunnel computation).
  * <p>
  * The user interface registers none, but a script reaches every console command: the {@code --script} argument
  * (GUI InputArgsProcessor) and the {@code run} command parse a file through CaverScriptParser, which looks each command
  * up in the Console's registry. The registry is filled by the Console's own constructor and by the classes below, each
- * calling {@code console.addCommand(new ...Command())}; round BZ apply 19 read every such call in the suite. The test
+ * calling {@code console.addCommand(new ...Command())}; every such call in the suite was read. The test
  * reads their bytecode rather than running them (the installers need the platform): every command class a registrar
  * refers to must not call a tunnel computation, that is Functions.computeStaticTunnels or computeDynamicTunnels, or
- * TunnelController.computeTunnels. Before this round GUI's Installer registered TunnelsCommand, which calls the first
+ * TunnelController.computeTunnels. Before the change GUI's Installer registered TunnelsCommand, which calls the first
  * two.
  */
 public class NoTunnelComputationCommandTest {

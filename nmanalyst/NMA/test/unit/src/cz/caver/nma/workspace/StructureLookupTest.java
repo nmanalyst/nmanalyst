@@ -20,7 +20,7 @@ import org.junit.Test;
  * Where the loader looks for a structure the workspace does not hold, and what it takes there (item B2): never the
  * system temp folder, and in the places it keeps only a file of the stored file's own name.
  *
- * <p>Check 42's W4 in small: a workspace saved without its input files, opened in another home where the recorded
+ * <p>A workspace saved without its input files, opened in another home where the recorded
  * file is gone and a different file of the same name sits in the temp folder. The real loader and workspace
  * controller, real files in a home of the test's own; the missing-file dialog answered with Cancel.</p>
  */

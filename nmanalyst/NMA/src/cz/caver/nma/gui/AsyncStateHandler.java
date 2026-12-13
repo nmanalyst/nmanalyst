@@ -27,14 +27,14 @@ public class AsyncStateHandler {
         synchronized (lock) {
             stable = stateChangeFuture;
         }
-        // Completed after the lock (apply 230): completing runs the waiters' callbacks on this thread, and they take the
+        // Completed after the lock: completing runs the waiters' callbacks on this thread, and they take the
         // controller's map locks and do Swing work, which must not run while this lock is held.
         stable.complete(null);
     }
 
     /**
      * Starts a change as {@link #signalStateChange()} does and returns that change's own future, set together with it,
-     * for {@link #signalStateStable(CompletableFuture)} (apply 230).
+     * for {@link #signalStateStable(CompletableFuture)}.
      */
     public CompletableFuture<Void> beginStateChange() {
         synchronized (lock) {
@@ -44,7 +44,7 @@ public class AsyncStateHandler {
     }
 
     /**
-     * Ends the change {@link #beginStateChange()} returned (apply 230): its own waiters run, on this thread, even when
+     * Ends the change {@link #beginStateChange()} returned: its own waiters run, on this thread, even when
      * another change began in between; that change's waiters wait for its own end.
      */
     public void signalStateStable(CompletableFuture<Void> change) {

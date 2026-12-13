@@ -24,9 +24,9 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /**
- * (apply 223, card R222) A structure's removal walks the map of the structures' mode lists while the mode load's worker
+ * A structure's removal walks the map of the structures' mode lists while the mode load's worker
  * writes it. Both ran outside the controller's lock of the per-structure maps, and the walk threw a
- * ConcurrentModificationException (StopWorkTest#s3SweepModeLoadStructureRemoved in apply 222's gate). The test forces
+ * ConcurrentModificationException (StopWorkTest#s3SweepModeLoadStructureRemoved). The test forces
  * that interleaving: the map holds keys whose equals, called by the walk, lets a writer thread put a new structure's mode
  * list and waits, at most two seconds, until the writer has written or stands at the map lock, before the walk goes on.
  * With the walk and the writers under the lock, the writer waits at the lock for the walk's end: no exception, the
@@ -60,7 +60,7 @@ public class ModeListMapRemovalRaceTest {
     }
 
     /**
-     * (apply 225, card R227; apply 223's review, R9) The maps are static, held by the class, and the lock was one per
+     * The maps are static, held by the class, and the lock was one per
      * controller. The application builds one controller (the platform's lookup keeps one instance of a class), but
      * some thirty test classes build their own beside the lookup's: a writer through a second controller took another
      * lock than the removal's walk through the first, and the walk threw. With one lock for the class, the second
@@ -86,7 +86,7 @@ public class ModeListMapRemovalRaceTest {
     }
 
     /**
-     * (apply 223's review, R3) The same for the sibling map of the structures' mode combinations, which the removal
+     * The same for the sibling map of the structures' mode combinations, which the removal
      * walks too and the CNMV's load and computation write (setNMACombinationListByStruct).
      */
     @Test
@@ -149,8 +149,8 @@ public class ModeListMapRemovalRaceTest {
                     if (other == removed && hooked.compareAndSet(false, true)) {
                         walking.countDown();
                         try {
-                            // until the writer has written or stands at the map lock, at most 2 s (apply 225's review,
-                            // R2): a writer scheduled late is then one that never met the walk, not one that waited
+                            // until the writer has written or stands at the map lock, at most 2 s:
+                            // a writer scheduled late is then one that never met the walk, not one that waited
                             long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
                             while (writerDone.getCount() > 0 && !waitsAt(writerThread.get(), lock)
                                     && System.nanoTime() < end) {
