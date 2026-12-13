@@ -412,7 +412,7 @@ JFreeChart (org-jfree.jar, built from the repository's copy of its source) 1.0.1
   Files: modules/org-jfree.jar
   Licence: LGPL-2.1-or-later (licenses/LGPL-2.1.txt)
   Copyright: (C) Copyright 2000-2013, by Object Refinery Limited and Contributors.
-  Source: the NMAnalyst repository, caver_analyst/jfreechart (https://github.com/nmanalyst/nmanalyst, private today): 3 of its 677 sources differ from upstream 1.0.17 (ChartPanel, ValueAxis, BarRenderer), 1 file added (the module's Bundle.properties); upstream 1.0.17: https://repo1.maven.org/maven2/org/jfree/jfreechart/1.0.17/jfreechart-1.0.17-sources.jar
+  Source: the NMAnalyst repository, nmanalyst/jfreechart (https://github.com/nmanalyst/nmanalyst): 3 of its 677 sources differ from upstream 1.0.17 (ChartPanel, ValueAxis, BarRenderer), 1 file added (the module's Bundle.properties); upstream 1.0.17: https://repo1.maven.org/maven2/org/jfree/jfreechart/1.0.17/jfreechart-1.0.17-sources.jar
 
 JHeatChart and its wrapper module 0.6
   Files: modules/ext/jheatchart-0.6.jar; modules/org-tc33-jheatchart.jar
