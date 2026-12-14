@@ -43,6 +43,17 @@ public class SingleNMAChartExport {
         // Debug text file for human-readable output
         File debugFile = new File(fileName + ".debug.txt");
 
+        // modes and spheres as the chart holds them, counted: the file is read back as modes x spheres in order
+        List<NMADataItem> dataItems = dataset.getDataItems();
+        int modeCount = (int) dataItems.stream().map(NMADataItem::getMode).distinct().count();
+        int sphereCount = (int) dataItems.stream().map(NMADataItem::getSphere).distinct().count();
+        if (dataItems.size() != modeCount * sphereCount) {
+            ReasonLog.warn("The SNMV chart " + mainFile.getName() + " of " + structureOf(dataItems, mainFile)
+                    + " is not saved: it holds " + dataItems.size() + " items, not " + modeCount + " modes x "
+                    + sphereCount + " spheres, and would be read back with its rows shifted. The rest is saved.");
+            return createdFiles;
+        }
+
         LOG_NMA.info("Saving SingleNMAChart to: " + mainFile.getAbsolutePath());
         LOG_NMA.info("Saving spheres to: " + sphereFile.getAbsolutePath());
         LOG_NMA.info("Saving debug text file to: " + debugFile.getAbsolutePath());
@@ -71,10 +82,6 @@ public class SingleNMAChartExport {
             debugWriter.println("Mode,SphereX,SphereY,SphereZ,SphereW,Overlap,Radius,RadiusChange,Fluctuation");
 
             // Write the dataset data
-            List<NMADataItem> dataItems = dataset.getDataItems();
-            int modeCount = (int) dataItems.stream().map(NMADataItem::getMode).distinct().count();
-            int sphereCount = dataItems.size() / modeCount;
-
             dos.writeInt(modeCount);
             dos.writeInt(sphereCount);
 
@@ -124,6 +131,19 @@ public class SingleNMAChartExport {
         createdFiles.add(debugFile);
 
         return createdFiles;
+    }
+
+    /** The name of the structure of the chart's modes, or the start of the file's name when no mode has one. */
+    private static String structureOf(List<NMADataItem> items, File file) {
+        for (NMADataItem item : items) {
+            NMA mode = item.getMode();
+            if (mode != null && mode.getNmas() != null && mode.getNmas().getNMAResult() != null
+                    && mode.getNmas().getNMAResult().getStructure() != null) {
+                return mode.getNmas().getNMAResult().getStructure().getName();
+            }
+        }
+        int cut = file.getName().indexOf("_single-nma");
+        return cut > 0 ? file.getName().substring(0, cut) : file.getName();
     }
 
     /**
@@ -813,9 +833,16 @@ public class SingleNMAChartExport {
      */
     private static void addWorkspaceLoadedItems(NMADataset dataset, List<NMADataItem> items) {
         // Phase 1: Add items without notifications or lookup table updates
+        int refused = 0;
         for (NMADataItem item : items) {
             // Use super.addDataItem to bypass the lookup table population
-            dataset.addDataItemWithoutLookup(item);
+            if (!dataset.addDataItemWithoutLookup(item)) {
+                refused++;
+            }
+        }
+        if (refused > 0) {
+            // the dataset refuses an item whose id it already holds: the chart misses these cells
+            LOG_NMA.warn("SNMV load: " + refused + " of " + items.size() + " items refused, their ids already held");
         }
 
         // Phase 2: Rebuild lookup tables explicitly
