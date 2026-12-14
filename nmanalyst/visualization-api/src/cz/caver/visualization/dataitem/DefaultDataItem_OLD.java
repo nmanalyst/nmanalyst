@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 import org.jfree.data.Range;
 import cz.caver.visualization.properties.CategoricalProperty_OLD;
 import cz.caver.visualization.properties.GenericProperty;
@@ -52,6 +53,16 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      * selected or not.
      */
     private boolean selected = false;
+    /**
+     * The numbers the data items' ids are made of: each item takes one, the first time its id is asked for.
+     */
+    private static final AtomicLong NEXT_ID = new AtomicLong();
+    /**
+     * This item's id, given on first use: its class's simple name and a number no other item of the session holds.
+     * An identity hash repeats among a few thousand items now and then, and a dataset refuses an item whose id it
+     * already holds. Not stored with the item, and it never changes.
+     */
+    private transient volatile String dataItemID;
 
     /**
      * The default constructor for serialization.
@@ -101,7 +112,17 @@ public class DefaultDataItem_OLD extends NotificationBroadcasterAdapter implemen
      */
     @Override
     public String getDataItemID() {
-        return String.valueOf(getClass().getSimpleName() + "_" + System.identityHashCode(this));
+        String id = dataItemID;
+        if (id == null) {
+            synchronized (NEXT_ID) {
+                id = dataItemID;
+                if (id == null) {
+                    id = getClass().getSimpleName() + "_" + NEXT_ID.incrementAndGet();
+                    dataItemID = id;
+                }
+            }
+        }
+        return id;
     }
 
     /**

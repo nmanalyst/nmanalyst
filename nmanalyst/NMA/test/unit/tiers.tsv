@@ -108,3 +108,5 @@ cz.caver.nma.workspace.ShownChartRankTest	slow
 cz.caver.nma.workspace.SuggestSphereRangeTest	slow
 # slow: CaseStudyRangePinTest computes outp's modes and a Full side-chain Suggest over spheres 38 to 55 of all of them (golden data).
 cz.caver.nma.workspace.CaseStudyRangePinTest	slow
+# slow: SnmvLoadHoldsEveryItemTest reads the Figure-2 workspace's SNMV chart 1,000 times by the load's own reader, about 4 min.
+cz.caver.nma.SnmvLoadHoldsEveryItemTest	slow
