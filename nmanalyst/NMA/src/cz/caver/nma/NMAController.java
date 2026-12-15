@@ -3767,8 +3767,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 }
             }
 
-            // Set as the active dataset
-            setDataset(NMADataType.CORRELATION, dataset);
+            // shown when its structure is the active one
+            showActiveStructureCorrelations();
         }
     }
 
@@ -3851,7 +3851,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         // ============ NEW: Clear datasets immediately to prevent stale display ============
         setDataset(NMADataType.NMA, null);
         setDataset(NMADataType.COMBINE, null);
-        setDataset(NMADataType.CORRELATION, null);
+        showActiveStructureCorrelations();
         // the shown matrices' chains go with them
         shownCorrelationChainsByStruct.clear();
 
@@ -18539,6 +18539,71 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         return dataset;
     }
 
+    /** How many times a set of the shown correlation matrix dropped by setDataset's flag is tried again. */
+    private static final int SHOWN_CORRELATION_TRIES = 50;
+    /** The pause before each such try, in ms: the tries cover about one second. */
+    private static final int SHOWN_CORRELATION_TRY_MS = 20;
+    /** The tries made since the last set that held; the one try waiting (both read and written on the EDT only). */
+    private int shownCorrelationFailures;
+    private javax.swing.Timer shownCorrelationRetry;
+
+    /**
+     * The only writer of the Correlation window's dataset (the CORRELATION slot). On the event thread it shows the
+     * active structure's own cached matrix, or empties the slot when no single structure is active or it has none (the
+     * window then shows its own message); off the event thread it posts itself. Every publish, change of the active
+     * structure and clear asks for it, so its last run sees the final state, whatever the order and the thread of the
+     * requests. A set dropped by setDataset's flag (another set in progress on any thread) is tried again, one try
+     * waiting at a time, up to SHOWN_CORRELATION_TRIES, then one WARN.
+     */
+    public void showActiveStructureCorrelations() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::showActiveStructureCorrelations);
+            return;
+        }
+        Structure active = getSelectedStructure();
+        String subject = active == null ? "none" : active.getName();
+        CorrelationDataset wanted = getOwnCorrelationDataset(active);
+        SafePoints.pass("correlation.shown-check", subject);
+        if (getDataset(NMADataType.CORRELATION) != wanted) {
+            SafePoints.pass("correlation.shown-set", subject);
+            setDataset(NMADataType.CORRELATION, wanted);
+        }
+        if (getDataset(NMADataType.CORRELATION) == wanted) {
+            shownCorrelationFailures = 0;
+            return;
+        }
+        if (shownCorrelationRetry != null && shownCorrelationRetry.isRunning()) {
+            return; // a try already waits, and it reads the state again when it runs
+        }
+        if (++shownCorrelationFailures > SHOWN_CORRELATION_TRIES) {
+            shownCorrelationFailures = 0;
+            LOG_NMA.warn("The correlation matrix shown could not be set to " + subject + "'s after "
+                    + SHOWN_CORRELATION_TRIES + " tries: another dataset change held the controller's flag throughout."
+                    + " The next publish or change of the active structure sets it.");
+            SafePoints.pass("correlation.shown-gave-up", subject);
+            return;
+        }
+        shownCorrelationRetry = new javax.swing.Timer(SHOWN_CORRELATION_TRY_MS, e -> showActiveStructureCorrelations());
+        shownCorrelationRetry.setRepeats(false);
+        shownCorrelationRetry.start();
+    }
+
+    /**
+     * The structure's own correlation matrix: its cache's entry for its latest modes and its computed chains, the
+     * matrix the full view draws (CorrelationPlot.drawBufferedView); null for no structure, modes, chains or entry.
+     */
+    public CorrelationDataset getOwnCorrelationDataset(Structure structure) {
+        if (structure == null) {
+            return null;
+        }
+        Optional<NMAResult> nmaResult = getLatestCompletedNMAResultByStructure(structure);
+        List<String> chains = getComputedChainsForStructure(structure);
+        if (!nmaResult.isPresent() || chains.isEmpty()) {
+            return null;
+        }
+        return getPrecomputedCorrelationDatasetByStruct(nmaResult.get().getNMAs(), structure, chains);
+    }
+
     private ResidueDataItem getOrCreateResidueItem(Residue residue, Map<Residue, ResidueDataItem> localMap) {
         if (!localMap.containsKey(residue)) {
             localMap.put(residue, new ResidueDataItem(residue, PropertyID.RESIDUE_SEQUENCE_CHAIN_NUMBER));
@@ -19343,13 +19408,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 = getNMAsCorrelationChartResult(nmaResult.getNMAs(), structure, targetChains);
 
         setDatasetCorrelationNMAResultMap(correlationDataset, nmaResult);
-        setCorrelationDataset(correlationDataset);
 
         // ============ Store in PRIMARY cache map ============
         synchronized (precomputedCorrelationDatasetByStruct) {
             precomputedCorrelationDatasetByStruct.put(chartResult, correlationDataset);
             LOG_NMA.info("PRIMARY CACHE: Stored dataset with chart result " + chartResult.getInternalId());
         }
+        // shown when its structure is the active one (read from the cache filled just above)
+        showActiveStructureCorrelations();
         // new correlations replace the structure's matrix: its filter ends with the matrix it filtered
         clearFilterStateForStructure(structure);
 
@@ -21494,7 +21560,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                             }
                             if (finalStructure.equals(getSelectedStructure()) && !hasCorrelationCacheForChains(finalStructure, latestResult.getNMAs().getComputedForChainList())) {
                                 getIsCorrelationMatrixFilteredMapByStruct().put(finalStructure, false); // its filter was the old matrix's
-                                setDataset(NMADataType.CORRELATION, null); // the matrix area as with no correlations
+                                showActiveStructureCorrelations(); // the matrix area as with no correlations
                             }
                         });
                     } finally {
@@ -39451,7 +39517,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             SwingUtilities.invokeLater(() -> {
                 clearDataset(NMADataType.NMA);
                 clearDataset(NMADataType.COMBINE);
-                clearDataset(NMADataType.CORRELATION);
+                showActiveStructureCorrelations();
                 resetSingleNMAPlotState();
                 resetCombineNMAPlotState();
                 showCnmvModeNumberOrder();
@@ -43259,9 +43325,9 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Set active chart result for " + structure.getName()
                 + " to ID " + chartResult.getInternalId());
 
-        // ✅ Update the dataset to the new cache
-        setDataset(NMADataType.CORRELATION, cachedDataset);
-        LOG_NMA.info("Set active correlation dataset (size: " + cachedDataset.size() + " items)");
+        // ✅ Shown when its structure is the active one (on the event thread)
+        showActiveStructureCorrelations();
+        LOG_NMA.info("Switched to the cached correlation dataset (size: " + cachedDataset.size() + " items)");
 
         // ✅ Enable correlation rendering
 

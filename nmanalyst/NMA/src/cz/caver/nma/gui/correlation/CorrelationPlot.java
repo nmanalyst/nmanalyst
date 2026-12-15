@@ -496,6 +496,8 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
     private java.awt.geom.Point2D filteredCellsScale;
 
     private void drawFilteredView(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        // the structure's own matrix, as drawBufferedView reads it, not the field (whichever structure published last)
+        CorrelationDataset dataset = nmaController.getOwnCorrelationDataset(structure);
         // Draw the basic plot background
         drawBackground(g2d, area);
         drawOutline(g2d, area);
@@ -852,14 +854,14 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         boolean bufferReady = false;  // Track whether buffer is ready for selection overlay
 
         if (fingerprint != null && fingerprint.equals(state.bufferFingerprint) && state.hasCompletedBuffer()) {
-            drawBufferAndLegend(g2d, area, structure);
+            drawBufferAndLegend(g2d, area, structure, datasetToRender);
             bufferReady = true;
         } else if (state.isRendering()) {
             drawRenderingInProgress(g2d, area, structure);
             // bufferReady remains false - don't draw selections on loading screen
         } else {
             if (state.loadBufferFromDisk()) {
-                drawBufferAndLegend(g2d, area, structure);
+                drawBufferAndLegend(g2d, area, structure, datasetToRender);
                 bufferReady = true;
             } else {
                 if (nmaResult.isPresent()) {
@@ -974,6 +976,11 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
      * Fixed drawBufferAndLegend method with proper bounds checking
      */
     protected void drawBufferAndLegend(Graphics2D g2d, Rectangle2D area, Structure structure) {
+        drawBufferAndLegend(g2d, area, structure, nmaController.getOwnCorrelationDataset(structure));
+    }
+
+    /** The same, its legend read from the structure's own matrix (drawBufferedView's, given to save a lookup). */
+    private void drawBufferAndLegend(Graphics2D g2d, Rectangle2D area, Structure structure, CorrelationDataset dataset) {
         LOG.info("=== START drawBufferAndLegend ===");
         LOG.info("Total drawable area: x=" + area.getX() + ", y=" + area.getY()
                 + ", width=" + area.getWidth() + ", height=" + area.getHeight());

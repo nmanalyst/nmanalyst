@@ -328,8 +328,9 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
         }
 
         CorrelationPlot plot = (CorrelationPlot) getChart().getPlot();
-        CorrelationDataset dataset = (CorrelationDataset) plot.getDataset();
         Structure structure = nmaController.getSelectedStructure();
+        // the active structure's own matrix, whichever structure published last
+        CorrelationDataset dataset = nmaController.getOwnCorrelationDataset(structure);
 
         if (dataset == null || dataset.isEmpty() || structure == null || globalSelection == null) {
             return;
@@ -677,33 +678,17 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
             }
 
             CorrelationRenderingManager renderingManager = getPlotFromPanel().getRenderingManager();
-            boolean shouldRerender = renderingManager.handleStructureSwitchWithDebounce(previousStructure, structure);
-
-            // Set the appropriate dataset for the structure
-            CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                    nmaResult.get().getNMAs(), structure, nmaController.getComputedChainsForStructure(structure));
-
-            if (dataset != null) {
-                nmaController.setDataset(NMADataType.CORRELATION, dataset);
-
-                // Only trigger a chart update if the debounce logic indicates we should
-                if (shouldRerender) {
-                    this.fireChartChangeEvent();
-                    return; // Skip the unconditional call below
-                }
-            }
+            renderingManager.handleStructureSwitchWithDebounce(previousStructure, structure);
         }
 
-        // Only reach here if shouldRerender was false or we had no valid dataset
+        // the shown dataset is the active structure's own matrix, or none (the controller's one writer)
+        nmaController.showActiveStructureCorrelations();
         this.fireChartChangeEvent();
     }
 
     @Override
     public void activeStructuresRemoved(List<Structure> structures) {
-        // If no structures remain active, clear the dataset
-        if (structureController.getActiveStructureCount() == 0) {
-            nmaController.setDataset(NMADataType.CORRELATION, null);
-        } else {
+        if (structureController.getActiveStructureCount() != 0) {
             // Handle switch to remaining active structure
             Structure newActiveStructure = structureController.getFirstActiveStructure();
             if (newActiveStructure != null) {
@@ -715,19 +700,10 @@ public class CorrelationPanel extends MatrixPanel<CorrelationDataset, NMAControl
                 }
 
                 renderingManager.handleStructureSwitchWithDebounce(previousStructure, newActiveStructure);
-
-                // Load the appropriate dataset for the new active structure
-                Optional<NMAResult> nmaResult = nmaController.getLatestCompletedNMAResultByStructure(newActiveStructure);
-                if (nmaResult.isPresent()) {
-                    CorrelationDataset dataset = nmaController.getPrecomputedCorrelationDatasetByStruct(
-                            nmaResult.get().getNMAs(), newActiveStructure);
-
-                    if (dataset != null) {
-                        nmaController.setDataset(NMADataType.CORRELATION, dataset);
-                    }
-                }
             }
         }
+        // the shown dataset is the active structure's own matrix, or none (the controller's one writer)
+        nmaController.showActiveStructureCorrelations();
     }
 
     public CorrelationPlot getPlotFromPanel() {
