@@ -225,6 +225,12 @@ public class CorrelationPlot extends MatrixPlot implements DatasetEventListener,
         fireChangeEvent();
     }
 
+    /** The hover text names the key the matrix's selection gesture uses on this host (Option on macOS, Ctrl elsewhere). */
+    @Override
+    protected String getToolTipText() {
+        return "Selection: " + cz.caver.nma.gui.SelectionGesture.modifierName() + " + Left Mouse Button";
+    }
+
     @Override
     public void setDataset(IMatrixDataset dataset) {
         if (this.dataset != null) {
