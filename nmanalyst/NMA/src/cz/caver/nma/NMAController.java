@@ -13613,10 +13613,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         LOG_NMA.info("Filter validation passed for " + structure.getName()
                 + " with chains: " + ChainKeyHelper.getSortedChainKey(currentChains));
 
-        // Collect residues from all active selections
+        // Collect this structure's own residues of all active selections: another structure's residues never name this
+        // matrix's rows (getResidues() merges the structures' residues by their per-structure ids). Each selection's in
+        // the TreeSet order getResidues() gave them, the order the axis labels are written in.
         LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
         for (GlobalSelection selection : ssc.getActiveSelections()) {
-            allResidues.addAll(selection.getResidues());
+            Set<Residue> own = selection.getResiduesStructureAwareByStructure().get(structure);
+            if (own != null) {
+                allResidues.addAll(new TreeSet<>(own));
+            }
         }
 
         // ========== CRITICAL: Chain-Aware Filtering ==========
@@ -13645,6 +13650,11 @@ public class NMAController extends AbstractVisController implements DatasetEvent
         }
 
         // Check if we have any valid residues after chain filtering
+        if (allResidues.isEmpty()) {
+            LOG_NMA.warn("No residue of " + structure.getName() + " in the active selection");
+            return CorrelationFilterPlan.rejected("The active selection holds no residue of " + structure.getName()
+                    + ". Select residues of " + structure.getName() + " to filter its matrix.");
+        }
         if (validResidues.isEmpty()) {
             LOG_NMA.warn("No residues in selection match computed chains: "
                     + ChainKeyHelper.getSortedChainKey(currentChains));
@@ -13672,6 +13682,13 @@ public class NMAController extends AbstractVisController implements DatasetEvent
             } else {
                 toHide.add(item);
             }
+        }
+
+        // A filter that would show nothing is refused: hiding every item lets the next paint show them all again under
+        // the set's labels
+        if (toShow.isEmpty()) {
+            LOG_NMA.warn("No item of " + structure.getName() + "'s matrix for the selection's residues");
+            return CorrelationFilterPlan.rejected("No residues in the current selection match the correlation data.");
         }
 
         LOG_NMA.info("Successfully filtered " + toShow.size() + " correlation items (hidden: "
