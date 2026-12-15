@@ -34002,6 +34002,12 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
     @Override
     public void activeStructuresAdded(List<Structure> structures) {
+        activeStructuresAddedToCharts(structures);
+        // the shown correlations follow the active structure, with or without the Correlation window
+        showActiveStructureCorrelations();
+    }
+
+    private void activeStructuresAddedToCharts(List<Structure> structures) {
         structures.forEach(this::fireCorrelationSticksListeners);
         if (structures.size() != 1) {
             LOG_NMA.debug("Multiple structures added or no structures added. Clearing datasets.");
@@ -34143,6 +34149,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
 
         clearDataset(NMADataType.NMA);
         clearDataset(NMADataType.COMBINE);
+        // the shown correlations follow the active structure, with or without the Correlation window
+        showActiveStructureCorrelations();
     }
 
     public Structure getSelectedStructure() {

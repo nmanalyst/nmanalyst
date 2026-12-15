@@ -126,6 +126,9 @@ public class ShownCorrelationFollowsActiveTest {
                 sc.removeSelectionActivityListener(panel);
                 sc.removeSelectionChangeListener(panel);
                 nma().removeListener(panel);
+                if (plot != null) {
+                    nma().removeListener(plot);
+                }
             }
             for (Structure s : OPENED) {
                 nma().getIsCorrelationMatrixFilteredMapByStruct().remove(s);
@@ -206,6 +209,12 @@ public class ShownCorrelationFollowsActiveTest {
                 RoundTrip.structures.addActiveStructure(s);
             }
         });
+        drain();
+    }
+
+    /** The structure made the only active one by the structure list's set gesture (the others deactivated first). */
+    private static void set(Structure s) throws Exception {
+        SwingUtilities.invokeAndWait(() -> RoundTrip.structures.setActiveStructure(s));
         drain();
     }
 
@@ -419,6 +428,45 @@ public class ShownCorrelationFollowsActiveTest {
             pool.shutdownNow();
         }
         assertTrue("at each step the active structure's own: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * T3b, part 2's first form of T3 (a guard): the card R79 example by the structure list's set gesture, on a structure
+     * opened with no correlations: nothing of a's under it while it computes, its own once its result lands, unfiltered
+     * and filtered; a again: a's own.
+     */
+    @Test
+    public void t03b_computationEndsWhileItsStructureIsActiveBySet() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        Structure g = open("shown_g");
+        registerForSelections(g);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            set(a);
+            ownShown("t3b a active", a, wrong);
+            set(g);
+            ownShown("t3b g active, computing", g, wrong);
+            CorrelationDataset ds = compute(pool, g).get(300, TimeUnit.SECONDS);
+            publish(g, ds);
+            ownShown("t3b g's result", g, wrong);
+            filter(g, 10, 16);
+            ownFiltered("t3b g filtered", g, wrong);
+            set(a);
+            ownShown("t3b a again", a, wrong);
+            unfilter(g);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertTrue("at each step the active structure's own: " + wrong, wrong.isEmpty());
+    }
+
+    /** A structure opened in a test known to the selection controller and the renderer, as install does. */
+    private static void registerForSelections(Structure s) throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        if (sc.getStructureSelections(s) == null) {
+            sc.structureAdded(new com.caversoft.structure.controller.StructureEvent(ShownCorrelationFollowsActiveTest.class, s));
+        }
+        renderables().putIfAbsent(s, new cz.caver.renderer.renderable.RenderableStructure(s));
     }
 
     /**
@@ -779,5 +827,68 @@ public class ShownCorrelationFollowsActiveTest {
         only(b);
         ownShown("t11 b active", b, wrong);
         assertTrue("the readers' slot holds the active structure's own: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * T12: no Correlation window made (the class's panel taken off the structure controller): the active structure
+     * changed by the list's set, by add then remove, and by closing the active structure; after each change the slot
+     * holds the active structure's own matrix. Then a panel made: its plot's field and its filtered view are the active
+     * structure's own.
+     */
+    @Test
+    public void t12_withoutTheWindow() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        Structure f = open("shown_f");
+        registerForSelections(f);
+        CorrelationDataset fs = NetworkFixture.correlations(NetworkFixture.latest().get(f), CHAINS);
+        publish(f, fs);
+        set(a);
+        RoundTrip.structures.removeStructureActivityListener(panel);
+        CorrelationPanel made = null;
+        try {
+            set(b);
+            noWindow("t12 set b", wrong);
+            swap(b, a);
+            noWindow("t12 add a, remove b", wrong);
+            set(f);
+            noWindow("t12 set f", wrong);
+            NetworkFixture.close(f);
+            drain();
+            noWindow("t12 f closed", wrong);
+            set(a);
+            AtomicReference<CorrelationPanel> p = new AtomicReference<>();
+            SwingUtilities.invokeAndWait(() -> p.set(new CorrelationPanel()));
+            made = p.get();
+            CorrelationPlot fresh = made.getPlotFromPanel();
+            System.out.println("SHOWN|t12 panel made: active " + whose(own(a)) + ", its plot " + whose(fresh.getDataset()));
+            if (fresh.getDataset() != own(a)) {
+                wrong.add("t12 the panel made shows " + whose(fresh.getDataset()) + " under a");
+            }
+            ownFiltered("t12 filtered view", a, wrong);
+        } finally {
+            if (made != null) {
+                SelectionController sc = SelectionController.getDefault();
+                RoundTrip.structures.removeStructureActivityListener(made);
+                sc.removeSelectionListener(made);
+                sc.removeSelectionActivityListener(made);
+                sc.removeSelectionChangeListener(made);
+                nma().removeListener(made);
+                nma().removeListener(made.getPlotFromPanel());
+            }
+            RoundTrip.structures.addStructureActivityListener(panel);
+        }
+        assertTrue("without the window the slot holds the active structure's own: " + wrong, wrong.isEmpty());
+    }
+
+    /** The slot holds the active structure's own matrix (or nothing when it has none, or several are active). */
+    private static void noWindow(String step, List<String> wrong) throws Exception {
+        Structure active = nma().getSelectedStructure();
+        CorrelationDataset mine = active == null ? null : own(active);
+        String line = step + ": active " + (active == null ? "none" : active.getName()) + ", slot " + whose(shown())
+                + " (own: " + whose(mine) + ")";
+        System.out.println("SHOWN|" + line);
+        if (shown() != mine) {
+            wrong.add(line);
+        }
     }
 }
