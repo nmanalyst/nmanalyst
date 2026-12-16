@@ -423,7 +423,7 @@ public class MatrixFilterOwnResiduesTest {
         assertTrue("a mixed selection filters a by a's own residues: " + wrong, wrong.isEmpty());
     }
 
-    /** F3: a's own selection in three runs: k x k, labels on their rows in order (as on rc282). */
+    /** F3: a's own selection in three runs: k x k, labels on their rows in order (as before this class's change). */
     @Test
     public void f3_ownSelection() throws Exception {
         List<String> wrong = new ArrayList<>();

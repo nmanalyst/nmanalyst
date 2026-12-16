@@ -108,7 +108,7 @@ import org.openide.windows.WindowManager;
  * "Reload results?"), by calling the method the dialog's button calls, and notes it each time; it never sets in a
  * controller what a user could only set through a window; what it reads by reflection it only reads, and a class or
  * field it cannot find gives NOT_READ, never PASS. It works on copies of the study workspaces in the output folder,
- * saves only under _BZ12 names there, never over an original, and writes under ~/nmanalyst only the prepared
+ * saves only under names that carry the session's save mark there, never over an original, and writes under ~/nmanalyst only the prepared
  * config.txt files of the plan. It never creates the Tunnel window: it opens it through the user's action only
  * where that action is registered (a local build) and otherwise skips the tunnel steps. A FAIL does not stop
  * it; a step that depends on a failed one is skipped and logged.
@@ -428,7 +428,7 @@ final class VerificationSession implements Runnable {
 
     /**
      * The golden candidate on a loaded workspace: the CNMV at 7 then 6 on its golden tunnel (chosen by folder and name),
-     * each compute preceded by the record of what the chart will read, then saved under a _BZ12 name. With
+     * each compute preceded by the record of what the chart will read, then saved under a name that carries the session's save mark. With
      * frameToReference the displayed frame is first set to the reference snapshot; with full (plan F) the CNMV header
      * click and a swatch recolour follow.
      */
@@ -586,7 +586,7 @@ final class VerificationSession implements Runnable {
 
     /**
      * The study's SNMV on the loaded _noSNMV: its tunnel (tun_cl_025_1 of the frozen run's folder) made active if it is
-     * not, the SNMV at mode range 106 and amplitude 5.0, saved under a _BZ12 name, then Suggest in Full side-chain mode;
+     * not, the SNMV at mode range 106 and amplitude 5.0, saved under a name that carries the session's save mark, then Suggest in Full side-chain mode;
      * with full (plan F) the SNMV header click and the mode-list click follow.
      */
     private boolean studySnmv(boolean full) throws Exception {

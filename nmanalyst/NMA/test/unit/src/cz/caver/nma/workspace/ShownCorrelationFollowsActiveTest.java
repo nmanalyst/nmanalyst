@@ -404,7 +404,7 @@ public class ShownCorrelationFollowsActiveTest {
     }
 
     /**
-     * T3, the card R79 example: a active with its correlations; d made active and its computation launched (nothing of
+     * T3, the example of a second structure computed: a active with its correlations; d made active and its computation launched (nothing of
      * a's shown under d meanwhile); it ends with d active: d's own shown, unfiltered and filtered; a again: a's own.
      */
     @Test
@@ -431,7 +431,7 @@ public class ShownCorrelationFollowsActiveTest {
     }
 
     /**
-     * T3b, part 2's first form of T3 (a guard): the card R79 example by the structure list's set gesture, on a structure
+     * T3b, the first form of T3 (a guard): the same example by the structure list's set gesture, on a structure
      * opened with no correlations: nothing of a's under it while it computes, its own once its result lands, unfiltered
      * and filtered; a again: a's own.
      */
@@ -814,8 +814,8 @@ public class ShownCorrelationFollowsActiveTest {
     }
 
     /**
-     * T11: the readers of the slot (the renderer's repaint requests, the selection batch's repaint) work for the active
-     * structure: in the states rc278 already shows right, the slot is the active structure's own.
+     * The readers of the slot (the renderer's repaint requests, the selection batch's repaint) work for the active
+     * structure: in the states the earlier code already showed right, the slot is the active structure's own.
      */
     @Test
     public void t11_readersGetTheActiveStructuresOwn() throws Exception {
@@ -830,7 +830,7 @@ public class ShownCorrelationFollowsActiveTest {
     }
 
     /**
-     * T12: no Correlation window made (the class's panel taken off the structure controller): the active structure
+     * No Correlation window made (the class's panel taken off the structure controller): the active structure
      * changed by the list's set, by add then remove, and by closing the active structure; after each change the slot
      * holds the active structure's own matrix. Then a panel made: its plot's field and its filtered view are the active
      * structure's own.

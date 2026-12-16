@@ -3310,7 +3310,7 @@ public class ChartStopTest {
     }
 
     /**
-     * rc252's reviews (a1, b3): no fluctuations of the [A, B] modes kept nor the structure's when an [A, B] SNMV is
+     * No fluctuations of the [A, B] modes kept nor the structure's when an [A, B] SNMV is
      * requested; chain A's kept modes taken back before its first step, their fluctuations computed and made the
      * structure's (its map then not empty, another set's): the step computes the [A, B] modes' fluctuations itself. Its
      * numbers, F included, equal a clean [A, B] chart's.
@@ -3343,7 +3343,7 @@ public class ChartStopTest {
     }
 
     /**
-     * rc252's reviews (b2): the [A, B] fluctuations read for modes 7 to 33 (as the fluctuation chart and colouring read
+     * The [A, B] fluctuations read for modes 7 to 33 (as the fluctuation chart and colouring read
      * them), then chain A's kept modes and fluctuations taken back by the NMA window, modes 7 to 33 combined: the
      * fluctuations read are chain A's, equal to those read again with nothing kept from before.
      */

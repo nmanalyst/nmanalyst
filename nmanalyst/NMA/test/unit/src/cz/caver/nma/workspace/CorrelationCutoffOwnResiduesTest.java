@@ -392,7 +392,7 @@ public class CorrelationCutoffOwnResiduesTest {
         assertTrue("a mixed selection's cut-off uses a's own residues only: " + wrong, wrong.isEmpty());
     }
 
-    /** D3: a's own selection in three runs: the same residues as on 525eb9b63 (a's residues near a's selected ones). */
+    /** D3: a's own selection in three runs: the same residues as before the change (a's residues near a's selected ones). */
     @Test
     public void d3_ownSelection() throws Exception {
         List<String> wrong = new ArrayList<>();
