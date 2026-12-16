@@ -560,16 +560,33 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             return;
         }
 
+        // The references are the active structure's own residues of the active selection, in its own geometry, as the
+        // matrix filter takes them: another structure's residues and atoms never are (no alignment relates them)
+        Structure struct = nmaController.getSelectedStructure();
+        if (struct == null) {
+            LOG.warning("Distance cutoff button pressed but no structure selected");
+            updateButtonStates();
+            return;
+        }
+        Set<Residue> own = nmaController.ownResiduesOfActiveSelections(struct);
+        if (own.isEmpty()) {
+            nmaController.showFilterActivationFeedback(struct, "The active selection holds no residue of " + struct.getName()
+                    + ". Select residues of " + struct.getName() + " to use the distance cut-off.", false);
+            updateButtonStates();
+            return;
+        }
+
         GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
-        Structure struct = activeSelection.getResidues().iterator().next().getStructure();
 
         // Deactivate the current selection before creating new one
         ssc.deactivateSelection(activeSelection);
 
         Set<Residue> resSet = new HashSet<>();
-        for (Atom selectedAtom : activeSelection.getAtoms()) {
-            findAndAddAtomsWithinDistance(selectedAtom, struct, resSet,
-                    nmaController.getCorrelationFilterDistanceSelectionSlider());
+        for (Residue ownResidue : own) {
+            for (Atom selectedAtom : ownResidue.getAllAtoms()) {
+                findAndAddAtomsWithinDistance(selectedAtom, struct, resSet,
+                        nmaController.getCorrelationFilterDistanceSelectionSlider());
+            }
         }
 
         ssc.removeEmptySelections();

@@ -13574,6 +13574,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param dataset The correlation dataset
      * @return the plan; never null
      */
+    /**
+     * The structure's own residues of all active selections: another structure's residues never stand for this
+     * structure's (getResidues() merges the structures' residues by their per-structure ids). Each selection's in the
+     * TreeSet order getResidues() gives them, the order the filtered view writes its axis labels in. Used by the matrix
+     * filter and by the correlation window's distance cut-off.
+     *
+     * @param structure the structure whose residues are wanted
+     * @return the residues, in that order; empty when the active selections hold none of the structure's
+     */
+    public LinkedHashSet<Residue> ownResiduesOfActiveSelections(Structure structure) {
+        LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
+        for (GlobalSelection selection : SelectionController.getDefault().getActiveSelections()) {
+            Set<Residue> own = selection.getResiduesStructureAwareByStructure().get(structure);
+            if (own != null) {
+                allResidues.addAll(new TreeSet<>(own));
+            }
+        }
+        return allResidues;
+    }
+
     private CorrelationFilterPlan planCorrelationFilter(Structure structure, CorrelationDataset dataset) {
 
         // ========== LAYER 3: VALIDATION (Before Filter Activation) ==========
@@ -13614,15 +13634,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
                 + " with chains: " + ChainKeyHelper.getSortedChainKey(currentChains));
 
         // Collect this structure's own residues of all active selections: another structure's residues never name this
-        // matrix's rows (getResidues() merges the structures' residues by their per-structure ids). Each selection's in
-        // the TreeSet order getResidues() gave them, the order the axis labels are written in.
-        LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
-        for (GlobalSelection selection : ssc.getActiveSelections()) {
-            Set<Residue> own = selection.getResiduesStructureAwareByStructure().get(structure);
-            if (own != null) {
-                allResidues.addAll(new TreeSet<>(own));
-            }
-        }
+        // matrix's rows
+        LinkedHashSet<Residue> allResidues = ownResiduesOfActiveSelections(structure);
 
         // ========== CRITICAL: Chain-Aware Filtering ==========
         LinkedHashSet<Residue> validResidues = new LinkedHashSet<>();
@@ -13786,14 +13799,15 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
-     * Shows non-blocking feedback about filter activation attempts. Uses the
-     * NMATopComponent's comparative feedback mechanism.
+     * Shows non-blocking feedback about filter activation attempts, and the
+     * distance cut-off's refusals. Uses the NMATopComponent's comparative
+     * feedback mechanism.
      *
      * @param structure The structure being filtered
      * @param message The feedback message to display
      * @param success Whether the operation was successful
      */
-    private void showFilterActivationFeedback(Structure structure, String message, boolean success) {
+    public void showFilterActivationFeedback(Structure structure, String message, boolean success) {
         // The filter's state is published just before this (on the EDT): the correlation window's buttons follow it
         getSpecificListeners(CorrelationTopComponent.class).forEach(window -> window.setGUIEnabled(true));
 
