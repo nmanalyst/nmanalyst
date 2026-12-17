@@ -60,7 +60,7 @@
         ]]></script>
         <mkdir dir="${build.classes.dir}/cz/caver/nma"/>
         <propertyfile file="${build.classes.dir}/cz/caver/nma/build-info.properties"
-                      comment="The build that made NMAnalyst (T24), written by NMA/build.xml">
+                      comment="The build that made NMAnalyst, written by NMA/build.xml">
             <entry key="version" value="${nma.build.version.value}"/>
             <entry key="commit" value="${nma.build.commit.value}"/>
             <entry key="changed" value="${nma.build.changed.value}"/>
