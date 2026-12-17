@@ -51,7 +51,7 @@ public class CorrelationSearchStaysInNMAnalystPlacesTest {
 
     private static final String NAME = "outp";
     private static final String RECORDED_RELATIVE = "caver3/outp_20261016223315";
-    private static final File RECORDED = new File("/Users/apply40b-author/nmanalyst/" + RECORDED_RELATIVE);
+    private static final File RECORDED = new File("/Users/another-user/nmanalyst/" + RECORDED_RELATIVE);
     private static final String[] PERSONAL = {"Desktop", "Documents", "Downloads", "Pictures", "Library"};
 
     private String userHome;

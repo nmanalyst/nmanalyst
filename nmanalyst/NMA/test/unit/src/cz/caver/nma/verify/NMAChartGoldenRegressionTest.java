@@ -760,8 +760,8 @@ public class NMAChartGoldenRegressionTest {
                     + " For a CNMV .dat the bytes outside the four columns are the per-record phase"
                     + " floats, the combination's mode-number ints, and the header strings. The"
                     + " phase floats are the likely cause: they are the only per-record field the"
-                    + " parser discards, and their ORDER changed in 79a6695bd (explicit"
-                    + " mode-to-phase binding, replacing HashMap value order). A difference here is"
+                    + " parser discards, and their ORDER changed with the explicit mode-to-phase"
+                    + " binding, which replaced HashMap value order. A difference here is"
                     + " a metadata-ordering change, NOT a change to any computed value.\n"
                     + goldenParameters(manifest, golden) + "\n" + result.report());
         }

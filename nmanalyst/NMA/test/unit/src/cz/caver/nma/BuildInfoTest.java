@@ -40,12 +40,12 @@ public class BuildInfoTest {
 
     @Test
     public void theLineSaysWhetherTheTreeDiffered() {
-        assertEquals("NMAnalyst 1.5, built from 2d7867ab3, as committed",
-                BuildInfo.format("1.5", "2d7867ab3", "", "none"));
-        assertEquals("NMAnalyst 1.5, built from 2d7867ab3, the tree differing in 1 tracked file (a/b.java), difference"
-                + " 0123456789ab", BuildInfo.format("1.5", "2d7867ab3", "a/b.java\n", "0123456789ab"));
-        assertEquals("NMAnalyst 1.5, built from 2d7867ab3, the tree differing in 2 tracked files (a, b), difference"
-                + " 0123456789ab", BuildInfo.format("1.5", "2d7867ab3", "a\nb", "0123456789ab"));
+        assertEquals("NMAnalyst 1.5, built from 0a1b2c3d4, as committed",
+                BuildInfo.format("1.5", "0a1b2c3d4", "", "none"));
+        assertEquals("NMAnalyst 1.5, built from 0a1b2c3d4, the tree differing in 1 tracked file (a/b.java), difference"
+                + " 0123456789ab", BuildInfo.format("1.5", "0a1b2c3d4", "a/b.java\n", "0123456789ab"));
+        assertEquals("NMAnalyst 1.5, built from 0a1b2c3d4, the tree differing in 2 tracked files (a, b), difference"
+                + " 0123456789ab", BuildInfo.format("1.5", "0a1b2c3d4", "a\nb", "0123456789ab"));
         assertEquals("NMAnalyst 1.5, built from an unknown commit (no git at build time)",
                 BuildInfo.format("1.5", "unknown", "unknown", "unknown"));
     }

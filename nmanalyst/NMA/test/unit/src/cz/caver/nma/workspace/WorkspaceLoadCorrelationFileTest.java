@@ -118,7 +118,7 @@ public class WorkspaceLoadCorrelationFileTest {
                 Collections.singletonMap(name, new File(RoundTrip.home, "caver3/" + name + "_" + time)), time);
         nma.setTempComputedForChainListByStruct(structure, CHAINS);
         StorableCorrelations recorded = new StorableCorrelations();
-        recorded.computationDirectory = new File("/Users/apply40c-author/nmanalyst/caver3/" + name + "_20261016223315");
+        recorded.computationDirectory = new File("/Users/another-user/nmanalyst/caver3/" + name + "_20261016223315");
         recorded.relativeComputationPath = "caver3/" + name + "_20261016223315";
         Method step = NMAController.class.getDeclaredMethod("processCorrelations", Structure.class, StorableCorrelations.class);
         step.setAccessible(true);

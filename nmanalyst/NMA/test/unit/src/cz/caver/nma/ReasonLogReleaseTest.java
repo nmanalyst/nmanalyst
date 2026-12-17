@@ -126,10 +126,10 @@ public class ReasonLogReleaseTest {
     public void aNoLineOfNMAsOwnLoggersReachesTheSessionLog() {
         int before = SESSION.size();
         Log own = new Log(NMAController.class);
-        own.debug("T30 debug line of NMA");
-        own.info("T30 information line of NMA");
-        own.warn("T30 warning of NMA");
-        new Log("cz.caver.nma.gui.NMATopComponent").debug("T30 debug line of the window");
+        own.debug("Sample debug line of NMA");
+        own.info("Sample information line of NMA");
+        own.warn("Sample warning of NMA");
+        new Log("cz.caver.nma.gui.NMATopComponent").debug("Sample debug line of the window");
         List<String> reached = SESSION.subList(before, SESSION.size());
         record("NMA's own loggers with the release's settings: " + reached.size() + " of 4 lines reach the log");
         assertEquals("no line of NMA's own loggers, a debug line included: " + reached, 0, reached.size());
@@ -139,9 +139,9 @@ public class ReasonLogReleaseTest {
     public void bEveryLevelOfNMAnalystReachesTheSessionLog() {
         int before = SESSION.size();
         Log reasons = new Log("NMAnalyst");
-        reasons.info("T30 information under NMAnalyst");
-        reasons.warn("T30 warning under NMAnalyst");
-        reasons.error("T30 error under NMAnalyst");
+        reasons.info("Sample information under NMAnalyst");
+        reasons.warn("Sample warning under NMAnalyst");
+        reasons.error("Sample error under NMAnalyst");
         List<String> reached = SESSION.subList(before, SESSION.size());
         record("NMAnalyst with the release's settings: " + reached.size() + " of 3 lines reach the log");
         assertEquals("information, warning and error under NMAnalyst: " + reached, 3, reached.size());
@@ -160,7 +160,7 @@ public class ReasonLogReleaseTest {
         Constructor<CancellationToken> make = CancellationToken.class.getDeclaredConstructor(long.class,
                 LongSupplier.class, String.class);
         make.setAccessible(true);
-        CancellationToken token = make.newInstance(0L, (LongSupplier) () -> 0L, "T30");
+        CancellationToken token = make.newInstance(0L, (LongSupplier) () -> 0L, "sample");
         token.cancel("stopped by the user");
         call("logStopped", new Class<?>[]{String.class, Structure.class, CancellationToken.class}, "the trajectory",
                 s, token);

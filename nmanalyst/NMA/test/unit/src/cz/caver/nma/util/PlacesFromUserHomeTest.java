@@ -28,7 +28,7 @@ import org.junit.Test;
  */
 public class PlacesFromUserHomeTest {
 
-    private static final String NOBODY = "apply40-nobody";
+    private static final String NOBODY = "no-such-user";
 
     private String home;
     private String name;
