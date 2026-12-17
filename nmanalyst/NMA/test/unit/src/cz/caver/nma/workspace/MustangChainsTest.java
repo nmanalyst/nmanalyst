@@ -23,7 +23,8 @@ import static org.junit.Assert.assertTrue;
  * with an internal path, and the alignment's result was then read although none was written. Now: with a structure of
  * more than one chain no run starts and the user reads, for 1cqz, "Mustang aligns structures that have one chain. 1cqz
  * has chains A and B and cannot be aligned in this version."; and after a run that failed nothing is read. Mustang is
- * a stand-in here that records that it was started and fails. Lines start with "MUSTANGCHAINS|".
+ * a stand-in here that records that it was started and fails: a #!/bin/sh script, or on Windows a .cmd file. Lines
+ * start with "MUSTANGCHAINS|".
  */
 public class MustangChainsTest {
 
@@ -35,10 +36,16 @@ public class MustangChainsTest {
         NetworkFixture.install(AsyncTrackingTest.RecordingDialogs.class);
         File folder = RoundTrip.folder("mustang-stand-in");
         marker = new File(folder, "started");
-        standIn = new File(folder, "mustang-stand-in.sh");
-        Files.write(standIn.toPath(), ("#!/bin/sh\necho started >> '" + marker.getAbsolutePath() + "'\necho 'stand-in failure' >&2\nexit 1\n")
+        // one stand-in for each kind of system: Windows starts a .cmd file and cannot start a #!/bin/sh script
+        File sh = new File(folder, "mustang-stand-in.sh");
+        Files.write(sh.toPath(), ("#!/bin/sh\necho started >> '" + marker.getAbsolutePath() + "'\necho 'stand-in failure' >&2\nexit 1\n")
                 .getBytes(StandardCharsets.US_ASCII));
-        assertTrue(standIn.setExecutable(true));
+        assertTrue(sh.setExecutable(true));
+        File cmd = new File(folder, "mustang-stand-in.cmd");
+        Files.write(cmd.toPath(), ("@echo off\r\necho started>>\"" + marker.getAbsolutePath() + "\"\r\necho stand-in failure 1>&2\r\nexit /b 1\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        standIn = System.getProperty("os.name").toLowerCase().startsWith("windows") ? cmd : sh;
+        System.out.println("MUSTANGCHAINS|stand-in " + standIn.getName());
         setStandIn(standIn.getAbsolutePath());
     }
 
