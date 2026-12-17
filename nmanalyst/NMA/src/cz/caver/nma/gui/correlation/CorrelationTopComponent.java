@@ -228,13 +228,33 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             SwingUtilities.invokeLater(() -> showRefusal(message));
             return;
         }
-        int width = Math.max(160, jPanel1.getWidth() - 30);
         String text = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-        refusalLabel.setText("<html><div style='width:" + width + "px'>" + text + "</div></html>");
+        // The room is the window's own width less the row's insets and its two gaps: the row's minimum width is its
+        // widest child's, so a wider label would widen the whole window's content and cut it. The CSS width is measured,
+        // not trusted (Swing draws a CSS pixel wider than a screen pixel): it is narrowed until the label fits
+        java.awt.Insets row = jPanel1.getInsets();
+        int room = getWidth() - getInsets().left - getInsets().right - row.left - row.right
+                - 2 * ((java.awt.FlowLayout) jPanel1.getLayout()).getHgap();
+        int width = Math.max(120, room);
+        refusalLabel.setText(refusalHtml(text, width));
+        int wanted = refusalLabel.getPreferredSize().width;
+        if (room > 0 && wanted > room) {
+            width = Math.max(120, width * room / wanted);
+            refusalLabel.setText(refusalHtml(text, width));
+        }
+        while (width > 120 && refusalLabel.getPreferredSize().width > room) {
+            width -= 10;
+            refusalLabel.setText(refusalHtml(text, width));
+        }
         refusalLabel.setVisible(true);
         refusalTimer.restart();
         jPanel1.revalidate();
         jPanel1.repaint();
+    }
+
+    /** The refusal's text, already escaped, wrapped at the given CSS width. */
+    private static String refusalHtml(String text, int width) {
+        return "<html><div style='width:" + width + "px'>" + text + "</div></html>";
     }
 
     /** Hides the refusal at once: its 8 s are up, or the matrix filter or the distance cut-off has just succeeded. */

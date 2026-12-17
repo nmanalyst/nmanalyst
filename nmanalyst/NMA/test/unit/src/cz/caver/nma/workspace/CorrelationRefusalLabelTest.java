@@ -394,6 +394,16 @@ public class CorrelationRefusalLabelTest {
         }
     }
 
+    /** The container and everything in it laid out from the top, as the window system lays a shown window out. */
+    private static void layOut(Container c) {
+        c.doLayout();
+        for (Component child : c.getComponents()) {
+            if (child instanceof Container) {
+                layOut((Container) child);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ tests
 
     /**
@@ -518,5 +528,49 @@ public class CorrelationRefusalLabelTest {
                 + "); a successful filter with nothing shown: " + quiet);
         timerFired();
         assertTrue("the label hides on its timer and on a success, and a success shows nothing: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * D4d: the window laid out at the width the application gives it in its default layout (448), a refusal shown: the
+     * control row and the label stay inside the window. The row's minimum width is its widest child's, and the window's
+     * layout gives the row at least that, so a label wider than the window would widen everything in it and cut the
+     * refusal, Reset and the matrix's right side.
+     */
+    @Test
+    public void d4d_refusalFitsTheWindow() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        timerFired();
+        only(a);
+        reset(a);
+        int width = 448;
+        SwingUtilities.invokeAndWait(() -> {
+            window.setSize(width, 700);
+            layOut(window);
+        });
+        String message = String.format(FILTER_NONE, a.getName(), a.getName());
+        selectOnly("d4d b only", residues(b, 10, 16));
+        pressFilter(a);
+        expectShown("d4d", message, wrong);
+        JLabel l = label();
+        AtomicReference<String> read = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> {
+            layOut(window);
+            layOut(window);
+            if (l == null) {
+                read.set("no label");
+                return;
+            }
+            Container row = l.getParent();
+            int rowWidth = row.getWidth(), rowMin = row.getMinimumSize().width, labelRight = l.getX() + l.getWidth();
+            read.set("window " + window.getWidth() + ", row " + rowWidth + " (its minimum " + rowMin + "), label " + l.getX() + ".." + labelRight
+                    + " (preferred " + l.getPreferredSize().width + ")");
+            if (rowWidth > window.getWidth() || rowMin > window.getWidth() || labelRight > rowWidth) {
+                wrong.add("d4d: wider than the window: " + read.get());
+            }
+        });
+        System.out.println("REFUSAL|d4d laid out at " + width + ": " + read.get());
+        timerFired();
+        SwingUtilities.invokeAndWait(() -> layOut(window));
+        assertTrue("a shown refusal stays inside the window: " + wrong, wrong.isEmpty());
     }
 }
