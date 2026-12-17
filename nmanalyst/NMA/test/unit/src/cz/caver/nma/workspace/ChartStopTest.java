@@ -3923,9 +3923,9 @@ public class ChartStopTest {
             check("t63 run " + run + ": twins stand with the positive lowest mode first (" + wrong.size() + " not: "
                     + wrong + ")", wrong.isEmpty());
             Collections.sort(digestLines);
-            out.println("T63|run " + run + "|order " + columns);
-            System.out.println("T63|run " + run + "|first four " + columns.subList(0, Math.min(4, columns.size())));
-            System.out.println("T63|run " + run + "|digest " + sha256(String.join("\n", digestLines)).substring(0, 16)
+            out.println("TWINS|run " + run + "|order " + columns);
+            System.out.println("TWINS|run " + run + "|first four " + columns.subList(0, Math.min(4, columns.size())));
+            System.out.println("TWINS|run " + run + "|digest " + sha256(String.join("\n", digestLines)).substring(0, 16)
                     + " over " + digestLines.size() + " columns");
             orders.add(String.join(";", columns));
             NetworkFixture.nma.setCnmvOrderByGateOpening(false);
@@ -6045,8 +6045,8 @@ public class ChartStopTest {
                     + " -> " + a + ")", Boolean.valueOf(a).equals(alignedAtSave.get(s.getName())));
             row.append(" ").append(s.getName()).append(": ").append(c).append(", aligned ").append(a).append(';');
         }
-        out.println("T57|" + row);
-        System.out.println("T57|" + row);
+        out.println("REOPEN|" + row);
+        System.out.println("REOPEN|" + row);
         for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
             NetworkFixture.close(s);
         }
@@ -6260,8 +6260,8 @@ public class ChartStopTest {
             check("r18 " + tag + ": one line saying why (" + n + "): " + RoundTrip.linesWith("was not re-applied").trim(), n == 1);
             check("r18 " + tag + ": nothing re-applied", lines("Applying reference-based alignment", null) == applied);
             row.append(" lines ").append(n);
-            out.println("T57|" + row);
-            System.out.println("T57|" + row);
+            out.println("REOPEN|" + row);
+            System.out.println("REOPEN|" + row);
             for (Structure s : new ArrayList<>(RoundTrip.structures.getStructures())) {
                 NetworkFixture.close(s);
             }
