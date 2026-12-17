@@ -13551,6 +13551,26 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     }
 
     /**
+     * The structure's own residues of all active selections: another structure's residues never stand for this
+     * structure's (getResidues() merges the structures' residues by their per-structure ids). Each selection's in the
+     * TreeSet order getResidues() gives them, the order the filtered view writes its axis labels in. Used by the matrix
+     * filter and by the correlation window's distance cut-off.
+     *
+     * @param structure the structure whose residues are wanted
+     * @return the residues, in that order; empty when the active selections hold none of the structure's
+     */
+    public LinkedHashSet<Residue> ownResiduesOfActiveSelections(Structure structure) {
+        LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
+        for (GlobalSelection selection : SelectionController.getDefault().getActiveSelections()) {
+            Set<Residue> own = selection.getResiduesStructureAwareByStructure().get(structure);
+            if (own != null) {
+                allResidues.addAll(new TreeSet<>(own));
+            }
+        }
+        return allResidues;
+    }
+
+    /**
      * Decides what a correlation filter would change, without changing anything.
      *
      * <p><b>WHY THIS IS SPLIT FROM APPLYING IT.</b> This method used to flip
@@ -13574,26 +13594,6 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * @param dataset The correlation dataset
      * @return the plan; never null
      */
-    /**
-     * The structure's own residues of all active selections: another structure's residues never stand for this
-     * structure's (getResidues() merges the structures' residues by their per-structure ids). Each selection's in the
-     * TreeSet order getResidues() gives them, the order the filtered view writes its axis labels in. Used by the matrix
-     * filter and by the correlation window's distance cut-off.
-     *
-     * @param structure the structure whose residues are wanted
-     * @return the residues, in that order; empty when the active selections hold none of the structure's
-     */
-    public LinkedHashSet<Residue> ownResiduesOfActiveSelections(Structure structure) {
-        LinkedHashSet<Residue> allResidues = new LinkedHashSet<>();
-        for (GlobalSelection selection : SelectionController.getDefault().getActiveSelections()) {
-            Set<Residue> own = selection.getResiduesStructureAwareByStructure().get(structure);
-            if (own != null) {
-                allResidues.addAll(new TreeSet<>(own));
-            }
-        }
-        return allResidues;
-    }
-
     private CorrelationFilterPlan planCorrelationFilter(Structure structure, CorrelationDataset dataset) {
 
         // ========== LAYER 3: VALIDATION (Before Filter Activation) ==========
