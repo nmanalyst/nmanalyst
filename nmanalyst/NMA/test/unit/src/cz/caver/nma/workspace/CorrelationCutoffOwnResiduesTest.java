@@ -278,6 +278,67 @@ public class CorrelationCutoffOwnResiduesTest {
         return kept;
     }
 
+    /** The residues of s that the cut-off rule keeps around these reference atoms (the rule of {@link #within}). */
+    private static Set<Residue> near(Structure s, Collection<Atom> references) {
+        Set<Residue> kept = new HashSet<>();
+        List<Vector3f> positions = s.getCurrentAtomPositions();
+        for (Atom x : references) {
+            Vector3f p = x.getPosition();
+            for (Atom y : s.getAllAtoms()) {
+                if (!y.getResidue().isBase20AminoAcid()) {
+                    continue;
+                }
+                if (Math.abs(VecmathUtils.distance(p, positions.get(y.getId()))) <= CUTOFF) {
+                    kept.add(y.getResidue());
+                }
+            }
+        }
+        return kept;
+    }
+
+    /** The atom named CA of each residue: one atom of each, the others left out. */
+    private static List<Atom> alphaCarbons(List<Residue> residues) {
+        List<Atom> list = new ArrayList<>();
+        for (Residue r : residues) {
+            for (Atom x : r.getAtoms()) {
+                if (x.getName().trim().equals("CA")) {
+                    list.add(x);
+                }
+            }
+        }
+        return list;
+    }
+
+    /** Every atom of these residues, alternate locations included, as a selected residue's atoms are taken. */
+    private static Set<Atom> atomsOf(Collection<Residue> residues) {
+        Set<Atom> set = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Residue r : residues) {
+            set.addAll(r.getAllAtoms());
+        }
+        return set;
+    }
+
+    /** One selection holding these residues and these atoms (of any structures), made the only active one. */
+    private static GlobalSelection selectOnlyWithAtoms(String name, List<Residue> residues, List<Atom> atoms) throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection g = new GlobalSelection(sc.generateSelectionId(), "owncutoff " + name);
+        for (Residue r : residues) {
+            g.select(r);
+        }
+        for (Atom x : atoms) {
+            g.select(x);
+        }
+        MADE.add(g);
+        SwingUtilities.invokeAndWait(() -> {
+            for (GlobalSelection x : new ArrayList<>(sc.getActiveSelections())) {
+                sc.deactivateSelection(x);
+            }
+            sc.addSelection(g.getName(), g, true);
+        });
+        drain();
+        return g;
+    }
+
     /** The feedback lines given so far with this text (the NMA window's label, or the log without it). */
     private static int feedback(String text) {
         String all = RoundTrip.linesWith("Filter feedback: " + text);
@@ -403,6 +464,75 @@ public class CorrelationCutoffOwnResiduesTest {
         List<GlobalSelection> made = press();
         expectSelection("d3 own", made, expected, wrong);
         assertTrue("a's own selection's cut-off: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * D5a: a's selection holding six whole residues of a and only the CA atom of four other residues of a (as the
+     * Structures window's Select > Backbone, Donors or Acceptors leave residues partly selected): the references are
+     * exactly those atoms, the whole residues' atoms and the four CA atoms, not every atom of the four residues, and the
+     * residues kept equal those the selection's own atoms (GlobalSelection.getAtoms(), the references taken before the
+     * change for a selection of one structure) give.
+     */
+    @Test
+    public void d5a_partlySelectedResiduesGiveTheirOwnAtoms() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        only(a);
+        List<Residue> whole = residues(a, 10, 16);
+        List<Residue> partly = residues(a, 60, 64);
+        List<Atom> cas = alphaCarbons(partly);
+        GlobalSelection g = selectOnlyWithAtoms("d5a part", whole, cas);
+        Set<Atom> references = atomsOf(whole);
+        references.addAll(cas);
+        Set<Residue> expected = near(a, references);
+        Set<Residue> before = near(a, new ArrayList<>(g.getAtoms()));
+        Set<Residue> wholeOnly = within(a, whole);
+        List<Residue> widened = new ArrayList<>(whole);
+        widened.addAll(partly);
+        Set<Residue> asWholeResidues = within(a, widened);
+        boolean partial = true;
+        for (Residue r : partly) {
+            partial &= g.isPartiallySelected(r) && !g.isSelected(r);
+        }
+        Set<Residue> listed = g.getResiduesStructureAwareByStructure().get(a);
+        System.out.println("OWNCUTOFF|d5a " + cas.size() + " CA atoms of 4 residues, the residues partly selected " + partial
+                + ", a's residues listed by the selection " + names(listed) + "; kept by the atoms " + names(expected)
+                + ", by getAtoms() " + names(before) + ", by the whole residues alone " + names(wholeOnly)
+                + ", by the four residues taken whole " + names(asWholeResidues));
+        assertTrue("the fixture: four CA atoms, their residues partly selected and not listed as residues",
+                cas.size() == 4 && partial && listed != null && listed.size() == whole.size());
+        assertTrue("the fixture: the references taken before the change give the same residues", before.equals(expected));
+        assertTrue("the fixture: the CA atoms add residues (" + names(wholeOnly) + " against " + names(expected) + ")", !wholeOnly.equals(expected));
+        assertTrue("the fixture: the four residues taken whole would add more (" + names(asWholeResidues) + ")", !asWholeResidues.equals(expected));
+        List<GlobalSelection> made = press();
+        expectSelection("d5a part", made, expected, wrong);
+        assertTrue("a partly selected residue's references are its selected atoms: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * D5b: the same selection with the CA atoms of four of b's residues added, at positions a does not select: the
+     * references are a's own atoms of the selection only, so the residues kept are those of D5a, and none of b's.
+     */
+    @Test
+    public void d5b_otherStructuresAtomsLeftOut() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        only(a);
+        List<Residue> whole = residues(a, 10, 16);
+        List<Atom> cas = alphaCarbons(residues(a, 60, 64));
+        List<Atom> theirs = alphaCarbons(residues(b, 90, 94));
+        List<Atom> atoms = new ArrayList<>(cas);
+        atoms.addAll(theirs);
+        selectOnlyWithAtoms("d5b part", whole, atoms);
+        Set<Atom> references = atomsOf(whole);
+        references.addAll(cas);
+        Set<Residue> expected = near(a, references);
+        Set<Residue> withTheirs = near(a, theirs);
+        withTheirs.removeAll(expected);
+        System.out.println("OWNCUTOFF|d5b " + theirs.size() + " CA atoms of b added; a's residues near them only " + names(withTheirs)
+                + "; expected " + names(expected));
+        assertTrue("the fixture: b's atoms would add residues (" + names(withTheirs) + ")", theirs.size() == 4 && !withTheirs.isEmpty());
+        List<GlobalSelection> made = press();
+        expectSelection("d5b part", made, expected, wrong);
+        assertTrue("another structure's atoms never are a's references: " + wrong, wrong.isEmpty());
     }
 
     /** The class's structures are distinct copies at the same coordinates: b's residues at a's positions. */

@@ -13,6 +13,7 @@ import cz.caver.controller.selection.GlobalSelection;
 import cz.caver.controller.selection.SelectionActivityListener;
 import cz.caver.controller.selection.SelectionController;
 import cz.caver.controller.selection.SelectionListener;
+import cz.caver.controller.selection.StructureSelection;
 import cz.caver.nma.CorrelationSticksFlow;
 import cz.caver.nma.NMAController;
 import cz.caver.nma.model.NMAResult;
@@ -617,8 +618,9 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             return;
         }
 
-        // The references are the active structure's own residues of the active selection, in its own geometry, as the
-        // matrix filter takes them: another structure's residues and atoms never are (no alignment relates them)
+        // The cut-off works on the active structure, in its own geometry, and refuses as the matrix filter does when the
+        // active selection holds none of its residues: another structure's residues and atoms never are references (no
+        // alignment relates them)
         Structure struct = nmaController.getSelectedStructure();
         if (struct == null) {
             LOG.warning("Distance cutoff button pressed but no structure selected");
@@ -638,12 +640,14 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         // Deactivate the current selection before creating new one
         ssc.deactivateSelection(activeSelection);
 
+        // The references are the selection's own atoms of the active structure: a residue of which only some atoms are
+        // selected gives those atoms, not all of its own (getAtoms() would merge the structures' atoms by their ids)
+        StructureSelection ownSelection = activeSelection.getStructureSelections().get(struct);
+        Set<Atom> ownAtoms = ownSelection == null ? new HashSet<>() : ownSelection.getAllAtoms();
         Set<Residue> resSet = new HashSet<>();
-        for (Residue ownResidue : own) {
-            for (Atom selectedAtom : ownResidue.getAllAtoms()) {
-                findAndAddAtomsWithinDistance(selectedAtom, struct, resSet,
-                        nmaController.getCorrelationFilterDistanceSelectionSlider());
-            }
+        for (Atom selectedAtom : ownAtoms) {
+            findAndAddAtomsWithinDistance(selectedAtom, struct, resSet,
+                    nmaController.getCorrelationFilterDistanceSelectionSlider());
         }
 
         ssc.removeEmptySelections();
