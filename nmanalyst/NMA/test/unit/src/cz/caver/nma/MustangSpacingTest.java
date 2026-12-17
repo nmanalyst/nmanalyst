@@ -1,6 +1,5 @@
 package cz.caver.nma;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import java.io.File;
@@ -23,7 +22,8 @@ import org.junit.rules.TemporaryFolder;
  * from column 13 ("CA  "), where the PDB format puts a name of one-letter element from column 14 (" CA "). The rewrite
  * once added a space to every such line: every field after the name moved one column right, Mustang read wrong
  * coordinates and still reported success. It may move the name inside its own field (columns 13 to 16) only; a file
- * already in the format's columns comes out byte for byte as it went in.
+ * already in the format's columns comes out as it went in, line endings aside: the rewrite ends its lines as the
+ * platform does (CRLF on Windows), and Mustang reads either the same way.
  */
 public class MustangSpacingTest {
 
@@ -95,15 +95,20 @@ public class MustangSpacingTest {
                 + wrong.subList(0, Math.min(3, wrong.size())), wrong.isEmpty());
     }
 
+    /** The file's text with its line endings ignored (CRLF read as LF). */
+    private static String text(File f) throws Exception {
+        return new String(Files.readAllBytes(f.toPath()), StandardCharsets.ISO_8859_1).replace("\r\n", "\n");
+    }
+
     private void unchanged(String path) throws Exception {
         File f = copyOf(path);
-        byte[] before = Files.readAllBytes(f.toPath());
+        String before = text(f);
         MustangWrapper.fixPdbFileSpacing(f.getAbsolutePath());
-        assertArrayEquals(path + " byte for byte", before, Files.readAllBytes(f.toPath()));
+        assertEquals(path + " as it went in, line endings aside", before, text(f));
     }
 
     @Test
-    public void aFileInTheFormatsColumnsIsLeftByteForByte() throws Exception {
+    public void aFileInTheFormatsColumnsIsLeftAsItWas() throws Exception {
         unchanged("NMA/test/unit/data/structures/1t3r.pdb.gz");
         unchanged("NMA/test/unit/data/structures/1z8o_A.pdb.gz");
     }
@@ -120,13 +125,13 @@ public class MustangSpacingTest {
     }
 
     @Test
-    public void linesCutShortAreLeftByteForByteWithoutAnException() throws Exception {
+    public void linesCutShortAreLeftAsTheyWereWithoutAnException() throws Exception {
         File z8o = copyOf("NMA/test/unit/data/structures/1z8o_A.pdb.gz");
         for (int length : new int[] {66, 54}) {
             File f = cut(z8o, length);
-            byte[] before = Files.readAllBytes(f.toPath());
+            String before = text(f);
             MustangWrapper.fixPdbFileSpacing(f.getAbsolutePath());
-            assertArrayEquals("1Z8O with every line cut to " + length + " characters, byte for byte", before, Files.readAllBytes(f.toPath()));
+            assertEquals("1Z8O with every line cut to " + length + " characters, line endings aside", before, text(f));
         }
     }
 
