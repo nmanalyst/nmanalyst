@@ -8,10 +8,10 @@ channels in protein structures:
   tunnel's release/modules/ext folder, and caver2-3.0.0.jar, in Caver2's release/modules/ext
   folder.
 
-The copyright holder of CAVER is Masaryk University, Brno, Czech Republic. NMAnalyst
-redistributes these files with the holder's written permission: free of charge, for academic
-and commercial use, as compiled jars. CAVER's source code is not part of NMAnalyst and is not
-distributed with it, apart from the Python viewer scripts that caver-3.0.2.jar carries for
-CAVER's outputs.
+NMAnalyst redistributes these files with the written permission of their copyright holder: free
+of charge, for academic and commercial use, as compiled jars. Details of this permission are
+available from the NMAnalyst authors on request. CAVER's source code is not part of NMAnalyst
+and is not distributed with it, apart from the Python viewer scripts that caver-3.0.2.jar
+carries for CAVER's outputs.
 
 More about CAVER: https://www.caver.cz
