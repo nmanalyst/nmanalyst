@@ -542,7 +542,7 @@ public class SingleNMATopComponent extends TopComponent implements NMAListener, 
         if (Math.abs(snapped - clamped) > 1e-9) {
             LOG_NMA.warn("Restored screening amplitude " + clamped + " is not a half unit;"
                     + " snapped to " + snapped + ". This workspace was saved by the"
-                    + " 0.01-step spinner build (fcf516b98); its chart values were computed"
+                    + " 0.01-step spinner build; its chart values were computed"
                     + " at the stored value, not the snapped one.");
         }
 
