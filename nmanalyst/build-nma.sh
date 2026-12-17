@@ -289,8 +289,10 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   echo "Compiling test sources..."
   # -proc:none: the classpath includes NB modules that register annotation
   # processors; we don't want javac auto-running them while compiling tests.
+  # -encoding UTF-8: the test sources are UTF-8, as the harness compiles the modules; without it javac reads them in
+  # the system's encoding (Cp1252 on a Windows PC), and their non-ASCII text comes out wrong in the classes.
   set +e
-  "$JAVA_HOME/bin/javac" -proc:none -source 1.8 -target 1.8 -nowarn \
+  "$JAVA_HOME/bin/javac" -proc:none -encoding UTF-8 -source 1.8 -target 1.8 -nowarn \
     -cp "$CP" -d "$OUT_N" "@$(topath "$SOURCES_FILE")"
   JAVAC_STATUS=$?
   set -e
