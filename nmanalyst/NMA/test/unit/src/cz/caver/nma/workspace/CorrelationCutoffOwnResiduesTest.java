@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 import javax.vecmath.Vector3f;
 import org.junit.AfterClass;
@@ -32,9 +33,9 @@ import org.junit.runners.MethodSorters;
 import static org.junit.Assert.assertTrue;
 
 /**
- * The correlation window's distance cut-off takes its reference atoms from the active structure's own residues of the
- * active selection, and refuses, with a message, when the active selection holds none of them; so the residues it
- * selects are those near the active structure's own selected residues, in that structure's own geometry. Two copies of
+ * The correlation window's distance cut-off takes its reference atoms from the active selection's own atoms of the
+ * active structure, and refuses, with a message, when the active selection holds none of them; so the residues it
+ * selects are those near the active structure's own selected atoms, in that structure's own geometry. Two copies of
  * 1T3R's chain A, a and b: the same chain, residue numbers, per-structure ids and coordinates, each with its own matrix.
  * The cut-off is pressed as its button does (the window's own handler, on the event thread). Lines start with
  * "OWNCUTOFF|".
@@ -533,6 +534,138 @@ public class CorrelationCutoffOwnResiduesTest {
         List<GlobalSelection> made = press();
         expectSelection("d5b part", made, expected, wrong);
         assertTrue("another structure's atoms never are a's references: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * D6a: a active, the only active selection holding a's backbone atoms only, of residues not every atom of which is a
+     * backbone atom (no glycine: in a structure without hydrogens a glycine's atoms are all backbone atoms, and its
+     * residue counts as whole), selected as Select > Backbone selects them (Structure.getBackboneAtoms(), one call of
+     * GlobalSelection.select): not refused; the residues kept are those within the distance of those atoms; the label
+     * hidden.
+     */
+    @Test
+    public void d6a_backboneAtomsOnly() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        only(a);
+        String message = String.format(NONE_OF_A, a.getName(), a.getName());
+        int before = feedback(message);
+        List<Residue> stretch = residues(a, 53, 67);
+        stretch.removeIf(r -> backbone(a, Collections.singletonList(r)).size() == r.getAtoms().size());
+        List<Atom> atoms = backbone(a, stretch);
+        GlobalSelection g = selectOnlyAtoms("d6a backbone", atoms);
+        Set<Residue> listed = g.getResiduesStructureAwareByStructure().get(a);
+        boolean partial = true;
+        for (Residue r : stretch) {
+            partial &= g.isPartiallySelected(r) && !g.isSelected(r);
+        }
+        Set<Residue> expected = near(a, atoms);
+        System.out.println("OWNCUTOFF|d6a " + atoms.size() + " backbone atoms of " + stretch.size() + " residues of a, partly selected "
+                + partial + ", whole residues listed " + names(listed) + "; expected " + names(expected));
+        assertTrue("the fixture: backbone atoms only, every residue partly selected, none listed whole",
+                !atoms.isEmpty() && partial && (listed == null || listed.isEmpty()));
+        List<GlobalSelection> made = press();
+        int given = feedback(message) - before;
+        expectSelection("d6a backbone", made, expected, wrong);
+        if (given != 0) {
+            wrong.add("refused: the message given " + given + " times");
+        }
+        JLabel label = label();
+        if (label == null || label.isVisible()) {
+            wrong.add("the refusal label " + (label == null ? "missing" : "shown after a cut-off that succeeded"));
+        }
+        assertTrue("a selection of a's atoms only is a's cut-off's references: " + wrong, wrong.isEmpty());
+    }
+
+    /**
+     * D6b: a active, the only active selection holding b's backbone atoms only: refused with the same text as today;
+     * nothing made, the same selection still the only active one, nothing hidden, the window's refusal label shown with
+     * the text.
+     */
+    @Test
+    public void d6b_otherStructuresAtomsOnly() throws Exception {
+        List<String> wrong = new ArrayList<>();
+        only(a);
+        String message = String.format(NONE_OF_A, a.getName(), a.getName());
+        int before = feedback(message);
+        SwingUtilities.invokeAndWait(() -> window.hideRefusal());
+        List<Residue> stretch = residues(b, 53, 67);
+        stretch.removeIf(r -> backbone(b, Collections.singletonList(r)).size() == r.getAtoms().size());
+        GlobalSelection theirs = selectOnlyAtoms("d6b b's backbone", backbone(b, stretch));
+        List<GlobalSelection> made = press();
+        int given = feedback(message) - before;
+        List<GlobalSelection> active = SelectionController.getDefault().getActiveSelections();
+        JLabel label = label();
+        String text = label == null ? "" : label.getText();
+        System.out.println("OWNCUTOFF|d6b b's atoms only: made " + made.size() + ", active " + active.size() + ", hidden a " + hidden(a)
+                + ", b " + hidden(b) + ", the refusal's message " + given + ", the label shown " + (label != null && label.isVisible()));
+        if (!made.isEmpty()) {
+            wrong.add("the press made " + made.size() + " selection(s): " + made.get(0).getName());
+        }
+        if (active.size() != 1 || active.get(0) != theirs) {
+            wrong.add("the active selection changed: " + active.size() + " active");
+        }
+        if (hidden(a) != 0 || hidden(b) != 0 || filtered(a)) {
+            wrong.add("items hidden: a " + hidden(a) + ", b " + hidden(b) + ", a filtered " + filtered(a));
+        }
+        if (given != 1) {
+            wrong.add("the refusal's message given " + given + " times: " + message);
+        }
+        if (label == null || !label.isVisible() || !text.contains("holds no residue of " + a.getName() + ". Select residues of "
+                + a.getName() + " to use the distance cut-off.")) {
+            wrong.add("the refusal label " + (label == null ? "missing" : "shown " + label.isVisible() + ", text " + text));
+        }
+        assertTrue("another structure's atoms only: refused with today's text: " + wrong, wrong.isEmpty());
+    }
+
+    /** The structure's backbone atoms (as Select > Backbone takes them, Structure.getBackboneAtoms()) of these residues. */
+    private static List<Atom> backbone(Structure s, List<Residue> residues) {
+        Set<Residue> wanted = Collections.newSetFromMap(new IdentityHashMap<>());
+        wanted.addAll(residues);
+        List<Atom> list = new ArrayList<>();
+        for (Atom x : s.getBackboneAtoms()) {
+            if (wanted.contains(x.getResidue())) {
+                list.add(x);
+            }
+        }
+        return list;
+    }
+
+    /** One selection holding these atoms, selected in one call as Select > Backbone does, made the only active one. */
+    private static GlobalSelection selectOnlyAtoms(String name, List<Atom> atoms) throws Exception {
+        SelectionController sc = SelectionController.getDefault();
+        GlobalSelection g = new GlobalSelection(sc.generateSelectionId(), "owncutoff " + name);
+        g.select(atoms);
+        MADE.add(g);
+        SwingUtilities.invokeAndWait(() -> {
+            for (GlobalSelection x : new ArrayList<>(sc.getActiveSelections())) {
+                sc.deactivateSelection(x);
+            }
+            sc.addSelection(g.getName(), g, true);
+        });
+        drain();
+        return g;
+    }
+
+    /** The Correlation window's refusal label, found by its name. */
+    private static JLabel label() throws Exception {
+        AtomicReference<JLabel> found = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> found.set(find(window)));
+        return found.get();
+    }
+
+    private static JLabel find(java.awt.Container c) {
+        for (java.awt.Component child : c.getComponents()) {
+            if (child instanceof JLabel && "refusalLabel".equals(child.getName())) {
+                return (JLabel) child;
+            }
+            if (child instanceof java.awt.Container) {
+                JLabel inner = find((java.awt.Container) child);
+                if (inner != null) {
+                    return inner;
+                }
+            }
+        }
+        return null;
     }
 
     /** The class's structures are distinct copies at the same coordinates: b's residues at a's positions. */

@@ -13554,7 +13554,7 @@ public class NMAController extends AbstractVisController implements DatasetEvent
      * The structure's own residues of all active selections: another structure's residues never stand for this
      * structure's (getResidues() merges the structures' residues by their per-structure ids). Each selection's in the
      * TreeSet order getResidues() gives them, the order the filtered view writes its axis labels in. Used by the matrix
-     * filter and by the correlation window's distance cut-off.
+     * filter.
      *
      * @param structure the structure whose residues are wanted
      * @return the residues, in that order; empty when the active selections hold none of the structure's

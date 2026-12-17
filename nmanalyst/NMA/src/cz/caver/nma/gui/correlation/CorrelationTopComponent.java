@@ -638,32 +638,30 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
             return;
         }
 
-        // The cut-off works on the active structure, in its own geometry, and refuses as the matrix filter does when the
-        // active selection holds none of its residues: another structure's residues and atoms never are references (no
-        // alignment relates them)
+        // The cut-off works on the active structure, in its own geometry, and refuses when the active selection holds
+        // none of its atoms: another structure's residues and atoms never are references (no alignment relates them)
         Structure struct = nmaController.getSelectedStructure();
         if (struct == null) {
             LOG.warning("Distance cutoff button pressed but no structure selected");
             updateButtonStates();
             return;
         }
-        Set<Residue> own = nmaController.ownResiduesOfActiveSelections(struct);
-        if (own.isEmpty()) {
+        GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
+
+        // The references are the selection's own atoms of the active structure: a residue of which only some atoms are
+        // selected gives those atoms, not all of its own (getAtoms() would merge the structures' atoms by their ids)
+        StructureSelection ownSelection = activeSelection.getStructureSelections().get(struct);
+        Set<Atom> ownAtoms = ownSelection == null ? new HashSet<>() : ownSelection.getAllAtoms();
+        if (ownAtoms.isEmpty()) {
             nmaController.showFilterActivationFeedback(struct, "The active selection holds no residue of " + struct.getName()
                     + ". Select residues of " + struct.getName() + " to use the distance cut-off.", false);
             updateButtonStates();
             return;
         }
 
-        GlobalSelection activeSelection = ssc.getActiveSelections().get(0);
-
         // Deactivate the current selection before creating new one
         ssc.deactivateSelection(activeSelection);
 
-        // The references are the selection's own atoms of the active structure: a residue of which only some atoms are
-        // selected gives those atoms, not all of its own (getAtoms() would merge the structures' atoms by their ids)
-        StructureSelection ownSelection = activeSelection.getStructureSelections().get(struct);
-        Set<Atom> ownAtoms = ownSelection == null ? new HashSet<>() : ownSelection.getAllAtoms();
         Set<Residue> resSet = new HashSet<>();
         for (Atom selectedAtom : ownAtoms) {
             findAndAddAtomsWithinDistance(selectedAtom, struct, resSet,
