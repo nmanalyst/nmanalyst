@@ -225,7 +225,11 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
 
   JUNIT="$NB_DEST/platform/modules/ext/junit-4.13.1.jar"
   HAMCREST="$NB_DEST/platform/modules/ext/hamcrest-core-1.3.jar"
-  [ -f "$JUNIT" ] || { echo "ERROR: junit jar not found at $JUNIT" >&2; exit 1; }
+  [ -f "$JUNIT" ] || {
+    echo "ERROR: junit jar not found at $JUNIT" >&2
+    echo "       The tests need the NetBeans of the README's first step, Apache NetBeans 12.4 from its binary zip" >&2
+    echo "       (netbeans-12.4-bin.zip), which holds this jar: set NB_HARNESS to its harness folder and run again." >&2
+    exit 1; }
 
   # 2) Classpath: freshly built NMA classes + every cluster and platform jar
   #    (mirrors the running app's classpath) + junit/hamcrest.
