@@ -13801,7 +13801,8 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     /**
      * Shows non-blocking feedback about filter activation attempts, and the
      * distance cut-off's refusals. Uses the NMATopComponent's comparative
-     * feedback mechanism.
+     * feedback mechanism; a refusal also shows in each correlation window's
+     * control row, where the user pressed, and a success hides it there.
      *
      * @param structure The structure being filtered
      * @param message The feedback message to display
@@ -13810,6 +13811,14 @@ public class NMAController extends AbstractVisController implements DatasetEvent
     public void showFilterActivationFeedback(Structure structure, String message, boolean success) {
         // The filter's state is published just before this (on the EDT): the correlation window's buttons follow it
         getSpecificListeners(CorrelationTopComponent.class).forEach(window -> window.setGUIEnabled(true));
+        // A refusal shows where the user pressed, whether or not an NMA window is opened; a success hides it
+        getSpecificListeners(CorrelationTopComponent.class).forEach(window -> {
+            if (success) {
+                window.hideRefusal();
+            } else {
+                window.showRefusal(message);
+            }
+        });
 
         // Find NMATopComponent to display feedback
         NMATopComponent topComponent = null;

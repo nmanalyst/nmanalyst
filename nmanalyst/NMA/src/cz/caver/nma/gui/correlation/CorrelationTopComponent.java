@@ -94,6 +94,13 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     private JProgressBar progressBar;
     private JLabel statusLabel;
 
+    /** How long a refusal of the matrix filter or of the distance cut-off stays shown in the control row. */
+    private static final int REFUSAL_SHOWN_MS = 8000;
+    /** The last refusal of the matrix filter or of the distance cut-off, in the control row after Reset; hidden otherwise. */
+    private JLabel refusalLabel;
+    /** Hides {@link #refusalLabel} when a refusal's time is up. */
+    private javax.swing.Timer refusalTimer;
+
     //==============================================================================
 // Constructors
 //==============================================================================
@@ -104,6 +111,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         // Initialize all components.
         initComponents();
         makeControlRowResponsive();
+        addRefusalLabel();
 
         setName(Bundle.CTL_CorrelationTopComponent());
         setToolTipText(Bundle.HINT_CorrelationTopComponent());
@@ -193,6 +201,54 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
     }
 
     /**
+     * Adds the refusal label to the control row, after Reset. A refusal of the matrix filter or of the distance
+     * cut-off shows there, where the user pressed, red and bold as the NMA window's comparative feedback, whether or
+     * not an NMA window is opened. Hidden until a refusal comes: a hidden label takes no place in the wrapping row.
+     */
+    private void addRefusalLabel() {
+        refusalLabel = new JLabel();
+        refusalLabel.setName("refusalLabel");
+        refusalLabel.setForeground(java.awt.Color.RED);
+        refusalLabel.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 12));
+        refusalLabel.setVisible(false);
+        jPanel1.add(refusalLabel);
+        refusalTimer = new javax.swing.Timer(REFUSAL_SHOWN_MS, e -> hideRefusal());
+        refusalTimer.setRepeats(false);
+    }
+
+    /**
+     * Shows a refusal of the matrix filter or of the distance cut-off in the control row for 8 s; a later refusal
+     * takes its place and shows for its own 8 s. The text wraps to the row's width, so a narrow window shows all of it.
+     *
+     * @param message the refusal, the text the NMA window's feedback gives
+     */
+    public void showRefusal(String message) {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> showRefusal(message));
+            return;
+        }
+        int width = Math.max(160, jPanel1.getWidth() - 30);
+        String text = message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        refusalLabel.setText("<html><div style='width:" + width + "px'>" + text + "</div></html>");
+        refusalLabel.setVisible(true);
+        refusalTimer.restart();
+        jPanel1.revalidate();
+        jPanel1.repaint();
+    }
+
+    /** Hides the refusal at once: its 8 s are up, or the matrix filter or the distance cut-off has just succeeded. */
+    public void hideRefusal() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::hideRefusal);
+            return;
+        }
+        refusalTimer.stop();
+        refusalLabel.setVisible(false);
+        jPanel1.revalidate();
+        jPanel1.repaint();
+    }
+
+    /**
      * Installs every static tooltip from {@code Bundle.properties}, keeping all fixed
      * tooltip text in one place instead of split between the form and code.
      */
@@ -205,6 +261,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         jLabel3.setToolTipText(tip("jLabel3"));
         matrixSelectionFilterJButton.setToolTipText(tip("matrixSelectionFilterJButton"));
         resetJButton.setToolTipText(tip("resetJButton"));
+        refusalLabel.setToolTipText(tip("refusalLabel"));
     }
 
     /**
@@ -592,6 +649,7 @@ public class CorrelationTopComponent extends TopComponent implements NMACorrelat
         ssc.removeEmptySelections();
         GlobalSelection gs = createNewSelection(ssc, resSet, struct);
         ssc.addSelection("residues of " + struct.getName(), gs);
+        hideRefusal();
 
         // Update button states after creating new selection
         SwingUtilities.invokeLater(() -> updateButtonStates());
