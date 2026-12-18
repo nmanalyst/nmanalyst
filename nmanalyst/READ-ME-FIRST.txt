@@ -50,8 +50,8 @@ actually used.
 --- Point NMAnalyst at a Java 8 (Windows; any system, to choose one) -
 
   * Open the shipped config file in a text editor:
-      Windows:  etc\nmanalyst.conf                  (inside the unzipped folder)
-      Linux:    etc/nmanalyst.conf                  (inside the unzipped folder)
+      Windows:  nmanalyst\etc\nmanalyst.conf        (inside the unzipped folder)
+      Linux:    nmanalyst/etc/nmanalyst.conf        (inside the unzipped folder)
       macOS:    nmanalyst.app/Contents/Resources/nmanalyst/etc/nmanalyst.conf
   * Find the line:      #jdkhome="/path/to/jdk"
   * Remove the leading '#' and set it to THIS machine's Java 8, e.g.:
@@ -60,7 +60,7 @@ actually used.
       macOS:    jdkhome="/Library/Java/JavaVirtualMachines/zulu-8.jdk/Contents/Home"
   * Save.
   * Or name it for one start on the command line, e.g. on Windows:
-      bin\nmanalyst64.exe --jdkhome "C:\Program Files\Eclipse Adoptium\jdk-8.0.xxx-hotspot"
+      nmanalyst\bin\nmanalyst64.exe --jdkhome "C:\Program Files\Eclipse Adoptium\jdk-8.0.xxx-hotspot"
   A jdkhome line or a --jdkhome always wins over the launcher's own search.
 
 --- CONFIRM IT WORKED (the make-or-break check) ---------------------
@@ -77,29 +77,25 @@ The app is not signed by an Apple Developer ID. Any copy DOWNLOADED (from Drive,
 email, a browser) is flagged with a quarantine attribute, and macOS will refuse
 to launch it.
 
-WHAT YOU WILL SEE if you skip this - a panel reading:
+WHAT YOU WILL SEE at the first launch - a panel reading:
 
       "Apple could not verify "NMAnalyst" is free of malware that may harm
        your Mac or compromise your privacy."
 
 offering only "Move to Trash" and "Done". There is NO Open button, and the app
-does not launch.
+does not launch. Press "Done", never "Move to Trash".
 
-DO NOT bother with right-click -> Open. That bypass was removed in macOS 15 and
-is still gone in macOS 26. It gives the exact same panel and clears nothing.
-(Measured on macOS 26.3.1.)
+THE FIX - in System Settings, right after that blocked launch:
 
-THE FIX - run this once, before the first launch:
+      System Settings -> Privacy & Security -> scroll down to Security,
+      where a line says "NMAnalyst" was blocked -> press "Open Anyway"
+
+then launch nmanalyst.app again. (On macOS 14 and earlier, right-click
+nmanalyst.app -> Open also works.)
+
+OR, in Terminal, once before the first launch:
 
       xattr -dr com.apple.quarantine /path/to/nmanalyst.app
-
-The "-r" matters. It is the ONLY remedy that reaches the files INSIDE the app.
-
-  Why -r: System Settings -> Privacy & Security -> "Open Anyway" (it appears
-  after a blocked launch) approves the app bundle only. The alignment program
-  inside it, lib/mustang/mustang-3.2.4, carries its own quarantine, but
-  NMAnalyst runs a copy of it from its home folder, so comparative alignment
-  works either way. xattr -dr clears every file at once.
 
 If macOS still reports the app as "damaged", run:
 
@@ -137,12 +133,12 @@ STEP 4 - Launch
     folder named NMAnalyst-<version>-mac containing this file, the licence
     files and the application bundle, nmanalyst.app. Use nmanalyst.app in
     every command below.
-  * Windows:  run  bin\nmanalyst64.exe   (NMAnalyst needs a 64-bit Java 8;
-                                         a 32-bit Java is not supported)
+  * Windows:  run  nmanalyst\bin\nmanalyst64.exe
+              (NMAnalyst needs a 64-bit Java 8; a 32-bit Java is not supported)
               The .exe is unsigned, so SmartScreen may warn:
               click "More info" -> "Run anyway".
-  * Linux:    the ZIP also carries a Linux launcher,  bin/nmanalyst , that
-              has not yet been started on a Linux machine. The bundled
+  * Linux:    the ZIP also carries a Linux launcher,  nmanalyst/bin/nmanalyst ,
+              that has not yet been started on a Linux machine. The bundled
               MUSTANG binary for Linux is x86_64 only and needs glibc 2.34
               or newer.
   * macOS:    double-click nmanalyst.app, AFTER doing STEP 2.
@@ -261,5 +257,4 @@ distribution; it is not an upstream release artefact. The Linux binary
 (lib/mustang/linux/, x86_64) and the Windows binary (lib/mustang/windows/,
 x86_64) are compiled from the same unmodified sources. The Windows binary is
 one static program; the licence texts of the runtime libraries linked into it
-are in lib/mustang/windows/, whose README.txt lists them. Build provenance of
-all three is recorded in RELEASING.md.
+are in lib/mustang/windows/, whose README.txt lists them.
