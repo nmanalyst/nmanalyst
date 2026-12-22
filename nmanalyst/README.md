@@ -1,4 +1,1 @@
-caver-beta
-==========
-
-This is the beta version currently being bugfixed and maintained.
+NMAnalyst's README is at the top of this repository: [README.md](../README.md).
