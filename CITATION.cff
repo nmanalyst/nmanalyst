@@ -10,19 +10,20 @@ authors:
     given-names: Jan
 license: GPL-3.0-only
 repository-code: "https://github.com/nmanalyst/nmanalyst"
+url: "https://nmanalyst.github.io/"
 preferred-citation:
   type: article
   status: submitted
-  # PLACEHOLDER: the title as the manuscript gives it today; check it against the published article
+  # The article's title as submitted; its published title is added once the article is published.
   title: "NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating"
   authors:
-    # PLACEHOLDER: the article's full author list, in its order, as published
+    # The article's authors as submitted; its published author list is added once the article is published.
     - family-names: Bedoucha
       given-names: Pierre
     - family-names: Byška
       given-names: Jan
   journal: "Journal of Chemical Information and Modeling"
-  # PLACEHOLDER: not known until publication; add these keys then:
+  # The article's year, volume, issue, pages and DOI are added once it is published:
   # year: <year>
   # volume: <volume>
   # issue: <issue>
