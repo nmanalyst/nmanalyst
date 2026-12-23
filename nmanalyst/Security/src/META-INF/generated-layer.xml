@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE filesystem PUBLIC "-//NetBeans//DTD Filesystem 1.2//EN"
+                            "http://www.netbeans.org/dtds/filesystem-1_2.dtd">
+<filesystem>
+    <folder name="Actions">
+        <folder name="File">
+            <file name="cz-caver-security-licences-LicenceFileGeneratorAction.instance">
+                <!--cz.caver.security.licences.LicenceFileGeneratorAction-->
+                <attr name="displayName" stringvalue="Generate Licence"/>
+                <attr name="instanceCreate" newvalue="cz.caver.security.licences.LicenceFileGeneratorAction"/>
+            </file>
+        </folder>
+    </folder>
+    <folder name="Menu">
+        <folder name="Development">
+            <file name="cz-caver-security-licences-LicenceFileGeneratorAction.shadow">
+                <!--cz.caver.security.licences.LicenceFileGeneratorAction-->
+                <attr name="originalFile" stringvalue="Actions/File/cz-caver-security-licences-LicenceFileGeneratorAction.instance"/>
+                <attr intvalue="10000" name="position"/>
+            </file>
+            <file name="cz-caver-security-licences-LicenceFileGeneratorAction-separatorBefore.instance">
+                <!--cz.caver.security.licences.LicenceFileGeneratorAction-->
+                <attr name="instanceCreate" newvalue="javax.swing.JSeparator"/>
+                <attr intvalue="9995" name="position"/>
+            </file>
+        </folder>
+    </folder>
+</filesystem>

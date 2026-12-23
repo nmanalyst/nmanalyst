@@ -1,92 +1,85 @@
-CAVER Analyst
-=============
+# NMAnalyst
 
-CAVER Analyst is a protein analysis and visualization tool. It is written in Java
-and it uses the NetBeans Platform framework. See [www.caver.cz](https://www.caver.cz).
+NMAnalyst is a desktop application for the interactive visual analysis of protein normal modes. It links the intrinsic motions of a protein to the opening and closing of its tunnels.
 
-## 1. Status
+NMAnalyst is based on CAVER Analyst.
 
-The `caver_analyst` suite builds NMAnalyst, currently version 1.0, as a macOS application and as a ZIP for Windows; the ZIP also carries a Linux launcher that has not yet been started on a Linux machine (see `caver_analyst/RELEASING.md`). The development takes place on the `release3` branch.
+## Licences
 
-## 2. Building
+NMAnalyst is free software under the GNU General Public License, version 3 only, with an added permission for the CAVER libraries and the MMTK data files it includes. The licences, side by side:
 
-##### Requirements:
-- Java 8 JDK, a genuine JDK 1.8 (e.g. Eclipse Temurin 8): the build uses Lombok, which does not run on JDK 9+, and the application runs on Java 8 only.
-- Apache NetBeans 12.4 Platform and its build harness - for building.
-- Apache NetBeans 12.4 IDE - for development.
+- NMAnalyst: the GNU General Public License, version 3 only, with the added permission ([nmanalyst/LICENSE.txt](nmanalyst/LICENSE.txt)).
+- The MMTK amino acid data files: CeCILL-C ([nmanalyst/licenses/CECILL-C.txt](nmanalyst/licenses/CECILL-C.txt)).
+- MUSTANG, the structural alignment program: the BSD 3-Clause License ([nmanalyst/licenses/Mustang-COPYING.txt](nmanalyst/licenses/Mustang-COPYING.txt)).
 
-##### Building from the command line:
-1. Install a Java 8 JDK and Apache NetBeans 12.4. The build uses the NetBeans 12.4 harness and the Ant that comes with NetBeans. It needs nothing else, and no network connection.
-2. Open a terminal in the `caver_analyst` folder. On Windows, use Git Bash.
-3. Run `bash build-nma.sh`. It finds the Java 8 JDK and the NetBeans 12.4 harness by itself. If it does not, name them before the command: `JAVA8_HOME=<JDK 8 home> NB_HARNESS=<NetBeans 12.4 folder>/harness bash build-nma.sh`.
-4. Run the NMA tests with `MODULE=NMA bash build-nma.sh test`.
-5. Make the macOS application as a zip with these three commands:
+LICENSE, at the top of this repository, holds the GNU General Public License, version 3, as published; nmanalyst/LICENSE.txt holds NMAnalyst's copyright notice and the added permission, followed by the same licence, and every package carries it. The CAVER libraries are included as compiled files with the written permission of their copyright holder; CAVER's source code is not part of this repository. Every bundled component and its licence are listed in nmanalyst/THIRD-PARTY-NOTICES.txt.
+
+## Features
+
+- Normal modes computed from a protein structure with an elastic network model.
+- Residue fluctuations for one structure, or compared across several aligned structures.
+- Residue cross-correlations, as a matrix and as sticks on the structure.
+- Single modes ranked by their effect on a chosen tunnel.
+- Combinations of up to six modes, ranked by how much they open the tunnel's gate.
+- Trajectories of single and combined modes, with all-atom frames that can be exported.
+
+NMAnalyst does not compute tunnels: that code was removed for licensing reasons. Tunnels and tunnel trajectories are imported, for example from CAVER 3.0 results.
+
+## Download and requirements
+
+Packages for macOS, Windows and Linux are on the project page, https://nmanalyst.github.io/. Each package holds a READ-ME-FIRST.txt with the steps to start it.
+
+NMAnalyst needs Java 8 (64-bit), which is not included in the packages.
+
+The user guide opens from the application's Help menu.
+
+## Building from source
+
+1. Install what the build needs:
+   - A 64-bit JDK 8 (the JDK, not the JRE), for example Eclipse Temurin 8 from https://adoptium.net/temurin/releases/?version=8.
+   - On a Mac with Apple silicon, Azul Zulu 8 for ARM (https://www.azul.com/downloads/?version=java-8-lts&package=jdk) runs natively; Temurin 8 runs there only through Rosetta 2.
+   - Apache NetBeans 12.4 from https://netbeans.apache.org/download/nb124/nb124/: take its binary zip, `netbeans-12.4-bin.zip`, and unzip it in your Downloads folder. NetBeans brings Ant; the build needs nothing else and no network.
+   - On Windows, Extract All proposes Downloads\netbeans-12.4-bin: delete \netbeans-12.4-bin from the path before you press Extract, so that Downloads\netbeans\harness exists.
+   - On Windows, Git for Windows with its default settings; type every command below in Git Bash.
+2. Get the source with the two commands below (install Git first if `git` is missing), or with GitHub's Download ZIP, unzipped, whose folder is `nmanalyst-main`; then go to the `nmanalyst` folder inside it.
+
+   ```
+   git clone https://github.com/nmanalyst/nmanalyst.git
+   cd nmanalyst/nmanalyst
+   ```
+
+3. In the same terminal, which you keep for the next steps, tell the build where the JDK and NetBeans are. On macOS the first line finds the JDK itself; on Windows and Linux, replace what follows `JAVA8_HOME=` with the JDK's folder (the one holding `bin/javac`) in double quotes, for example `"/c/Program Files/Eclipse Adoptium/jdk-8.0.xxx-hotspot"` on Windows. If NetBeans is not unzipped in your Downloads folder, change the second line's path to it.
+
+   ```
+   export JAVA8_HOME="$(/usr/libexec/java_home -v 1.8)"
+   export NB_HARNESS="$HOME/Downloads/netbeans/harness"
+   ```
+
+4. Build the application with the line for your system; it takes a few minutes and ends with `BUILD SUCCESSFUL`. On macOS the first line makes `dist/nmanalyst.app`; on Windows and Linux the second makes `dist/nmanalyst.zip`.
+
    ```
    bash build-nma.sh clean build-mac
-   (cd dist && zip -yrq NMAnalyst-mac.zip nmanalyst.app)
-   zip -yrq dist/NMAnalyst-mac.zip READ-ME-FIRST.txt LICENSE.txt THIRD-PARTY-NOTICES.txt licenses
+   bash build-nma.sh clean build-zip
    ```
-   Make the zip for Windows and Linux with `bash build-nma.sh clean build-zip`. It is `dist/nmanalyst.zip`.
-6. Copy a zip out of `dist/` before the next build: `clean` empties that folder.
-7. The file `nbproject/private/platform-private.properties` is needed only to build in the IDE, as below.
 
-##### Git:
-- Clone the repository and checkout the `release3` branch.
+5. Start it. On macOS, type the line below. On Windows and Linux, unzip `dist/nmanalyst.zip` and start `bin/nmanalyst64.exe` (Windows) or `bin/nmanalyst` (Linux) in the unzipped folder. `READ-ME-FIRST.txt`, in this `nmanalyst` folder, tells how the application finds its Java 8.
 
-##### Setting NetBeans 12.4 IDE:
-1. Start NetBeans 12.4.
-2. The suite uses the IDE's own platform (`nbplatform.active=default` in `nbproject/platform.properties`), so no platform needs to be added.
-3. Open `nmanalyst` module suite project (the `caver_analyst` folder).
-4. Open `Cavities` module suite project (under `caver_plugins`, optional).
-5. Edit `nmanalyst/Important Files/Per-user NetBeans Platform Config` (private/platform-private.properties) as follows:
+   ```
+   open dist/nmanalyst.app
+   ```
 
-```
-user.properties.file=<NetBeans 12.4 user directory>/build.properties
-nbjdk.home=<JDK 8 home>
-```
+6. Optional: run it from NetBeans. Start NetBeans with the line below (on Windows, `bin/netbeans64.exe` in place of `bin/netbeans`), choose File > Open Project, open this `nmanalyst` folder, then choose Run > Run Project.
 
-##### Developing:
-1. Clean and Build `nmanalyst` project.
-2. Clean and Build `Cavities` project (optional).
-3. Open a module, e.g., `Structure`.
-4. Do your changes.
-5. Start the module or debug it.
+   ```
+   "$NB_HARNESS/../bin/netbeans" --jdkhome "$JAVA8_HOME"
+   ```
 
-##### Creating module:
-1. Create a new module using NetBeans wizard.
-2. Edit the module's `build.xml` such that it imports `..\common.xml` instead of `nbproject/build-impl.xml`. See the following code:
-```
-<project name="com.caversoft.core" default="netbeans" basedir=".">
-    <description>Builds, tests, and runs the project com.caversoft.core.</description>
-    <!-- Project common.xml imports build-impl.xml and extends module build
-         system with recursive classpath scanning and inclusion of JARs in
-         platform/ext to application classpath -->
-    <!-- <import file="nbproject/build-impl.xml"/> -->
-    <import file="../common.xml"/>
-</project>
-```
+The repository also holds NMAnalyst's unit tests.
 
-## 3. How to cite
+## Citing NMAnalyst
 
-If you use NMAnalyst in published work, please cite: Bedoucha, P.; Byška, J. NMAnalyst: Interactive Visual Analysis Linking Protein Normal Modes to Tunnel Gating. Manuscript submitted to J. Chem. Inf. Model.
+The article that describes NMAnalyst 1.0 is not yet published; its reference will be added here when it is. Until then, cite the software itself: [its GitHub page](https://github.com/nmanalyst/nmanalyst) shows the citation under "Cite this repository".
 
-## 4. Contributing
+## Authors
 
-##### Guidelines:
-* Create your own branch from `release3` and name it, e.g., `aj-bugfixing` for Adam Jurčík bugfixing purposes.
-* Keep your branch synchronized, ideally by rebasing.
-* Update versioning.
-* Create a merge request (will be verified to merge and to build by [Jenkins](https://www.fi.muni.cz/~xjurc/jenkins/jobs.php)).
-
-##### Versioning:
-Modules are versioned using `x.y.z` pattern where `x` is release, `y` is API change
-or feature and `z` is patch. When chaning a module version, it will be probably
-necessary to update also the dependency version of the module which depends on
-the changed module.
-
-## 5. Licence
-
-NMAnalyst is free software under the GNU General Public License, version 3 only.
-- `LICENSE`, at the top of this repository, is the text of the GNU General Public License, version 3.
-- `caver_analyst/LICENSE.txt` holds NMAnalyst's copyright line and licence notice, then the added permission under section 7 of that licence (for the CAVER libraries and for the 20 amino acid files from MMTK), then the same licence text.
-- The third-party parts keep their own licences: `caver_analyst/THIRD-PARTY-NOTICES.txt` lists them, and `caver_analyst/licenses/` holds their texts.
+NMAnalyst is developed and maintained by Pierre Bedoucha and Jan Byška, University of Bergen.

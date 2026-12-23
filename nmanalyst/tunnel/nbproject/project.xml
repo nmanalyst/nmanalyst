@@ -257,6 +257,14 @@
                 <binary-origin>release/modules/ext/AverageLinkClustering.jar</binary-origin>
             </class-path-extension>
             <class-path-extension>
+                <runtime-relative-path>ext/caver-3.0-config.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/caver-3.0-config.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
+                <runtime-relative-path>ext/caverapi-compiled.jar</runtime-relative-path>
+                <binary-origin>release/modules/ext/caverapi-compiled.jar</binary-origin>
+            </class-path-extension>
+            <class-path-extension>
                 <runtime-relative-path>ext/kd.jar</runtime-relative-path>
                 <binary-origin>release/modules/ext/kd.jar</binary-origin>
             </class-path-extension>

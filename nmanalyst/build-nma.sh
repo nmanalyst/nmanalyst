@@ -28,7 +28,7 @@
 # Every test run also reconciles the runner's executed count against the @Test count
 # in the sources, because a class-level skip removes tests from the count silently.
 # The release gate for the development windows reads a packaged artifact's own cluster
-# (RELEASING.md 3.5) instead of build/cluster plus release-config/:
+# instead of build/cluster plus release-config/:
 #   RELEASE_CLUSTER=/abs/path/nmanalyst.app/Contents/Resources/nmanalyst/nmanalyst MODULE=NMA bash build-nma.sh test
 # List what a workspace holds before choosing:
 #   MODULE=NMA bash build-nma.sh list-charts /abs/path/saved.cws
@@ -50,7 +50,7 @@
 # the row. The tree is clean when git status --porcelain prints nothing: an untracked file that is not ignored makes
 # it dirty, ignored build output does not, and a git failure counts as dirty.
 #
-# Place at the suite root (caver_analyst/).
+# Place at the suite root (nmanalyst/).
 set -euo pipefail
 
 SUITE_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -425,7 +425,7 @@ if [ "${MODULE:-}" = "NMA" ] && { [ "$TARGET" = "test" ] || [ -n "$LIST_CHARTS_W
   fi
   # ReleaseSystemFilesystemTest reads build/cluster with release-config/ laid over it, as
   # build-zip and build-mac lay it out. RELEASE_CLUSTER points it at a packaged artifact's
-  # own cluster instead, masks and all, which is the release gate of RELEASING.md 3.5.
+  # own cluster instead, masks and all, which is the release gate.
   if [ -n "${RELEASE_CLUSTER:-}" ]; then
     TEST_JVM_ARGS+=("-Dnma.release.cluster=$(topath "$RELEASE_CLUSTER")")
   fi

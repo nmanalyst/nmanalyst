@@ -132,7 +132,7 @@ public class MustangWrapper {
      * <p>
      * Linux has its own {@code linux/} sub-directory, as Windows has {@code windows/}: the top-level
      * file is the macOS Mach-O, which a Linux run must never be handed. The Linux binary is an
-     * x86_64 ELF built from the same sources (RELEASING section 4.2), so it is offered to a 64-bit
+     * x86_64 ELF built from the same sources, so it is offered to a 64-bit
      * Intel JVM only; every other Linux architecture gets {@code null}.
      *
      * @param osName {@code os.name}, in any case; {@code null} is tolerated

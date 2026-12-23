@@ -31,7 +31,7 @@ import org.openide.util.Lookup;
 
 /**
  * NMA's user-reason lines in a release's session log. A release's log settings (log.properties, with
- * log.cz.caver.nma=OFF as RELEASING.md requires) keep no line of NMA's own loggers; the lines that tell the user why
+ * log.cz.caver.nma=OFF as a release requires) keep no line of NMA's own loggers; the lines that tell the user why
  * something was not done or not shown are logged under the name NMAnalyst, which those settings keep. With the
  * release's settings: a debug line, or a warning, of NMA's own logger does not reach the session log; every level of
  * NMAnalyst does; and each reason line the test reaches (the four helpers most of them go through) reaches it under

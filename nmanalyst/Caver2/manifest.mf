@@ -1,0 +1,6 @@
+Manifest-Version: 1.0
+AutoUpdate-Show-In-Client: false
+OpenIDE-Module: cz.caver.caver2
+OpenIDE-Module-Localizing-Bundle: cz/caver/caver2/Bundle.properties
+OpenIDE-Module-Specification-Version: 3.0.0
+

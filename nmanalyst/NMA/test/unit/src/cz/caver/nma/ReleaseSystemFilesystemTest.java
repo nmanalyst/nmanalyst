@@ -66,7 +66,7 @@ import org.xml.sax.InputSource;
  * against the platform's own SessionManager on the packaged clusters. By default the release is the built
  * cluster with {@code release-config/} laid over it, as the two targets lay it out; with
  * {@code -Dnma.release.cluster=<dir>} (RELEASE_CLUSTER in build-nma.sh) it is a packaged artifact's own cluster,
- * which is the gate of RELEASING.md 3.5.
+ * which is the release gate.
  * <p>
  * The release also registers no update centre, its own or NetBeans', and never checks for updates: it is a zip
  * download, and no update server stands behind it.

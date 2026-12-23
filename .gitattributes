@@ -15,7 +15,7 @@
 # would take. All tracked .py blobs are already LF, so this renormalises nothing.
 *.py text eol=lf
 
-# Mustang's licence texts ship with sha256s that RELEASING.md 3.5 checks in every artifact. A Windows
+# Mustang's licence texts ship with sha256s that are checked in every artifact. A Windows
 # checkout would otherwise rewrite them to CRLF, so an artifact built on Windows would carry other bytes
 # than one built on the Mac. Their blobs are already LF, so this renormalises nothing.
 **/lib/mustang/COPYING text eol=lf

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CAVER Analyst's trial and licence module as a NetBeans library wrapper module. Its compiled classes ship in
+     release/modules/ext/security-3.0.0.jar; this repository holds none of its source. -->
+<project name="cz.caver.security" default="netbeans" basedir=".">
+    <description>Builds the library wrapper module cz.caver.security (the trial and licence module, binary).</description>
+    <import file="../common.xml"/>
+</project>

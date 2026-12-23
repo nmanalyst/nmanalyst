@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CAVER 2's computation as a NetBeans library wrapper module. Its compiled classes ship in
+     release/modules/ext/caver2-3.0.0.jar; this repository holds no CAVER source. -->
+<project name="cz.caver.caver2" default="netbeans" basedir=".">
+    <description>Builds the library wrapper module cz.caver.caver2 (CAVER 2, binary).</description>
+    <import file="../common.xml"/>
+</project>

@@ -22,7 +22,7 @@
          window. build-zip and build-mac copy it into the application cluster's config/
          directory, which the platform reads as a layer above the module layers, so each file
          hides its entry from Actions, Menu and Windows2. build/cluster, which a development
-         build runs from, never receives it. RELEASING.md 3.5 holds the gate, and
+         build runs from, never receives it. As the release gate,
          ReleaseSystemFilesystemTest (NMA) reads both this file and the built cluster. -->
     <property name="release.config.dir" value="${basedir}/release-config"/>
     <!-- <property name="ext.dir" value="${basedir}/../ext"/> -->
@@ -189,7 +189,7 @@
         <!-- No 32-bit Windows launcher in the .app either: the harness's build-mac copies the whole launcher bin/
              (see build-zip). -->
         <delete file="${dist.dir}/${app.name}.app/Contents/Resources/${app.name}/bin/${app.name}.exe" failonerror="false"/>
-        <!-- The macOS Mustang binary reaches the cluster from NMA/release/ without its exec bit; zip -yrq (RELEASING 3.6)
+        <!-- The macOS Mustang binary reaches the cluster from NMA/release/ without its exec bit; zip -yrq
              stores the mode set here, so the binary is executable wherever the zip is unpacked. -->
         <chmod dir="${dist.dir}" includes="${app.name}.app/Contents/Resources/${app.name}/${app.name}/lib/mustang/mustang-*" perm="755"/>
 
@@ -295,7 +295,7 @@
     </target>
     
     <!-- Updates merging -->
-    <target name="updates-all" depends="-init, -updates-all, -updates-cavities, -updates-uniprot"/>
+    <target name="updates-all" depends="-init, -updates-all"/>
     
     <target name="-updates-all">
         <taskdef name="xmltask" classname="com.oopsconsultancy.xmltask.ant.XmlTask">
@@ -304,10 +304,7 @@
             </classpath>
         </taskdef>
         
-        <available file="${basedir}/../caver_plugins/Cavities/build/updates/updates.xml" property="cavities.updates.present"/>
-        <available file="${basedir}/../caver_plugins/uniprot/build/updates/updates.xml" property="uniprot.updates.present"/>
-        
-        <!-- Copy <module>-s from caver_analyst/build/updates/updates.xml -->
+        <!-- Copy <module>-s from nmanalyst/build/updates/updates.xml -->
         <xmltask source="${suite.build.dir}/updates/updates.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true"/>
         <!-- Copy <module>-s from ext/updates/updates.xml -->
         <xmltask source="${basedir}/../ext/updates/updates.xml">
@@ -315,26 +312,6 @@
         </xmltask>
         <xmltask source="${suite.build.dir}/updates/updates-all.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true">
             <insert path="/module_updates/module[last()]" buffer="ext.updates.modules" position="after"/>
-        </xmltask>
-    </target>
-    
-    <target name="-updates-cavities" if="cavities.updates.present">
-        <!-- Copy <module>-s from caver_plugins/Cavities/build/updates/updates.xml -->
-        <xmltask source="${basedir}/../caver_plugins/Cavities/build/updates/updates.xml">
-            <copy path="/module_updates/module" buffer="cavities.updates.modules" append="true"/>
-        </xmltask>
-        <xmltask source="${suite.build.dir}/updates/updates-all.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true">
-            <insert path="/module_updates/module[last()]" buffer="cavities.updates.modules" position="after"/>
-        </xmltask>
-    </target>
-    
-    <target name="-updates-uniprot" if="uniprot.updates.present">
-        <!-- Copy <module>-s from caver_plugins/uniprot/build/updates/updates.xml -->
-        <xmltask source="${basedir}/../caver_plugins/uniprot/build/updates/updates.xml">
-            <copy path="/module_updates/module" buffer="uniprot.updates.modules" append="true"/>
-        </xmltask>
-        <xmltask source="${suite.build.dir}/updates/updates-all.xml" dest="${suite.build.dir}/updates/updates-all.xml" preservetype="true">
-            <insert path="/module_updates/module[last()]" buffer="uniprot.updates.modules" position="after"/>
         </xmltask>
     </target>
 </project>
