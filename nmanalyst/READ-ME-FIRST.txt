@@ -110,10 +110,6 @@ The bundled MUSTANG alignment binary is a UNIVERSAL binary (x86_64 + arm64).
 It runs natively on both Intel and Apple Silicon. ROSETTA IS NOT REQUIRED,
 for comparative alignment or for anything else.
 
-Earlier copies of this sheet told Apple Silicon users to install Rosetta with
-"softwareupdate --install-rosetta". That is obsolete. If you already installed
-it, no harm done; you simply did not need to.
-
 Note the distinction from STEP 1: your JAVA choice can still be Intel. Temurin 8
 for macOS is Intel-only, so the app itself runs translated if you picked it.
 That works, and it is separate from the alignment binary, which is native
@@ -137,32 +133,12 @@ STEP 4 - Launch
               (NMAnalyst needs a 64-bit Java 8; a 32-bit Java is not supported)
               The .exe is unsigned, so SmartScreen may warn:
               click "More info" -> "Run anyway".
-  * Linux:    the ZIP also carries a Linux launcher,  nmanalyst/bin/nmanalyst ,
-              that has not yet been started on a Linux machine. The bundled
-              MUSTANG binary for Linux is x86_64 only and needs glibc 2.34
-              or newer.
+  * Linux:    The ZIP also carries a Linux launcher, nmanalyst/bin/nmanalyst. It
+              is tested on Ubuntu 22.04, 24.04 and 26.04 (x86_64) in containers
+              with a virtual display, not on a physical Linux machine. The
+              bundled MUSTANG binary for Linux is x86_64 only and needs glibc
+              2.34 or newer.
   * macOS:    double-click nmanalyst.app, AFTER doing STEP 2.
-
-
-====================================================================
-STEP 5 - Acceptance test: cross-machine workspace import
-====================================================================
-
-The key thing to validate is loading a workspace saved on a DIFFERENT machine:
-
-  * Take a .cws workspace file created on another computer.
-  * In NMAnalyst, choose File > Load Workspace and open it.
-  * Confirm everything loads correctly: structures, normal modes, fluctuations
-    (chart + 3D colouring), correlations, and mode trajectories.
-    Check the Fluctuation Chart both when it is already OPEN during the import
-    and when it is CLOSED during import and opened afterwards.
-  * Optional (comparative alignment): recomputing a NEW comparative alignment
-    from several structures should also work, on Intel and Apple Silicon alike.
-
-If the import fails ("Cannot construct type ... no-args constructor"), or the app
-won't launch or shows empty/broken windows, Java 8 was not the runtime that got
-used - re-check STEP 1 and the message NMAnalyst shows at start on any Java
-but 8. Report any other problem (with the log) back to the developer.
 
 
 ====================================================================
@@ -171,6 +147,8 @@ Notes
 
   * The application log is  <your home>/nmanalyst/log/log_<date-time>.txt
     (one file per session). This is the log to send with a bug report.
+    Report problems, with the log, at
+    https://github.com/nmanalyst/nmanalyst/issues.
   * Per-user settings live at:
       Windows:  %APPDATA%\.nmanalyst\<version>
       Linux:    ~/.nmanalyst/<version>

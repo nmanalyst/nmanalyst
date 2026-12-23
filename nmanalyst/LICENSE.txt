@@ -19,12 +19,12 @@ If you modify this Program, or any covered work, by linking or combining it
 with CAVER (caver-3.0.2.jar, AverageLinkClustering.jar, caver-3.0-config.jar,
 caver2-3.0.0.jar and dt3d.jar) (or a modified version of these libraries),
 containing parts covered by the terms of the written permission of their
-copyright holder, or with the 20
-amino acid files of data/residues (alanine to valine), which are copies of
-the files of the same names in Database/Atoms of the Molecular Modelling
-Toolkit (MMTK) (or a modified version of these files), containing parts
-covered by the terms of the CeCILL-C license, the licensors of this Program
-grant you additional permission to convey the resulting work.
+copyright holder, or with the 20 amino acid files of data/residues (alanine
+to valine), which are copies of the files of the same names in Database/Atoms
+of the Molecular Modelling Toolkit (MMTK) (or a modified version of these
+files), containing parts covered by the terms of the CeCILL-C license, the
+licensors of this Program grant you additional permission to convey the
+resulting work.
 
 ------------------------------------------------------------------------
 

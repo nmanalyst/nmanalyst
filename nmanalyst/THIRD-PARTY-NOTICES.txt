@@ -477,7 +477,7 @@ MMTK database files: the C-alpha atoms of the 20 amino acids (data/residues) MMT
   Licence: CECILL-C (licenses/CECILL-C.txt)
   Copyright: Konrad Hinsen (MMTK's README names him as its author)
   Source: https://github.com/khinsen/MMTK (MMTK/Database/Atoms)
-  Citation: Hinsen, K.; Petrescu, A.-J.; Dellerue, S.; Bellissent-Funel, M.-C.; Kneller, G. R. Harmonicity in slow protein dynamics. Chem. Phys. 2000, 261, 25-37 (the citation the manuscript uses for Hinsen's C-alpha force field).
+  Citation: Hinsen, K.; Petrescu, A.-J.; Dellerue, S.; Bellissent-Funel, M.-C.; Kneller, G. R. Harmonicity in slow protein dynamics. Chem. Phys. 2000, 261, 25-37 (the citation the NMAnalyst article uses for Hinsen's C-alpha force field).
 
 MUSTANG (multiple structural alignment program), the program for macOS, Linux and Windows 3.2.4
   Files: lib/mustang/COPYING; lib/mustang/linux/mustang-3.2.4; lib/mustang/mustang-3.2.4; lib/mustang/windows/mustang-3.2.4
